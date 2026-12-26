@@ -1,6 +1,7 @@
 """ATLAS for Windows takes a new version of itself, in Wine, from a pretend GitHub: one that is not built yet, one that does not
-start, and one that does. Both programs are ATLAS as it is, but for two things nas-try-windows.sh changed in them: where they
-look for updates, and whose signature they believe. Called by update.sh.
+start, one that does, and one that starts and never gets as far as a page that works, after which the one before comes back. The
+programs are ATLAS as it is, but for two things nas-try-windows.sh changed in them: where they look for updates, and whose
+signature they believe. The page of the last one was kept from saying that it works. Called by update.sh.
 
 What it can't show: Windows' own tar.exe, which tar.c stands in for, and what a virus scanner makes of a new program."""
 import glob
@@ -25,6 +26,7 @@ wrong = 0
 user = next(one for one in glob.glob(os.environ["WINEPREFIX"] + "/drive_c/users/*") if os.path.basename(one) != "Public")
 place = f"{user}/AppData/Local/Programs/ATLAS/ATLAS.exe"
 files = {}
+asked_for = []
 sum_of = lambda held: hashlib.sha256(held).hexdigest()
 
 
@@ -38,7 +40,9 @@ class GitHub(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         asked = urllib.parse.urlparse(self.path)
         branch = urllib.parse.parse_qs(asked.query).get("ref", [""])[0]
-        held = files.get((branch, asked.path.removeprefix("/repos/joekia/atlas/contents/")))
+        name = asked.path.removeprefix("/repos/joekia/atlas/contents/")
+        asked_for.append(name)
+        held = files.get((branch, name))
         if self.headers["Authorization"] != "Bearer github_pat_11AB_x":
             held = None
         mark = held and f'"{sum_of(held)}"'
@@ -54,12 +58,14 @@ class GitHub(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def publish(number, native, program=None):
+def publish(number, native, program=None, instead={}):
+    """`instead`: files that take the place of a page's. The pages of an update are the ones its app was built with."""
     pages = {}
     for path in glob.glob("/ui/**", recursive=True):
         if os.path.isfile(path):
-            held = open(path, "rb").read()
-            pages[os.path.relpath(path, "/ui")] = sum_of(held)
+            name = os.path.relpath(path, "/ui")
+            held = open(instead.get(name, path), "rb").read()
+            pages[name] = sum_of(held)
             files[("updates", f"files/{sum_of(held)}")] = held
     built = None
     if program:
@@ -140,13 +146,80 @@ time.sleep(4)
 app = subprocess.Popen(["wine", place], stdout=log, stderr=log)
 page = Page()
 is_("and it opens again the next time", page.wait(READY, 60) and same(place, "new.exe"))
+
+# ---- One that starts, and never says that it works
+first_runs = f"{user}/AppData/Roaming/local.atlas.desktop/updates/app/first-runs.json"
+
+
+def starts():
+    try:
+        return json.load(open(first_runs))
+    except OSError:
+        return None
+
+
+def is_gone(seconds=40):
+    """No ATLAS runs, nor a browser of one."""
+    until = time.time() + seconds
+    while time.time() < until:
+        if subprocess.run(["pgrep", "-f", r"ATLAS\.exe"], capture_output=True).returncode:
+            return True
+        time.sleep(0.3)
+    return False
+
+
+is_("a version that works is no longer watched", starts() is None, starts())
+# Its pages are the ones it was built with. With others that work it would take those, and stay.
+publish(4, "trial-bad", "bad.exe", {"updates.js": "bad.js"})
+call("update_check")
+told = comes_to("app")
+is_("the next version is ready too", told["state"] == "app", told)
+try:
+    page.js("void window.__TAURI__.core.invoke('update_restart')")
+except EOFError:
+    pass
+app.wait(40)
+page = Page()
+is_("it opens, for the first time", page.wait(READY, 60) and same(place, "bad.exe"))
+time.sleep(6)
+is_("its page does not say that it works, and that is written down", starts() == {"native": "trial-bad", "starts": 1}, starts())
 try:
     page.js("void window.__TAURI__.core.invoke('window_key', { name: 'close' })")
 except EOFError:
     pass
+is_("it is closed", is_gone())
+app = subprocess.Popen(["wine", place], stdout=log, stderr=log)
+page = Page()
+is_("it opens for the second time", page.wait(READY, 60) and same(place, "bad.exe") and starts() == {"native": "trial-bad", "starts": 2}, starts())
+# This time it is not closed: it breaks off, and leaves its browser behind.
+app.kill()
+app.wait(20)
+time.sleep(2)
+app = subprocess.Popen(["wine", place], stdout=log, stderr=log)
 try:
-    app.wait(20)
+    app.wait(40)
 except subprocess.TimeoutExpired:
-    app.kill()
+    pass
+is_("opened for the third time it ends by itself", app.poll() == 0, app.poll())
+is_("the one before is back in its place", same(place, "new.exe"))
+page = Page()
+is_("and opens by itself", page.wait(READY, 60))
+told = comes_to("current")
+is_("it has its key, and knows of the version that it left", told["state"] == "current" and told["newest"]["number"] == 4, told)
+time.sleep(3)
+is_("it is not watched", starts() is None, starts())
+call("update_check")
+time.sleep(3)
+fetched = asked_for.count("ATLAS-windows-4.zip")
+is_("the version that did not work is not fetched again", fetched == 1 and call("update")["state"] == "current", fetched)
+publish(5, "trial-mended", "old.exe")
+call("update_check")
+told = comes_to("app")
+is_("but the one after it is", told["state"] == "app" and "ATLAS-windows-5.zip" in asked_for, told)
+try:
+    page.js("void window.__TAURI__.core.invoke('window_key', { name: 'close' })")
+except EOFError:
+    pass
+is_("and it is put in place when ATLAS is closed, which stays closed", is_gone() and same(place, "old.exe"))
 print("--", "all as it should be" if not wrong else f"{wrong} wrong")
 sys.exit(bool(wrong))

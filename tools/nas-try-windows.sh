@@ -100,9 +100,15 @@ update() {
   grep -q 'http://127.0.0.1:4580' "$dir/update.rs"
   openssl pkey -in "$dir/key.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n' > "$dir/key.pub.new"
   cmp -s "$dir/key.pub.new" "$dir/key.pub" || cp "$dir/key.pub.new" "$dir/key.pub"
-  for native in new old; do
+  # A third one starts, but its page never says that it works.
+  sed 's|^let pageBroke = false;|let pageBroke = true;|' "$HERE/app/ui/updates.js" > "$dir/bad.js"
+  grep -q '^let pageBroke = true;' "$dir/bad.js"
+  local page
+  for native in new old bad; do
+    page="$HERE/app/ui/updates.js"
+    if [ "$native" = bad ]; then page="$dir/bad.js"; fi
     with_mingw "$BUILD_APP --config 'profile.update-trial.inherits=\"dev\"' --config 'profile.update-trial.strip=true' --profile update-trial" \
-      -e TAURI_CONFIG="$TRIED" -e ATLAS_NATIVE="trial-$native" -v "$dir/update.rs":/work/app/src/update.rs:ro -v "$dir/key.pub":/work/app/update-key.pub:ro
+      -e TAURI_CONFIG="$TRIED" -e ATLAS_NATIVE="trial-$native" -v "$dir/update.rs":/work/app/src/update.rs:ro -v "$dir/key.pub":/work/app/update-key.pub:ro -v "$page":/work/app/ui/updates.js:ro
     cp "$CACHE/target-try/$TARGET/update-trial/atlas-desktop.exe" "$dir/$native.exe"
   done
   wine update.sh --network none -v "$HERE/app/ui":/ui:ro

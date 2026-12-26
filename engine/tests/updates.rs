@@ -435,6 +435,33 @@ fn a_new_app_is_waited_for_and_then_fetched() {
 }
 
 #[test]
+fn a_new_app_that_could_not_be_unpacked_is_tried_again_when_that_is_asked_for() {
+    let world = World::new("app-again");
+    world.publish_app(1, "native-2", Some(b"a new app"));
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    let arrived = app.arrived().unwrap();
+    app.unpacked(Err("The disk is full.".to_string()));
+    assert_eq!((app.told(true)["state"].clone(), app.told(true)["why"].clone(), app.arrived()), (json!("trouble"), json!("The disk is full."), None));
+    // Nothing was published since, so a look by itself forgets it.
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.told(true)["state"].clone(), app.arrived(), app.ready()), (json!("current"), None, None));
+
+    app.ask_anew();
+    let before = world.asked().len();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.arrived(), Some(arrived.clone()));
+    assert_eq!(world.asked()[before..], ["update.json"], "what is on the disk is not fetched a second time");
+    app.unpacked(Ok(PathBuf::from("/somewhere/ATLAS.app")));
+    assert_eq!(app.told(true)["state"], "app");
+    // The zip was not kept: then it is fetched.
+    fs::remove_file(&arrived.zip).unwrap();
+    app.ask_anew();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(fs::read(&arrived.zip).unwrap(), b"a new app");
+}
+
+#[test]
 fn each_computer_takes_the_app_that_was_built_for_it() {
     let world = World::new("windows");
     let publish = |number: u64, windows: Option<&[u8]>| {

@@ -204,6 +204,9 @@ fn keys(service: &str) -> &'static Keys<Keychain> {
 
 /// What an app that is being replaced starts the new one with (`update::close`). The new one files what it reads
 /// from its input as its own, opens no window and ends. app/mac/Info.plist says that this app knows the word.
+///
+/// Every later app has to know it too, and end by itself. On Windows an ATLAS starts each new one with it before it takes it
+/// (`update::starts`): one that opened its window instead would be stopped and refused, on every PC that has ATLAS by then.
 const TAKE_KEYS: &str = "--take-keys";
 
 fn take_keys(service: &str) -> Result<(), String> {
@@ -1638,7 +1641,6 @@ async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
 #[tauri::command]
 async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, name: Option<String>) -> Result<Json, String> {
     chosen.set(|now| now.0 = name.filter(|name| !name.is_empty() && name.len() <= 500));
-    #[cfg(target_os = "windows")]
     app.state::<Arc<Deck>>().chosen_anew();
     keep_chosen(&app, &chosen);
     sound_out(chosen).await

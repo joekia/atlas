@@ -152,8 +152,7 @@ fn tell(app: &tauri::AppHandle) {
     let _ = app.emit("update", app.state::<Watch>().told());
 }
 
-/// How long it is until a new app that could not be unpacked is tried again.
-#[cfg(target_os = "windows")]
+/// How long it is until a new app that could not be unpacked is tried again, on the Mac and on Windows.
 const NEXT_TRY: Duration = Duration::from_secs(300);
 
 /// Starts looking. A run from the source code does not: `git pull` brings its updates.
@@ -188,12 +187,11 @@ pub fn follow(app: &tauri::AppHandle) {
             let looked = feed.map(|feed| watch.updates.look(&feed, &|| tell(&app)));
             if let Some(arrived) = watch.updates.arrived() {
                 let unpacked = unpack(&watch.dir, &arrived.zip);
-                // A virus scanner may hold a new file for a while. It is said, and tried again later.
-                #[cfg(target_os = "windows")]
+                // The disk may be full, or a virus scanner may hold a new file for a while. On both computers it is said until it
+                // is tried again. Without that the next look would find nothing new, and this app would wait for its next start.
                 let failed = unpacked.is_err();
                 watch.updates.unpacked(unpacked);
                 tell(&app);
-                #[cfg(target_os = "windows")]
                 if failed {
                     watch.updates.ask_anew();
                     watch.rest(NEXT_TRY);

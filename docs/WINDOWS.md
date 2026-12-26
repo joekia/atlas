@@ -10,7 +10,7 @@
 - It runs on the NAS in Wine, which is a stand-in for Windows, with the web view that Windows itself has. It signs in, shows the library, plays, opens the mini player, and is still signed in the next time.
 - Bit-perfect through exclusive mode. Four songs, 16 to 32 bit and 44.1 to 192 kHz, came out at the other end of a pretend device with every bit as it went in.
 - The top row, the media panel, the number on the taskbar, one ATLAS at a time.
-- It takes a new version of itself, and leaves one alone that does not start.
+- It takes a new version of itself, and leaves one alone that does not start. One that starts and never shows a page that works gives way to the one before at the third opening.
 
 **Next**
 - The first hour on the PC, below. Nothing has run on a real PC yet.
@@ -88,7 +88,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 
 | With | What it shows |
 | --- | --- |
-| `tools/nas-try-windows.sh` | The app as a real Windows program: it is built with MinGW, a free compiler, and runs in Wine. `sound` plays through exclusive mode and compares every bit. `walk` starts ATLAS, signs in to a throwaway Navidrome, plays, presses the window's keys and leaves pictures; `walk finished` does it with the program made as fast as the one for the PC. `update` has ATLAS take a new version of itself from a pretend GitHub |
+| `tools/nas-try-windows.sh` | The app as a real Windows program: it is built with MinGW, a free compiler, and runs in Wine. `sound` plays through exclusive mode and compares every bit. `walk` starts ATLAS, signs in to a throwaway Navidrome, plays, presses the window's keys and leaves pictures; `walk finished` does it with the program made as fast as the one for the PC. `update` has ATLAS take a new version of itself from a pretend GitHub, and go back to the one before when that one does not work |
 | `tools/nas-build-windows.sh` | The finished program itself: that it needs nothing Windows 11 does not have, and starts alone in an empty folder |
 | `tools/nas-check-windows.sh` | A type-check against Microsoft's own kind of Windows, which the PC's compiler makes |
 | `tools/nas-show-pages.sh --chromium` | The pages in Chromium, which WebView2 is made of |
