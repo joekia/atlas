@@ -683,32 +683,43 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     grains[1].sent < grains[0].sent * 1.02 && grains[3].inside > grains[0].inside * .9 && grains[3].sent > grains[0].sent * 1.3 && grains[5].sent === grains[0].sent * 4);
   await rests();
   // The map says how fast it drew, where Joey can read it and copy it: after a move of the camera that was slow,
-  // one line in What happened, at the foot of Settings. The NAS draws slower than any Mac, so the page's clock
-  // is turned by hand here, a picture at a time: 16 ms from one picture to the next is a quick zoom, 40 ms a
-  // slow one. (Not in the two seconds after the opening: they are waited out first.)
-  await page.waitForTimeout(2100);
+  // one line in What happened, at the foot of Settings. The clock is turned by hand, a picture at a time: 16 ms
+  // from one picture to the next is a quick zoom, 40 ms a slow one.
   const clocked = await home().evaluate(async (m) => {
-    const lines = () => byId("log").textContent.split("\n").filter((line) => line.includes("  map: "));
-    const had = lines().length, nap = (ms) => new Promise((done) => setTimeout(done, ms)), real = () => Performance.prototype.now.call(performance);
-    let at = performance.now();
-    performance.now = () => at;
-    const zoom = async (apart) => {
-      let pictures = 0;
-      m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -150, clientX: 700, clientY: 450, cancelable: true }));
-      for (; m.next && pictures < 900; pictures += 1) { cancelAnimationFrame(m.next); at += apart; m.tick(); }
-      // (the line is written once the camera has stood still for a moment)
-      await nap(1000);
+    const { lines, later, wheel, run, picture, back } = window.FAKE_HAND(), had = lines().length;
+    const zoom = (apart) => {
+      wheel(-150);
+      const pictures = run(apart);
+      later();
       return { pictures, rests: !m.next && !m.frame.active, said: lines().slice(had) };
     };
-    const quick = await zoom(16), slow = await zoom(40), again = await zoom(40);
-    while (real() < at) await nap(50);
-    delete performance.now;
+    const quick = zoom(16);
+    // A slow move, and before its line is written the next move begins: the wheel has turned, the camera has
+    // been told where to go, and the picture that shows it move has not come yet.
+    m.frame.go(OrbitMap.homeCamera("rings")); m.frame.arrive(); m.paint();
+    wheel(-400);
+    picture(40);
+    const first = m.frame.zoom.toFixed(1);
+    run(40);
+    wheel(-150);
+    cancelAnimationFrame(m.next);
+    later();
+    const early = lines().slice(had);
+    run(16);
+    later();
+    const slow = { first, to: m.frame.zoom.toFixed(1), rests: !m.next && !m.frame.active, early, said: lines().slice(had) };
+    const again = zoom(40);
+    await back();
     m.frame.go(OrbitMap.homeCamera("rings")); m.frame.arrive(); m.paint();
     return { quick, slow, again };
   });
+  const LINE = /^ *[\d.]+  map: (.+) drew (\d+) pictures in [\d.]+ s \((\d+) a second, the slowest took ([\d.]+) s\); [\d,]+ grain points a picture, the page's own work [\d.]+ ms a picture; Rings, \d+ by \d+ at [\d.]+$/;
+  const told = clocked.slow.said.map((line) => line.match(LINE) || []);
   is("a quick move of the camera writes nothing into What happened", clocked.quick.rests && clocked.quick.pictures > 20 && clocked.quick.said.length === 0);
-  is("a slow one writes one line there, of numbers only: what the move was, how fast its pictures came and how much grain they had", clocked.slow.rests && clocked.slow.said.length === 1 &&
-    /^ *[\d.]+  map: a zoom in from \d\.\d to \d\.\d drew \d+ pictures in \d\.\d s \(25 a second, the slowest took 0\.04 s\); [\d,]+ grain points a picture, the page's own work [\d.]+ ms a picture; Rings, \d+ by \d+ at [\d.]+$/.test(clocked.slow.said[0]));
+  is("a slow one writes one line there, of numbers only: what the move was, how fast its pictures came and how much grain they had", clocked.slow.rests && told.length === 1 &&
+    told[0][3] === "25" && told[0][4] === "0.04");
+  is("the line says where the camera stood when the move began, not where its first picture had brought it", clocked.slow.first !== "1.0" && told.length === 1 && told[0][1].startsWith("a zoom in from 1.0 to "));
+  is("and it is not written while the next move has begun and has no picture yet, but after that move", clocked.slow.early.length === 0 && clocked.slow.said.length === 1);
   is("and not another within ten seconds", clocked.again.rests && clocked.again.said.length === 1);
   await rests();
   await home().evaluate((m) => m.shapes.y());
