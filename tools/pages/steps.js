@@ -1047,6 +1047,35 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12);
   await page.close();
 
+  // What was put right on Dec 25 after the first answer to "It's very laggy on zoom ins", on a page of its own:
+  // the guard is left with less grain here, and the clock stays in the hand to the end.
+  page = await open({ width: 900, height: 600 });
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  await handy();
+  await page.evaluate(() => { window.FAKE_NOW = window.FAKE_HAND(); });
+  // The end of a glide. A camera that is sent home from close by zooms, pans and turns at once. Its last step,
+  // when it is put where it was going, is not seen: no song's place in the window moves by more than two
+  // fifths of a page dot in it. (With each part of the camera measured alone it was half a dot and more.)
+  const landed = await home().evaluate((m) => {
+    const f = m.frame, hand = window.FAKE_NOW;
+    f.go({ ...OrbitMap.homeCamera("rings"), zoom: 5.9, panX: .8, panY: -.3, rotation: 1.1 }); f.arrive(); m.paint();
+    m.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true, cancelable: true }));
+    const x = Float32Array.from(f.hx), y = Float32Array.from(f.hy);
+    let last = -1, pictures = 0;
+    for (; m.next && pictures < 900; pictures += 1) {
+      const glided = f.gliding;
+      hand.picture(1000 / 60);
+      let most = 0;
+      for (let i = 0; i < f.N; i += 1) if (f.hx[i] >= 0 && f.hx[i] <= f.W && f.hy[i] >= 0 && f.hy[i] <= f.H) most = Math.max(most, Math.hypot(f.hx[i] - x[i], f.hy[i] - y[i]));
+      x.set(f.hx); y.set(f.hy);
+      if (glided && !f.gliding) last = most;
+    }
+    return { last, pictures, home: f.zoom === 1 && !f.gliding, rests: !m.next && !f.active };
+  });
+  is("the last step of a camera that is sent home from close by moves no song by more than two fifths of a page dot", landed.home && landed.rests && landed.last >= 0 && landed.last < .4);
+  await page.close();
+
   // The opening: once for each start of the app. For the page checks the pretend Rust side says that it has been
   // shown, except at this address.
   page = await open({ width: 1440, height: 900 }, "#map-opening");

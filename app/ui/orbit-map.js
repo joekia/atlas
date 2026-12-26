@@ -337,9 +337,14 @@ function createOrbitFrame(top,model,v,look) {
      part of the camera moves the point of the window that it moves the most: the zoom by that point's distance
      from the point that is held in its place, a pan by the window's width or height, a turn or a tilt by how
      far a point of the map can be from the map's middle and still be in the window (the rings turn by half
-     of the camera's turn). Until Dec 25, 2026 the measure was the same small number for every part, whatever
-     the window and the zoom: about a tenth of a dot at home, and the glide went on for pictures in which
-     nothing could be seen to move.
+     of the camera's turn). The parts are added up: a camera that is sent home zooms, pans and turns at once,
+     and with each part measured alone its last step moved a song by 0.7 of a dot. Until Dec 25, 2026 the
+     measure was the same small number for every part, whatever the window and the zoom: about a tenth of a
+     dot at home, and the glide went on for pictures in which nothing could be seen to move.
+     One thing the measure leaves out. A turn's and a tilt's lever is taken as two and a half of the window's
+     diagonals at the most. From close by, with the rim of the disc in the window, the map's middle is further
+     away than that: worked out for zoom 12 in a window of 1512 by 982, a turn's last step can be 0.7 of a
+     dot there, not a third.
      `landing`: the camera still glides, and has no more than LAND page dots left by the same measure. The look
      may begin then with what it does when the camera has come to rest (the grain fills in again). */
   const NEAR=1/3, LAND=3, lever={zoom:0,x:0,y:0,turn:0,sky:0,disc:0};
@@ -353,7 +358,12 @@ function createOrbitFrame(top,model,v,look) {
     lever.y=H;
     lever.turn=v.mode==='rings'?arm/2:arm;
     lever.sky=lever.disc=arm;
-    return parts.every(k=>Math.abs(left[k])*lever[k]<dots && Math.abs(speed[k])*lever[k]*.1<dots);
+    let way=0, coast=0;
+    for (const k of parts) {
+      way+=Math.abs(left[k])*lever[k];
+      coast+=Math.abs(speed[k])*lever[k]*.1;
+    }
+    return way<dots && coast<dots;
   }
   // Puts the camera where it was going, at once.
   function arrive() {
