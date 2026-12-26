@@ -15,6 +15,8 @@ struct SignKey: View {
     var rests: Color?
     /// A line that is always round it, and the ground of a main key where it is not the ink.
     var rim: Color?, ground: Color?
+    /// The ground of a main key that is pointed at, over a ground of its own.
+    var hoverGround: Color?
     /// What lies under one that is not on.
     var floor = Color.clear
     let press: () -> Void
@@ -28,7 +30,7 @@ struct SignKey: View {
         if !can { return palette.inkFaint }
         return on ? palette.ink : rests ?? palette.barSign
     }
-    private var body_: Color { main ? (can ? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : floor }
+    private var body_: Color { main ? (can ? (hovered ? hoverGround : nil) ?? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : floor }
     private var edge: Color { if let rim { return hovered && can ? palette.ink : rim }
         return on && !main ? ring : hovered && can ? palette.lineStrong : .clear }
 
@@ -65,26 +67,57 @@ struct BracketKey: View {
     var on = false
     /// Closer letters and less room, where several stand in a narrow place.
     var isTight = false
+    /// It takes something away.
+    var isRed = false
+    /// Its words are cut where there is no room for them.
+    var shrinks = false
     let press: () -> Void
     @Environment(\.palette) private var palette
     @State private var hovered = false
 
     var body: some View {
+        let mark = isRed ? Color(0x0a0a0a, 0x99 / 255.0) : on ? palette.inkInverse : palette.inkFaint, ink = isRed ? Color(0x0a0a0a) : on ? palette.inkInverse : can ? palette.ink : palette.inkFaint
         Button(action: press) {
-            (Text("[ ").foregroundStyle(on ? palette.inkInverse : palette.inkFaint) + Text(words).foregroundStyle(on ? palette.inkInverse : can ? palette.ink : palette.inkFaint) + Text(" ]").foregroundStyle(on ? palette.inkInverse : palette.inkFaint))
-                .type(.mono, 11, line: 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase)
+            (Text("[ ").foregroundStyle(mark) + Text(words).foregroundStyle(ink) + Text(" ]").foregroundStyle(mark))
+                .type(.mono, 11, line: 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase).lineLimit(1)
                 .padding(.horizontal, isTight ? 10 : 13).padding(.vertical, isTight ? 8 : 9)
-                .background(on ? palette.ink : hovered && can ? palette.surface2 : .clear)
-                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                .background(isRed ? (hovered ? Color(0xff6a52) : palette.signal) : on ? palette.ink : hovered && can ? palette.surface2 : .clear)
+                .overlay { Rectangle().strokeBorder(isRed ? palette.signal : palette.lineStrong) }
                 .contentShape(.rect)
         }
         .buttonStyle(Plain())
         .disabled(!can)
         .onHover { hovered = $0 }
         .hand(can)
-        .fixedSize()
+        .fixedSize(horizontal: !shrinks, vertical: true)
         .accessibilityLabel(words)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Red at rest, and filled when it is pointed at: it takes something away.
+struct RedKey: View {
+    let sign: String, words: String, can: Bool
+    var size = 32.0
+    let press: () -> Void
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button(action: press) {
+            SignView(name: sign, size: 14)
+                .foregroundStyle(!can ? palette.ink : hovered ? Color(0x0a0a0a) : palette.signal)
+                .frame(width: size, height: size)
+                .background(hovered && can ? palette.signal : .clear, in: .circle)
+                .overlay { Circle().strokeBorder(!can ? palette.line : hovered ? palette.signal : palette.signal.opacity(0.45)) }
+                .contentShape(.circle)
+        }
+        .buttonStyle(Plain())
+        .disabled(!can)
+        .onHover { hovered = $0 }
+        .hand(can)
+        .help(words)
+        .accessibilityLabel(words)
     }
 }
 
@@ -173,6 +206,14 @@ extension View {
     @ViewBuilder func hand(_ can: Bool = true) -> some View {
         #if os(macOS)
         pointerStyle(can ? .link : nil)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder func grab(_ can: Bool) -> some View {
+        #if os(macOS)
+        pointerStyle(can ? .grabIdle : nil)
         #else
         self
         #endif

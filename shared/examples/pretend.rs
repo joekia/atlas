@@ -8,6 +8,8 @@
 
 #[path = "../../engine/tests/common/mod.rs"]
 mod common;
+#[path = "parts/lists.rs"]
+mod lists;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -185,10 +187,16 @@ fn main() {
     let mut files: BTreeMap<String, Vec<u8>> = std::fs::read_dir(&folder).expect("the songs: run swift/pretend/songs.sh").flatten().map(|file| (file.file_name().to_string_lossy().into_owned(), std::fs::read(file.path()).unwrap_or_default())).collect();
     files.insert("x-1.flac".to_string(), noise(50_000, 3));
     let loved = Mutex::new(["s-2", "al-14", "al-1", "al-9", "al-31", "ar-13", "ar-15", "ar-10", "ar-1"].iter().copied().chain(SONGS.iter().skip(20).step_by(23).map(|song| song.0)).map(String::from).collect::<BTreeSet<_>>());
+    let lists = Mutex::new(lists::Lists::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
     let server = FakeNavidrome::start_with_open_lines(move |call| {
         let id = call.param("id").unwrap_or("");
         let found = SONGS.iter().find(|song| song.0 == id);
         let mut loved = loved.lock().unwrap();
+        let mut lists = lists.lock().unwrap();
+        let hearts: Vec<String> = SONGS.iter().filter(|one| loved.contains(one.0)).map(|one| one.0.to_string()).collect();
+        if let Some(reply) = lists.answer(call, &hearts, |id| SONGS.iter().find(|one| one.0 == id).map_or(Json::Null, |one| row(one, &loved))) {
+            return reply;
+        }
         let asked = || serde_json::from_slice::<Json>(&call.body).unwrap_or_default();
         let lines = |asked: &Json| asked["lines"].as_array().cloned().unwrap_or_default();
         match call.path.as_str() {
@@ -199,6 +207,11 @@ fn main() {
                 None => Reply::refused(70, "Song not found"),
             },
             "/rest/getSong" => found.map_or_else(|| Reply::refused(70, "Song not found"), |found| inside("song", song(found, &loved))),
+            "/rest/getCoverArt" if lists.cover(id).is_some() => match lists.cover(id) {
+                Some(Ok(sent)) => Reply::page(200, "image/jpeg", sent),
+                Some(Err(nth)) => Reply::page(200, "image/jpeg", &files[&format!("c-{nth}.jpg")]),
+                None => Reply::refused(70, "Artwork not found"),
+            },
             // Navidrome's own page names no covers: there an album's goes by the album.
             "/rest/getCoverArt" => match files.get(&format!("{}.jpg", id.strip_prefix("al-").map_or_else(|| id.to_string(), cover))) {
                 Some(cover) => Reply::page(200, "image/jpeg", cover),
@@ -293,7 +306,6 @@ fn main() {
                     "song": SONGS.iter().filter(|one| has(one.1)).take(number("songCount")).map(|one| song(one, &loved)).collect::<Vec<_>>(),
                 }))
             }
-            "/rest/getPlaylists" => inside("playlists", json!({})),
             "/atlas/api/songkeys" => Reply::json(r#"{"songs":{"s-1":{"use":"Am"},"s-2":{"use":"C"},"s-3":{"use":"Em"},"s-4":{"use":"G"}}}"#),
             "/atlas/api/readings" => {
                 let told: Vec<Json> = lines(&asked()).iter().map(|line| line.as_str().and_then(|line| Some(json!([[0, line.chars().count(), line_told(line)?.0]]))).unwrap_or(Json::Null)).collect();

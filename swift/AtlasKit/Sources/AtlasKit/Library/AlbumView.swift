@@ -61,13 +61,14 @@ struct AlbumView: View {
 struct LargeSleeve: View {
     let app: AppModel
     let cover: String?
+    var turn: String?
     @State private var whole: CGImage?
 
     var body: some View {
-        Sleeve(app: app, cover: cover)
+        Sleeve(app: app, cover: cover, turn: turn)
             .overlay { if let whole { Image(decorative: whole, scale: 1).resizable().interpolation(.high).scaledToFill() } }
             .clipped()
-            .task(id: cover) { if let path = Covers.path(cover, "whole"), let picture = await app.covers.picture(path, most: 1200), !Task.isCancelled { whole = picture } }
+            .task(id: [cover, turn]) { if let path = Covers.path(cover, "whole", turn: turn), let picture = await app.covers.picture(path, most: 1200), !Task.isCancelled { whole = picture } }
     }
 }
 

@@ -15,9 +15,10 @@ final class Covers {
         kept.totalCostLimit = 96 << 20
     }
 
-    nonisolated static func path(_ cover: String?, _ size: String = "400") -> String? {
+    /// `turn` is for a cover that can change: another one each time it did.
+    nonisolated static func path(_ cover: String?, _ size: String = "400", turn: String? = nil) -> String? {
         guard let cover, !cover.isEmpty, let id = cover.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_.!~*'()"))) else { return nil }
-        return "/cover/\(id)/\(size)"
+        return "/cover/\(id)/\(size)" + (turn.flatMap { $0.isEmpty ? nil : "/v\($0)" } ?? "")
     }
 
     func here(_ path: String) -> CGImage? { kept.object(forKey: path as NSString)?.picture }

@@ -168,6 +168,60 @@ struct PictureTests {
         try await keep("search-sound", .search("yoru no"), "{ kind: 'search', words: 'yoru no' }")
     }
 
+    /// Playlists, a folder, a playlist, and the boxes that ask something.
+    @Test func thePlaylists() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        bench.engine.report(true)
+        for id in ["p-1", "p-4"] { _ = try await bench.engine.ask("playlist_pin", ["id": .text(id), "on": true]) as Json }
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.library.shows = Shows.atFirst
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        app.player.press("play")
+        try await today.open()
+        // The month comes with a screen of its own.
+        try await today.does("const box = document.createElement('style'); box.textContent = '.month, .months { display: none !important; }'; document.head.append(box)")
+        func keep(_ name: String, _ after: Double = 900) async throws {
+            try await Task.sleep(for: .milliseconds(after))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        func open(_ name: String, _ place: Place, _ there: String) async throws {
+            app.library.go(place)
+            try await today.does("go(\(there))")
+            try await until(name) { app.library.here?.place == place && app.library.here?.isDrawn == true }
+            #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
+            try await keep(name)
+        }
+        try await open("lists", .playlists, "{ kind: 'playlists' }")
+        try await open("list-folder", .folder("f-1"), "{ kind: 'playlists', id: 'f-1' }")
+        try await open("list-empty", .playlist("p-9"), "{ kind: 'playlist', id: 'p-9' }")
+        try await open("list-rules", .playlist("p-8"), "{ kind: 'playlist', id: 'p-8' }")
+        try await open("list", .playlist("p-1"), "{ kind: 'playlist', id: 'p-1' }")
+        guard case .list(let told)? = app.library.here?.content else { throw Because(why: "no playlist") }
+        app.menu.open(at: "edit", for: "it", app.library.edits(told.card))
+        try await today.does("document.querySelector('.release-actions [data-sign=edit]').click()")
+        try await keep("list-menu", 500)
+        app.menu.close()
+        try await today.does("closeEdit()")
+        func ask(_ name: String, _ mine: @escaping () async -> Void, _ theirs: String) async throws {
+            let asked = Task { await mine() }
+            try await today.does(theirs)
+            try await until(name) { app.library.asks.now != nil }
+            try await keep(name, 600)
+            app.library.asks.answer(nil)
+            try await today.does("answerWith(null)")
+            await asked.value
+        }
+        try await ask("ask-name", { _ = await app.library.asks.name("Rename the playlist", "Night drive", words: "Rename") }, "askName('Rename the playlist', 'Night drive', 'Rename')")
+        try await ask("ask-sure", { await app.library.delete(told) }, "document.querySelector('.release-actions .is-danger').click()")
+        try await ask("ask-songs", { await app.library.add(told.tracks) }, "addToPlaylist([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((id) => ({ id: 's-' + id })))")
+        try await ask("ask-folder", {
+            let got: Marked<ListsPage>? = try? await bench.engine.ask("playlists", ["audiomuse": true, "have": nil])
+            _ = await app.library.asks.ask(.folder(title: "Move Night drive to", got?.page?.folders ?? []))
+        }, "tauri.core.invoke('playlists', { audiomuse: true, have: null }).then((got) => askFolder('Move Night drive to', got.page.folders, null))")
+    }
+
     /// The queue's panel in all its parts, and its place in a narrow window.
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)

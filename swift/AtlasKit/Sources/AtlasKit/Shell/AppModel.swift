@@ -245,6 +245,11 @@ public final class AppModel {
     /// One of the keys of the keyboard that work anywhere. False when it is none.
     func shortcut(_ key: Shortcut) -> Bool {
         guard stage == .signedIn else { return false }
+        // While something is asked, the page rests.
+        if library.asks.now != nil {
+            if key == .leave { library.asks.answer(nil) }
+            return true
+        }
         switch key {
         case .play: player.press("play")
         case .next: player.press("next")
@@ -261,12 +266,17 @@ public final class AppModel {
             searches += 1
         case .scroll(let by):
             // The keyboard is on a song of the queue: up and down move that song.
-            if case .lines(let far) = by, queue.moveFocused(by: far < 0 ? -1 : 1) { return true }
+            if case .lines(let far) = by, queue.moveFocused(by: far < 0 ? -1 : 1) || library.pulls?.moveFocused(by: far < 0 ? -1 : 1) == true { return true }
             guard !nowIsOpen else { return false }
             scrolls = Scroll(number: (scrolls?.number ?? 0) + 1, by: by, high: pageIsHigh)
         case .leave:
             if queue.pull != nil {
                 queue.cancelPull()
+                return true
+            }
+            if library.pulls?.held != nil || library.carry.held != nil {
+                library.pulls?.cancel()
+                library.carry.cancel()
                 return true
             }
             if picks.page != nil, !nowIsOpen {

@@ -13,6 +13,8 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
     public var readout: String?
     public var track: Double?
     public var disc: Double?
+    /// Its place in a playlist, from 1.
+    public var at: Int?
     public var loved: Bool?
     public var bpm: Double?
     public var genres: Json?

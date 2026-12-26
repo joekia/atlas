@@ -74,7 +74,7 @@ struct PageKey: View {
     var main = false
     let press: () -> Void
     var body: some View {
-        if main { SignKey(sign: sign, words: words, can: can, main: true, size: CGSize(width: 62, height: 62), icon: 20, rim: .clear, ground: tint ?? Color(0xf6f6f4), press: press) } else {
+        if main { SignKey(sign: sign, words: words, can: can, main: true, size: CGSize(width: 62, height: 62), icon: 20, rim: .clear, ground: tint ?? Color(0xf6f6f4), hoverGround: .white, press: press) } else {
             SignKey(sign: sign, words: words, can: can, size: CGSize(width: 44, height: 44), icon: 14, rests: Color(0xf6f6f4), rim: Color(0xffffff, 0x4d / 255.0), floor: Color(0x050505, 0x4d / 255.0), press: press)
         }
     }

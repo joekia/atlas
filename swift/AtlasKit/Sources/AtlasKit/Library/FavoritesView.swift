@@ -49,13 +49,12 @@ struct KindHead: View {
     let label: String
     let count: Int
     @Environment(\.window) private var window
-    @Environment(\.palette) private var palette
 
     var body: some View {
         let size = clamp(24, 0.02 * window.width, 36)
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
-            Text("\(count)").data().foregroundStyle(palette.inkMuted)
+            Text("\(count)").data()
         }
     }
 }

@@ -13,8 +13,9 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - the queue panel: the playing card, pulling songs to another place, the song menu, Clear and its Undo, the sleep timer;
   - the artist page: the name or the logo, the photo or video behind it, Play, Shuffle and Play Last for all their songs, the story, releases by kind, and The look with its fonts, logos and backgrounds. Not on it yet: music videos, what is missing, and who they are connected to. Those come with their own screens;
   - Explore with the Daily mix, "Get a new one" and its rows of albums. Not on it yet: the vibe line and the chain, which come with their own screens;
-  - Favorites: the band of loved songs, the albums and the artists.
-- **Next:** Playlists. A tab or key whose page is not in yet says so.
+  - Favorites: the band of loved songs, the albums and the artists;
+  - Playlists: folders, pins, a playlist's own page, new covers, pulling a song by its number, dragging a card onto a folder, and the box that asks which playlist songs go to. Not on it yet: your months, songs that are not here yet, what comes from Apple Music, and making or changing a smart playlist.
+- **Next:** your months, songs that are not here yet, and Apple Music. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -46,15 +47,15 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For Joey
 
-1. **Ready to try: the library, the artists, Explore, Favorites and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
+1. **Ready to try: the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
    1. Scroll through Albums and Artists. Is it smoother than today's?
    2. Open an album, then press Back. Are you where you were?
    3. Play an album, pull a song in the queue to another place, press Clear, then Undo.
    4. Open an artist with a photo or a video, and press the brush. Pick another font, then Put everything back.
-   5. Look at Explore and at Favorites. Do they show what your own ATLAS shows?
+   5. Look at Explore, Favorites and Playlists. Do they show what your own ATLAS shows?
    6. Search for a few words that somebody sings, and press a line that was found.
 
-   It changes nothing in your library: hearts are refused and plays are not counted, so these are not faults. What you pick under the brush is kept in this app only, and what you picked in your own ATLAS is not in it yet.
+   It changes nothing in your library: hearts and changes to playlists and folders are refused and plays are not counted, so these are not faults. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
 2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
    - Apple's iPhone simulator, through Xcode (a download of several GB).
    - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
@@ -82,7 +83,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 80 of 80 |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 96 of 96 |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
 | Pictures of each screen that is in, beside today's | the same to within about a point |

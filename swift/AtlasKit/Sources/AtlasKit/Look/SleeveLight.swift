@@ -33,10 +33,10 @@ extension Color {
 }
 
 extension Covers {
-    /// The colours of some covers. One that can't be had is left out.
+    /// The colours of some covers, by their ids or their addresses. One that can't be had is left out.
     func shades(_ ids: [String]) async -> Colours.Shades? {
         var pictures: [CGImage] = []
-        for id in ids { if let path = id.hasPrefix("pick:") ? "/pick/\(id.dropFirst(5))" : Self.path(id), let picture = await picture(path) { pictures.append(picture) } }
+        for id in ids { if let path = id.hasPrefix("/") ? id : id.hasPrefix("pick:") ? "/pick/\(id.dropFirst(5))" : Self.path(id), let picture = await picture(path) { pictures.append(picture) } }
         return pictures.isEmpty ? nil : await Self.shades(pictures)
     }
 

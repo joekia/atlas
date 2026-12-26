@@ -73,10 +73,10 @@ struct PopMenuView: View {
         if let box = menu.box, let key = menu.key {
             AtKey(box: box, foot: foot - 8) {
                 VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(width: 190, height: 0)
                     ForEach(Array(menu.rows.enumerated()), id: \.offset) { at, row in MenuRow(row: row, on: menu.at == at, points: { menu.at = at }) { menu.press(at) } }
                 }
                 .fixedSize()
-                .frame(minWidth: 190, alignment: .leading)
                 .padding(7)
                 .background(Palette().surface1)
                 .overlay { Rectangle().strokeBorder(Palette().lineStrong) }

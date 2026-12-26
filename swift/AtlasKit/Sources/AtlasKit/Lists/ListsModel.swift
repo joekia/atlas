@@ -1,0 +1,185 @@
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// What can be done with playlists and folders. The playlists are Navidrome's own. Every change is made by the engine, which
+/// asks Navidrome first whether things are still as the page shows them.
+extension LibraryModel {
+    // MARK: Changes
+
+    /// Asks for a change, and says what went wrong. None when nothing was changed.
+    @discardableResult
+    func change<Told: Decodable & Sendable>(_ command: String, _ about: Json, as: Told.Type) async -> Told? {
+        guard line.up else {
+            say("Reconnect to edit playlists.")
+            return nil
+        }
+        do throws(Because) {
+            let told = try await engine.ask(command, about, as: Told.self)
+            // What is kept for Back shows playlists as they were before.
+            stale { [.playlists, .folder, .playlist].contains($0.kind) }
+            return told
+        } catch {
+            say(error.why, wrong: true)
+            return nil
+        }
+    }
+
+    /// Makes a change and, when it was made, asks for what is on show again.
+    @discardableResult
+    func changeAndShow(_ command: String, _ about: Json) async -> Bool {
+        guard await change(command, about, as: Json.self) != nil else { return false }
+        refresh()
+        return true
+    }
+
+    private func shelf() async throws(Because) -> ListsPage {
+        let got: Marked<ListsPage> = try await engine.ask("playlists", ["audiomuse": .yes(showsAudiomuse), "have": nil])
+        guard let page = got.page else { throw Because(why: "Navidrome lists no playlists.") }
+        return page
+    }
+
+    // MARK: Playlists
+
+    /// Makes one, in this folder or at the top, and goes to it.
+    func newList(in folder: String?) async {
+        guard let name = await asks.name("New playlist", words: "Make it"), let made = await change("playlist_make", ["name": .text(name), "songs": []], as: Made.self) else { return }
+        if let folder { await change("playlist_put", ["id": .text(made.id), "folder": .text(folder)], as: Json.self) }
+        here?.isStale = true
+        go(.playlist(made.id))
+    }
+
+    /// Asks which playlist these songs go to, and puts them in.
+    func addToPlaylist(_ songs: [Song]) { Task { await add(songs) } }
+
+    func add(_ songs: [Song]) async {
+        guard !songs.isEmpty else { return }
+        let lists: [ListCard]
+        do throws(Because) { lists = try await shelf().lists.filter { $0.fixed != true } } catch { return say(error.why, wrong: true) }
+        let ids = Json.list(songs.map { .text($0.id) })
+        switch await asks.ask(.songs(songs.count, lists)) {
+        case .make(let name)?:
+            if let made = await change("playlist_make", ["name": .text(name), "songs": ids], as: Made.self) { say("\(plural(songs.count, "song", "songs")) added to the new playlist \(made.name ?? name).") }
+        case .list(let id, let name)?:
+            if let done = await change("playlist_add", ["id": .text(id), "songs": ids], as: Added.self) { say(done.words(to: name)) }
+        default: break
+        }
+    }
+
+    func pin(_ list: ListCard, _ on: Bool) { Task { await changeAndShow("playlist_pin", ["id": .text(list.id), "on": .yes(on)]) } }
+
+    /// Plays one that is not open.
+    func play(_ list: ListCard) async {
+        do throws(Because) {
+            let got: Marked<ListPage> = try await engine.ask("playlist", ["id": .text(list.id), "have": nil])
+            if let songs = got.page?.tracks, !songs.isEmpty { play(songs, at: 0, from: list.from) }
+        } catch { say(error.why, wrong: true) }
+    }
+
+    /// What the pencil offers for a playlist.
+    func edits(_ list: ListCard) -> [PopMenu.Row] {
+        let id = Json.text(list.id)
+        var rows: [PopMenu.Row] = []
+        if list.rules != nil { rows.append(.init("sift", "Change the rules") { self.smart(list.id) }) }
+        rows.append(.init("rename", "Rename") { Task { if let name = await self.asks.name("Rename the playlist", list.name, words: "Rename") { await self.changeAndShow("playlist_rename", ["id": id, "name": .text(name)]) } } })
+        rows.append(.init("picture", "New cover") { self.coverFor = list.id })
+        rows.append(.init("noPicture", "Remove cover") {
+            Task { if await self.asks.sure("Take the cover of \(list.name) off? Navidrome then makes one from its albums.", words: "Take it off") { await self.changeAndShow("playlist_cover", ["id": id, "picture": nil]) } }
+        })
+        rows.append(.init("folder", "Move to folder") { Task { await self.move(list) } })
+        return rows
+    }
+
+    private func move(_ list: ListCard) async {
+        let folders: [Folder]
+        do throws(Because) {
+            let page = try await shelf()
+            if let why = page.why { throw Because(why: why) }
+            folders = page.folders
+        } catch { return say(error.why, wrong: true) }
+        guard case .folder(let to)? = await asks.ask(.folder(title: "Move \(list.name) to", folders)) else { return }
+        guard await change("playlist_put", ["id": .text(list.id), "folder": to.map(Json.text) ?? .none], as: Json.self) != nil else { return }
+        // On the page of all of them it has another place now.
+        if let here, [.playlists, .folder].contains(here.place.kind) { await refreshed() }
+        say(folders.first { $0.id == to }.map { "\(list.name) is in \($0.name) now." } ?? "\(list.name) is in no folder now.")
+    }
+
+    func delete(_ page: ListPage) async {
+        let name = name(page.card.name), songs = page.tracks.count
+        guard await asks.sure("Delete the playlist \(name)\(songs > 0 ? " with its \(plural(songs, "song", "songs"))" : "")? It goes from Navidrome and every player, and can't be brought back. The songs stay in your library.", words: "Delete it", warning: "Delete this playlist") else { return }
+        if await change("playlist_delete", ["id": .text(page.card.id)], as: Json.self) != nil { leave(.playlist(page.card.id)) }
+    }
+
+    /// The song at a place goes to another place. Both are counted from 0.
+    func move(in page: ListPage, _ from: Int, to: Int, _ pulls: Pulls) async {
+        guard page.tracks.indices.contains(from), page.tracks.indices.contains(to), let at = page.tracks[from].at, let goal = page.tracks[to].at else { return }
+        guard await change("playlist_move", ["id": .text(page.card.id), "at": .number(Double(at)), "song": .text(page.tracks[from].id), "to": .number(Double(goal))], as: Json.self) != nil else { return }
+        let typed = pulls.focused != nil
+        await refreshed()
+        if typed { pulls.wants = to }
+    }
+
+    func takeOut(of page: ListPage, _ nth: Int) async {
+        guard page.tracks.indices.contains(nth), let at = page.tracks[nth].at else { return }
+        await changeAndShow("playlist_remove", ["id": .text(page.card.id), "at": .number(Double(at)), "song": .text(page.tracks[nth].id)])
+    }
+
+    // MARK: Folders
+
+    func newFolder(in folder: String?) async {
+        if let name = await asks.name("New folder", words: "Make it") { await changeAndShow("folder_make", ["name": .text(name), "parent": folder.map(Json.text) ?? .none]) }
+    }
+
+    /// And for a folder.
+    func edits(_ folder: Folder, _ folders: [Folder]) -> [PopMenu.Row] {
+        let id = Json.text(folder.id)
+        return [
+            .init("rename", "Rename") { Task { if let name = await self.asks.name("Rename the folder", folder.name, words: "Rename") { await self.changeAndShow("folder_rename", ["id": id, "name": .text(name)]) } } },
+            .init("folder", "Move to folder") {
+                Task {
+                    guard case .folder(let to)? = await self.asks.ask(.folder(title: "Move \(folder.name) to", ListsPage.without(folder.id, folders))) else { return }
+                    await self.changeAndShow("folder_move", ["id": id, "parent": to.map(Json.text) ?? .none])
+                }
+            },
+        ]
+    }
+
+    func delete(_ folder: Folder) async {
+        guard await asks.sure("Delete the folder \(folder.name)? The playlists in it stay. They move up one.", words: "Delete it", warning: "Delete this folder") else { return }
+        if await change("folder_delete", ["id": .text(folder.id)], as: Json.self) != nil { leave(.folder(folder.id), for: folder.parent.map(Place.folder) ?? .playlists) }
+    }
+
+    /// What was dragged was let go over a folder, or over the top.
+    func put(list id: String, in folder: String?) { Task { await changeAndShow("playlist_put", ["id": .text(id), "folder": folder.map(Json.text) ?? .none]) } }
+    func put(folder id: String, in parent: String?) { Task { await changeAndShow("folder_move", ["id": .text(id), "parent": parent.map(Json.text) ?? .none]) } }
+
+    // Screens of their own, which are not here yet.
+    func smart(_ id: String?, in folder: String? = nil) { say("Smart playlists are not in this version yet.") }
+    func vibe() { say("Talk a vibe is not in this version yet.") }
+
+    // MARK: A cover of one's own
+
+    func send(cover file: URL, for id: String) async {
+        let opened = file.startAccessingSecurityScopedResource()
+        defer { if opened { file.stopAccessingSecurityScopedResource() } }
+        guard let picture = await Self.small(file) else { return say("That file could not be read as a picture.", wrong: true) }
+        say("Sending the cover to Navidrome.")
+        await changeAndShow("playlist_cover", ["id": .text(id), "picture": picture])
+    }
+
+    /// A picture small enough to send: at most 1200 on its longer side, as a JPEG. That has no see-through parts, so they become
+    /// the app's black.
+    @concurrent static func small(_ file: URL) async -> Json? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        let how = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1200] as [CFString: Any]
+        guard let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, how as CFDictionary),
+              let pen = CGContext(data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let all = CGRect(x: 0, y: 0, width: picture.width, height: picture.height), bytes = NSMutableData()
+        pen.setFillColor(CGColor(srgbRed: 5 / 255, green: 5 / 255, blue: 5 / 255, alpha: 1))
+        pen.fill(all)
+        pen.draw(picture, in: all)
+        guard let flat = pen.makeImage(), let written = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(written, flat, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return CGImageDestinationFinalize(written) ? .list((bytes as Data).map { .number(Double($0)) }) : nil
+    }
+}

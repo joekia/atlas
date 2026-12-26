@@ -157,31 +157,6 @@ private struct MixLine: View {
     }
 }
 
-/// Red at rest, and filled when it is pointed at: it takes something away.
-private struct RedKey: View {
-    let sign: String, words: String, can: Bool
-    let press: () -> Void
-    @State private var hovered = false
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        Button(action: press) {
-            SignView(name: sign, size: 14)
-                .foregroundStyle(!can ? palette.ink : hovered ? Color(0x0a0a0a) : palette.signal)
-                .frame(width: 32, height: 32)
-                .background(hovered && can ? palette.signal : .clear, in: .circle)
-                .overlay { Circle().strokeBorder(!can ? palette.line : hovered ? palette.signal : palette.signal.opacity(0.45)) }
-                .contentShape(.circle)
-        }
-        .buttonStyle(Plain())
-        .disabled(!can)
-        .onHover { hovered = $0 }
-        .hand(can)
-        .help(words)
-        .accessibilityLabel(words)
-    }
-}
-
 /// How many songs were before this one, and a press shows them.
 private struct BeforeKey: View {
     let many: Int, on: Bool
@@ -473,13 +448,6 @@ private struct PartHead: View {
 
 extension View {
     /// The open hand over what can be pulled.
-    @ViewBuilder fileprivate func grab(_ can: Bool) -> some View {
-        #if os(macOS)
-        pointerStyle(can ? .grabIdle : nil)
-        #else
-        self
-        #endif
-    }
 }
 
 /// Hears a press with the mouse's other button, and where in the view it was. Everything else goes through.

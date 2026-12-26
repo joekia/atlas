@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), later
     }
 
     let place: Place
@@ -50,6 +50,7 @@ final class OpenPage: Identifiable {
         case .album(let page): page.tracks
         case .mix(let page): page.mix
         case .favorites(let page): page.songs
+        case .list(let page): page.tracks
         case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
@@ -79,6 +80,21 @@ final class LibraryModel {
     @ObservationIgnored private var wait: Task<Void, Never>?
 
     var shows: Set<String> { didSet { UserDefaults.standard.set(shows.sorted(), forKey: "shows") } }
+    /// AudioMuse's playlists are left out by the engine, so that the folders count right: this switch asks again.
+    var showsAudiomuse: Bool {
+        didSet {
+            UserDefaults.standard.set(showsAudiomuse ? "shown" : "hidden", forKey: "audiomuse-playlists")
+            stale { [.playlists, .folder].contains($0.kind) }
+            refresh(anew: true)
+        }
+    }
+    /// The box that asks something, and what is dragged.
+    let asks = Asks()
+    let carry = Carry()
+    /// The songs of the playlist that is on show, while they can be pulled.
+    @ObservationIgnored var pulls: Pulls?
+    /// The playlist that a cover is chosen for.
+    var coverFor: String?
     var showsPhotos: Bool {
         didSet {
             UserDefaults.standard.set(showsPhotos, forKey: "artist-photos")
@@ -99,6 +115,7 @@ final class LibraryModel {
         (self.engine, self.player, self.covers) = (engine, player, covers)
         fonts = OwnFonts(engine: engine)
         shows = UserDefaults.standard.stringArray(forKey: "shows").map(Set.init) ?? Shows.atFirst
+        showsAudiomuse = UserDefaults.standard.string(forKey: "audiomuse-playlists") != "hidden"
         showsPhotos = UserDefaults.standard.object(forKey: "artist-photos") as? Bool ?? true
         player.follows.append { [weak self] player in
             guard let self, let song = player.song, let loved = song.loved, isLoved(song.id, song.loved) != loved else { return }
@@ -159,6 +176,18 @@ final class LibraryModel {
         ask(here, again: here.isDrawn)
     }
 
+    /// The same, and back once what is on show is as it is now.
+    func refreshed() async { if let here { await ask(here, again: here.isDrawn).value } }
+
+    /// What is kept for Back is asked for again once it is on show.
+    func stale(_ places: (Place) -> Bool) { for was in trail where places(was.place) { was.isStale = true } }
+
+    /// Leaves a page whose thing is gone: back to where one came from, or to a place that is still there.
+    func leave(_ gone: Place, for place: Place? = nil) {
+        trail.removeAll { $0.place == gone }
+        if let last = trail.last, place == nil || last.place == place { back() } else { go(place ?? .playlists, keep: false) }
+    }
+
     /// The first page of the app, or all of it again after another sign-in.
     func open() {
         trail = []
@@ -172,11 +201,12 @@ final class LibraryModel {
         var title = "", content: OpenPage.Content, story: Story? = nil, lines: FoundLines? = nil, empty = "", marks: [String?] = []
     }
 
-    private func ask(_ page: OpenPage, again: Bool = false, quiet: Bool = false) {
+    @discardableResult
+    private func ask(_ page: OpenPage, again: Bool = false, quiet: Bool = false) -> Task<Void, Never> {
         page.asks += 1
         let mine = page.asks, have = again ? page.marks : []
         if !quiet { say(line.up ? page.place.waits : "Opening saved copy.") }
-        Task {
+        return Task {
             do throws(Because) {
                 let made = try await make(page, have: have)
                 guard mine == page.asks, page === here else { return }
@@ -263,6 +293,18 @@ final class LibraryModel {
             let got: Marked<FavoritesPage> = try await engine.ask("favorites", ["have": had])
             guard let told = got.page else { return nil }
             return Made(title: "Favorites", content: .favorites(told), empty: told.isEmpty ? "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page." : "", marks: [got.mark])
+        case .playlists, .folder:
+            let got: Marked<ListsPage> = try await engine.ask("playlists", ["audiomuse": .yes(showsAudiomuse), "have": had])
+            guard let told = got.page else { return nil }
+            var inside: String?
+            if case .folder(let id) = page.place { inside = id }
+            if let inside, !told.folders.contains(where: { $0.id == inside }) { throw Because(why: told.why ?? "That folder isn't there any more.") }
+            let isEmpty = inside == nil ? told.lists.isEmpty && told.folders.isEmpty : !told.folders.contains { $0.parent == inside } && !told.lists.contains { $0.folder == inside }
+            return Made(title: inside == nil ? "Playlists · \(told.lists.count)" : "Folder", content: .lists(told), empty: !isEmpty ? "" : inside == nil ? "There is no playlist yet." : "Nothing in this folder yet. Drag a playlist onto it, or make one here.", marks: [got.mark])
+        case .playlist(let id):
+            let got: Marked<ListPage> = try await engine.ask("playlist", ["id": .text(id), "have": had])
+            guard let told = got.page else { return nil }
+            return Made(title: "Playlist", content: .list(told), empty: !told.tracks.isEmpty ? "" : told.card.rules != nil ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark])
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
@@ -497,7 +539,6 @@ final class LibraryModel {
     }
 
     /// Comes with the playlists.
-    func addToPlaylist(_ songs: [Song]) { say("Playlists are not in this version yet.") }
 
     private func savedSongs(_ songs: [Song]) async -> [Song] {
         let ids: [String] = (try? await engine.ask("available", ["ids": .list(songs.map { .text($0.id) })])) ?? []

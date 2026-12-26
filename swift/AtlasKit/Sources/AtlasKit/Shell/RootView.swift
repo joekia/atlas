@@ -71,6 +71,7 @@ struct SignedIn: View {
                     .padding(.top, head + 14).padding(.trailing, edge)
             }
             PopMenuView(menu: app.menu, foot: window.height - sizes.deck)
+            AskView(asks: app.library.asks)
         }
         .coordinateSpace(.named("window"))
     }

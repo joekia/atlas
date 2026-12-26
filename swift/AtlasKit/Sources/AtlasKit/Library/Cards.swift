@@ -4,8 +4,9 @@ import SwiftUI
 struct Sleeve: View {
     let app: AppModel
     let cover: String?
+    var turn: String?
     var body: some View {
-        Color.clear.aspectRatio(1, contentMode: .fit).overlay { CoverView(covers: app.covers, path: Covers.path(cover)) }.clipped()
+        Color.clear.aspectRatio(1, contentMode: .fit).overlay { CoverView(covers: app.covers, path: Covers.path(cover, turn: turn)) }.clipped()
     }
 }
 
@@ -143,6 +144,8 @@ struct SongRow: View {
     var room = 800.0
     /// The line of its lyrics that a search found.
     var found: FoundLines.One?
+    /// In a playlist that can be changed.
+    var list: ListRow?
     let play: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
@@ -154,7 +157,7 @@ struct SongRow: View {
             Columns(gap: look == .album ? 4 : 12) {
                 if look == .album {
                     Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
-                } else if look == .numbered { Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted).frame(width: 28, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
+                } else if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : hovered ? palette.ink : palette.inkMuted) } else if look == .numbered { Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted).frame(width: 28, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
                 VStack(alignment: .leading, spacing: 0) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                         .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
@@ -180,7 +183,7 @@ struct SongRow: View {
                 Group {
                     key("playNext", "Next · \(title)") { library.add([song], next: true) }
                     key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
-                    if !offline { key("listAdd", "Add to playlist · \(title)") { library.addToPlaylist([song]) } }
+                    if let list { if !offline { MiniKey(words: "x", press: list.out).help("Take out of the playlist").accessibilityLabel("Take out of the playlist") } } else if !offline { key("listAdd", "Add to playlist · \(title)") { library.addToPlaylist([song]) } }
                 }
                 .opacity(hovered ? 1 : 0)
                 if look == .album { time }

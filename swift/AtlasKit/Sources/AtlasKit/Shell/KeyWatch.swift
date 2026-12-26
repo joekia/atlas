@@ -23,6 +23,7 @@ final class KeyWatch {
         let typing = event.window?.firstResponder is NSText
         if typing {
             if event.keyCode == 53 {
+                if app.library.asks.now != nil { return app.shortcut(.leave) }
                 event.window?.makeFirstResponder(nil)
                 return true
             }

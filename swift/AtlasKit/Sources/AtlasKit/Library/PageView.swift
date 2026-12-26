@@ -41,6 +41,10 @@ private struct Opened: View {
         // The scroll bar has the gap beside the library to itself.
         .contentMargins(.trailing, 16, for: .scrollContent)
         .padding(.trailing, -16)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { app.library.carry.room = $0 }
+        .fileImporter(isPresented: Binding { app.library.coverFor != nil } set: { if !$0 { app.library.coverFor = nil } }, allowedContentTypes: [.image]) { [id = app.library.coverFor] chosen in
+            if let id, case .success(let file) = chosen { Task { await app.library.send(cover: file, for: id) } }
+        }
         #if os(macOS)
         .onChange(of: app.scrolls) { app.scrolls.map(scroll) }
         #endif
@@ -55,6 +59,8 @@ private struct Opened: View {
         case .album(let album): AlbumView(app: app, page: page, album: album)
         case .explore(let told): ExploreView(app: app, page: page, told: told)
         case .mix(let told): MixView(app: app, page: page, told: told)
+        case .lists(let told): ListsView(app: app, page: page, told: told, inside: { if case .folder(let id) = page.place { id } else { nil } }())
+        case .list(let told): ListView(app: app, page: page, told: told)
         case .favorites(let told): FavoritesView(app: app, page: page, told: told)
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
         case .search(let found): FoundList(app: app, page: page, found: found)
@@ -106,11 +112,12 @@ private struct ShowMenu: View {
         HStack(alignment: .top, spacing: 44) {
             ForEach(kinds, id: \.self) { kind in
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("\(kind.rawValue) show").label().foregroundStyle(palette.inkFaint).padding(.bottom, 6)
+                    Text(kind == .playlists ? kind.rawValue : "\(kind.rawValue) show").label().foregroundStyle(palette.inkFaint).padding(.bottom, 6)
                     switch kind {
                     case .artists: SwitchRow(words: "Photos", on: Binding { library.showsPhotos } set: { library.showsPhotos = $0 })
                     case .songs: rows(Shows.songs)
                     case .albums: rows(Shows.albums)
+                    case .playlists: SwitchRow(words: "AudioMuse playlists", on: Binding { library.showsAudiomuse } set: { library.showsAudiomuse = $0 })
                     }
                 }
                 .frame(minWidth: 232)

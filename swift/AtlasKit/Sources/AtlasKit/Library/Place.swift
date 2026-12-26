@@ -28,6 +28,8 @@ enum Tab: String, CaseIterable, Sendable {
 /// Somewhere to go to. Two that are equal are the same place.
 enum Place: Hashable, Sendable {
     case orbits, explore, library, playlists, favorites, inbox, history, mix
+    /// A folder of playlists, and one playlist.
+    case folder(String), playlist(String)
     case albums(String), songs(String), artists, album(String), artist(String), search(String)
 
     var tab: Tab? {
@@ -35,12 +37,15 @@ enum Place: Hashable, Sendable {
         case .orbits: .orbits
         case .explore, .mix: .explore
         case .library, .albums, .songs, .artists, .album, .artist: .library
-        case .playlists: .playlists
+        case .playlists, .folder, .playlist: .playlists
         case .favorites: .favorites
         case .inbox: .inbox
         case .history, .search: nil
         }
     }
+
+    enum Kind { case playlists, folder, playlist, other }
+    var kind: Kind { switch self { case .playlists: .playlists; case .folder: .folder; case .playlist: .playlist; default: .other } }
 
     /// Whether the two are the same kind of page, in another order or for other words.
     func isKin(_ other: Place) -> Bool {
@@ -64,7 +69,8 @@ enum Place: Hashable, Sendable {
     var lists: [Shows.Kind] {
         switch self {
         case .artists: [.artists]
-        case .songs, .album, .mix: [.songs]
+        case .songs, .album, .mix, .playlist: [.songs]
+        case .playlists, .folder: [.playlists]
         case .albums, .artist, .explore, .favorites: [.albums]
         case .search: [.songs, .albums]
         default: []
@@ -74,7 +80,7 @@ enum Place: Hashable, Sendable {
 
 /// What a list can show beside a name. The words are kept as today's app keeps them.
 enum Shows {
-    enum Kind: String, Sendable { case songs = "Songs", albums = "Albums", artists = "Artists" }
+    enum Kind: String, Sendable { case songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists" }
     static let songs = [("song-genres", "Genres"), ("song-tempo", "BPM and key"), ("song-rate", "Sample rate and bitrate"), ("song-plays", "Plays"), ("song-loved", "Loved"), ("song-size", "Download size"), ("song-year", "Year")]
     static let albums = [("album-genres", "Genres"), ("album-plays", "Plays"), ("album-songs", "How many songs"), ("album-loved", "Loved")]
     static let atFirst: Set = ["song-rate", "song-loved", "album-loved"]

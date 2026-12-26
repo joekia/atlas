@@ -111,11 +111,18 @@ struct HeadKey: View {
     let sign: String, words: String
     var main = false
     var can = true
+    var isOn = false
+    /// It takes something away.
+    var isRed = false
     /// The ground of the main one, where a cover gives it a colour.
     var tint: Color?
     let press: () -> Void
     @Environment(\.palette) private var palette
-    var body: some View { SignKey(sign: sign, words: words, can: can, main: main, size: CGSize(width: 39, height: 39), icon: 14, rests: palette.ink, rim: Color(0xffffff, 0x36 / 255.0), ground: main ? tint : nil, press: press) }
+    var body: some View {
+        if isRed { RedKey(sign: sign, words: words, can: can, size: 39, press: press) } else {
+            SignKey(sign: sign, words: words, can: can, main: main, size: CGSize(width: 39, height: 39), icon: 14, rests: palette.ink, rim: Color(0xffffff, (isOn ? 0x80 : 0x36) / 255.0), ground: main ? tint : nil, floor: isOn ? Color(0xffffff, 0x14 / 255.0) : .clear, press: press)
+        }
+    }
 }
 
 struct ExplorePage: Decodable, Sendable {

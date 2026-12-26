@@ -5,6 +5,7 @@ import Testing
 
 /// Not a test but a ruler: where today's page has its parts, and how high they are. Asked with a place and what to look for:
 /// `ATLAS_ASK="{ kind: 'library' } => .shelf, .card:first-child > *" swift test --filter AskTests`
+/// What is in `ATLAS_FIRST` is done before the page is opened, and what is in `ATLAS_THEN` once it is.
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["ATLAS_ASK"] != nil))
 struct AskTests {
     let server = try! Server()
@@ -19,8 +20,13 @@ struct AskTests {
         _ = await player.play([song], at: 0)
         let today = Today(bench.engine), beside = Stage(today.view)
         try await today.open()
+        if let first = ProcessInfo.processInfo.environment["ATLAS_FIRST"] { try await today.does(first) }
         try await today.does("go(\(asked[0]))")
         try await Task.sleep(for: .milliseconds(1500))
+        if let then = ProcessInfo.processInfo.environment["ATLAS_THEN"] {
+            try await today.does(then)
+            try await Task.sleep(for: .milliseconds(700))
+        }
         let told = try await today.view.evaluateJavaScript("""
         [...document.querySelectorAll(\(String(reflecting: asked[1])))].filter((one) => one.offsetParent).slice(0, 60).map((one) => {
           const box = one.getBoundingClientRect(), look = getComputedStyle(one);
