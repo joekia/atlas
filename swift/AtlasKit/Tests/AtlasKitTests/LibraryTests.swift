@@ -117,5 +117,56 @@ struct LibraryTests {
         #expect(library.said.words.contains("changes nothing in your library"))
         #expect(library.isLoved(song.id, song.loved) == was)
     }
+
+    // MARK: What a search finds in the lyrics
+
+    @Test func songsAreFoundByALineOfTheirWords() async throws {
+        let library = try await library()
+        try await go(library, .search("the water"))
+        let found = try #require(library.here?.lines)
+        #expect(found.songs.count == 6 && found.more && found.total > 6)
+        let first = found.songs[0]
+        #expect(first.line.filter(\.isHit).map(\.words) == ["the water"])
+        #expect(first.sound == nil)
+        library.allLines()
+        try await until("all of them") { library.here?.lines?.songs.count == found.total }
+        #expect(library.here?.lines?.more == false)
+        // By its sound, where both writings are told.
+        try await go(library, .search("yoru no"))
+        let night = try #require(library.here?.lines?.songs.first)
+        #expect(night.sound?.contains { $0.isHit } == true && !night.line.contains { $0.isHit })
+        #expect(library.said.words.isEmpty, "Something was found, though only in the lyrics.")
+    }
+
+    @Test func aFoundLinePlaysFromAMomentBeforeIt() async throws {
+        let library = try await library(), player = library.player
+        let album: Marked<AlbumPage> = try await bench.engine.ask("album", ["id": "al-11"])
+        #expect(await player.play(try #require(album.page?.songs), at: 0))
+        try await until("the queue") { player.lineup.songs.count == 10 }
+        try await go(library, .search("yoru no"))
+        let one = try #require(library.here?.lines?.songs.first)
+        #expect(one.from == 1)
+        library.hear(one)
+        try await until("the song") { player.song?.id == one.song.id }
+        #expect(player.lineup.songs.count == 11, "What was lined up stays.")
+        player.press("play")
+    }
+
+    /// Atlas takes longer than Navidrome: the rest does not wait for it, and what it finds comes in behind.
+    @Test func slowLyricsComeInBehind() async throws {
+        let library = try await library()
+        try await go(library, .search("the wind"))
+        #expect(library.here?.lines == nil)
+        #expect(library.said.words == "Nothing found for \"the wind\".")
+        try await until("the lyrics") { library.here?.lines?.songs.isEmpty == false }
+        #expect(library.said.words.isEmpty)
+    }
+
+    @Test func itSaysThatNobodyCouldLook() async throws {
+        let library = try await library()
+        try await go(library, .search("nobody"))
+        #expect(library.here?.lines?.why.isEmpty == false)
+        #expect(!library.said.wrong)
+    }
 }
 #endif

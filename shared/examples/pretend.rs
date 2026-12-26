@@ -132,21 +132,22 @@ fn sung(lines: &[&str], from: u64, every: u64) -> Json {
     json!([{"lang": "en", "synced": true, "agents": [{"id": "a", "role": "main"}, {"id": "b", "role": "bg"}, {"id": "c", "role": "voice"}], "cueLine": all}])
 }
 
+const PAPER: [&str; 48] = [
+    "I folded up the morning", "and set it on the stream", "it went without a warning", "the way you leave a dream / leave a dream",
+    "paper boats", "we were paper boats / ooooh", "leaning on the wind until the water took our names", "",
+    "", "2:You wrote me from the harbour", "2:a line in fading blue", "2:the tide is getting farther",
+    "and I am getting through / getting through", "paper boats", "we were paper boats / ooooh", "leaning on the wind until the water took our names",
+    "hold", "hold on", "hold on to the light", "it is only the night / only the night",
+    "", "", "Somebody counts the lanterns", "somebody counts the rain",
+    "I count the days since August", "and start the count again", "2:paper boats", "2:we were paper boats",
+    "leaning on the wind until the water took our names", "and if they ask who made us", "say no one ever knew", "a hand, a fold, a river",
+    "a colour close to blue / close to blue", "", "paper boats", "we were paper boats / ooooh",
+    "leaning on the wind", "leaning on the wind until the water took our names", "2:goodnight", "goodnight",
+    "2:goodnight", "paper boats", "", "", "slow", "slower", "slower now", "gone",
+];
+const NIGHT: [&str; 6] = ["夜の窓に", "雨が降る", "きみの声が", "まだ残る", "遠い駅で", "灯りが消える"];
+
 fn lyrics(id: &str) -> Json {
-    const PAPER: [&str; 48] = [
-        "I folded up the morning", "and set it on the stream", "it went without a warning", "the way you leave a dream / leave a dream",
-        "paper boats", "we were paper boats / ooooh", "leaning on the wind until the water took our names", "",
-        "", "2:You wrote me from the harbour", "2:a line in fading blue", "2:the tide is getting farther",
-        "and I am getting through / getting through", "paper boats", "we were paper boats / ooooh", "leaning on the wind until the water took our names",
-        "hold", "hold on", "hold on to the light", "it is only the night / only the night",
-        "", "", "Somebody counts the lanterns", "somebody counts the rain",
-        "I count the days since August", "and start the count again", "2:paper boats", "2:we were paper boats",
-        "leaning on the wind until the water took our names", "and if they ask who made us", "say no one ever knew", "a hand, a fold, a river",
-        "a colour close to blue / close to blue", "", "paper boats", "we were paper boats / ooooh",
-        "leaning on the wind", "leaning on the wind until the water took our names", "2:goodnight", "goodnight",
-        "2:goodnight", "paper boats", "", "", "slow", "slower", "slower now", "gone",
-    ];
-    const NIGHT: [&str; 6] = ["夜の窓に", "雨が降る", "きみの声が", "まだ残る", "遠い駅で", "灯りが消える"];
     match id {
         "s-1" => sung(&PAPER, 6_000, 4_300),
         "s-2" => json!([{"lang": "en", "synced": true, "line": (0..30).map(|at| json!({"start": 4_000 + at * 6_000, "value": PAPER[at as usize % 7]})).collect::<Vec<_>>()}]),
@@ -265,6 +266,29 @@ fn main() {
             "/atlas/api/english" => {
                 let told: Vec<Json> = lines(&asked()).iter().map(|line| line.as_str().and_then(line_told).map_or(Json::Null, |told| told.1.into())).collect();
                 Reply::json(&if told.iter().all(Json::is_null) { json!({"of": "en", "state": "none"}) } else { json!({"of": "ja", "state": "made", "by": "a model", "lines": told}) }.to_string())
+            }
+            // What is found in the lyrics: every song has a line, and one sings in Japanese and is found by its sound.
+            "/atlas/api/lyrics/search" => {
+                let wanted = call.param("q").unwrap_or("").to_lowercase();
+                if wanted.chars().count() < 2 {
+                    return Reply::page(400, "application/json", br#"{"error":"too short"}"#);
+                }
+                // To see that said: nobody can look, or not at once.
+                if wanted == "nobody" {
+                    return Reply::page(503, "application/json", br#"{"error":"the lyrics are being read"}"#);
+                }
+                if wanted == "the wind" {
+                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                }
+                let told = |one: &Song, line: &str, at: Json, sound: Option<&str>| json!({"id": one.0, "title": one.1, "artist": one.2, "album": album(one.3).1, "line": line, "prev": "", "next": "", "at": at, "how": if sound.is_some() { "sound" } else { "words" }, "sound": sound});
+                let night = NIGHT.iter().enumerate().filter_map(|(at, line)| Some((at, *line, line_told(line)?.0))).filter(|(_, line, sound)| line.contains(&wanted) || sound.contains(&wanted)).take(1).map(|(at, line, sound)| {
+                    told(&HEARD[4], line, json!(3.0 + at as f64 * 5.0), Some(sound).filter(|_| !line.contains(&wanted)))
+                });
+                let sung = SONGS.iter().filter(|one| one.3 != "al-3").enumerate().map(|(at, one)| (at, one, PAPER[(at * 5 + 6) % 48].trim_start_matches("2:"))).filter(|(_, _, line)| line.contains(&wanted)).map(|(at, one, line)| {
+                    told(one, line, if at % 4 == 3 { Json::Null } else { json!(20.4 + at as f64) }, None)
+                });
+                let found: Vec<Json> = night.chain(sung).take(30).collect();
+                Reply::json(&json!({"q": wanted, "total": found.len(), "results": found}).to_string())
             }
             path if path.starts_with("/rest/") => Reply::refused(70, "not found"),
             path if path.starts_with("/doctor") => Reply::page(404, "application/json", br#"{"msg":"not found"}"#),

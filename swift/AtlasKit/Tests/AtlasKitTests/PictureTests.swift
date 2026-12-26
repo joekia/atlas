@@ -150,6 +150,8 @@ struct PictureTests {
         try await keep("artists", .artists, "{ kind: 'artists' }")
         try await keep("album", .album("al-1"), "{ kind: 'album', id: 'al-1' }")
         try await keep("search", .search("harbour"), "{ kind: 'search', words: 'harbour' }")
+        try await keep("search-lines", .search("the water"), "{ kind: 'search', words: 'the water' }")
+        try await keep("search-sound", .search("yoru no"), "{ kind: 'search', words: 'yoru no' }")
     }
 
     /// The queue's panel in all its parts, and its place in a narrow window.

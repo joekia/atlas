@@ -167,6 +167,34 @@ struct Photo: Decodable, Hashable, Sendable {
     var path: String? { cover.flatMap { Covers.path($0) } ?? f.map { "/\(own == true ? "pick" : "look")/\($0)" } }
 }
 
+/// What a search found in the lyrics.
+struct FoundLines: Decodable, Sendable {
+    /// A piece of a line, and whether it is what was looked for.
+    struct Piece: Decodable, Hashable, Sendable {
+        var words: String
+        var isHit: Bool
+        init(from decoder: any Decoder) throws {
+            var parts = try decoder.unkeyedContainer()
+            words = try parts.decode(String.self)
+            isHit = try parts.decode(Bool.self)
+        }
+    }
+    struct One: Decodable, Sendable {
+        var song: Song
+        var line: [Piece]
+        /// How it sounds, when that is what was found.
+        var sound: [Piece]?
+        /// Where the song starts, in seconds: a moment before the line. None where nobody knows when it is sung.
+        var from: Double?
+    }
+    var words = ""
+    var total = 0
+    var more = false
+    var songs: [One] = []
+    /// Why nobody could look.
+    var why = ""
+}
+
 /// What there is to read about an album or an artist.
 struct Story: Decodable, Hashable, Sendable {
     enum Run: Decodable, Hashable, Sendable {

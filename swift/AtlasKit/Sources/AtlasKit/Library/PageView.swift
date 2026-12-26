@@ -48,7 +48,7 @@ private struct Opened: View {
         case .songs(let songs, let next): SongsList(app: app, page: page, songs: songs, next: next)
         case .artists(let letters): ArtistsList(app: app, page: page, letters: letters)
         case .album(let album): AlbumView(app: app, page: page, album: album)
-        case .search(let found): FoundList(app: app, found: found)
+        case .search(let found): FoundList(app: app, page: page, found: found)
         case .later, nil: EmptyView()
         }
     }
@@ -338,11 +338,23 @@ private struct LetterKey: View {
 
 private struct FoundList: View {
     let app: AppModel
+    let page: OpenPage
     let found: SearchPage
     @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var calm
+    /// Where the lyrics begin on the page.
+    @State private var top = 0.0
 
     var body: some View {
+        // Under a long list the way to the lyrics is on top.
+        if let lines = page.lines, lines.total > 0, !lines.songs.isEmpty, !(found.artists.isEmpty && found.albums.isEmpty && found.songs.isEmpty) {
+            LinkWords(words: "\(plural(lines.total, "song has", "songs have")) it in the lyrics", can: true, isLined: true) {
+                withAnimation(calm ? nil : .easeInOut(duration: 0.35)) { page.scroll.scrollTo(y: top) }
+            }
+            .bodyText()
+            .padding(.bottom, 1)
+        }
         if !found.artists.isEmpty {
             head("Artists", found.artists.count, found.more.artists)
             ArtistNames(app: app, artists: found.artists)
@@ -356,9 +368,25 @@ private struct FoundList: View {
             // A song that was found plays alone, in the queue's place.
             SongList(app: app, songs: found.songs) { app.library.play([found.songs[$0]], at: 0) }
         }
+        if let lines = page.lines {
+            if !lines.songs.isEmpty {
+                head("Lyrics", lines.songs.count, lines.total > lines.songs.count, above: 0)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("page")).minY } action: { top = $0 }
+                LazyVStack(spacing: 0) {
+                    Rectangle().fill(palette.line).frame(height: 1)
+                    ForEach(Array(lines.songs.enumerated()), id: \.offset) { _, one in
+                        SongRow(app: app, song: one.song, who: [one.song.artist, one.song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "), found: one) { app.library.hear(one) }
+                    }
+                }
+                if lines.more { BracketKey(words: "More", can: !page.asksMore) { app.library.allLines() } }
+            } else if !lines.why.isEmpty {
+                Text("The lyrics were not looked through. \(lines.why)").small().foregroundStyle(palette.inkMuted)
+            }
+        }
+        if !found.words.isEmpty, app.library.line.up { BracketKey(words: "Search Soulseek for it") { app.library.searchSoulseek(found.words) } }
     }
 
-    private func head(_ kind: String, _ count: Int, _ more: Bool?) -> some View {
-        Text(more == true ? "\(kind) · the first \(count). More words find fewer." : "\(kind) · \(count)").label().foregroundStyle(palette.inkFaint).padding(.top, 16)
+    private func head(_ kind: String, _ count: Int, _ more: Bool?, above: Double = 16) -> some View {
+        Text(more == true ? "\(kind) · the first \(count). More words find fewer." : "\(kind) · \(count)").label().foregroundStyle(palette.inkFaint).padding(.top, above)
     }
 }

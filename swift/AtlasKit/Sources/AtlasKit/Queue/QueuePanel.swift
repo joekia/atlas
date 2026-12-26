@@ -444,7 +444,7 @@ private struct PartHead: View {
                     VStack(alignment: .leading, spacing: 3) {
                         label(app.queue.lineup.shuffle ? "Shuffled, from" : "From")
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            LinkWords(words: from_, can: place != nil) { go(place) }.font(Face.sansSemi.font(16)).foregroundStyle(palette.ink).frame(height: 20.8).help(from_)
+                            LinkWords(words: from_, can: place != nil, isLined: true, ink: palette.ink) { go(place) }.font(Face.sansSemi.font(16)).foregroundStyle(palette.ink).frame(height: 20.8).help(from_)
                             Text(far).data().foregroundStyle(palette.inkMuted).fixedSize()
                         }
                     }

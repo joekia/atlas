@@ -13,6 +13,8 @@ final class OpenPage: Identifiable {
     var title = ""
     var content: Content?
     var story: Story?
+    /// What a search found in the lyrics. None until it is known.
+    var lines: FoundLines?
     /// The marks that came with what is on show, one for each part of a long list.
     @ObservationIgnored var marks: [String] = []
     /// The sentence that says that nothing is there.
@@ -33,7 +35,7 @@ final class OpenPage: Identifiable {
         case .library(let page): page.songs.most
         case .songs(let songs, _): songs
         case .album(let page): page.tracks
-        case .search(let page): page.songs
+        case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
     }
@@ -96,7 +98,7 @@ final class LibraryModel {
         wait?.cancel()
         let next = OpenPage(place)
         // Another order or other words: what is on show stays until this one answers.
-        if !keep, let here, here.place.isKin(place) { (next.content, next.title) = (here.content, here.title) }
+        if !keep, let here, here.place.isKin(place) { (next.content, next.title, next.lines) = (here.content, here.title, here.lines) }
         if case .search = place {} else { typed = "" }
         if keep, let here, here.isDrawn { trail.append(here) }
         here = next
@@ -143,7 +145,7 @@ final class LibraryModel {
     }
 
     private struct Made {
-        var title = "", content: OpenPage.Content, story: Story? = nil, empty = "", marks: [String?] = []
+        var title = "", content: OpenPage.Content, story: Story? = nil, lines: FoundLines? = nil, empty = "", marks: [String?] = []
     }
 
     private func ask(_ page: OpenPage, again: Bool = false) {
@@ -158,6 +160,7 @@ final class LibraryModel {
                 guard let made else { return say(page.empty) }
                 (page.title, page.content, page.empty, page.marks) = (made.title, made.content, made.empty, made.marks.compactMap(\.self))
                 if made.story != nil { page.story = made.story }
+                if case .search = page.place { page.lines = made.lines }
                 say(made.empty)
                 markFiles()
             } catch {
@@ -209,14 +212,60 @@ final class LibraryModel {
             guard let told = got.page else { return nil }
             return Made(title: "Album", content: .album(told), story: await story?.within(.milliseconds(400)) ?? nil, empty: told.tracks.isEmpty ? "Navidrome lists no songs on this album." : "", marks: [got.mark])
         case .search(let words):
+            // The lyrics are Atlas's to look through. They are asked for at the same time.
+            let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
             let got: Marked<SearchPage> = try await engine.ask("search", ["words": .text(words), "have": had])
             guard let told = got.page else { return nil }
-            let none = told.artists.isEmpty && told.albums.isEmpty && told.songs.isEmpty
-            return Made(title: told.words.isEmpty ? "Search" : "Search · \(told.words)", content: .search(told), empty: !none ? "" : told.words.isEmpty ? "Type something to search for." : "Nothing found for \"\(told.words)\".", marks: [got.mark])
+            let lines = await (early ?? askLines(words, for: page)).within(early == nil ? .milliseconds(400) : until - .now)
+            let none = told.artists.isEmpty && told.albums.isEmpty && told.songs.isEmpty && lines?.songs.isEmpty != false
+            return Made(title: told.words.isEmpty ? "Search" : "Search · \(told.words)", content: .search(told), lines: lines, empty: !none ? "" : told.words.isEmpty ? "Type something to search for." : "Nothing found for \"\(told.words)\".", marks: [got.mark])
         default:
             return Made(content: .later, empty: "This page is not in this version yet.")
         }
     }
+
+    /// Looks through the lyrics. When that takes longer than the rest can wait, it comes in behind it.
+    private func askLines(_ words: String, for page: OpenPage) -> Later<FoundLines> {
+        let mine = page.asks, later = Later<FoundLines>()
+        Task {
+            var found = FoundLines()
+            do throws(Because) { found = try await engine.ask("search_lines", ["words": .text(words), "all": false]) } catch { found.why = error.why }
+            let late = later.isLate
+            later.is(found)
+            guard late, mine == page.asks else { return }
+            page.lines = found
+            guard !found.songs.isEmpty else { return }
+            page.empty = ""
+            guard page === here else { return }
+            if said.words.hasPrefix("Nothing found") { say("") }
+            markFiles()
+        }
+        return later
+    }
+
+    /// Every song with these words in its lyrics.
+    func allLines() {
+        guard let page = here, let few = page.lines, !page.asksMore else { return }
+        page.asksMore = true
+        let mine = page.asks
+        Task {
+            defer { page.asksMore = false }
+            do throws(Because) {
+                let all: FoundLines = try await engine.ask("search_lines", ["words": .text(few.words), "all": true])
+                guard mine == page.asks, !all.songs.isEmpty else { return }
+                page.lines = all
+                markFiles()
+            } catch { if page === here { say(error.why, wrong: true) } }
+        }
+    }
+
+    /// Plays a song from a moment before the line that was found. What was lined up stays.
+    func hear(_ one: FoundLines.One) {
+        Task { _ = await player.ask("queue_hear", ["song": .of(one.song), "seconds": .number(one.from ?? 0)]) }
+    }
+
+    /// Comes with the Inbox.
+    func searchSoulseek(_ words: String) { say("Soulseek is not in this version yet.") }
 
     /// The next part of a long list. A refusal is said above it, and More can be pressed again.
     func more() {

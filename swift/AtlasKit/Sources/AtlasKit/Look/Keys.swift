@@ -117,15 +117,24 @@ struct BoxKey: View {
     }
 }
 
-/// Words that lead somewhere: underlined when pointed at.
+/// Words that lead somewhere: underlined when pointed at, or always lined and lighter when pointed at.
 struct LinkWords: View {
     let words: String
     let can: Bool
+    var isLined = false
+    /// Its colour when nobody points at it, where it is lined.
+    var ink: Color?
     let press: () -> Void
     @State private var hovered = false
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        Button(action: press) { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) }
+        Button(action: press) {
+            if isLined, can {
+                Text(words).lineLimit(1).truncationMode(.tail).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted)
+                    .overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
+            } else { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) }
+        }
             .buttonStyle(Plain())
             .disabled(!can)
             .onHover { hovered = $0 }

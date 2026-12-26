@@ -141,6 +141,8 @@ struct SongRow: View {
     var who = ""
     /// How wide the list is, for what an album's row has room for.
     var room = 800.0
+    /// The line of its lyrics that a search found.
+    var found: FoundLines.One?
     let play: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
@@ -148,39 +150,42 @@ struct SongRow: View {
     var body: some View {
         let library = app.library, isPlaying = app.player.song?.id == song.id, isLoved = library.isLoved(song.id, song.loved), isHere = library.saved.contains(song.id), offline = !library.line.up
         let title = name(song.title, or: "No title"), out = offline && !isHere
-        Columns(gap: look == .album ? 4 : 12) {
-            if look == .album {
-                Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
-            } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
-            VStack(alignment: .leading, spacing: 0) {
-                (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
-                    .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
-                    .help(isHere ? "Available offline" : offline ? "Requires a connection" : "")
-                FactsLine(kind: "song", facts: facts, shows: library.shows)
-            }
-            .padding(.leading, look == .album ? 10 : 0)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .share(look == .album ? 1 : 2)
-            if look == .list || room > 640 {
-                let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
-                if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
-            }
-            key(isLoved ? "loved" : "love", "\(isLoved ? "Loved. Press to take it back" : "Love") · \(title)", ink: isLoved ? palette.ink : nil, edge: isLoved && !hovered ? .clear : nil) { library.love(song) }
-                .opacity(offline && !isLoved ? 0 : hovered || (isLoved && library.shows.contains("song-loved")) ? 1 : 0)
-                .allowsHitTesting(!offline)
+        VStack(spacing: 2) {
+            Columns(gap: look == .album ? 4 : 12) {
+                if look == .album {
+                    Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
+                } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
+                VStack(alignment: .leading, spacing: 0) {
+                    (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
+                        .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
+                        .help(isHere ? "Available offline" : offline ? "Requires a connection" : "")
+                    FactsLine(kind: "song", facts: facts, shows: library.shows)
+                }
                 .padding(.leading, look == .album ? 10 : 0)
-            let rate = library.shows.contains("song-rate")
-            Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
-                .padding(.leading, look == .album && rate ? 6 : 0)
-            let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
-            if look == .list { time }
-            Group {
-                key("playNext", "Next · \(title)") { library.add([song], next: true) }
-                key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
-                if !offline { key("listAdd", "Add to playlist · \(title)") { library.addToPlaylist([song]) } }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .share(look == .album ? 1 : 2)
+                if look == .list || room > 640 {
+                    let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
+                    if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
+                }
+                key(isLoved ? "loved" : "love", "\(isLoved ? "Loved. Press to take it back" : "Love") · \(title)", ink: isLoved ? palette.ink : nil, edge: isLoved && !hovered ? .clear : nil) { library.love(song) }
+                    .opacity(offline && !isLoved ? 0 : hovered || (isLoved && library.shows.contains("song-loved")) ? 1 : 0)
+                    .allowsHitTesting(!offline)
+                    .padding(.leading, look == .album ? 10 : 0)
+                let rate = library.shows.contains("song-rate")
+                Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
+                    .padding(.leading, look == .album && rate ? 6 : 0)
+                let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
+                if look == .list { time }
+                Group {
+                    key("playNext", "Next · \(title)") { library.add([song], next: true) }
+                    key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
+                    if !offline { key("listAdd", "Add to playlist · \(title)") { library.addToPlaylist([song]) } }
+                }
+                .opacity(hovered ? 1 : 0)
+                if look == .album { time }
             }
-            .opacity(hovered ? 1 : 0)
-            if look == .album { time }
+            if let found { FoundLine(found: found).padding(.leading, 52).padding(.bottom, 4) }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, look == .album ? 4 : 7)
@@ -224,6 +229,47 @@ struct SongList: View {
             Rectangle().fill(palette.line).frame(height: 1)
             ForEach(Array(songs.enumerated()), id: \.offset) { at, song in
                 SongRow(app: app, song: song, who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { play(at) }
+            }
+        }
+    }
+}
+
+/// Under a song: when the line is sung, the line with what was looked for underlined, and how it sounds when that was found.
+private struct FoundLine: View {
+    let found: FoundLines.One
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let from = found.from { Text(clock(from.rounded())).data().foregroundStyle(palette.inkMuted).frame(width: 40, alignment: .leading) }
+            VStack(alignment: .leading, spacing: 0) {
+                words(found.line, 14)
+                if let sound = found.sound { words(sound, 13) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func words(_ pieces: [FoundLines.Piece], _ size: Double) -> some View {
+        pieces.reduce(Text("")) { $0 + ($1.isHit ? Text($1.words).foregroundStyle(palette.ink).customAttribute(Hit()) : Text($1.words)) }
+            .type(.sans, size, line: 20).foregroundStyle(palette.inkMuted)
+            .textRenderer(HitLines(ink: palette.ink))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What was looked for, in a line.
+private struct Hit: TextAttribute {}
+
+/// Draws a thin line under it, just below the letters.
+private struct HitLines: TextRenderer {
+    let ink: Color
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            context.draw(line)
+            for run in line where run[Hit.self] != nil {
+                let box = run.typographicBounds
+                context.fill(Path(CGRect(x: box.rect.minX, y: (box.origin.y + box.descent).rounded(), width: box.width, height: 1)), with: .color(ink))
             }
         }
     }
