@@ -1,0 +1,254 @@
+//! ATLAS without a window, against a pretend Navidrome, a pretend sound device and a pretend keychain.
+
+#[path = "../../engine/tests/common/mod.rs"]
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use atlas_shared::{Home, Locker, NAMES, Places, WRITES};
+use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
+use common::*;
+use serde_json::{Value as Json, json};
+
+/// A device that plays about ten times as fast as a real one.
+struct Speaker(Option<(Arc<AtomicBool>, thread::JoinHandle<()>)>);
+
+impl Output for Speaker {
+    fn name(&self) -> String {
+        "Pretend Solo".to_string()
+    }
+    fn offers(&self) -> Result<Vec<Offer>, String> {
+        Ok(vec![Offer { channels: 2, min_rate: 44_100, max_rate: 44_100, wire: Wire::F32 }])
+    }
+    fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
+        self.stop();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let device = thread::spawn(move || {
+            let mut out = vec![0.0f32; 512];
+            while !stopped.load(Ordering::SeqCst) && !feed.is_played_out() {
+                if feed.waiting() < out.len() && !feed.is_ending() {
+                    thread::sleep(Duration::from_micros(200));
+                } else {
+                    feed.pull_f32(&mut out, Instant::now());
+                    thread::sleep(Duration::from_micros(500));
+                }
+            }
+        });
+        self.0 = Some((stop, device));
+        Ok(Some(plan.rate))
+    }
+    fn stop(&mut self) {
+        if let Some((stop, device)) = self.0.take() {
+            stop.store(true, Ordering::SeqCst);
+            device.join().unwrap();
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct Chain(Arc<Mutex<BTreeMap<String, String>>>);
+
+impl Locker for Chain {
+    fn peek(&self, account: &str) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().get(account).cloned())
+    }
+    fn read(&self, account: &str) -> Result<Option<String>, String> {
+        self.peek(account)
+    }
+    fn write(&self, account: &str, secret: &str) -> Result<(), String> {
+        self.0.lock().unwrap().insert(account.to_string(), secret.to_string());
+        Ok(())
+    }
+    fn remove(&self, account: &str) -> Result<(), String> {
+        self.0.lock().unwrap().remove(account);
+        Ok(())
+    }
+}
+
+/// A folder of its own for one test, gone afterwards.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let folder = std::env::temp_dir().join(format!("atlas-shared-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::SeqCst)));
+        std::fs::create_dir_all(&folder).unwrap();
+        Folder(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+type News = Arc<Mutex<Vec<(String, Json)>>>;
+
+fn home(folder: &Path, chain: &Chain) -> (Arc<Home>, News) {
+    let news = News::default();
+    let told = news.clone();
+    let places = Places { settings: folder.join("settings"), cache: folder.join("cache"), client: "Atlas Swift".to_string(), version: "0.1".to_string() };
+    let home = Home::with_devices(
+        places,
+        Box::new(chain.clone()),
+        Box::new(move |name, news| told.lock().unwrap().push((name.to_string(), news.clone()))),
+        |_| Box::new(|| Ok((Box::new(Speaker(None)) as Box<dyn Output>, None))),
+    );
+    (home, news)
+}
+
+/// A Navidrome with songs of six seconds, and a cover.
+fn navidrome() -> FakeNavidrome {
+    let file = plain_flac(&signal(16, 2, 6 * 44_100), 2, 4096).0;
+    FakeNavidrome::start_with_open_lines(move |call| match call.path.as_str() {
+        "/rest/ping" if call.param("u") == Some("joey") => Reply::ok(""),
+        "/rest/ping" => Reply::refused(40, "Wrong username or password"),
+        "/rest/stream" => Reply::file(call, "audio/flac", &file),
+        "/rest/getSong" => Reply::ok(&format!(r#""song":{{"id":"{0}","title":"{0}"}}"#, call.param("id").unwrap_or(""))),
+        "/rest/getCoverArt" => Reply::page(200, "image/jpeg", &noise(3_000, 7)),
+        "/rest/star" | "/rest/unstar" | "/rest/scrobble" => Reply::ok(""),
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+fn songs(ids: &[&str]) -> Json {
+    ids.iter().map(|id| json!({"id": id, "title": id.to_uppercase(), "artist": "Slowdive", "seconds": 6, "loved": false})).collect()
+}
+
+fn signs_in(home: &Arc<Home>, navidrome: &FakeNavidrome) -> Json {
+    home.ask("sign_in", json!({"address": navidrome.base, "user": "joey", "password": "sesame-7"})).unwrap()
+}
+
+fn until(what: &str, is_so: impl Fn() -> bool) {
+    let began = Instant::now();
+    while !is_so() {
+        assert!(began.elapsed() < Duration::from_secs(15), "waited fifteen seconds for {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn shown(home: &Arc<Home>) -> Json {
+    home.ask("queue", json!({})).unwrap()["player"].clone()
+}
+
+fn told_navidrome(navidrome: &FakeNavidrome) -> Vec<String> {
+    navidrome.calls().into_iter().filter(|call| ["/rest/scrobble", "/rest/star", "/rest/unstar"].contains(&call.path.as_str())).map(|call| format!("{} {}", call.path, call.param("submission").unwrap_or(""))).collect()
+}
+
+#[test]
+fn a_song_plays_the_next_one_follows_and_the_news_says_so() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let (home, news) = home(&folder.0, &Chain::default());
+    assert_eq!(home.ask("session", json!({})).unwrap()["signed_in"], false);
+    assert_eq!(home.ask("album", json!({"id": "al-1"})), Err("Nobody is signed in.".to_string()));
+    let who = signs_in(&home, &navidrome);
+    assert_eq!((&who["signed_in"], &who["user"], &who["offline"]), (&json!(true), &json!("joey"), &json!(false)));
+    let answer = home.ask("queue_play", json!({"songs": songs(&["s-1", "s-2"]), "at": 0, "from": {"kind": "album", "id": "al-1", "name": "Souvlaki"}})).unwrap();
+    assert_eq!((&answer["player"]["song"]["id"], &answer["player"]["goes"]), (&json!("s-1"), &json!(true)));
+    until("the first song to sound", || shown(&home)["moves"] == true);
+    assert_eq!(shown(&home)["by"], "engine");
+    until("the second song", || shown(&home)["song"]["id"] == "s-2");
+    // What changed by itself was told, each with a higher number than the one before.
+    let turns: Vec<u64> = news.lock().unwrap().iter().filter(|(name, _)| name == "player").map(|(_, news)| news["player"]["turn"].as_u64().unwrap()).collect();
+    assert!(turns.len() > 3 && turns.is_sorted(), "{turns:?}");
+    assert_eq!(home.ask("player_press", json!({"what": "stand"})).unwrap()["player"]["goes"], false);
+}
+
+#[test]
+fn nothing_is_reported_and_nothing_changed_until_that_is_switched_on() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let (home, _news) = home(&folder.0, &Chain::default());
+    signs_in(&home, &navidrome);
+    home.ask("queue_play", json!({"songs": songs(&["s-1", "s-2"]), "at": 0})).unwrap();
+    until("the second song", || shown(&home)["song"]["id"] == "s-2");
+    for name in WRITES {
+        assert!(home.ask(name, json!({"id": "s-1", "on": true})).unwrap_err().starts_with("This version is being tried"), "{name}");
+    }
+    assert_eq!(told_navidrome(&navidrome), Vec::<String>::new());
+
+    // The same with it on: the test above would see it.
+    home.report(true);
+    home.ask("queue_play", json!({"songs": songs(&["s-3", "s-4"]), "at": 0})).unwrap();
+    until("the count", || told_navidrome(&navidrome).contains(&"/rest/scrobble true".to_string()));
+    home.ask("love_song", json!({"id": "s-3", "on": true})).unwrap();
+    assert!(told_navidrome(&navidrome).contains(&"/rest/star ".to_string()));
+}
+
+#[test]
+fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
+    let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());
+    {
+        let (home, _news) = home(&folder.0, &chain);
+        signs_in(&home, &navidrome);
+        home.ask("queue_add", json!({"songs": songs(&["s-1", "s-2", "s-3"]), "next": false})).unwrap();
+        home.ask("queue_mix", json!({"on": true})).unwrap();
+        home.ask("autoplay_set", json!({"on": false, "strength": 40})).unwrap();
+        home.ask("room_set", json!({"on": true, "minutes": 5, "shows": "cover"})).unwrap();
+        home.save().unwrap();
+    }
+    let (home, _news) = home(&folder.0, &chain);
+    let who = home.ask("session", json!({})).unwrap();
+    assert_eq!((&who["signed_in"], &who["user"]), (&json!(true), &json!("joey")));
+    let back = home.ask("queue", json!({})).unwrap();
+    assert_eq!((back["songs"].as_array().unwrap().len(), &back["player"]["goes"]), (3, &json!(false)));
+    assert_eq!(home.ask("autoplay", json!({})).unwrap(), json!({"on": false, "strength": 40}));
+    assert_eq!(home.ask("room", json!({})).unwrap()["minutes"], 5);
+    // The password is in the keychain and in no file.
+    assert_eq!(chain.0.lock().unwrap().values().collect::<Vec<_>>(), ["sesame-7"]);
+    let mut folders = vec![folder.0.clone()];
+    let mut files = 0;
+    while let Some(next) = folders.pop() {
+        for entry in std::fs::read_dir(next).unwrap().flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else {
+                files += 1;
+                assert!(!String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap()).contains("sesame-7"), "{:?}", entry.path());
+            }
+        }
+    }
+    assert!(files >= 4, "{files}");
+}
+
+#[test]
+fn a_wrong_sign_in_says_why_and_keeps_nothing() {
+    let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());
+    let (home, _news) = home(&folder.0, &chain);
+    let why = home.ask("sign_in", json!({"address": navidrome.base, "user": "somebody", "password": "no"})).unwrap_err();
+    assert_eq!(why, "Navidrome refused that user name and password.");
+    assert!(chain.0.lock().unwrap().is_empty());
+    assert_eq!(home.ask("sign_in", json!({"address": "", "user": "", "password": ""})).unwrap_err(), "Type Navidrome's address.");
+}
+
+#[test]
+fn covers_and_songs_come_by_their_paths() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let (home, _news) = home(&folder.0, &Chain::default());
+    assert_eq!(home.media("/cover/al-1/400", None).status, 401);
+    signs_in(&home, &navidrome);
+    let cover = home.media("/cover/al-1/400", None);
+    assert_eq!((cover.status, cover.header("Content-Type"), cover.body.len()), (200, Some("image/jpeg"), 3_000));
+    let part = home.media("/song/s-1", Some("bytes=0-3"));
+    assert_eq!((part.status, &part.body[..]), (206, &b"fLaC"[..]));
+}
+
+#[test]
+fn a_question_nobody_knows_or_without_its_words_is_answered_in_words() {
+    let folder = Folder::new();
+    let (home, _news) = home(&folder.0, &Chain::default());
+    assert_eq!(home.ask("dance", json!({})).unwrap_err(), "Nothing here is called \"dance\".");
+    assert!(home.ask("queue_jump", json!({})).unwrap_err().starts_with("\"at\" is not what was expected"));
+    // Every name leads somewhere: none falls through to the end.
+    let navidrome = navidrome();
+    signs_in(&home, &navidrome);
+    home.report(true);
+    let quiet: Vec<&&str> = NAMES.iter().filter(|name| !["session", "sign_in"].contains(name)).filter(|name| home.ask(name, json!({})).is_err_and(|why| why.starts_with("Nothing here"))).collect();
+    assert_eq!(quiet, Vec::<&&str>::new());
+}
