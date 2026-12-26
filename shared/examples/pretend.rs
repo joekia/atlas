@@ -12,6 +12,8 @@ mod common;
 mod brought;
 #[path = "parts/lists.rs"]
 mod lists;
+#[path = "parts/vibe.rs"]
+mod vibe;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -90,7 +92,15 @@ fn cover(album: &str) -> String {
 /// A song as Navidrome's own page gets it.
 fn row(one: &Song, loved: &BTreeSet<String>) -> Json {
     let (id, title, artist, of, track, seconds, bits, rate, ending) = *one;
+    // What only rules ask for.
+    let kind = album_told(of)["releaseTypes"].as_array().map(|kinds| kinds.iter().filter_map(|kind| Some(kind.as_str()?.to_lowercase())).collect::<Vec<_>>());
+    let genres = [&["Electronic"][..], &["Electronic", "Ambient"], &["Dream Pop"], &["Folk"], &["Electronic", "Trip Hop"]][seconds as usize % 5];
+    let key = ["Am", "C", "Em", "F#m"][seconds as usize % 4];
+    let day = |many: u32| format!("2026-{:02}-{:02}T20:36:57.57Z", 1 + many % 12, 1 + many % 28);
     json!({
+        "tags": {"genre": genres, "key": [key], "releasetype": kind},
+        "participants": {"artist": [{"id": album(of).3, "name": artist}]}, "sortArtistName": artist.to_lowercase(),
+        "createdAt": day(seconds), "playDate": if (seconds * 7) % 41 > 0 { json!(day(seconds / 3)) } else { Json::Null }, "starredAt": if loved.contains(id) { json!(STARRED) } else { Json::Null },
         "id": id, "title": title, "artist": artist, "album": album(of).1, "albumId": of, "artistId": album(of).3, "trackNumber": track, "duration": seconds, "suffix": ending,
         "bitDepth": bits, "sampleRate": rate, "channels": 2, "bitRate": 900, "size": seconds as u64 * 110_000, "bpm": 90 + seconds % 60, "genres": [{"name": "Electronic"}], "year": album(of).4,
         "playCount": (seconds * 7) % 41, "starred": loved.contains(id),
@@ -205,6 +215,9 @@ fn main() {
             lists.add(&name, songs);
         }
         if let Some(reply) = brought.answer(call, &SONGS.iter().map(|song| song.0).collect::<Vec<_>>(), lists.songs("p-2")) {
+            return reply;
+        }
+        if let Some(reply) = vibe::answer(call, &SONGS.iter().map(|song| song.0).collect::<Vec<_>>()) {
             return reply;
         }
         let asked = || serde_json::from_slice::<Json>(&call.body).unwrap_or_default();

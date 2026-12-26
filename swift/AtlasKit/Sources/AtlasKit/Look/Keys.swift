@@ -71,7 +71,10 @@ struct BracketKey: View {
     var isRed = false
     /// Its words are cut where there is no room for them.
     var shrinks = false
-    var high = 32.0
+    var high = 32.0, side = 13.0
+    /// The one key a page is about.
+    var isLarge = false
+    var edge: Color?
     let press: () -> Void
     @Environment(\.palette) private var palette
     @State private var hovered = false
@@ -80,10 +83,10 @@ struct BracketKey: View {
         let mark = isRed ? Color(0x0a0a0a, 0x99 / 255.0) : on ? palette.inkInverse : palette.inkFaint, ink = isRed ? Color(0x0a0a0a) : on ? palette.inkInverse : can ? palette.ink : palette.inkFaint
         Button(action: press) {
             (Text("[ ").foregroundStyle(mark) + Text(words).foregroundStyle(ink) + Text(" ]").foregroundStyle(mark))
-                .type(.mono, 11, line: 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase).lineLimit(1)
-                .padding(.horizontal, isTight ? 10 : 13).padding(.vertical, isTight ? 8 : (high - 14) / 2)
+                .type(.mono, isLarge ? 12 : 11, line: isLarge ? 16 : 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase).lineLimit(1)
+                .padding(.horizontal, isLarge ? 17 : isTight ? 10 : side).padding(.vertical, isLarge ? 12 : isTight ? 8 : (high - 14) / 2)
                 .background(isRed ? (hovered ? Color(0xff6a52) : palette.signal) : on ? palette.ink : hovered && can ? palette.surface2 : .clear)
-                .overlay { Rectangle().strokeBorder(isRed ? palette.signal : palette.lineStrong) }
+                .overlay { Rectangle().strokeBorder(isRed ? palette.signal : edge ?? palette.lineStrong) }
                 .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -221,40 +224,72 @@ extension View {
         #endif
     }
 
-    /// Calls `press` for a press anywhere outside this view, which does what it does all the same.
-    func pressedOutside(_ on: Bool, _ press: @escaping () -> Void) -> some View { background { if on { Outside(press: press) } } }
+    /// Calls `press` for a press anywhere outside this view, which does what it does all the same. `also` is something that
+    /// hangs out of it and counts as a part of it.
+    func pressedOutside(_ on: Bool, also: CGRect = .null, _ press: @escaping () -> Void) -> some View { background { if on { Outside(also: also, press: press) } } }
+
+    /// A list that opens under this. A press anywhere else shuts it.
+    func under(isOpen: Bool, gap: Double = 4, at side: HorizontalAlignment = .leading, shut: @escaping () -> Void, @ViewBuilder _ list: @escaping () -> some View) -> some View { modifier(Under(isOpen: isOpen, gap: gap, side: side, shut: shut, list: list)) }
+}
+
+private struct Under<List: View>: ViewModifier {
+    let isOpen: Bool
+    let gap: Double
+    let side: HorizontalAlignment
+    let shut: () -> Void
+    @ViewBuilder let list: () -> List
+    @State private var key = CGSize.zero
+    @State private var size = CGSize.zero
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self, of: \.size) { key = $0 }
+            .overlay(alignment: Alignment(horizontal: side, vertical: .top)) {
+                if isOpen {
+                    list().fixedSize().onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }.offset(y: key.height + gap)
+                        .transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16)))
+                }
+            }
+            .pressedOutside(isOpen, also: CGRect(origin: CGPoint(x: side == .trailing ? key.width - size.width : 0, y: key.height), size: CGSize(width: size.width, height: size.height + gap)), shut)
+    }
 }
 
 #if os(macOS)
 private struct Outside: NSViewRepresentable {
+    let also: CGRect
     let press: () -> Void
     final class Watch: NSView {
+        var also = CGRect.null
         var press: () -> Void = {}
+        override var isFlipped: Bool { true }
         private var watch: Any?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window == nil { stop() } else if watch == nil {
                 watch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                    if let self, event.window !== self.window || !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) { let press = self.press
+                    if let self, event.window !== self.window || !self.holds(self.convert(event.locationInWindow, from: nil)) { let press = self.press
                         Task { @MainActor in press() }
                     }
                     return event
                 }
             }
         }
+        private func holds(_ point: CGPoint) -> Bool { bounds.contains(point) || also.contains(point) }
         func stop() {
             if let watch { NSEvent.removeMonitor(watch) }
             watch = nil
         }
     }
     func makeNSView(context: Context) -> Watch { Watch() }
-    func updateNSView(_ view: Watch, context: Context) { view.press = press }
+    func updateNSView(_ view: Watch, context: Context) { (view.also, view.press) = (also, press) }
     static func dismantleNSView(_ view: Watch, coordinator: ()) { view.stop() }
 }
 #else
 private struct Outside: UIViewRepresentable {
+    let also: CGRect
     let press: () -> Void
     final class Watch: UIView, UIGestureRecognizerDelegate {
+        var also = CGRect.null
         var press: () -> Void = {}
         private var tap: UITapGestureRecognizer?
         override func didMoveToWindow() {
@@ -266,9 +301,9 @@ private struct Outside: UIViewRepresentable {
             window.addGestureRecognizer(tap)
             self.tap = tap
         }
-        @objc private func pressed(_ tap: UITapGestureRecognizer) { if !bounds.contains(tap.location(in: self)) { press() } }
+        @objc private func pressed(_ tap: UITapGestureRecognizer) { if !bounds.contains(tap.location(in: self)), !also.contains(tap.location(in: self)) { press() } }
     }
     func makeUIView(context: Context) -> Watch { Watch() }
-    func updateUIView(_ view: Watch, context: Context) { view.press = press }
+    func updateUIView(_ view: Watch, context: Context) { (view.also, view.press) = (also, press) }
 }
 #endif

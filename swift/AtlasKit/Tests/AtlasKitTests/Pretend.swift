@@ -20,10 +20,13 @@ final class Server: @unchecked Sendable {
         address = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    deinit {
+    /// As when the line is gone.
+    func stop() {
         try? input.fileHandleForWriting.close()
         process.waitUntilExit()
     }
+
+    deinit { stop() }
 }
 
 /// A keychain that is not the Mac's.

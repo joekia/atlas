@@ -183,6 +183,9 @@ public final class AppModel {
         case .artist(let artist):
             let covers = page.look?.lights(artist.albums) ?? Covers.forLight(artist.albums.map(\.cover))
             return covers.isEmpty ? nil : (artist.id, covers)
+        case .smart, .vibe:
+            let covers = Covers.forLight(page.songs.map(\.cover))
+            return covers.isEmpty ? nil : ("\(ObjectIdentifier(page))", covers)
         default: return nil
         }
     }

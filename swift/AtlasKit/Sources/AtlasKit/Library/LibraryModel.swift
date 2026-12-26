@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), later
     }
 
     let place: Place
@@ -55,6 +55,8 @@ final class OpenPage: Identifiable {
         case .favorites(let page): page.songs
         case .list(let page): page.tracks
         case .lists(let page): page.monthSongs ?? []
+        case .smart(let editor): editor.songs
+        case .vibe(let vibe): vibe.songs
         case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
@@ -100,6 +102,9 @@ final class LibraryModel {
     }
     var showsMissing: Bool { didSet { UserDefaults.standard.set(showsMissing ? "shown" : "hidden", forKey: "absent-songs") } }
     var played = PlayedMost()
+    /// What was typed for a vibe on Explore and not asked for yet, and when Atlas was told to get ready for one.
+    var vibeTyped = ""
+    @ObservationIgnored var warm: ContinuousClock.Instant?
     /// The song that was just put into this month's playlist: it comes in where it can be seen.
     var cameIn: String?
     /// How many playlists there are, for the tab beside.
@@ -342,6 +347,24 @@ final class LibraryModel {
         case .imported(let id):
             let told: ImportPage = try await engine.ask("imports_one", ["id": .text(id)])
             return Made(title: "Playlist from Apple Music", content: .imported(told), empty: told.songs.isEmpty ? "There is no song in it." : "")
+        case .smart(let id, let folder):
+            // The rules stay as they are. Only what could not be asked for is asked for now.
+            if case .smart(let editor)? = page.content {
+                if editor.waits { Task { await ask(editor) } }
+                return nil
+            }
+            let told: OpenedRules = try await engine.ask("rules_open", ["id": id.map(Json.text) ?? .none])
+            let editor = RuleEditor(told, folder: folder)
+            if !editor.rules.isEmpty { changed(editor) }
+            return Made(title: "Smart playlist", content: .smart(editor))
+        case .vibe(let words):
+            if case .vibe(let vibe)? = page.content {
+                if vibe.waits { Task { await ask(vibe, more: vibe.adds) } }
+                return nil
+            }
+            let vibe = Vibe(words: words)
+            if !words.isEmpty { Task { await ask(vibe) } }
+            return Made(title: "Talk a vibe", content: .vibe(vibe))
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil

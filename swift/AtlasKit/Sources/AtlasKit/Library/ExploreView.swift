@@ -9,6 +9,7 @@ struct ExploreView: View {
 
     var body: some View {
         MixHead(app: app, page: page, told: told, isWhole: false)
+        if app.library.line.up { VibeBand(app: app) }
         ForEach([ExplorePage.Row(label: "Picked for today", albums: told.albums)] + told.rows, id: \.label) { row in
             if !row.albums.isEmpty {
                 Text(row.label).label().foregroundStyle(palette.inkFaint).padding(.top, 16).accessibilityAddTraits(.isHeader)
@@ -88,22 +89,7 @@ private struct MixHead: View {
         .padding(.bottom, 16)
     }
 
-    /// Up to four, each once.
-    private var covers: some View {
-        let all = told.covers
-        return ZStack(alignment: .topLeading) {
-            palette.surface2
-            if all.count == 1 { Sleeve(app: app, cover: all[0]) } else {
-                VStack(spacing: 0) {
-                    ForEach([0, 2], id: \.self) { row in
-                        HStack(spacing: 0) { ForEach(all.dropFirst(row).prefix(2), id: \.self) { Sleeve(app: app, cover: $0).frame(width: 100, height: 100) } }
-                    }
-                }
-            }
-        }
-        .frame(width: 200, height: 200)
-        .contentShape(.rect)
-    }
+    private var covers: some View { MixCovers(app: app, covers: Covers.once(told.mix), side: 200).contentShape(.rect) }
 }
 
 /// One of the keys under the name of an album, a mix or a playlist.
@@ -155,11 +141,5 @@ struct ExplorePage: Decodable, Sendable {
         var all: [String] = []
         for case let artist? in mix.map(\.artist) where !artist.isEmpty && !all.contains(artist) { all.append(artist) }
         return all.prefix(4).joined(separator: ", ") + (all.count > 4 ? " and more" : "")
-    }
-
-    var covers: [String] {
-        var all: [String] = [], albums: Set<String> = []
-        for song in mix { if let cover = song.cover, !cover.isEmpty, albums.insert(song.album_id ?? cover).inserted { all.append(cover) } }
-        return Array(all.prefix(4))
     }
 }

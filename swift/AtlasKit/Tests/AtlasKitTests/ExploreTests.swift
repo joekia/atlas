@@ -15,7 +15,7 @@ struct MixWordsTests {
         let page = try mix([("Ada", "a", "1"), ("Bo", "b", "2"), ("Ada", "a", "1"), ("Cy", "c", ""), ("Di", "d", "4"), ("Ed", "e", "5"), ("Fay", "f", "6")])
         #expect(page.date == "Wednesday, December 16")
         #expect(page.artists == "Ada, Bo, Cy, Di and more")
-        #expect(page.covers == ["1", "2", "4", "5"], "Each album once, and one without a cover not at all.")
+        #expect(Covers.once(page.mix) == ["1", "2", "4", "5"], "Each album once, and one without a cover not at all.")
         #expect(try mix([("Ada", "a", "1"), ("Bo", "b", "2")]).artists == "Ada, Bo")
     }
 

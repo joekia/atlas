@@ -191,6 +191,46 @@ struct PictureTests {
             #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
             try await keep(name)
         }
+        // The editor of smart playlists, and Talk a vibe.
+        try await open("smart-new", .smart(nil), "{ kind: 'smart' }")
+        guard case .smart(let editor)? = app.library.here?.content else { throw Because(why: "no editor") }
+        let field = { (id: String) in editor.offered.groups.flatMap(\.fields).first { $0.id == id }! }
+        editor.menu = .fields
+        try await today.does("document.querySelector('.smart-add > .ma-btn').click()")
+        try await keep("smart-fields", 600)
+        editor.menu = nil
+        let genre = editor.add(field("genre"))
+        app.library.changed(editor)
+        app.library.openOffers(genre.id, in: editor)
+        try await today.does("[...document.querySelectorAll('.smart-fields .chain-name')].find((one) => one.textContent === 'Genre').click()")
+        try await keep("smart-offers", 1500)
+        editor.menu = nil
+        for name in ["Dream Pop", "Trip Hop"] { editor.take(genre.id, name, name) }
+        editor.go(editor.add(field("year")).id, by: "gt")
+        editor.set(editor.rules[1].id, 0, "1990")
+        editor.set(editor.add(field("lastplayed")).id, 0, "6")
+        editor.set(editor.add(field("bpm")).id, 0, "nine")
+        app.library.changed(editor)
+        try await today.does("""
+        shutSmart(); document.activeElement.blur();
+        const rule = (field, way, values, words) => ({ field, way, values, words: words || [] });
+        const { draft, offered } = here;
+        draft.rules = [rule('genre', 'is', ['Dream Pop', 'Trip Hop'], ['Dream Pop', 'Trip Hop']), rule('year', 'gt', ['1990']), rule('lastplayed', 'inthelast', ['6', 'months']), rule('bpm', 'intherange', ['nine'])];
+        go({ kind: 'lists' }).then(() => go({ kind: 'smart', draft, offered, name: '', was: null }))
+        """)
+        try await keep("smart-rules", 1800)
+        app.library.here?.scroll.scrollTo(y: 520)
+        try await today.does("document.querySelector('#view .vibe-body').scrollIntoView()")
+        try await keep("smart-songs")
+        try await open("smart-old", .smart("p-8"), "{ kind: 'smart', id: 'p-8' }")
+        try await open("vibe-new", .vibe(""), "{ kind: 'vibe', words: '' }")
+        try await open("vibe", .vibe("Sad, slow, like Panchiko, no rap"), "{ kind: 'vibe', words: 'Sad, slow, like Panchiko, no rap' }")
+        guard case .vibe(let vibe)? = app.library.here?.content else { throw Because(why: "no vibe") }
+        await app.library.turn(vibe.parts[1], in: vibe)
+        vibe.pointed = 0
+        try await today.does("document.querySelectorAll('.vibe-part')[1].click(); setTimeout(() => document.querySelector('.vibe-body .track').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })), 600)")
+        try await keep("vibe-out", 1500)
+        try await open("explore-vibe", .explore, "{ kind: 'explore' }")
         // First without a playlist for this month.
         try await open("month-none", .playlists, "{ kind: 'playlists' }")
         let played: Marked<[Song]> = try await bench.engine.ask("month_played", ["month": .text(Month.now()), "since": .number(Month.began().timeIntervalSince1970)])

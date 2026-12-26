@@ -80,7 +80,7 @@ extension LibraryModel {
     func edits(_ list: ListCard) -> [PopMenu.Row] {
         let id = Json.text(list.id)
         var rows: [PopMenu.Row] = []
-        if list.rules != nil { rows.append(.init("sift", "Change the rules") { self.smart(list.id) }) }
+        if list.rules != nil { rows.append(.init("sift", "Change the rules") { self.go(.smart(list.id)) }) }
         rows.append(.init("rename", "Rename") { Task { if let name = await self.asks.name("Rename the playlist", list.name, words: "Rename") { await self.changeAndShow("playlist_rename", ["id": id, "name": .text(name)]) } } })
         rows.append(.init("picture", "New cover") { self.coverFor = list.id })
         rows.append(.init("noPicture", "Remove cover") {
@@ -152,10 +152,6 @@ extension LibraryModel {
     /// What was dragged was let go over a folder, or over the top.
     func put(list id: String, in folder: String?) { Task { await changeAndShow("playlist_put", ["id": .text(id), "folder": folder.map(Json.text) ?? .none]) } }
     func put(folder id: String, in parent: String?) { Task { await changeAndShow("folder_move", ["id": .text(id), "parent": parent.map(Json.text) ?? .none]) } }
-
-    // Screens of their own, which are not here yet.
-    func smart(_ id: String?, in folder: String? = nil) { say("Smart playlists are not in this version yet.") }
-    func vibe() { say("Talk a vibe is not in this version yet.") }
 
     // MARK: A cover of one's own
 

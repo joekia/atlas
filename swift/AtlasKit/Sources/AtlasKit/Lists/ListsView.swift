@@ -19,12 +19,12 @@ struct ListsView: View {
         if up {
             HStack(spacing: 8) {
                 HeadKey(sign: "listAdd", words: "New playlist") { Task { await library.newList(in: inside) } }
-                HeadKey(sign: "sift", words: "New smart playlist") { library.smart(nil, in: inside) }
+                HeadKey(sign: "sift", words: "New smart playlist") { library.go(.smart(nil, folder: inside)) }
                 if told.why == nil { HeadKey(sign: "folderAdd", words: "New folder") { Task { await library.newFolder(in: inside) } } }
                 if let folder {
                     HeadKey(sign: "edit", words: "Edit · \(folder.name)") { app.menu.open(at: "folder", for: folder.name, library.edits(folder, told.folders)) }.opensMenu(app.menu, "folder").padding(.leading, 12)
                     HeadKey(sign: "bin", words: "Delete · \(folder.name)", isRed: true) { Task { await library.delete(folder) } }
-                } else { HeadKey(sign: "vibe", words: "Talk a vibe") { library.vibe() } }
+                } else { HeadKey(sign: "vibe", words: "Talk a vibe") { library.go(.vibe("")) } }
             }
             .padding(.top, 8)
         }
@@ -374,7 +374,7 @@ private struct RulesTold: View {
                 }
             }
             if let order = rules.order, !order.isEmpty { Text(order).small().foregroundStyle(palette.inkMuted) }
-            if app.library.line.up { BracketKey(words: "Change the rules") { app.library.smart(id) }.padding(.top, 4) }
+            if app.library.line.up { BracketKey(words: "Change the rules") { app.library.go(.smart(id)) }.padding(.top, 4) }
         }
     }
 }

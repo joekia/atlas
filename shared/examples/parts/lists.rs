@@ -112,12 +112,25 @@ impl Lists {
                 self.folders = sent;
                 Reply::json(r#"{"ok":true}"#)
             }
+            "/api/playlist" if method == "POST" => {
+                let sent = body();
+                let name = sent["name"].as_str()?.to_string();
+                // One name that is refused here too.
+                if name == "Not this" {
+                    return Some(Reply::page(400, "application/json", b"{}"));
+                }
+                self.made += 1;
+                let id = format!("p-new-{}", self.made);
+                self.all.push(List { id: id.clone(), name, songs: Vec::new(), note: "", rules: Some(sent["rules"].clone()), cover: None, turn: 0 });
+                Reply::json(&json!({"id": id}).to_string())
+            }
             path => {
                 let mut parts = path.strip_prefix("/api/playlist/")?.split('/');
                 let (id, what, at) = (parts.next()?, parts.next().unwrap_or(""), parts.next().and_then(|at| at.parse::<usize>().ok()));
                 let Some(list) = self.all.iter_mut().find(|list| list.id == id) else { return Some(Reply::page(404, "application/json", b"{}")) };
                 match (method, what, at) {
                     ("GET", "", _) => return Some(Reply::json(&json!({"id": list.id, "name": list.name, "rules": list.rules}).to_string())),
+                    ("PUT", "", _) => (list.name, list.rules) = (body()["name"].as_str()?.to_string(), Some(body()["rules"].clone())),
                     ("GET", "tracks", _) => {
                         let rows: Json = songs_of(list).iter().enumerate().map(|(at, id)| {
                             let mut row = row(id);

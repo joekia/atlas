@@ -63,6 +63,8 @@ private struct Opened: View {
         case .list(let told): ListView(app: app, page: page, told: told)
         case .imports(let imports): ImportsView(app: app, page: page, imports: imports)
         case .imported(let told): ImportView(app: app, told: told)
+        case .smart(let editor): SmartView(app: app, page: page, editor: editor)
+        case .vibe(let vibe): VibeView(app: app, vibe: vibe)
         case .favorites(let told): FavoritesView(app: app, page: page, told: told)
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
         case .search(let found): FoundList(app: app, page: page, found: found)
