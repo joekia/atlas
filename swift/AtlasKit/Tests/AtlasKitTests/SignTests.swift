@@ -5,7 +5,7 @@ import Testing
 struct SignTests {
     /// Every sign can be read to its end and stays in its square of 14, give or take the width of its line.
     @Test func everySignIsDrawnWithinItsSquare() {
-        #expect(Sign.all.count == 66)
+        #expect(Sign.all.count == 67)
         for (name, parts) in Sign.all {
             for part in parts {
                 let box = part.path.boundingRect

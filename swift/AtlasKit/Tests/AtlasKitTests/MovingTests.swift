@@ -9,11 +9,11 @@ import Testing
 struct MovingTests {
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
+    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws(Because) {
         let began = Date.now
         while !isSo() {
             guard Date.now.timeIntervalSince(began) < within else { throw Because(why: "\(what) did not come") }
-            try await Task.sleep(for: .milliseconds(10))
+            try? await Task.sleep(for: .milliseconds(10))
         }
     }
 
@@ -94,7 +94,10 @@ struct MovingTests {
         let server = try Server(moves: "al-1 al-2 al-3"), (app, stage) = try await open(server)
         let wish = { MovingModel.Wish(place: .now, of: $0, goes: true) }
         for of in ["al-1", "al-2", "al-1", "al-3"] { app.moving.follow(wish(of)) }
-        try await until("the last one") { app.moving.films.first?.isIn == true }
+        do { try await until("the last one") { app.moving.films.first?.isIn == true } } catch {
+            Issue.record("\(error.why) \(app.moving.stands)")
+            return
+        }
         #expect(app.moving.films.map(\.of) == ["al-3"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: bench.engine.cache.appending(path: "moving-v2").path()).filter { $0.hasSuffix(".mp4") } == ["a-al-3.1-1.mp4"])
         stage.settle()

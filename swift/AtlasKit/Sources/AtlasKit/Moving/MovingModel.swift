@@ -56,6 +56,8 @@ final class MovingModel {
     @ObservationIgnored private var waits: Task<Void, Never>?
     var isCalm = false { didSet { if isCalm != oldValue { follow(asked); tendSoon() } } }
     @ObservationIgnored private var asked: Wish?
+    /// How it stands, in words, for a test that waits in vain.
+    var stands: String { "asked \(String(describing: asked)), wish \(String(describing: wish)), of \(of), turn \(turn), comes \(comes), waits \(waits != nil), films \(films.map { "\($0.name) \($0.isReady) \($0.isIn)" }), record \(record)" }
 
     /// Called when something else is on show, plays, or stops playing.
     func follow(_ wish: Wish?) {
