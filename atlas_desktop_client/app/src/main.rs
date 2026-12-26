@@ -682,10 +682,11 @@ async fn songs(session: tauri::State<'_, Session>, order: String, from: usize, h
     page(&session, format!("songs/{order}/{from}"), have, move |server| browse::songs(server, &order, from)).await
 }
 
-/// Full map saved as one snapshot, scoped to this server and account.
+/// The whole map, or with `saved` what this computer has of it (`orbits::answer`).
 #[tauri::command]
-async fn orbit_library(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
-    page(&session, "orbits/v1".into(), have, orbits::page).await
+async fn orbit_library(session: tauri::State<'_, Session>, have: Option<String>, saved: bool) -> Result<Json, String> {
+    let pages = session.pages.clone();
+    ask(&session, move |server| orbits::answer(&pages, server, have.as_deref(), saved)).await
 }
 
 /// How loud a song is from its start to its end, for the player bar, as far as the song has arrived: see
