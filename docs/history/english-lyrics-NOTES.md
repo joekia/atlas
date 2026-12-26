@@ -11,3 +11,10 @@ as its own app: "Yes, install it". The yes covers that app, its model and the En
   the folder `/mnt/Main/apps/atlas-english`. Atlas then says "waiting" for songs that have none yet.
 - To undo Atlas's part: the rollback script of englyrics1.
 - The first form for the answers left out the space after a colon, and every line began with a comma. The helper now refuses such an answer.
+
+## englist1 (Atlas 0.6.73)
+
+Joey, Dec 26, in the main chat, about finding a foreign song by its English words: "Yes, build it". With `&english=1` the search gives
+the English finds in a list of their own, `"english": {"total", "results"}`. Before, they stood among what is sung, 40 at most: "love"
+is sung in some 1,100 songs, so an English find never got in. No player had asked for them yet. Without `&english=1` nothing changed.
+A translation rarely has somebody's exact words in a row, so the words near each other count too, last. To undo: `rollback-englist1.sh`.
