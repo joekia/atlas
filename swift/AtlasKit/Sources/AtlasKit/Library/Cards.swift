@@ -89,18 +89,19 @@ struct ArtistCard: View {
 
 /// A photo fills its box, and faces are in the upper part of one. A cover is never cut: it stands in the middle, on itself
 /// out of focus.
-private struct PhotoView: View {
+struct PhotoView: View {
     let app: AppModel
     let photo: Photo?
     let grows: Bool
+    var ratio = 1.5, sign = 44.0
     @State private var picture: (of: Photo, image: CGImage)?
     @State private var isNone = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        palette.surface2.aspectRatio(3 / 2, contentMode: .fit)
-            .overlay { if isNone { SignView(name: "artists", size: 44).foregroundStyle(palette.inkFaint) } }
+        palette.surface2.aspectRatio(ratio, contentMode: .fit)
+            .overlay { if isNone { SignView(name: "artists", size: sign).foregroundStyle(palette.inkFaint) } }
             .overlay {
                 if let picture {
                     GeometryReader { room in
@@ -142,6 +143,8 @@ struct SongRow: View {
     var who = ""
     /// What somebody did on it, on their own page: that has more room than whose song it is.
     var did: String?
+    /// Alone, with no line under it.
+    var isBare = false
     /// How wide the list is, for what an album's row has room for.
     var room = 800.0
     /// The line of its lyrics that a search found.
@@ -172,7 +175,7 @@ struct SongRow: View {
                 .padding(.leading, look == .album ? 10 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .share(did != nil ? 5 : look == .album ? 1 : 2)
-                if let did { Text(did).small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.leading, 14).frame(maxWidth: .infinity, alignment: .leading).share(6) } else if look != .album || room > 640 {
+                if let did { Text(did).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(isBare ? 2 : nil).fixedSize(horizontal: false, vertical: true).padding(.leading, isBare ? 0 : 14).frame(maxWidth: .infinity, alignment: .leading).share(6) } else if look != .album || room > 640 {
                     let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
                     if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
                 }
@@ -180,7 +183,7 @@ struct SongRow: View {
                     .opacity(offline && !isLoved ? 0 : hovered || (isLoved && library.shows.contains("song-loved")) ? 1 : 0)
                     .allowsHitTesting(!offline)
                     .padding(.leading, look == .album ? 10 : 0)
-                let rate = library.shows.contains("song-rate") && (did == nil || room > 760)
+                let rate = library.shows.contains("song-rate") && (did == nil || room > (isBare ? 700 : 760))
                 Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
                     .padding(.leading, look == .album && rate ? 6 : 0)
                 let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
@@ -200,7 +203,7 @@ struct SongRow: View {
         .padding(.vertical, look == .album ? 4 : look == .numbered ? 8 : 7)
         .frame(minHeight: look == .album ? 45 : look == .numbered ? 44 : 55)
         .background(hovered ? palette.surface2 : .clear)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
+        .overlay(alignment: .bottom) { if !isBare { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) } }
         .padding(.bottom, 1)
         .contentShape(.rect)
         .onTapGesture { out ? library.say("This song needs a connection.") : play() }

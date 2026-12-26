@@ -13,6 +13,9 @@ const WHAT: [[&str; 2]; 12] = [
     ["Producer", ""], ["Mixer", ""], ["Mastering", ""], ["Vocals", "background vocals"], ["Performer", "guitar"],
 ];
 
+/// Nobody is named on what these made, so nothing links them with anybody.
+const ALONE: &str = "Saltwater Radio";
+
 /// `songs` are id, whose and album, `albums` id and whose.
 pub fn list(songs: &[(&str, &str, &str)], albums: &[(&str, &str)]) -> Json {
     let mut bands: Vec<&str> = albums.iter().map(|album| album.1).collect();
@@ -26,7 +29,7 @@ pub fn list(songs: &[(&str, &str, &str)], albums: &[(&str, &str)]) -> Json {
         .chain(CREW.iter().map(|(id, name, seen, _)| json!([id, name, if *seen { FACES[0] } else { "" }])))
         .collect();
     let crew = |nth: usize| (bands.len() + nth % CREW.len(), CREW[nth % CREW.len()].3);
-    let told = songs.iter().enumerate().filter(|(_, song)| song.0 != "s-6").map(|(nth, (song, who, album))| {
+    let told = songs.iter().enumerate().filter(|(_, song)| song.0 != "s-6" && song.1 != ALONE && !albums.iter().any(|one| one.0 == song.2 && one.1 == ALONE)).map(|(nth, (song, who, album))| {
         let of = albums.iter().position(|one| one.0 == *album).unwrap_or(0);
         let own = band(albums[of].1).unwrap_or(0);
         let mut named = vec![(own, 0), (own, 1), (own, 11)];

@@ -77,6 +77,75 @@ import Testing
         #expect(!all.contains { $0.id == "ar-1" } && all.allSatisfy { !$0.through.isEmpty })
     }
 
+    private func chain(_ id: String, picks: Bool = false) async throws -> (LibraryModel, Chain) {
+        let library = try await signedIn().library
+        library.go(.chain(id, picks: picks))
+        try await until("the page") { library.here?.isDrawn == true }
+        guard case .chain(let chain)? = library.here?.content else { throw Because(why: "no chain") }
+        try await until("the chain") { chain.found != nil || !chain.why.isEmpty }
+        return (library, chain)
+    }
+
+    @Test func aChainHasASongAtEveryStep() async throws {
+        let (library, chain) = try await chain("ar-2 ar-13")
+        let found = try #require(chain.found)
+        #expect(found.name == "Northern Relay to Dovetail" && found.between == 2 && found.people.count == 4 && found.links.count == 3 && found.songs.count == 3)
+        #expect(found.words(0) == "Jo Brandt · Bass guitar, producer")
+        #expect(found.says.isEmpty && library.here?.songs.count == 3)
+        #expect(QueuePlan.place(found.play) == .chain("ar-2 ar-13"))
+    }
+
+    @Test func anotherWayAndAfterTheLastTheFirstAgain() async throws {
+        let (library, chain) = try await chain("ar-2 ar-13")
+        let first = try #require(chain.found?.through)
+        await library.anotherWay(chain)
+        #expect(chain.found?.through != first && chain.seen == [first])
+        for _ in 0..<60 where !chain.seen.isEmpty { await library.anotherWay(chain) }
+        #expect(chain.found?.through == first && chain.seen.isEmpty)
+    }
+
+    @Test func twoThatAreDrawnAreThePageFromThenOn() async throws {
+        let (library, chain) = try await chain("")
+        let found = try #require(chain.found)
+        #expect(library.here?.place == .chain(found.id) && (found.between ?? 0) >= 1)
+        await library.twoOthers(chain)
+        #expect(library.here?.place == .chain(chain.found!.id) && library.trail.isEmpty)
+    }
+
+    @Test func pickingAnotherArtist() async throws {
+        // From an artist's page the list is open at once.
+        let (library, chain) = try await chain("ar-1 ", picks: true)
+        try await until("the list") { chain.ends != nil }
+        #expect(chain.open == .to && chain.other?.id == "ar-1")
+        #expect(chain.unlinked.map(\.name) == ["Saltwater Radio"] && !chain.linked.contains { $0.id == "ar-1" })
+        chain.typed = " HÓSHI"
+        #expect(chain.linked.map(\.id) == ["ar-3"] && chain.unlinked.isEmpty)
+        await library.pick("ar-3", in: chain)
+        #expect(chain.open == nil && chain.found?.id == "ar-1 ar-3")
+        // The one at the other end changes places with this one.
+        library.openEnds(.from, of: chain)
+        await library.pick("ar-3", in: chain)
+        #expect(chain.found?.id == "ar-3 ar-1")
+        library.openEnds(.from, of: chain)
+        library.openEnds(.from, of: chain)
+        #expect(chain.open == nil)
+    }
+
+    @Test func nobodyLinksThem() async throws {
+        let (_, chain) = try await chain("ar-1 ar-25")
+        let found = try #require(chain.found)
+        #expect(found.between == nil && found.songs.isEmpty)
+        #expect(found.says == "Nobody links Mira Vale and Saltwater Radio yet: no song of the one names anyone who leads to the other.")
+        #expect(Chain.between(0) == "Directly" && Chain.between(1) == "1 person between" && Chain.between(3) == "3 people between")
+    }
+
+    @Test func exploreHasTheTwoOfTheDay() async throws {
+        let library = try await signedIn().library
+        library.go(.explore)
+        try await until("the two") { library.here?.pair != nil }
+        #expect(library.here?.pair?.people.isEmpty == true && library.here?.pair?.between != nil)
+    }
+
     @Test func theWordsOfAConnection() {
         func words(_ here: Int, _ there: Int) -> String { Person(id: "x", here: here, there: there).connects }
         #expect(words(1, 0) == "On 1 song here")

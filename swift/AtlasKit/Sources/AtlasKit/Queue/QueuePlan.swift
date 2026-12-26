@@ -103,6 +103,7 @@ struct QueuePlan: Equatable {
         case "history": .history
         case "mix": .mix
         case "vibe": .vibe(id ?? "")
+        case "chain": .chain(id ?? "")
         case "playlist": id.map(Place.playlist)
         default: nil
         }

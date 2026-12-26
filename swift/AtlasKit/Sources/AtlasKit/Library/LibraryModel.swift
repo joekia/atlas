@@ -6,10 +6,11 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), later
     }
 
-    let place: Place
+    /// A page of two artists that are drawn learns who they are.
+    var place: Place
     var title = ""
     var content: Content?
     var story: Story?
@@ -23,6 +24,8 @@ final class OpenPage: Identifiable {
     var dressed: [String: Dressed] = [:]
     /// Who an artist is connected with, once it is known.
     var connected: [Connected] = []
+    /// The two of the day, on Explore.
+    var pair: Chain.Found?
     /// A look with all that has to be here before it is worn.
     struct Dressed { var look: Look?; var face = NameFace.own; var logo: CGImage?; var albums: [Album] = [] }
     /// How far the page is scrolled, for what lies behind an artist's and moves with it.
@@ -60,6 +63,7 @@ final class OpenPage: Identifiable {
         case .smart(let editor): editor.songs
         case .vibe(let vibe): vibe.songs
         case .person(let page): page.songs
+        case .chain(let chain): chain.songs
         case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
@@ -327,6 +331,7 @@ final class LibraryModel {
             return Made(title: "Credits", content: .person(told), empty: told.albums.isEmpty ? "None of their songs are in the library any more." : "", marks: [got.mark])
         case .explore, .mix:
             let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": false, "have": had])
+            if page.place == .explore { askPair(for: page) }
             guard let told = got.page else { return nil }
             return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])
         case .favorites:
@@ -378,6 +383,14 @@ final class LibraryModel {
             let vibe = Vibe(words: words)
             if !words.isEmpty { Task { await ask(vibe) } }
             return Made(title: "Talk a vibe", content: .vibe(vibe))
+        case .chain(let id, let picks):
+            if case .chain(let chain)? = page.content {
+                if chain.waits { Task { await ask(chain) } }
+                return nil
+            }
+            let chain = Chain(id, picks: picks)
+            Task { await ask(chain) }
+            return Made(title: Chain.name, content: .chain(chain))
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
@@ -534,7 +547,6 @@ final class LibraryModel {
     }
 
     /// Comes with the Inbox.
-    func chain(from artist: ArtistPage) { say("How two artists are connected is not in this version yet.") }
     func searchSoulseek(_ words: String) { say("Soulseek is not in this version yet.") }
 
     /// The next part of a long list. A refusal is said above it, and More can be pressed again.
@@ -668,7 +680,7 @@ final class LibraryModel {
     }
 
     /// Who has which photo is good for ten minutes.
-    private func askPhotos() {
+    func askPhotos() {
         let now = ContinuousClock.now
         if let photosAt, now - photosAt < .seconds(600) { return }
         photosAt = now

@@ -189,7 +189,7 @@ public final class AppModel {
         case .person(let person):
             let covers = Covers.forLight(person.albums.map(\.cover))
             return covers.isEmpty ? nil : (person.id, covers)
-        case .smart, .vibe:
+        case .smart, .vibe, .chain:
             let covers = Covers.forLight(page.songs.map(\.cover))
             return covers.isEmpty ? nil : ("\(ObjectIdentifier(page))", covers)
         default: return nil

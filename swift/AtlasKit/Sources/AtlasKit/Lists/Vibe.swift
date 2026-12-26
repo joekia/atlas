@@ -299,8 +299,9 @@ struct ComposedHead<About: View>: View {
 /// What is there is paler while something else is asked for.
 struct Dimmed: ViewModifier {
     let on: Bool
+    var takes = 0.3
     @Environment(\.accessibilityReduceMotion) private var calm
-    func body(content: Content) -> some View { content.opacity(on ? 0.45 : 1).animation(calm ? nil : .easeOut(duration: 0.3), value: on) }
+    func body(content: Content) -> some View { content.opacity(on ? 0.45 : 1).animation(calm ? nil : .easeOut(duration: takes), value: on) }
 }
 
 /// A sign as large as a cover has room for, with its lines as thin as on a key.
@@ -331,8 +332,9 @@ struct ListenKeys: View {
     let app: AppModel
     let songs: [Song]
     let from: Lineup.From?
+    var words = "Play"
     var body: some View {
-        HeadKey(sign: "play", words: "Play", main: true, tint: app.litBy == nil ? nil : app.tint) { app.library.play(songs, at: 0, from: from) }
+        HeadKey(sign: "play", words: words, main: true, tint: app.litBy == nil ? nil : app.tint) { app.library.play(songs, at: 0, from: from) }
         HeadKey(sign: "playNext", words: "Play Next") { app.library.add(songs, next: true) }
         HeadKey(sign: "playLast", words: "Play Last") { app.library.add(songs, next: false) }
     }

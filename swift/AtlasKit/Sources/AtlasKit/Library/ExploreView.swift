@@ -15,6 +15,7 @@ struct ExploreView: View {
                 Text(row.label).label().foregroundStyle(palette.inkFaint).padding(.top, 16).accessibilityAddTraits(.isHeader)
                 AlbumsRow(app: app, albums: row.albums)
             }
+            if row.label == "Picked for today", let pair = page.pair { ChainBand(app: app, pair: pair).transition(.opacity) }
         }
     }
 }

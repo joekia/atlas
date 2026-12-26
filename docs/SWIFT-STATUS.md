@@ -12,11 +12,11 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - search, in the lyrics too;
   - the queue panel: the playing card, pulling songs to another place, the song menu, Clear and its Undo, the sleep timer;
   - the artist page: the name or the logo, the photo or video behind it, Play, Shuffle and Play Last for all their songs, the story, releases by kind, and The look with its fonts, logos and backgrounds. Who they are connected with, and through whom. Not on it yet: music videos and what is missing. Those come with their own screens;
-  - Explore with the Daily mix, "Get a new one" and its rows of albums. With Talk a vibe on it, and its page. Not on it yet: the chain, which comes with its own screen;
+  - Explore with the Daily mix, "Get a new one" and its rows of albums. With Talk a vibe on it, and its page. And "How are these two connected?": the two of the day, the chain between any two artists, another way, and picking others;
   - Favorites: the band of loved songs, the albums and the artists;
   - Playlists: folders, pins, a playlist's own page, new covers, pulling a song by its number, dragging a card onto a folder, the box that asks which playlist songs go to, your months, the songs that are not here yet with Get it, the Apple Music tab, and making or changing a smart playlist;
   - Credits: who made the song that plays, beside it, and a page for each person with every song they are on.
-- **Next:** the chain between two artists, then You and this song. A tab or key whose page is not in yet says so.
+- **Next:** You and this song, then History. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -85,7 +85,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 118 of 118 |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 124 of 124 |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
 | Pictures of each screen that is in, beside today's | the same to within about a point |
