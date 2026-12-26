@@ -121,9 +121,11 @@ class LibraryOrbits extends HTMLElement {
   // The picture that has been asked of the browser (0: none, the map rests or cannot be seen).
   next = 0;
   // When the picture before this one began, if that picture itself asked for this one (0: the map had rested, or
-  // something else asked). And the move of the camera that is being clocked now, if any. See `clocked`.
+  // something else asked). And the move of the camera that is being clocked now, if any, and where the camera
+  // stood before the picture that is being drawn moved it. See `clocked`.
   before = 0;
   pace = null;
+  stood = { zoom: 1, x: 0, y: 0 };
 
   prepare(model, place) {
     const songs = model.songs;
@@ -473,6 +475,8 @@ class LibraryOrbits extends HTMLElement {
       this.next = requestAnimationFrame(this.tick);
       return;
     }
+    const stood = this.stood;
+    stood.zoom = f.zoom; stood.x = f.cam.x; stood.y = f.cam.y;
     f.advance((now - this.last) / 1000);
     this.last = now;
     // Has the map's size changed since its last picture (the queue slides beside it, the window is made
@@ -494,13 +498,15 @@ class LibraryOrbits extends HTMLElement {
      Never while the camera moves, for writing into the record is work too; not for a move in the opening or
      the two seconds after it, when the app is still loading; at most one line every ten seconds, and twenty
      for as long as the pages are loaded. Counting is a few sums a picture.
+     The move began where the camera stood before its first picture (`stood`, noted in `tick`): the first
+     picture of a zoom has moved the camera a good way already.
      `now`: when this picture began. `own`: how long the page worked on it. Both in ms. */
   clocked(now, own) {
     const f = this.frame;
     if (f.intro < 1) this.opened = now;
     let p = this.pace;
     if (f.gliding || f.dragging) {
-      if (!p) p = this.pace = { zoom: f.zoom, x: f.cam.x, y: f.cam.y, pictures: 0, time: 0, slowest: 0, own: 0, grains: 0, loading: now - this.opened < 2000 };
+      if (!p) p = this.pace = { ...this.stood, pictures: 0, time: 0, slowest: 0, own: 0, grains: 0, loading: now - this.opened < 2000 };
       // (only a picture that the one before it asked for: how long a picture takes to come after a rest says
       // how slow the hand was, not the computer)
       if (!this.before) return;
