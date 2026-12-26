@@ -575,24 +575,112 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }, far);
   await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
   await rests();
-  // From close by the grain is drawn again, further round its orbits, so that the ground stays full. Each of
-  // those times is as much work as all the grain at home. So just past home hardly more of it is drawn than at
-  // home, and all its copies only from close by: counted as the points that are handed to the graphics chip
-  // for one picture, against home's. (Joey, Dec 25: "It's very laggy on zoom ins". The copies came all at once.)
-  const grains = await home().evaluate((m) => {
-    const f = m.frame, chip = m.querySelectorAll("canvas.under")[1].getContext("webgl2"), draws = chip.drawArraysInstanced;
-    const was = Object.fromEntries(["zoom", "panX", "panY", "rotation", "tilt"].map((one) => [one, m.state[one]]));
-    let points = 0;
-    chip.drawArraysInstanced = function (kind, first, count, times) { points += count * times; return draws.call(this, kind, first, count, times); };
-    const at = (zoom) => { f.go({ ...was, zoom }); f.arrive(); points = 0; m.paint(); return points; };
-    at(1.3);
-    const sent = [1, 1.05, 1.2, 1.5, 2, 6].map(at);
-    delete chip.drawArraysInstanced;
-    f.go(was); f.arrive(); m.paint();
-    return sent.map((one) => one / sent[0]);
+  // The NAS draws slower than any Mac, and the map takes that for a slow computer: its guard takes grain away,
+  // and it writes down how slowly it drew. So where a check is about what the map does with the time between
+  // two pictures, the page's clock is in the hand (`FAKE_HAND`), and a picture comes when the check says so.
+  // The line about a slow move is written 0.7 s after the move, by a timer: that timer is in the hand too.
+  const handy = () => page.evaluate(() => {
+    window.FAKE_HAND = () => {
+      const m = document.querySelector("atlas-orbits"), timer = window.setTimeout, waits = [], hand = { at: performance.now(), timer: (...all) => timer(...all) };
+      performance.now = () => hand.at;
+      window.setTimeout = (does, ms, ...rest) => ms === 700 ? waits.push(does) : timer(does, ms, ...rest);
+      hand.lines = () => byId("log").textContent.split("\n").filter((line) => line.includes("  map: "));
+      // the moment after a move at which its line is written, or is put off once more
+      hand.later = () => { for (const does of waits.splice(0)) does(); };
+      hand.wheel = (by) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: by, clientX: 450, clientY: 300, cancelable: true }));
+      // one picture, `apart` ms after the one before; and the pictures of a move until the map rests
+      hand.picture = (apart) => { cancelAnimationFrame(m.next); hand.at += apart; m.tick(); };
+      hand.run = (apart) => { let pictures = 0; for (; m.next && pictures < 900; pictures += 1) hand.picture(apart); return pictures; };
+      // the true clock and timer again, once the true clock has caught up with the hand's
+      hand.back = async () => {
+        window.setTimeout = timer;
+        while (Performance.prototype.now.call(performance) < hand.at) await new Promise((done) => timer(done, 50));
+        delete performance.now;
+      };
+      return hand;
+    };
   });
-  is("just past home the grain is drawn with hardly more points than at home, and with all its copies from close by",
-    grains[0] === 1 && grains[1] < 1.02 && grains[2] < 1.1 && grains[3] < 1.35 && grains[4] < 2.05 && grains[5] > 3.9);
+  await handy();
+  // From close by the grain is drawn again, further round its orbits, so that the ground stays full. Each of
+  // those times is as much work as all the grain at home. So it is drawn as often as puts no more points into
+  // the window than the window holds at home, wherever the camera is, and the last time only a share of it.
+  // The graphics chip itself counts here: the grain's own shader is linked a second time, so that it gives
+  // the points' places back and draws nothing, and every call that draws grain goes through it as well.
+  // (Joey, Dec 25: "It's very laggy on zoom ins". The copies came all at once, and twice home's points were in
+  // the window. Then they came by a curve over the zoom that was fitted to one library with the disc tilted as
+  // at home: with the disc laid flat, or with these songs, a third more than at home.)
+  await page.evaluate(() => {
+    const m = document.querySelector("atlas-orbits"), f = m.frame, chip = m.querySelectorAll("canvas.under")[1].getContext("webgl2"), draws = chip.drawArraysInstanced;
+    const room = chip.createBuffer();
+    let twin = null, names = [], sent = 0, inside = 0;
+    const counted = function (kind, first, count, times) {
+      const own = chip.getParameter(chip.CURRENT_PROGRAM), points = count * times;
+      if (!twin) {
+        twin = chip.createProgram();
+        for (const part of chip.getAttachedShaders(own)) {
+          const copy = chip.createShader(chip.getShaderParameter(part, chip.SHADER_TYPE));
+          chip.shaderSource(copy, chip.getShaderSource(part)); chip.compileShader(copy); chip.attachShader(twin, copy);
+        }
+        chip.transformFeedbackVaryings(twin, ["gl_Position"], chip.SEPARATE_ATTRIBS);
+        chip.linkProgram(twin);
+        names = Array.from({ length: chip.getProgramParameter(own, chip.ACTIVE_UNIFORMS) }, (_, k) => chip.getActiveUniform(own, k).name);
+      }
+      if (points) {
+        // (the twin gets the numbers the grain's own shader has for this very call)
+        const values = names.map((name) => chip.getUniform(own, chip.getUniformLocation(own, name)));
+        chip.useProgram(twin);
+        names.forEach((name, k) => { const to = chip.getUniformLocation(twin, name); if (to) { if (typeof values[k] === "number") chip.uniform1i(to, values[k]); else chip.uniform4fv(to, values[k]); } });
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, room);
+        chip.bufferData(chip.TRANSFORM_FEEDBACK_BUFFER, points * 16, chip.STREAM_READ);
+        chip.bindBufferBase(chip.TRANSFORM_FEEDBACK_BUFFER, 0, room);
+        chip.enable(chip.RASTERIZER_DISCARD);
+        chip.beginTransformFeedback(chip.POINTS);
+        draws.call(chip, kind, first, count, times);
+        chip.endTransformFeedback();
+        chip.disable(chip.RASTERIZER_DISCARD);
+        chip.bindBufferBase(chip.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+        const places = new Float32Array(points * 4);
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, room);
+        chip.getBufferSubData(chip.TRANSFORM_FEEDBACK_BUFFER, 0, places);
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, null);
+        // (a point that is not shown is put outside the window by the shader; the rest are in it when all three numbers are)
+        for (let k = 0; k < places.length; k += 4) if (Math.abs(places[k]) <= 1 && Math.abs(places[k + 1]) <= 1 && Math.abs(places[k + 2]) <= 1) inside += 1;
+        chip.useProgram(own);
+        sent += points;
+      }
+      return draws.call(this, kind, first, count, times);
+    };
+    // One picture with the camera zoomed in about a place of the window, as the wheel does it (`tilt`: the disc
+    // laid that flat first): how many points the grain was made of, and how many of them were in the window.
+    window.FAKE_GRAIN = (zoom, x = .5, y = .5, tilt = null) => {
+      const home = OrbitMap.homeCamera(m.state.mode, m.state.ordered);
+      // (another camera first: a picture that is the same as the one before draws no grain)
+      f.go({ ...home, zoom: 1.31 }); f.arrive(); m.paint();
+      f.go({ ...home, tilt: tilt ?? home.tilt }); f.arrive();
+      if (zoom !== 1) { f.zoomBy(Math.log(zoom), f.W * x, f.H * y); f.arrive(); }
+      sent = inside = 0;
+      chip.drawArraysInstanced = counted;
+      m.paint();
+      delete chip.drawArraysInstanced;
+      return { sent, inside };
+    };
+    window.FAKE_GRAIN.home = () => { f.go(OrbitMap.homeCamera(m.state.mode, m.state.ordered)); f.arrive(); m.paint(); };
+  });
+  // The cameras: the window's middle at six zooms, the disc's rim and a place beside the middle, and the disc
+  // laid as flat as it goes (Math.PI / 30, see `turnCamera`), which brings far more of it into the window.
+  const CAMERAS = [[1], [1.05], [1.5], [2], [3], [6], [2, .78, .6], [3, .3, .35], [2.1, .5, .5, Math.PI / 30], [2.75, .5, .5, Math.PI / 30], [3.5, .4, .6, Math.PI / 30]];
+  // (the clock stands still while they are drawn: picture after picture with nothing between is no slow computer)
+  const count = (cameras) => page.evaluate(async (cameras) => {
+    const hand = window.FAKE_HAND(), got = cameras.map((one) => window.FAKE_GRAIN(...one));
+    window.FAKE_GRAIN.home();
+    await hand.back();
+    return got;
+  }, cameras);
+  const grains = await count(CAMERAS);
+  is("from close by the grain puts no more points into the window than it holds at home, wherever the camera is and however the disc is tilted",
+    grains[0].sent === 200000 && grains[0].inside > 150000 && grains.every((one) => one.inside <= grains[0].inside * 1.05));
+  is("and the window stays full: just past home hardly a point more is drawn, at zoom 2 the window holds nine tenths of home's, and from close by all the copies are drawn",
+    grains[1].sent < grains[0].sent * 1.02 && grains[3].inside > grains[0].inside * .9 && grains[3].sent > grains[0].sent * 1.3 && grains[5].sent === grains[0].sent * 4);
   await rests();
   // The map says how fast it drew, where Joey can read it and copy it: after a move of the camera that was slow,
   // one line in What happened, at the foot of Settings. The NAS draws slower than any Mac, so the page's clock
@@ -622,6 +710,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a slow one writes one line there, of numbers only: what the move was, how fast its pictures came and how much grain they had", clocked.slow.rests && clocked.slow.said.length === 1 &&
     /^ *[\d.]+  map: a zoom in from \d\.\d to \d\.\d drew \d+ pictures in \d\.\d s \(25 a second, the slowest took 0\.04 s\); [\d,]+ grain points a picture, the page's own work [\d.]+ ms a picture; Rings, \d+ by \d+ at [\d.]+$/.test(clocked.slow.said[0]));
   is("and not another within ten seconds", clocked.again.rests && clocked.again.said.length === 1);
+  await rests();
+  await home().evaluate((m) => m.shapes.y());
+  await rests();
+  const byYear = await count([[1], [1.5], [2], [3.8, .7, .12], [2.4, .5, .5, .2]]);
+  is("and in order by year too", byYear.every((one) => one.inside <= byYear[0].inside * 1.05) && byYear[2].inside > byYear[0].inside * .9);
+  await home().evaluate((m) => m.shapes.y());
   await rests();
   const worn = await home().evaluate(async (m) => {
     const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;

@@ -298,6 +298,9 @@ function createOrbitFrame(top,model,v,look) {
     get mE(){return easeIO(clamp01(morph));},get oE(){return oE;},
     get RG(){return RG;},get RS(){return RSe;},get centre(){return {sky:[cxG,cyG],disc:[cxA,cyA]};},
     get tilt(){return {sin:sA,cos:cA,focal:FA};},get turn(){return {cos:cr,sin:sr,ct,st,focal:FG,sysRot};},
+    // The disc as the home camera shows it in this window, wherever the camera is now: its middle, its radius,
+    // its focal length and its tilt. (The grain counts by it how much the window holds at home: orbit-grain.js.)
+    get home(){return discAs(camera({...homeCamera('rings'),mode:'rings'},W,H),0);},
     start,end,startIntro,skipIntro,endIntro,ink,ringPoint:ringAt,ringPath,crowd,under,followed,
     // What the page has measured: where its own words and keys lie. The look lays its frame out by that.
     setRoom(room){ frame.room=room; look.room(frame,room); },
@@ -375,6 +378,12 @@ function createOrbitFrame(top,model,v,look) {
     eye.rotation=v.rotation+left.turn;
     eye.sky=skyTo()+left.sky;
     eye.disc=discTo()+left.disc;
+  }
+  // The disc as a camera shows it: how it is tilted (`lean`: how far from its home tilt) and how large it is.
+  // In order by year it stands steeper and is drawn smaller.
+  function discAs(cam,lean) {
+    const sin=Math.sin(clamp(Math.asin(lerp(.4,.68,oE))+lean,.09,Math.PI/2));
+    return {sin,cos:Math.sqrt(1-sin*sin),RS:cam.RS*lerp(1,cam.portrait ? .72 : .9,oE),focal:cam.RS*2.6,disc:[cam.cxA,cam.cyA]};
   }
   function place() {
     const cam=frame.cam=camera(eye,W,H);
@@ -782,10 +791,7 @@ function createOrbitFrame(top,model,v,look) {
   function draw() {
     const c = ctx;
     oE = easeIO(clamp01(order));
-    const pitch=Math.asin(lerp(.4,.68,oE))+eye.disc;
-    sA=Math.sin(clamp(pitch,.09,Math.PI/2));
-    cA=Math.sqrt(1-sA*sA);
-    RSe=RS*lerp(1,frame.cam.portrait ? .72 : .9,oE);
+    ({sin:sA,cos:cA,RS:RSe}=discAs(frame.cam,eye.disc));
     const rot=.6+time*.045+eye.rotation;
     const sp = star;
     cr = Math.cos(rot); sr = Math.sin(rot);
