@@ -22,12 +22,12 @@ Right: says what the line says, even if stiff. Bent: part of it lost or blurred.
   Its two wrong lines: "vessel" where the poem means a bedpan, and who froze whom in a Swedish song. It softens swear words, and it is
   stiff: "I do not know how", never "I can't".
 - Gemma reworded 3 lines that were English already, though it was told not to. The program has to keep such lines itself.
-- It never lost or moved a line: the answer is forced into one field for each line (a JSON schema). In two songs it wrote 1,200
-  signs of nothing between the fields, which only cost time.
+- It never lost or moved a line: the answer is forced into one field for each line (a JSON schema). In two songs it wrote about 1,000
+  tokens too many that are not in the answers (most likely empty space between the fields; not looked into), which cost time.
 - Speed: Gemma 10 to 40 s a song on 8 threads (two took 100 s), MADLAD 1 to 9 s on 6. About 200 songs would be one to two hours, once.
 - Memory: Gemma's container used 7.6 GB, nearly all of it only while it works. MADLAD 6 GB. The NAS had about 9 GB free then.
 - What it would need: the model (4.6 GB), llama.cpp's image (886 MB) and a container of its own. That is Joey's to decide.
-- Not tried: Hindi, Arabic, Welsh and Punjabi songs (one or two of each), and larger models.
+- Not tried: the songs with Hindi or Arabic in them (two), and larger models.
 
 The scripts are in `tools/english-trial/`. The files used: `ggml-org/gemma-4-E4B-it-GGUF`, `gemma-4-E4B-it-Q4_0.gguf`, sha256
 a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2; `Nextcloud-AI/madlad400-3b-mt-ct2-int8`. All of it was deleted after the trial.
