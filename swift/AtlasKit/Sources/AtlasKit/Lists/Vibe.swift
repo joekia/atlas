@@ -102,6 +102,7 @@ extension LibraryModel {
             vibe.draw(found, more: more)
             markFiles()
         } catch {
+            engine.note("vibe: asking FAILED. \(error.why)")
             guard mine == vibe.asked else { return }
             (vibe.told, vibe.isWrong) = ([error.why], true)
         }

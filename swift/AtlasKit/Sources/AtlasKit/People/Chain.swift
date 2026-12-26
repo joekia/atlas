@@ -117,6 +117,7 @@ extension LibraryModel {
                 openEnds(.to, of: chain)
             }
         } catch {
+            engine.note("chain: asking FAILED. \(error.why)")
             guard mine == chain.asked else { return }
             chain.why = error.why
         }
@@ -131,7 +132,10 @@ extension LibraryModel {
         guard let other = chain.other?.id else { return }
         Task {
             var got: [Chain.End] = [], why = ""
-            do throws(Because) { got = try await engine.ask("chain_ends", ["other": .text(other)]) } catch { why = error.why }
+            do throws(Because) { got = try await engine.ask("chain_ends", ["other": .text(other)]) } catch {
+                why = error.why
+                engine.note("chain: the artists could not be listed. \(why)")
+            }
             if chain.open == side, chain.other?.id == other { (chain.ends, chain.endsWhy) = (got, why) }
         }
     }
@@ -173,7 +177,7 @@ extension LibraryModel {
     func askPair(for page: OpenPage) {
         guard page.pair == nil else { return }
         Task {
-            guard let pair = try? await engine.ask("chain", ["from": nil, "to": nil, "seen": [], "luck": .text(ExplorePage.today()), "whole": false], as: Chain.Found.self) else { return }
+            guard let pair = await engine.tried("chain", ["from": nil, "to": nil, "seen": [], "luck": .text(ExplorePage.today()), "whole": false], as: Chain.Found.self, or: "chain: no two for today.") else { return }
             withAnimation(.easeOut(duration: 0.3)) { page.pair = pair }
         }
     }

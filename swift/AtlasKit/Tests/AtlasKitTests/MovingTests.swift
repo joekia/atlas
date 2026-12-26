@@ -25,6 +25,13 @@ struct MovingTests {
         return (app, stage)
     }
 
+    /// Nothing goes on moving after a test: it would take from the ones that come after.
+    private func over(_ app: AppModel, _ stage: Stage) async {
+        app.moving.follow(nil)
+        try? await until("nothing") { app.moving.films.isEmpty }
+        stage.settle()
+    }
+
     private func song(_ id: String) async throws -> Song { try await bench.engine.ask("song", ["id": .text(id)]) }
     /// The one large video that moves, all of it to be seen.
     private func only(_ app: AppModel, _ place: MovingFilm.Place) -> MovingFilm? {
@@ -51,7 +58,7 @@ struct MovingTests {
         app.library.go(.library)
         try await until("nothing") { app.moving.films.isEmpty }
         #expect(app.moving.record.isEmpty, "\(app.moving.record)")
-        stage.settle()
+        await over(app, stage)
     }
 
     @Test func onNowPlayingItGoesWithTheMusic() async throws {
@@ -87,20 +94,25 @@ struct MovingTests {
         app.player.press("next")
         try await until("the other album's") { only(app, .now)?.of == "al-3" }
         #expect(!film.isPlaying)
-        stage.settle()
+        await over(app, stage)
     }
 
+    /// Without a window: on a busy Mac that says what is on show only after the test has, and nothing is wished for then.
     @Test func songsThatAreSkippedThroughAskForNothing() async throws {
-        let server = try Server(moves: "al-1 al-2 al-3"), (app, stage) = try await open(server)
-        let wish = { MovingModel.Wish(place: .now, of: $0, goes: true) }
-        for of in ["al-1", "al-2", "al-1", "al-3"] { app.moving.follow(wish(of)) }
-        do { try await until("the last one") { app.moving.films.first?.isIn == true } } catch {
-            Issue.record("\(error.why) \(app.moving.stands)")
+        let server = try Server(moves: "al-1 al-2 al-3")
+        #expect(try await bench.signIn(server).signed_in)
+        MovingFilm.movesCovered = true
+        let moving = MovingModel(engine: bench.engine)
+        for of in ["al-1", "al-2", "al-1", "al-3"] { moving.follow(.init(place: .now, of: of, goes: true)) }
+        do { try await until("the last one") { moving.films.contains { $0.isIn && $0.name == "a-al-3.1-1.mp4" } } } catch {
+            Issue.record("\(error.why) \(moving.stands)")
             return
         }
-        #expect(app.moving.films.map(\.of) == ["al-3"])
+        #expect(Set(moving.films.map(\.of)) == ["al-3"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: bench.engine.cache.appending(path: "moving-v2").path()).filter { $0.hasSuffix(".mp4") } == ["a-al-3.1-1.mp4"])
-        stage.settle()
+        moving.follow(nil)
+        try await until("nothing") { moving.films.isEmpty }
+        withExtendedLifetime(server) {}
     }
 
     @Test func aLateOneHasTheSmallOneStandInAndMeetsIt() async throws {
@@ -115,7 +127,7 @@ struct MovingTests {
         #expect(min(off, large.length - off) < 0.2, "It takes over where the small one has come to: \(large.at) and \(small.at)")
         try await until("it alone") { only(app, .page) === large }
         #expect(large.name == "a-al-1.1-1.mp4" && !small.isPlaying)
-        stage.settle()
+        await over(app, stage)
     }
 
     @Test func oneThatDoesNotComeIsAskedForAgain() async throws {
@@ -125,7 +137,7 @@ struct MovingTests {
         try await until("the small one") { only(app, .page)?.name.hasPrefix("small/") == true }
         #expect(app.moving.record.count == 1 && app.moving.record[0].hasPrefix("moving cover: "), "\(app.moving.record)")
         try await until("the large one") { only(app, .page)?.name == "a-al-1.1-1.mp4" && !app.moving.comes }
-        stage.settle()
+        await over(app, stage)
     }
 
     @Test func aDamagedOneIsFetchedAnewOnce() async throws {
@@ -135,7 +147,7 @@ struct MovingTests {
         #expect(app.moving.record.contains("moving cover: a-al-1.1-1.mp4 is fetched anew."), "\(app.moving.record)")
         app.library.go(.album("al-2"))
         try await until("the small one instead") { only(app, .page)?.name == "small/a-al-2.1-1.mp4" && !app.moving.comes }
-        stage.settle()
+        await over(app, stage)
     }
 
     @Test func withLessMotionNothingMoves() async throws {

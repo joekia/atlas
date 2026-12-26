@@ -145,7 +145,7 @@ final class QueueModel {
     private func unfold(_ does: () -> Void) { withAnimation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.24), does) }
 
     func askAutoplay() {
-        Task { if let told: Autoplay = try? await player.engine.ask("autoplay") { took(told) } }
+        Task { if let told: Autoplay = await player.engine.tried("autoplay", or: "autoplay: the setting could not be read.") { took(told) } }
     }
 
     func setAutoplay(on: Bool? = nil, strength: Double? = nil) {

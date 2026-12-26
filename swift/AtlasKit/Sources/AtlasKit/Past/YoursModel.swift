@@ -100,7 +100,10 @@ final class YoursModel {
             // With no listens at all, nothing is known of any song.
             if past.until == nil { line = "There is nothing yet. Atlas gets what you listen to from ListenBrainz." }
             told = past
-        } catch { (line, wrong) = (error.why, past.isUp()) }
+        } catch {
+            (line, wrong) = (error.why, past.isUp())
+            engine.note("you and this song: \(error.why)")
+        }
         asking = false
         if let now = player.song, now.id != song.id { return await ask() }
         if player.song != nil { show(song, told, line, wrong: wrong) }

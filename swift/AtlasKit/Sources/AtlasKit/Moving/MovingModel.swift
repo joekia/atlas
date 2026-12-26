@@ -181,8 +181,8 @@ final class MovingModel {
         guard isLarge else { return true }
         try? await Task.sleep(for: .seconds(times.comes))
         let stands = { [self] in picture === film && (film.broke != nil || (film.isPlaying && film.at == from)) }
-        let until = Date.now.addingTimeInterval(times.stands)
-        while stands(), film.broke == nil, Date.now < until { try? await Task.sleep(for: .milliseconds(100)) }
+        var waited = 0.0
+        while stands(), film.broke == nil, waited < times.stands { waited += await seenFor(0.1) }
         let old = under
         if stands() {
             noteOnce("moving cover: \(file) is here and stands still at \(from.formatted(.number.precision(.fractionLength(1)))) s. The small one goes on.")
@@ -211,12 +211,23 @@ final class MovingModel {
 
     /// The video in this file, once its first picture is there, or none when it can't be played.
     private func ready(_ file: String, _ of: String) async -> MovingFilm? {
-        let film = MovingFilm(folder.appending(path: file), name: file, of: of), until = Date.now.addingTimeInterval(times.givesUp)
-        while !film.isReady, film.broke == nil, Date.now < until { try? await Task.sleep(for: .milliseconds(20)) }
+        let film = MovingFilm(folder.appending(path: file), name: file, of: of)
+        var waited = 0.0
+        while !film.isReady, film.broke == nil, waited < times.givesUp { waited += await seenFor(0.02) }
         if film.isReady { return film }
         note("moving cover: it can't be played: \(film.broke ?? "no picture came")")
         film.away()
         return nil
+    }
+
+    /// Waits so long, and says how much of it counts. While no window can be seen the system lets a video wait, and while the
+    /// Mac sleeps time goes by too: neither is the video's fault.
+    private func seenFor(_ seconds: Double) async -> Double {
+        try? await Task.sleep(for: .seconds(seconds))
+        #if os(macOS)
+        guard MovingFilm.movesCovered || NSApplication.shared.windows.contains(where: { $0.occlusionState.contains(.visible) }) else { return 0 }
+        #endif
+        return seconds
     }
 
     private func sayHowFar(_ mine: Int) async {
@@ -262,6 +273,8 @@ final class MovingModel {
         @ObservationIgnored fileprivate var isOnPage = true
         /// In a window of its own, where nothing lies over it.
         @ObservationIgnored fileprivate var isApart = false
+        /// Whether the music goes on, where the video goes with it. It is fetched all the same.
+        @ObservationIgnored fileprivate var goes = true
     }
 
     static let most = 32
@@ -278,9 +291,11 @@ final class MovingModel {
     /// Whether an album has a cover that moves, as far as that is known.
     func has(_ album: String) -> Bool { albums?.contains(album) ?? false }
 
-    func sees(_ spot: Spot, of album: String, isOnPage: Bool, isApart: Bool = false) {
+    func sees(_ spot: Spot, of album: String, isOnPage: Bool, isApart: Bool = false, goes: Bool = true) {
         if spot.of != album { still(spot) }
-        (spot.of, spot.isOnPage, spot.isApart) = (album, isOnPage, isApart)
+        (spot.of, spot.isOnPage, spot.isApart, spot.goes) = (album, isOnPage, isApart, goes)
+        // It stops and goes on at once.
+        spot.film?.goes = goes && !rests(spot)
         if !seen.contains(where: { $0 === spot }) { seen.append(spot) }
         tendSoon()
     }
@@ -305,7 +320,7 @@ final class MovingModel {
             return
         }
         for spot in on {
-            if isCalm || !seen.contains(where: { $0 === spot }) { still(spot) } else { spot.film?.goes = !rests(spot) }
+            if isCalm || !seen.contains(where: { $0 === spot }) { still(spot) } else { spot.film?.goes = spot.goes && !rests(spot) }
         }
         guard !isCalm else { return }
         for spot in seen where albums.contains(spot.of) && !rests(spot) && !on.contains(where: { $0 === spot }) {
@@ -322,7 +337,7 @@ final class MovingModel {
         guard case .file(let file) = await ask("moving_small", ["id": .text(album)]), mine(), let film = await ready(file, album) else { return }
         guard mine() else { return film.away() }
         spot.film = film
-        film.goes = !rests(spot)
+        film.goes = spot.goes && !rests(spot)
     }
 
     private func still(_ spot: Spot) {
@@ -384,6 +399,8 @@ struct MovingSmall: View {
     /// Always in sight, as on the bar. Otherwise it is on something that scrolls.
     var stays = false
     var isApart = false
+    /// Whether it moves or stands still, for one that goes with the music.
+    var goes = true
     @State private var spot = MovingModel.Spot()
     @State private var isSeen = false
     @Environment(\.isOnPage) private var isOnPage
@@ -400,10 +417,11 @@ struct MovingSmall: View {
             }
             .onAppear { tell() }
             .onChange(of: album) { tell() }
+            .onChange(of: goes) { tell() }
             .onDisappear { app.moving.loses(spot) }
     }
 
-    private func tell() { stays || isSeen ? app.moving.sees(spot, of: album, isOnPage: isOnPage, isApart: isApart) : app.moving.loses(spot) }
+    private func tell() { stays || isSeen ? app.moving.sees(spot, of: album, isOnPage: isOnPage, isApart: isApart, goes: goes) : app.moving.loses(spot) }
 }
 
 extension EnvironmentValues {

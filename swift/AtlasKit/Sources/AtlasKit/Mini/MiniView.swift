@@ -12,7 +12,7 @@ struct MiniView: View {
         ZStack(alignment: .topLeading) {
             MiniLight(covers: app.covers, cover: song?.cover, goes: mini.goes)
             ZStack(alignment: .topLeading) {
-                MiniCover(app: app, cover: song?.cover, album: song?.album_id).at(0, 0, isTall ? 300 : 104, isTall ? 300 : 104)
+                MiniCover(app: app, cover: song?.cover, album: song?.album_id, goes: mini.goes).at(0, 0, isTall ? 300 : 104, isTall ? 300 : 104)
                 MiniWords(song: song, isTall: isTall).at(isTall ? 16 : 119, isTall ? 300 : 5, isTall ? 242 : 191, isTall ? 50 : 46)
                 key("previous", "Previous", can.previous) { mini.press(.previous) }.at(isTall ? 93 : 111, isTall ? 370 : 53, 30, 30)
                 key(mini.goes ? "pause" : "play", mini.goes ? "Pause" : "Play", can.play, main: isTall ? 38 : 34) { mini.press(.play) }.at(isTall ? 131 : 142.5, isTall ? 366 : 51, isTall ? 38 : 34, isTall ? 38 : 34)
@@ -100,7 +100,7 @@ private struct MiniWords: View {
             .contentShape(.rect)
             .help([title, artist, song?.album ?? ""].filter { !$0.isEmpty && song != nil }.joined(separator: "\n"))
             .id("\(song?.id ?? "") \(title) \(artist)")
-            .transition(.asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.42)), removal: .opacity.animation(.easeOut(duration: 0.25))))
+            .transition(calm ? .identity : .asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.42)), removal: .opacity.animation(.easeOut(duration: 0.25))))
         }
         .animation(calm ? nil : .default, value: "\(song?.id ?? "") \(title) \(artist)")
         .accessibilityElement(children: .combine)
@@ -112,6 +112,7 @@ private struct MiniWords: View {
 private struct MiniCover: View {
     let app: AppModel
     let cover: String?, album: String?
+    let goes: Bool
     @State private var shown: (path: String?, picture: CGImage?, turn: Int) = (nil, nil, 0)
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -123,8 +124,8 @@ private struct MiniCover: View {
                 if let picture = shown.picture { Image(decorative: picture, scale: 1).resizable().interpolation(.high).scaledToFill() } else { SignView(name: "songs", size: 26).foregroundStyle(Color(0xffffff, 0x73 / 255.0)) }
             }
             .id(shown.turn)
-            .transition(.asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.42)), removal: .opacity.animation(.linear(duration: 0.01).delay(0.42))))
-            if let album, shown.path == path, path != nil { MovingSmall(app: app, album: album, stays: true, isApart: true) }
+            .transition(calm ? .identity : .asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.42)), removal: .opacity.animation(.linear(duration: 0.01).delay(0.42))))
+            if let album, shown.path == path, path != nil { MovingSmall(app: app, album: album, stays: true, isApart: true, goes: goes) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
@@ -144,6 +145,7 @@ private struct MiniLine: View {
     let mini: MiniModel
     let isTall: Bool
     @State private var held: Double?
+    @State private var hand = LineHand()
 
     var body: some View {
         let length = mini.length, at = min(held ?? mini.at, max(length, 0)), can = mini.jumps && length >= 1, x = isTall ? 54.0 : 119, wide = isTall ? 192.0 : 223
@@ -155,9 +157,10 @@ private struct MiniLine: View {
             }
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { held = place($0.location.x, wide, length) }.onEnded {
-                mini.jump(to: place($0.location.x, wide, length))
+            .gesture(DragGesture(minimumDistance: 0).onChanged { if !hand.isLost($0.startLocation) { held = place($0.location.x, wide, length) } }.onEnded { _ in
+                if let held { mini.jump(to: held) }
                 held = nil
+                hand.ends()
             }, isEnabled: can)
             .hand(can)
             .accessibilityElement().accessibilityLabel("Where in the song").accessibilityValue("\(clock(at)) of \(clock(length))")
@@ -173,8 +176,15 @@ private struct MiniLine: View {
             }
             .allowsHitTesting(false)
         }
+        // Something else has come while it was held, or it can't be moved any more.
+        .onChange(of: mini.shown) { lets() }
+        .onChange(of: can) { if !can { lets() } }
     }
 
+    private func lets() {
+        if held != nil { hand.loses() }
+        held = nil
+    }
     private func time(_ words: String) -> some View { Text(words).type(.mono, 10.5, line: 14).foregroundStyle(Color(0xffffff, 0xc2 / 255.0)).fixedSize() }
     private func place(_ x: Double, _ wide: Double, _ length: Double) -> Double { (min(1, max(0, x / wide)) * length.rounded(.down)).rounded() }
 }
@@ -191,7 +201,7 @@ private struct MiniLight: View {
     var body: some View {
         ZStack {
             MiniLights(shades: shades, goes: goes, calm: calm).id(lit)
-                .transition(.asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.42)), removal: .opacity.animation(.linear(duration: 0.01).delay(0.42))))
+                .transition(calm ? .identity : .asymmetric(insertion: .opacity.animation(.easeInOut(duration: 0.42)), removal: .opacity.animation(.linear(duration: 0.01).delay(0.42))))
             // Under the words and the keys it is a little darker.
             Color(0x050505, 0x47 / 255.0)
         }

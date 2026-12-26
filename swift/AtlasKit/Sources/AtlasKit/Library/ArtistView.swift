@@ -182,7 +182,7 @@ final class FilmView: PlatformView {
     private let player = AVQueuePlayer()
     private let picture = AVPlayerLayer()
     private var round: AVPlayerLooper?
-    private var ready: NSKeyValueObservation?
+    private var ready: NSKeyValueObservation?, broke: [NSKeyValueObservation] = []
     private(set) var file: URL?
     private var shape = CGSize(width: 16, height: 9), down = 0.5
     var goes = true { didSet { if goes != oldValue { turn() } } }
@@ -204,11 +204,15 @@ final class FilmView: PlatformView {
 
     required init?(coder: NSCoder) { nil }
 
-    func show(_ file: URL, wide: Double, high: Double, down: Double, begins: @escaping @MainActor () -> Void) {
+    func show(_ file: URL, wide: Double, high: Double, down: Double, begins: @escaping @MainActor () -> Void, fails: @escaping @MainActor () -> Void = {}) {
         guard file != self.file else { return }
         (self.file, shape, self.down) = (file, CGSize(width: wide, height: high), down)
         round?.disableLooping()
-        round = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+        let new = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+        round = new
+        // The looper plays copies of the item, so the first of those is asked too.
+        broke = [new.observe(\.status, options: [.initial, .new]) { looper, _ in if looper.status == .failed { Task { @MainActor in fails() } } }]
+        if let first = player.currentItem { broke.append(first.observe(\.status, options: [.initial, .new]) { item, _ in if item.status == .failed { Task { @MainActor in fails() } } }) }
         ready = picture.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
             guard layer.isReadyForDisplay else { return }
             Task { @MainActor in begins() }
@@ -254,9 +258,11 @@ struct Film {
     let goes: Bool
     /// Called once the first picture is there.
     let begins: @MainActor () -> Void
+    /// Called when it can't be played.
+    var fails: @MainActor () -> Void = {}
     @MainActor func update(_ view: FilmView) {
         view.goes = goes
-        view.show(file, wide: wide, high: high, down: down, begins: begins)
+        view.show(file, wide: wide, high: high, down: down, begins: begins, fails: fails)
     }
 }
 

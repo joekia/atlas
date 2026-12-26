@@ -49,6 +49,23 @@ struct RoomTests {
     }
     private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView?) -> [Kind] { (view as? Kind).map { [$0] } ?? [] + (view?.subviews.flatMap { views(kind, in: $0) } ?? []) }
 
+    /// Who has just watched a video to its end was here all the while. And it does not come over the screen after an update.
+    @Test func itStaysAwayAfterAVideoAndFromWhatsNew() async throws {
+        let server = try Server(), (app, stage) = try await open(server, ["s-1"]), room = app.room
+        room.touched = .now.addingTimeInterval(-900)
+        app.watch.covered(false)
+        await room.ask()
+        #expect(rule.told["still"].map { if case .number(let ms) = $0 { ms < 5000 } else { false } } == true, "\(rule.told)")
+        app.news.keeps = { _ in }
+        app.news.open(release: try #require(app.news.all.first?.release))
+        try await until("the release") { app.news.isOpen }
+        rule.says = "come"
+        room.touched = .now.addingTimeInterval(-900)
+        await room.ask()
+        #expect(!room.wanted && rule.told["busy"] == .yes(true))
+        stage.settle()
+    }
+
     @Test func itComesWhenTheRuleSaysSoAndTheMouseBringsThePageBack() async throws {
         let server = try Server(), (app, stage) = try await open(server, ["s-1", "s-2"]), room = app.room
         app.library.go(.library)
@@ -70,7 +87,9 @@ struct RoomTests {
         #expect(room.scene?.sings == true && room.cover != nil && room.scene?.title == "Paper Boats" && room.scene?.by == "Mira Vale" && room.scene?.film == nil && app.dots != nil)
         rule.says = "stay"
         // A mouse that only shook, and one that is moved.
-        let lay = NSEvent.mouseLocation
+        // (its own place, and not that of the mouse somebody may be using)
+        let lay = CGPoint(x: 400, y: 300)
+        room.at = lay
         room.points(lay)
         room.points(CGPoint(x: lay.x + 3, y: lay.y + 2))
         #expect(room.wanted)

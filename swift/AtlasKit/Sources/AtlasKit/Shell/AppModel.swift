@@ -138,20 +138,28 @@ public final class AppModel {
             self?.settings.shut()
         }
         let tells: (String) -> Void = { [weak record] in record?.note($0) }
+        engine.note = tells
         (room.tells, watch.writes, moving.tells, map.tells, news.tells, mini.tells) = (tells, tells, tells, tells, tells, tells)
         #if os(macOS)
         mini.content = { [weak self] in self.map { MiniHost(rootView: MiniView(app: $0)) } ?? NSView() }
         #endif
         player.follows.append { [weak record] in record?.follow($0.upto, $0.engine) }
         waitsForNews()
-        watch.covered = { [weak self] _ in self?.lies() }
+        watch.covered = { [weak self] on in
+            // Whoever has watched a video to its end was here.
+            if !on { self?.room.touched = .now }
+            self?.lies()
+        }
         room.covered = { [weak self] _ in self?.lies() }
-        room.mayCome = { [weak self] in self.map { $0.stage == .signedIn && $0.library.asks.now == nil && $0.watch.on == nil } ?? false }
+        room.mayCome = { [weak self] in self.map { $0.stage == .signedIn && $0.library.asks.now == nil && $0.watch.on == nil && !$0.news.isOpen } ?? false }
         room.isBusy = { [weak self] in
             #if os(macOS)
             if NSEvent.pressedMouseButtons != 0 { return true }
+            #else
+            // Touches are not counted yet, so nobody knows whether somebody is here. It comes only when it is called.
+            guard self == nil else { return true }
             #endif
-            return self?.library.asks.now != nil || self?.watch.on != nil
+            return self?.library.asks.now != nil || self?.watch.on != nil || self?.news.isOpen == true
         }
         room.sleeps = { [weak player] in player?.lineup.sleep != nil }
         room.looks = { [weak library] in await library?.look(of: $0) }
@@ -165,7 +173,8 @@ public final class AppModel {
         controls = SystemControls(player: player, covers: covers, watch: watch)
         other = OtherPlayer(player: player)
         #if os(macOS)
-        library.trays.isSeen = { NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) } }
+        // The mini player over it does not count: nobody sees the Inbox there.
+        library.trays.isSeen = { [weak self] in self?.screen.window?.occlusionState.contains(.visible) == true }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
         library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 ? "\($0)" : nil }
         keys = KeyWatch(app: self)
@@ -189,7 +198,7 @@ public final class AppModel {
             for await news in told {
                 switch news {
                 case .player(let news): self?.player.took(news)
-                case .autoplayFailed(let why): self?.player.say(why, wrong: true)
+                case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
             }
         }
@@ -232,6 +241,8 @@ public final class AppModel {
         let path = Covers.path(song?.cover)
         if path != barCover { barCover = path }
         if wearsColours, let song, singer?.song != song.id { askSinger(song) }
+        // A song with no cover does not stand on the colours of the one before.
+        if path == nil, dots != nil { dots = nil }
         guard wearsColours || room.isOpen, let path, dots?.of != path else { return }
         takeColours(path)
     }
@@ -253,8 +264,10 @@ public final class AppModel {
         taking = path
         Task {
             defer { if taking == path { taking = nil } }
-            guard let picture = await covers.picture(path), let dots = await Self.dots(picture), barCover == path else { return }
-            self.dots = (path, dots)
+            var dots: [UInt8]?
+            if let picture = await covers.picture(path) { dots = await Self.dots(picture) }
+            guard barCover == path else { return }
+            self.dots = dots.map { (path, $0) }
         }
     }
 
@@ -505,7 +518,7 @@ public final class AppModel {
         case .love: player.pressLove()
         case .room: openRoom()
         case .back: back()
-        case .refresh: library.refresh()
+        case .refresh: settings.isOpen ? settings.askSound() : library.refresh()
         case .search:
             guard library.line.up else { return true }
             headIsAway = false
@@ -592,6 +605,13 @@ final class LyricsModel {
             let state: State
             do throws(Because) { state = .here(try await engine.ask("lyrics", ["id": .text(id)])) } catch { state = .failed(error.why) }
             kept[id] = state
+            switch state {
+            case .failed(let why): engine.note("lyrics: could not be asked for. \(why)")
+            case .here(let words):
+                if let why = words.no_sound { engine.note("lyrics: how the lines sound could not be asked for. \(why)") }
+                if let why = words.no_english { engine.note("lyrics: the English could not be asked for. \(why)") }
+            default: break
+            }
             if song == id { self.state = state }
             guard case .failed = state else { return }
             // A failure is not kept: the next look asks again.

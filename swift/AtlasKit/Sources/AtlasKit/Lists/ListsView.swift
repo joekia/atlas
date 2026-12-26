@@ -30,7 +30,7 @@ struct ListsView: View {
         }
         if let why = told.why { Text(why).small().foregroundStyle(palette.signal) }
         // The months stand on top of it all, wherever they are kept. In their folder they are as they were.
-        let hasMonths = folder == nil && library.showsMonths, month = hasMonths ? told.thisMonth : nil, before = hasMonths ? told.months : []
+        let hasMonths = folder == nil && library.showsMonths && told.monthSongs != nil, month = hasMonths ? told.thisMonth : nil, before = hasMonths ? told.months : []
         if hasMonths, let songs = told.monthSongs {
             MonthBand(app: app, list: month, songs: songs)
             if !before.isEmpty { MonthsBefore(app: app, lists: before) }

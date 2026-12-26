@@ -108,10 +108,63 @@ struct SettingsTests {
         let (app, stage) = try await open(plays: true)
         try await until("the song") { app.record.words.contains("---- song") }
         app.room.note("called")
-try await until("the note") { app.record.words.contains("across the room: called") }
+        try await until("the note") { app.record.words.contains("across the room: called") }
         for at in 0..<500 { app.record.note("line \(at)") }
         try await until("the last line") { app.record.words.contains("line 499") }
         #expect(app.record.lines.count <= Record.most)
+        stage.settle()
+    }
+
+    /// The first letter typed on the Log leads to the settings, and the field keeps the keyboard for the next.
+    @Test func typingGoesOnFromTheLog() async throws {
+        let (app, stage) = try await open(), settings = app.settings
+        app.openSettings()
+        settings.turn(to: .log)
+        try await Task.sleep(for: .milliseconds(300))
+        stage.settle()
+        func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).flatMap { $0.isEditable ? [$0] : nil } ?? []) + view.subviews.flatMap(fields) }
+        let field = try #require(fields(stage.window.contentView!).first { $0.placeholderString == "Find a setting" || $0.placeholderAttributedString?.string == "Find a setting" })
+        #expect(stage.window.makeFirstResponder(field))
+        for letter in ["i", "f"] {
+            let typed = try #require(stage.window.firstResponder as? NSTextView, "The keyboard is somewhere else.")
+            typed.insertText(letter, replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        #expect(settings.typed == "if" && settings.tab == .settings)
+        stage.settle()
+    }
+
+    /// A line that is gone is in the Log, and so is what could not be had without it.
+    @Test func theLogSaysWhatFailed() async throws {
+        let server = try Server()
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        try await until("the keys") { app.record.words.contains("keys of songs: ") }
+        server.stop()
+        try await until("the line to be gone", within: 30) { app.record.words.contains("line: NO CONNECTION. ") }
+        app.library.askPhotos()
+        try await until("the photos") { app.record.words.contains("artists: the photos could not be asked for. ") || !app.library.photos.isEmpty }
+        stage.settle()
+    }
+
+    /// A switch for the playlists leaves a long list under the Settings as it is, and one comes back to playlists that are whole.
+    @Test func aSwitchForPlaylistsLeavesOtherPagesAlone() async throws {
+        let (app, stage) = try await open(), library = app.library, was = library.showsMonths
+        defer { library.showsMonths = was }
+        library.showsMonths = false
+        library.go(.playlists)
+        func lists() -> ListsPage? { if case .lists(let told)? = library.here?.content { told } else { nil } }
+        try await until("the playlists") { lists() != nil }
+        #expect(lists()?.monthSongs == nil)
+        library.go(.albums("newest"))
+        try await until("the albums") { library.here?.place == .albums("newest") && library.here?.isDrawn == true }
+        let page = try #require(library.here), marks = page.marks
+        #expect(!marks.isEmpty)
+        library.showsMonths = true
+        #expect(page.marks == marks, "It is not asked for from its start.")
+        library.back()
+        try await until("the months") { lists()?.monthSongs != nil }
         stage.settle()
     }
 

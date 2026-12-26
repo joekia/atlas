@@ -8,33 +8,36 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var settings = app.settings
-        if settings.tab == .log, window.width > 900 { VStack(alignment: .leading, spacing: 28) { SettingsHead(app: app); LogPart(app: app) }.padding(.bottom, 16) } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    SettingsHead(app: app)
-                    switch settings.tab {
-                    case .log: LogPart(app: app).frame(height: 400)
-                    case .roadmap: RoadmapView(app: app)
-                    default: SettingsList(app: app)
-                    }
-                    if window.width <= 900, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, -12) }
+        // The Log fills the window, and scrolls by itself. The head stays the same one for all tabs, so that who types in its
+        // field can go on typing when that leads to another tab.
+        let fills = settings.tab == .log && window.width > 900
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                SettingsHead(app: app)
+                switch settings.tab {
+                case .log: LogPart(app: app).frame(height: fills ? nil : 400)
+                case .roadmap: RoadmapView(app: app)
+                default: SettingsList(app: app)
                 }
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .coordinateSpace(.named("settings"))
+                if window.width <= 900, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, -12) }
             }
-            .scrollPosition($settings.scroll)
-            .onScrollGeometryChange(for: [Double].self) { [$0.contentOffset.y, $0.contentSize.height, $0.containerSize.height] } action: { _, now in
-                settings.scrolled = now[0]
-                settings.room = (now[1], now[2])
-                app.markSettings()
-            }
-            .contentMargins(.trailing, 16, for: .scrollContent)
-            .padding(.trailing, -16)
-            #if os(macOS)
-            .onChange(of: app.scrolls) { if let to = app.scrolls { scroll(to, settings) } }
-            #endif
+            .padding(.bottom, 16)
+            .containerRelativeFrame(fills ? .vertical : [], alignment: .top)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .coordinateSpace(.named("settings"))
         }
+        .scrollPosition($settings.scroll)
+        .scrollDisabled(fills)
+        .onScrollGeometryChange(for: [Double].self) { [$0.contentOffset.y, $0.contentSize.height, $0.containerSize.height] } action: { _, now in
+            settings.scrolled = now[0]
+            settings.room = (now[1], now[2])
+            app.markSettings()
+        }
+        .contentMargins(.trailing, 16, for: .scrollContent)
+        .padding(.trailing, -16)
+        #if os(macOS)
+        .onChange(of: app.scrolls) { if let to = app.scrolls, !fills { scroll(to, settings) } }
+        #endif
     }
 
     #if os(macOS)

@@ -13,11 +13,12 @@ struct RoomView: View {
         ZStack {
             if room.isOpen {
                 Color(0x050505)
-                if let dots = app.dots { FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes && !(room.filmIsLit && room.filmPlays), calm: calm) }
+                if let dots = app.dots { FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes && !(room.filmIsLit && room.filmPlays), calm: calm).transition(.opacity) }
                 RoomFilm(app: app)
                 Drifts(calm: calm, size: window) { RoomStage(app: app, size: window).environment(\.window, window).environment(\.palette, palette) }
             }
         }
+        .animation(calm ? nil : .easeInOut(duration: 1.4), value: app.dots == nil)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(room.scene.map { "\($0.title). \($0.song.artist ?? "")" } ?? "The song that plays")
@@ -38,7 +39,7 @@ private struct RoomFilm: View {
         let room = app.room, sings = room.scene?.sings == true, turned = room.isTurned, dark = { (one: Double) in Color(0x050505, one / 255) }
         ZStack {
             if let film = room.film {
-                Film(file: film.file, wide: film.part.w ?? 16, high: film.part.h ?? 9, down: 0.3, goes: app.room.isOpen) { room.filmBegins() }
+                Film(file: film.file, wide: film.part.w ?? 16, high: film.part.h ?? 9, down: 0.3, goes: app.room.isOpen, begins: { room.filmBegins() }, fails: { room.filmFails(film.part.f) })
                     .id(film.file)
                 if sings {
                     LinearGradient(stops: [.init(color: dark(0), location: 0.55), .init(color: dark(0xb3), location: 1)], startPoint: .top, endPoint: .bottom)

@@ -100,6 +100,7 @@ final class PeopleModel {
         }.value
         asked.remove(id)
         kept[id] = told
+        if case .failed(let why) = told { engine.note("credits: could not be asked for. \(why)") }
         order.removeAll { $0 == id }
         order.append(id)
         if order.count > Self.most { kept[order.removeFirst()] = nil }

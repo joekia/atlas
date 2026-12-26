@@ -29,6 +29,9 @@ struct Words: Decodable, Equatable, Sendable {
     var sound: Bool?
     var english: Bool?
     var english_by: String?
+    /// Why how they sound, or what they mean, could not be asked for.
+    var no_sound: String?
+    var no_english: String?
     var lines: [Line]
 
     var isTimed: Bool { timing == "lines" }

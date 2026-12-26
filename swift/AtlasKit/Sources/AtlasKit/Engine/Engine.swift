@@ -16,6 +16,7 @@ public enum Told: Sendable {
 /// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
 /// its own kind and never on the main one. Answers are read there too: the main thread gets values, not JSON.
 public final class Engine: Sendable {
+    @MainActor private var notes: (String) -> Void = { _ in }
     public struct Setup: Sendable {
         public var settings: URL
         public var cache: URL
@@ -54,6 +55,20 @@ public final class Engine: Sendable {
         try await on(Self.inOrder.contains(what) ? presses : asks) { [bridge] in
             let answer = try bridge.ask(what: what, with: JSONEncoder().encode(with))
             return try JSONDecoder().decode(Answer.self, from: answer)
+        }
+    }
+
+    /// Writes something into the Log.
+    @MainActor var note: (String) -> Void {
+        get { notes }
+        set { notes = newValue }
+    }
+
+    /// Asks for something the app can do without. When it can't be had, only the Log says why, after `words`.
+    @MainActor func tried<Answer: Decodable & Sendable>(_ what: String, _ with: Json = [:], as: Answer.Type = Answer.self, or words: String) async -> Answer? {
+        do throws(Because) { return try await ask(what, with) } catch {
+            notes("\(words) \(error.why)")
+            return nil
         }
     }
 

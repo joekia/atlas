@@ -143,6 +143,48 @@ struct MiniTests {
         stage.settle()
     }
 
+    /// A press on the Dock's icon finds the large window, also when it is out of sight.
+    @Test func theDockBringsItBack() async throws {
+        let (app, stage) = try await open(), mini = app.mini, large = stage.window
+        #expect(!mini.reopens())
+        app.toggleMini()
+        _ = large.delegate?.windowShouldClose?(large)
+        #expect(!large.isVisible && mini.reopens() && large.isVisible && mini.isOpen && !mini.reopens())
+        mini.close()
+        stage.settle()
+    }
+
+    /// The moving cover on it stands still with the music.
+    @Test func itsCoverRestsWithTheMusic() async throws {
+        let (app, stage) = try await open(), mini = app.mini
+        app.toggleMini()
+        let window = try #require(mini.window)
+        func films(_ view: NSView) -> [MovingFilm] { ((view as? MovingHost)?.film.map { [$0] } ?? []) + view.subviews.flatMap(films) }
+        try await until("the cover to move") { films(window.contentView!).first?.isPlaying == true }
+        let film = try #require(films(window.contentView!).first)
+        app.player.press("play")
+        try await until("it to stand still") { !film.isPlaying }
+        #expect(films(window.contentView!).first === film, "It stays, and only stops.")
+        app.player.press("play")
+        try await until("it to go on") { film.isPlaying }
+        mini.close()
+        stage.settle()
+    }
+
+    /// The rest of a pull counts for nothing once another song has come under it.
+    @Test func aHandThatHeldTheSongBeforeHoldsNothing() {
+        var hand = LineHand()
+        func lost(_ at: CGPoint) -> Bool { hand.isLost(at) }
+        let here = CGPoint(x: 90, y: 4), there = CGPoint(x: 20, y: 5)
+        #expect(!lost(here) && !lost(here))
+        hand.loses()
+        #expect(lost(here) && lost(here))
+        #expect(!lost(there), "Another pull counts, also when the one before never ended.")
+        hand.loses()
+        hand.ends()
+        #expect(!lost(there))
+    }
+
     private final class Own: NSObject, NSWindowDelegate {
         var heard = 0
         func windowShouldClose(_ window: NSWindow) -> Bool { true }

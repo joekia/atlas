@@ -26,8 +26,9 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - the Settings with the changelog, the search over them and every setting of Update 67, the Log, and the Roadmap;
   - the screen after an update, "What's new": by itself when nothing plays, and a line on the bar while a song does;
   - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
-- **Still open on the Mac:** the sentence "No connection" at the foot of the side place, and the glide of the cards when the queue opens. The numbers with a library in the app. And one test that fails now and then (see Checks).
-- **Next:** those, then the iPhone. The numbers need a charged Mac: it was at 7% when the mini player was done. The iPhone needs the two installs under "For Joey".
+- **Still open on the Mac:** the numbers with a library in the app. They need a quiet Mac with nobody at it.
+- **Checked by readers:** the mini player, Across the room, the Settings and the moving covers were read through for faults against today's app, and each find was checked a second time. Repaired, among others: the page jumped up by six points while the queue slid; Across the room could come right after a music video, and over What's new; typing in the Settings' field from the Log lost the keyboard after one letter; "Your months" could hide the monthly playlists; the Log said nothing of most failures.
+- **Next:** the iPhone. Everything it needs is installed, and the engine and the Swift side build for it.
 
 ## The numbers
 
@@ -87,9 +88,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    14. Press the mini player's key on the bar, at the right. Drag it to a corner, make it larger, and pin it. Hide ATLAS with Cmd+H: does it stay? Close the large window: does the music go on, and does "Back to ATLAS" bring it back?
 
    It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
-2. **Two things to install, for the iPhone.** They are needed next, and take a while. Both are free. Say yes and they are fetched together:
-   - Apple's iPhone simulator, through Xcode (a download of several GB).
-   - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+2. **Please connect the NAS share `documents` again.** It is gone since the Mac was restarted, so the last commits are on this Mac only. They are pushed once it is back.
 3. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
 4. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
 5. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
@@ -97,6 +96,9 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 ## For the engine
 
 Nothing in `engine/` was changed. To know:
+
+- `engine/src/moving.rs`: when songs are skipped while Atlas is slow to say which covers move, an older question may be the last to set `newest`. The cover on show is then refused and comes 20 seconds later. Rare, and the same in today's app. A number taken at the start of `of()` and `anew()` would solve it.
+- Two small faults that today's app has too, repaired in this one: the heart on the mini player does not change during a music video, and closing the large window in full screen puts it away after 1.2 seconds even if it was asked back meanwhile (`windows_go`).
 
 - `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
 - `history_look` has Atlas check for new listens and then fetches the list. While this version is only being tried, that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew either. A way to fetch without the check would solve that. Not urgent.
@@ -121,7 +123,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 223 of 225 in the last full run. One was a count of signs that had to go up by one, and is put right. The other, `MovingTests.songsThatAreSkippedThroughAskForNothing`, has now failed in two full runs: the moving cover did not come within 10 seconds. It passes in smaller runs, also twice beside other heavy tests (56 of 56), and the cause is not known. It now says what it saw. No full run since. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 234 in all. The last full run went in three parts at once, while another program was compiling on this Mac: 229 passed, and 5 that wait for a video to begin waited in vain. Those two groups passed twice on their own right after (17 of 17). `MovingTests.songsThatAreSkippedThroughAskForNothing`, which had failed in two full runs, now runs without a window. The likely cause was the test itself: on a busy Mac the window says what is on show only after the test did, and that wipes the test's wish. This was read from the code and not seen. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |

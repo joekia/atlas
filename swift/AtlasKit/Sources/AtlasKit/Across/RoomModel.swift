@@ -81,7 +81,7 @@ final class RoomModel {
 
     /// When the window was last touched, and where the mouse was then.
     @ObservationIgnored var touched = Date.now
-    @ObservationIgnored private var at: CGPoint?
+    @ObservationIgnored var at: CGPoint?
     @ObservationIgnored private var since = Date.distantPast
     @ObservationIgnored private(set) var ended = Date.distantPast
     @ObservationIgnored private var running: Task<Void, Never>?
@@ -400,15 +400,17 @@ final class RoomModel {
         final class Got { var came: Bool? }
         let got = Got()
         Task { got.came = await brings.value }
-        while mine == filming, !filmPlays, got.came != false, Date.now < until { try? await Task.sleep(for: .milliseconds(100)) }
+        while mine == filming, !filmPlays, got.came != false, !broken.contains(name), Date.now < until { try? await Task.sleep(for: .milliseconds(100)) }
         guard mine == filming, !filmPlays, isOpen, let song = player.song else { return }
-        if got.came == true {
-            broken.insert(name)
-            note("an artist's video can't be played: \(name)")
-        }
         kind = (song.id, .cover)
         made = ""
         dress()
+    }
+
+    /// It is here and can't be played. One that is only late has its turn again with another song.
+    func filmFails(_ name: String?) {
+        guard let name, film?.part.f == name, broken.insert(name).inserted else { return }
+        note("an artist's video can't be played: \(name)")
     }
 
     /// Its first picture is there.

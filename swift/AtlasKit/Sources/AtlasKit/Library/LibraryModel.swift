@@ -107,14 +107,13 @@ final class LibraryModel {
     var showsAudiomuse: Bool {
         didSet {
             UserDefaults.standard.set(showsAudiomuse ? "shown" : "hidden", forKey: "audiomuse-playlists")
-            stale { [.playlists, .folder].contains($0.kind) }
-            refresh(anew: true)
+            listsChanged()
         }
     }
     var showsMonths: Bool {
         didSet {
             UserDefaults.standard.set(showsMonths ? "shown" : "hidden", forKey: "months")
-            refresh(anew: true)
+            listsChanged()
         }
     }
     var showsMissing: Bool { didSet { UserDefaults.standard.set(showsMissing ? "shown" : "hidden", forKey: "absent-songs") } }
@@ -229,6 +228,14 @@ final class LibraryModel {
     /// What is kept for Back is asked for again once it is on show.
     func stale(_ places: (Place) -> Bool) { for was in trail where places(was.place) { was.isStale = true } }
 
+    /// A switch has changed what the playlists show. They are asked for whole, now or once one comes back to them: by its mark
+    /// the page would be the same. Any other page stays as it is.
+    private func listsChanged() {
+        let isOne = { (page: OpenPage) in [.playlists, .folder].contains(page.place.kind) }
+        for was in trail where isOne(was) { (was.isStale, was.marks) = (true, []) }
+        if let here, isOne(here) { refresh(anew: true) }
+    }
+
     /// Leaves a page whose thing is gone: back to where one came from, or to a place that is still there.
     func leave(_ gone: Place, for place: Place? = nil) {
         trail.removeAll { $0.place == gone }
@@ -277,6 +284,7 @@ final class LibraryModel {
                 say(made.empty)
                 markFiles()
             } catch {
+                if again { engine.note("page: asked again for \(page.place.kind), and it failed: \(error.why)") }
                 guard mine == page.asks, page === here else { return }
                 // What was left on show is not what was asked for now.
                 if !again { (page.title, page.content) = ("", nil) }
@@ -315,7 +323,7 @@ final class LibraryModel {
             if let story {
                 Task {
                     // One that can't be had leaves the page as it is.
-                    let told = try? await engine.ask("album_story", ["id": .text(id)], as: Story?.self)
+                    let told = await engine.tried("album_story", ["id": .text(id)], as: Story?.self, or: "What there is to read about an album:")
                     let late = story.isLate
                     story.is(told ?? nil)
                     if late, let told { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = told } }
@@ -329,27 +337,27 @@ final class LibraryModel {
             guard let artist = got.page else { return nil }
             let looked = Later<Dressed>(), told = Later<Story?>()
             Task {
-                let look = try? await engine.ask("artist_look", artist.whose, as: Look?.self)
+                let look = await engine.tried("artist_look", artist.whose, as: Look?.self, or: "The look of an artist's page:")
                 let dressed = await dressed(look ?? nil), late = looked.isLate
                 looked.is(dressed)
                 if late { wear(dressed, on: page) }
             }
             Task {
-                let story = try? await engine.ask("artist_story", ["name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: Story?.self)
+                let story = await engine.tried("artist_story", ["name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: Story?.self, or: "What there is to read about \(artist.name ?? "an artist"):")
                 let late = told.isLate
                 told.is(story ?? nil)
                 if late, let story { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = story } }
             }
             let watched = Later<[Clip]>()
             Task {
-                guard let all = try? await engine.ask("artist_videos", ["id": .text(artist.id)], as: [Clip].self) else { return watched.is(page.clips) }
+                guard let all = await engine.tried("artist_videos", ["id": .text(artist.id)], as: [Clip].self, or: "The music videos of an artist:") else { return watched.is(page.clips) }
                 let late = watched.isLate
                 watched.is(all)
                 if late, all != page.clips { withAnimation(.easeOut(duration: 0.5)) { page.clips = all } }
             }
             Task {
                 // Without Atlas the page is as it was.
-                guard let all = try? await engine.ask("connected", ["id": .text(artist.id), "name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: [Connected].self), all != page.connected else { return }
+                guard let all = await engine.tried("connected", ["id": .text(artist.id), "name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: [Connected].self, or: "Who an artist is connected with:"), all != page.connected else { return }
                 if showsPhotos { askPhotos() }
                 withAnimation(.easeOut(duration: 0.5)) { page.connected = all }
             }
@@ -551,7 +559,7 @@ final class LibraryModel {
         guard page.dressed[artist.id] == nil else { return }
         let got = try? await engine.ask("artist", ["id": .text(artist.id), "have": nil], as: Marked<ArtistPage>.self)
         guard let told = got?.page, !Task.isCancelled else { return }
-        let look = try? await engine.ask("artist_look", told.whose, as: Look?.self)
+        let look = await engine.tried("artist_look", told.whose, as: Look?.self, or: "favorites: the look of \(artist.name ?? "an artist"):")
         var dressed = await dressed(look ?? nil)
         dressed.albums = told.albums
         if !Task.isCancelled { page.dressed[artist.id] = dressed }
@@ -566,7 +574,7 @@ final class LibraryModel {
             singers[id] = (try? await engine.ask("artist", ["id": .text(id), "have": nil], as: Marked<ArtistPage>.self))?.page.map { ($0.name ?? "", $0.whose) }
         }
         let who = singers[id] ?? (song.artist ?? "", ["id": .text(id), "name": .text(song.artist ?? ""), "albums": .list(song.album_id.map { [.text($0)] } ?? [])])
-        let look = try? await engine.ask("artist_look", who.whose, as: Look?.self)
+        let look = await engine.tried("artist_look", who.whose, as: Look?.self, or: "The look of an artist's page:")
         return (who.name, await dressed(look ?? nil))
     }
 
@@ -596,6 +604,7 @@ final class LibraryModel {
         Task {
             var found = FoundLines()
             do throws(Because) { found = try await engine.ask("search_lines", ["words": .text(words), "all": false]) } catch { found.why = error.why }
+            if !found.why.isEmpty { engine.note("lyrics: \(found.why)") }
             let late = later.isLate
             later.is(found)
             guard late, mine == page.asks else { return }
@@ -735,6 +744,7 @@ final class LibraryModel {
             do throws(Because) {
                 player.took(try await engine.ask("love_song", ["id": .text(song.id), "on": .yes(on)]))
                 loves[song.id] = on
+                engine.note("love: \"\(song.title ?? "")\" is \(on ? "loved now" : "not loved any more"). Navidrome was told")
                 lovesChanged()
             } catch { say(error.why, wrong: true) }
         }
@@ -767,14 +777,18 @@ final class LibraryModel {
         let ids = Set((here?.songs ?? []).map(\.id) + player.lineup.songs.map(\.id) + besides())
         guard !ids.isEmpty else { return }
         Task {
-            guard let told: [String] = try? await engine.ask("available", ["ids": .list(ids.sorted().map(Json.text))]) else { return }
+            guard let told: [String] = await engine.tried("available", ["ids": .list(ids.sorted().map(Json.text))], or: "Could not check saved songs.") else { return }
             let now = saved.subtracting(ids).union(told)
             if now != saved { saved = now }
         }
     }
 
     private func askKeys() {
-        Task { if let told: [String: String] = try? await engine.ask("song_keys") { keys = told } }
+        Task {
+            guard let told: [String: String] = await engine.tried("song_keys", or: "keys of songs: none.") else { return }
+            keys = told
+            engine.note("keys of songs: \(told.count) from Atlas")
+        }
     }
 
     /// Who has which photo is good for ten minutes.
@@ -783,7 +797,10 @@ final class LibraryModel {
         if let photosAt, now - photosAt < .seconds(600) { return }
         photosAt = now
         Task {
-            do throws(Because) { photos = try await engine.ask("artist_photos") } catch { photosAt = nil }
+            do throws(Because) { photos = try await engine.ask("artist_photos") } catch {
+                photosAt = nil
+                engine.note("artists: the photos could not be asked for. \(error.why)")
+            }
         }
     }
 
@@ -797,6 +814,7 @@ final class LibraryModel {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, let told: Line = try? await engine.ask("line") else { continue }
                 let returned = !line.up && told.up, changed = line.up != told.up
+                if changed { engine.note(told.up ? "line: connected again, after \(clock(line.seconds ?? 0))" : "line: NO CONNECTION. \(told.why ?? "")") }
                 if line != told { line = told }
                 turn += 1
                 if told.up {

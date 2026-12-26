@@ -53,7 +53,7 @@ final class PastModel {
         let now = ContinuousClock.now
         guard isUp(), lookedAt.map({ now - $0 >= after }) ?? true else { return }
         lookedAt = now
-        guard let told: Looked = try? await engine.ask("history_look") else { return }
+        guard let told: Looked = await engine.tried("history_look", or: "history: new listens could not be asked for.") else { return }
         if told.new { came() }
         // Atlas is still at it: once more in a moment, a few times at most.
         looks = told.running ? looks + 1 : 0

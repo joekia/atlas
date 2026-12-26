@@ -51,7 +51,7 @@ final class TrayModel {
     func count(after: Duration = .seconds(180)) async {
         guard countedAt.map({ .now - $0 >= after }) ?? true else { return }
         countedAt = .now
-        if let count = try? await engine.ask("inbox_count", as: TrayTold.Count.self) { took(count) }
+        if let count = await engine.tried("inbox_count", as: TrayTold.Count.self, or: "inbox: how many wait is not known.") { took(count) }
     }
 
     /// Finds what came since the tab with it was last looked at. `isOpen` is true while it is looked at.
@@ -70,7 +70,7 @@ final class TrayModel {
     func lookForNews(after: Duration = .seconds(900)) async {
         guard newsAt.map({ .now - $0 >= after }) ?? true else { return }
         newsAt = .now
-        if let told = try? await engine.ask("wishes", Self.clock(), as: Marked<WishesTold>.self), let page = told.page { took(page.arrived, isOpen: false) }
+        if let told = await engine.tried("wishes", Self.clock(), as: Marked<WishesTold>.self, or: "wishlist: whether something came is not known."), let page = told.page { took(page.arrived, isOpen: false) }
     }
 
     /// What is said of the tab.
@@ -189,6 +189,7 @@ final class TrayPage {
         } catch {
             guard asked[source]?.nth == mine.nth else { return }
             wrong[source] = error.why
+            engine.note("inbox: \(source) did not answer. \(error.why)")
         }
         asked[source]?.isAsking = false
         asked[source]?.at = .now
@@ -219,7 +220,7 @@ final class TrayPage {
         guard illCountedAt.map({ .now - $0 >= .seconds(180) }) ?? true else { return }
         illCountedAt = .now
         struct Count: Decodable, Sendable { var count: Int }
-        if let told = try? await engine.ask("fixes_count", as: Count.self) { illCount = told.count }
+        if let told = await engine.tried("fixes_count", as: Count.self, or: "fixes: how many albums need one is not known.") { illCount = told.count }
     }
 
     /// For how long the last answer is good.

@@ -23,7 +23,15 @@ public final class MiniModel {
     // MARK: What is on it
 
     private var film: WatchFilm? { watch.on == nil ? nil : watch.film }
-    var song: Song? { watch.on?.song ?? player.song }
+    var song: Song? {
+        guard let on = watch.on else { return player.song }
+        // The video's is as it was when it opened. Whether it is loved the player knows.
+        var song = on.song
+        if on.theirs, let own = player.song, own.id == song.id { song.loved = own.loved }
+        return song
+    }
+    /// What is on it, by a number or a name: a line that is held is let go of when that changes.
+    var shown: String { watch.on.map { "video \($0.video.name)" } ?? "\(player.shown.serial)" }
     var goes: Bool { film?.goes ?? player.shown.goes }
     var at: Double { film?.at ?? player.at }
     var length: Double { film?.length ?? player.shown.length }
@@ -101,9 +109,20 @@ public final class MiniModel {
     /// Brings the large window back, wherever it is: closed while this was open, in the Dock, or under others.
     public func toFront() {
         guard let large = screen.window else { return }
+        closes?.stays()
+        if NSApplication.shared.isHidden { NSApplication.shared.unhide(nil) }
         if large.isMiniaturized { large.deminiaturize(nil) }
+        // To be the app in front is only a wish the Mac may refuse. The window is in sight all the same.
+        large.orderFrontRegardless()
         NSApplication.shared.activate()
         large.makeKeyAndOrderFront(nil)
+    }
+
+    /// A press on the icon in the Dock. False when the large window was in sight already.
+    public func reopens() -> Bool {
+        guard let large = screen.window, !large.isVisible else { return false }
+        toFront()
+        return true
     }
 
     func pin() {
@@ -140,6 +159,7 @@ public final class MiniModel {
         return true
     }
     #else
+    public func reopens() -> Bool { false }
     func toggle() {}
     func leaves() {}
     #endif
@@ -171,6 +191,7 @@ final class MiniHost<Content: View>: NSHostingView<Content> {
 @MainActor
 private final class CloseGuard: NSObject, NSWindowDelegate {
     private weak var window: NSWindow?
+    private var folds: Task<Void, Never>?
     nonisolated(unsafe) private weak var before: (any NSWindowDelegate)?
 
     init(_ window: NSWindow) {
@@ -179,7 +200,12 @@ private final class CloseGuard: NSObject, NSWindowDelegate {
         window.delegate = self
     }
 
-    func leaves() { if window?.delegate === self { window?.delegate = before } }
+    func leaves() {
+        stays()
+        if window?.delegate === self { window?.delegate = before }
+    }
+    /// It was asked back while it was on its way out.
+    func stays() { folds?.cancel() }
 
     func windowShouldClose(_ window: NSWindow) -> Bool {
         guard window.styleMask.contains(.fullScreen) else {
@@ -188,9 +214,10 @@ private final class CloseGuard: NSObject, NSWindowDelegate {
         }
         // Its desktop would stay behind, black. The Mac takes about a second to fold it up.
         window.toggleFullScreen(nil)
-        Task {
+        folds?.cancel()
+        folds = Task {
             try? await Task.sleep(for: .milliseconds(1200))
-            window.orderOut(nil)
+            if !Task.isCancelled { window.orderOut(nil) }
         }
         return false
     }

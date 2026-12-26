@@ -28,7 +28,7 @@ final class Wave {
         }
     }
 
-    private struct Told: Decodable, Sendable { var state: String; var loud: [Double]?; var seconds: Double? }
+    private struct Told: Decodable, Sendable { var state: String; var loud: [Double]?; var seconds: Double?; var why: String? }
 
     private(set) var bars = Bars()
     /// What the bars grow from, and since when.
@@ -52,7 +52,8 @@ final class Wave {
         asks = Task { [weak self, engine] in
             var pause = 120.0
             while !Task.isCancelled {
-                guard let told: Told = try? await engine.ask("waveform", ["id": .text(id)]), told.state != "none", !Task.isCancelled, let self else { return }
+                guard let told: Told = await engine.tried("waveform", ["id": .text(id)], or: "waveform: none for this song."), !Task.isCancelled, let self else { return }
+                guard told.state != "none" else { return engine.note("waveform: none for this song. \(told.why ?? "")") }
                 let seconds = told.state == "here" ? nil : told.seconds ?? 0
                 let more = seconds != self.bars.seconds
                 if more { (self.before, self.bars, self.since) = (self.bars, Bars(loud: told.loud ?? [], seconds: seconds), .now) }
@@ -62,6 +63,21 @@ final class Wave {
             }
         }
     }
+}
+
+/// The hand that holds a line. When another song comes, or the line can't be moved any more, it has nothing to hold: the rest
+/// of that pull does nothing, and the next one counts again.
+struct LineHand {
+    private var from: CGPoint?, lost: CGPoint?
+
+    /// Asked at each move, with where the pull began.
+    mutating func isLost(_ start: CGPoint) -> Bool {
+        from = start
+        return lost == start
+    }
+    mutating func loses() { lost = from }
+    /// It let go.
+    mutating func ends() { (from, lost) = (nil, nil) }
 }
 
 /// The waveform and the slider in one: what was heard is brighter, and a mark stands where the song is.
@@ -74,6 +90,7 @@ struct WaveView: View {
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.palette) private var palette
     @FocusState private var focused: Bool
+    @State private var hand = LineHand()
 
     var body: some View {
         let length = player.shown.length, can = player.shown.can_jump
@@ -87,12 +104,13 @@ struct WaveView: View {
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag in
-                    guard can, width > 2 else { return }
+                    guard can, !hand.isLost(drag.startLocation), width > 2 else { return }
                     held = (min(1, max(0, (drag.location.x - 1) / (width - 2))) * length.rounded(.down)).rounded()
                 }
                 .onEnded { _ in
                     if let to = held { player.jump(to: to) }
                     held = nil
+                    hand.ends()
                 })
         }
         .frame(height: 32)
@@ -102,8 +120,14 @@ struct WaveView: View {
         .focused($focused)
         .focusEffectDisabled()
         // Another song has come while it was held, or it can't be moved any more.
-        .onChange(of: player.shown.serial) { held = nil }
-        .onChange(of: can) { if !can { held = nil } }
+        .onChange(of: player.shown.serial) {
+            if held != nil { hand.loses() }
+            held = nil
+        }
+        .onChange(of: can) {
+            if !can, held != nil { hand.loses() }
+            if !can { held = nil }
+        }
         .accessibilityRepresentation { Spoken(player: player) }
     }
 
