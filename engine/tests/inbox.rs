@@ -253,6 +253,26 @@ fn what_waits_in_the_inbox() {
 }
 
 #[test]
+fn a_download_is_told_of_before_doctor_has_checked_it() {
+    let coming = |name: &str, state: &str, ago: i64| json!({"name": name, "files": 1, "size": 55_000_000, "since": (NOW.time - ago) as f64 + 0.5, "state": state, "due": if state == "settling" { json!(NOW.time + 60) } else { Value::Null }});
+    let page = |items: Value, coming: Value| inbox::told(&json!({"soulseek": soulseek(), "searches": [], "inbox": {"trashDays": 14.0, "items": items, "coming": coming}}), NOW);
+    // Soulseek still sends songs for "On Its Way" and "In Line". Those are told of among what is on its way.
+    let all = page(json!([folder("new", "ready", NOW.time - 600, json!({"best": [best(2, 97, json!({}))]}))]), json!([coming("Dogpark - September", "settling", 5), coming("On Its Way", "settling", 1), coming("In Line", "settling", 1), coming("Some Of It", "checking", 180), coming("Odd", "failed", 240)]));
+    let waiting = &all["waiting"];
+    assert_eq!(each(waiting, "title"), ["Dogpark - September", "Some Of It", "Odd", "Album 2"]);
+    assert_eq!(each(waiting, "doing"), ["Doctor checks it soon", "Doctor is checking it", "", ""]);
+    assert_eq!(each(waiting, "words"), ["", "", "Doctor could not check it", "Ready"]);
+    assert_eq!(waiting[0], json!({
+        "key": "coming/Dogpark - September", "title": "Dogpark - September", "artist": null, "folder": "Dogpark - September", "sleeve": null, "state": "coming", "words": "", "facts": "1 song · 55 MB · just now", "percent": null, "doing": "Doctor checks it soon", "failed": "",
+    }));
+    // It is no album that waits for somebody yet.
+    assert_eq!([&all["about"], &all["ready"], &all["count"]], [&json!(["1 ready", "2 being checked"]), &json!(["new"]), &json!({"waiting": 1, "ready": 1})]);
+    // It is asked for again soon while one is checked, and not for one that could not be.
+    let busy = |state: &str| inbox::told(&json!({"inbox": {"items": [], "coming": [coming("One", state, 5)]}}), NOW)["busy"].clone();
+    assert_eq!([busy("settling"), busy("checking"), busy("failed")], [true, true, false]);
+}
+
+#[test]
 fn how_far_each_download_is() {
     let (_is, server) = nas(&[]);
     let page = told(&server);

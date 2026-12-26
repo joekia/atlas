@@ -4009,9 +4009,16 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await until(() => here.kind === "search" && shown);
     await key("#view", "Search Soulseek for it").click();
     is("and so can what was searched for in the library", await until(() => here.kind === "soulseek") && (await asked("soulseek_search")).at(-1).what.words === "paper");
-    await page.evaluate(() => (window.FAKE_TRAY = { waiting: [], moving: [], searches: [], came: [], out: [], busy: false }));
+    await page.evaluate(() => {
+      const coming = (name, doing, words) => ({ key: `coming/${name}`, title: name, artist: null, folder: name, sleeve: null, state: "coming", words, facts: "1 song · 55 MB · just now", percent: null, doing, failed: "" });
+      window.FAKE_TRAY = { waiting: [coming("Dogpark - September", "Doctor checks it soon", ""), coming("Odd", "", "Doctor could not check it")], moving: [], searches: [], came: [], out: [], busy: true };
+    });
     await page.click("#go-inbox");
     await tab("waiting").click();
+    is("a download stands there before Doctor has checked it, and says so", await until(() => document.querySelectorAll(".tray-card").length === 2 && document.querySelector(".tray-card .tray-state").textContent === "Doctor checks it soon" && document.querySelector(".is-waiting .tray-nothing").hidden && document.querySelector(".is-waiting .box-slim .ma-data > span").textContent === "1 being checked" && !document.querySelector("#go-inbox .tab-count")));
+    is("nothing can be done with it yet", await page.evaluate(() => [...document.querySelectorAll(".tray-card")].every((card) => card.querySelector(".tray-title").disabled && card.querySelector(".tray-cover").disabled && [...card.querySelectorAll(".tray-keys > *")].every((key) => key.hidden))));
+    await shot(page, "inbox-coming");
+    await page.evaluate(() => (window.FAKE_TRAY = { waiting: [], moving: [], searches: [], came: [], out: [], busy: false }));
     is("an empty Inbox says how it is filled, and the number is gone", await until(() => document.querySelector(".is-waiting .tray-nothing").textContent.startsWith("Nothing waits. What you get on Soulseek") && !document.querySelector(".tray-card")) && await page.evaluate(() => !document.querySelector("#go-inbox .tab-count") && !byId("go-inbox").hasAttribute("aria-label") && document.querySelector(".is-waiting .box-slim").hidden && [...document.querySelectorAll(".is-waiting .tray-part")].every((part) => part.hidden)) && (await asked("badge")).at(-1).count === 0);
     await shot(page, "inbox-empty");
     await page.evaluate(() => { delete window.FAKE_TRAY; });

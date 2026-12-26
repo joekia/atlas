@@ -211,7 +211,8 @@ fn is_busy(job: &Value) -> bool {
 /// `{waiting, ready, about, count, moving, came, out, days, searches, soulseek, inbox_why, busy}`.
 ///
 /// `waiting` is each folder in the Inbox, the last one that came first: `{key, title, artist, folder, sleeve, state, words,
-/// facts, percent, doing, failed}`. `state` is Doctor's, and `words` what it comes down to. `ready` has the keys of those
+/// facts, percent, doing, failed}`. `state` is Doctor's, and `words` what it comes down to. Before them stand the downloads
+/// that Doctor has not checked yet, with the state "coming": nothing can be done with those. `ready` has the keys of those
 /// that need no look, `about` says how many there are of each kind, and `count` is the number for the tab.
 ///
 /// `moving` is what is on its way: `{user, dir, title, artist, sleeve, want, state, words, facts, percent, files}`,
@@ -227,13 +228,23 @@ pub fn told(all: &Json, now: Now) -> Json {
     let inbox = &all["inbox"];
     let mut items: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().collect();
     items.sort_by_key(|one| Reverse(one["changed"].as_f64().unwrap_or(0.0) as i64));
-    let waiting: Vec<Json> = items.iter().map(|one| a_folder(one, now)).collect();
     let ready: Vec<&Value> = items.iter().filter(|one| one["state"] == "ready" && !is_busy(&one["job"])).map(|one| &one["key"]).collect();
 
     let downloads = || all["soulseek"]["downloads"].as_array().into_iter().flatten();
     let is_done = |one: &&Value| one["state"] == "done";
     let wants = on_their_way(&all["wants"]);
     let moving: Vec<Json> = downloads().filter(|one| !is_done(one) || now.time - one["at"].as_i64().unwrap_or(0) < DONE).map(|one| a_download(one, &wants, now)).collect();
+
+    // Doctor waits until nothing more comes into a folder, and checks it then. One that Soulseek still sends songs for is on
+    // its way, and is told of there.
+    let is_moving = |one: &Value| downloads().any(|other| other["folder"] == one["name"] && matches!(other["state"].as_str(), Some("active" | "queued")));
+    let coming: Vec<&Value> = inbox["coming"].as_array().into_iter().flatten().filter(|one| !is_moving(one)).collect();
+    let waiting: Vec<Json> = coming.iter().map(|one| a_coming(one, now)).chain(items.iter().map(|one| a_folder(one, now))).collect();
+    let unchecked = coming.iter().filter(|one| one["state"] != "failed").count();
+    let mut about = how_they_stand(&items);
+    if unchecked > 0 {
+        about.push(format!("{unchecked} being checked"));
+    }
 
     let back = Back::of(inbox);
 
@@ -274,10 +285,11 @@ pub fn told(all: &Json, now: Now) -> Json {
     };
     let busy = moving.iter().any(|one| matches!(one["state"].as_str(), Some("active" | "queued")))
         || items.iter().any(|one| one["state"] == "waiting" || one["looking"] == true || is_busy(&one["job"]))
+        || unchecked > 0
         || !back.jobs.is_empty()
         || searches.iter().any(|one| one["running"] == true);
     json!({
-        "waiting": waiting, "ready": ready, "about": how_they_stand(&items), "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "came": came, "out": out,
+        "waiting": waiting, "ready": ready, "about": about, "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "came": came, "out": out,
         "days": inbox.is_object().then(|| whole(&inbox["trashDays"]).max(1)), "searches": all["searches"].is_array().then_some(searches), "soulseek": {"on": on, "words": soulseek, "gone": !all["soulseek"].is_object()},
         "inbox_why": all["inbox_why"], "busy": busy,
     })
@@ -311,6 +323,20 @@ pub(crate) fn in_the_trash(one: &Value, title: &str, from: &str, back: &Back, no
     let left = one["daysLeft"].as_f64().unwrap_or(0.0).ceil() as i64;
     let words = [format!("{from} {}", in_words(&now.since(whole(&one["created"])))), songs(number(&one["audio"])), size(number(&one["size"])), if left < 1 { "goes today".to_string() } else { format!("{left} {} left", if left == 1 { "day" } else { "days" }) }];
     json!({"id": one["id"], "title": title, "words": in_a_line(words.map(Some)), "doing": if back.doing(&one["id"]) { "Putting it back" } else { "" }, "failed": back.failed(&one["id"])})
+}
+
+/// A download that is here and that Doctor has not checked yet. It has no key of Doctor's, only its folder's name.
+fn a_coming(one: &Value, now: Now) -> Json {
+    let (words, doing) = match one["state"].as_str() {
+        Some("failed") => ("Doctor could not check it", ""),
+        Some("checking") => ("", "Doctor is checking it"),
+        _ => ("", "Doctor checks it soon"),
+    };
+    let facts = [Some(songs(number(&one["files"]))), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["since"]))))];
+    json!({
+        "key": format!("coming/{}", text(&one["name"])), "title": one["name"], "artist": null, "folder": one["name"], "sleeve": null,
+        "state": "coming", "words": words, "facts": in_a_line(facts), "percent": null, "doing": doing, "failed": "",
+    })
 }
 
 /// A folder in the Inbox, with what beets makes of it.
