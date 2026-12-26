@@ -50,4 +50,17 @@ if [ ! -s moves-small.mp4 ]; then
     -filter_complex "[0][1]overlay=x='520+380*cos(2*PI*t/6)':y='520+380*sin(2*PI*t/6)'" -c:v libx264 -pix_fmt yuv420p -crf 24 -movflags +faststart moves-large.mp4
   ffmpeg -v error -y -i moves-large.mp4 -vf scale=600:600 -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart part-small.mp4 && mv part-small.mp4 moves-small.mp4
 fi
+# Music videos: a bar that goes from side to side once, so that a picture tells the time, with a tone about 60 dB down. A wide
+# one, one that is 4:3, their first pictures, and one of a minute that is as large as a real one's part.
+video() { # name, size, seconds, how much of it
+  ffmpeg -v error -y -f lavfi -i "gradients=s=$2:n=4:c0=0x3a0d2e:c1=0xb3204d:c2=0xf2c14e:c3=0x1982c4:type=linear:seed=7:duration=$3:speed=0.02:r=30" -f lavfi -i "color=white:s=24x720:r=30:d=$3" \
+    -f lavfi -i "sine=frequency=220:duration=$3:sample_rate=48000" -filter_complex "[0][1]overlay=x='(W-24)*t/$3':y=0[v];[2]volume=0.004[a]" -map "[v]" -map "[a]" -c:v libx264 -pix_fmt yuv420p $4 -g 30 -c:a aac -b:a 96k -movflags +faststart "part-$1.mp4" && mv "part-$1.mp4" "$1.mp4"
+}
+if [ ! -s video-long.mp4 ]; then
+  video video-wide 1280x720 12 "-crf 26"
+  video video-narrow 960x720 12 "-crf 26"
+  ffmpeg -v error -y -ss 3 -i video-wide.mp4 -frames:v 1 -q:v 3 video-wide.jpg
+  ffmpeg -v error -y -ss 3 -i video-narrow.mp4 -frames:v 1 -q:v 3 video-narrow.jpg
+  video video-long 1280x720 60 "-b:v 20M -minrate 20M -maxrate 20M -bufsize 20M -nal-hrd cbr"
+fi
 ls -l

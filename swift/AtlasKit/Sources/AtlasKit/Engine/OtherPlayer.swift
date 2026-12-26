@@ -1,5 +1,4 @@
 import AVFoundation
-import UniformTypeIdentifiers
 
 /// The second player, with Apple's own: for the files the engine does not play, and when there is no sound device it can
 /// use. What it is to do stands in the news (`docs/PLAYER.md`, "The second player"); how it stands it says back. What comes
@@ -8,7 +7,7 @@ import UniformTypeIdentifiers
 final class OtherPlayer {
     private let player: Player
     private let sound = AVPlayer()
-    private var parts: Parts
+    private let parts: Parts
     private var number = 0, song = "", on = false, jumps = 0
     /// Where the song is to start, until the player knows it.
     private var starts = 0.0
@@ -75,9 +74,8 @@ final class OtherPlayer {
         letGo()
         ready = false
         loaded += 1
-        guard let name = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics), let address = URL(string: "\(Parts.scheme)://localhost/song/\(name)") else { return say("failed", "the song has no address") }
-        let asset = AVURLAsset(url: address), mine = loaded
-        asset.resourceLoader.setDelegate(parts, queue: parts.queue)
+        guard let name = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics), let asset = parts.asset("/song/\(name)") else { return say("failed", "the song has no address") }
+        let mine = loaded
         let item = AVPlayerItem(asset: asset)
         // Each of these can come late, when another song has taken the place.
         func on(_ does: @escaping @MainActor (OtherPlayer) -> Void) -> @Sendable () -> Void {
@@ -144,47 +142,5 @@ final class OtherPlayer {
             "length": length.isFinite && length > 0 ? .number(length) : .none, "why": why.map(Json.text) ?? .none,
         ]
         Task { await player.ask("player_other", ["said": said]) }
-    }
-}
-
-/// Hands the song to Apple's player piece by piece, from the engine: it knows the sign-in, the player does not.
-private final class Parts: NSObject, AVAssetResourceLoaderDelegate, Sendable {
-    static let scheme = "atlas-song"
-    let queue = DispatchQueue(label: "local.atlas.swift.other")
-    private let engine: Engine
-
-    init(_ engine: Engine) { self.engine = engine }
-
-    func resourceLoader(_ loader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
-        guard let path = request.request.url?.path(percentEncoded: true) else { return false }
-        nonisolated(unsafe) let request = request
-        Task { await serve(request, path) }
-        return true
-    }
-
-    private func serve(_ request: AVAssetResourceLoadingRequest, _ path: String) async {
-        nonisolated(unsafe) let request = request
-        do {
-            if let facts = request.contentInformationRequest {
-                let answer = try await engine.media(path, range: "bytes=0-1")
-                facts.contentType = answer.headers["Content-Type"].flatMap { UTType(mimeType: $0)?.identifier }
-                facts.isByteRangeAccessSupported = answer.status == 206
-                facts.contentLength = answer.headers["Content-Range"]?.split(separator: "/").last.flatMap { Int64($0) } ?? 0
-            }
-            if let wanted = request.dataRequest {
-                var from = wanted.requestedOffset
-                let end = wanted.requestsAllDataToEndOfResource ? Int64.max : from + Int64(wanted.requestedLength)
-                while from < end, !request.isCancelled {
-                    let answer = try await engine.media(path, range: end == .max ? "bytes=\(from)-" : "bytes=\(from)-\(end - 1)")
-                    guard !answer.body.isEmpty else { break }
-                    wanted.respond(with: answer.body)
-                    from += Int64(answer.body.count)
-                    if let whole = answer.headers["Content-Range"]?.split(separator: "/").last.flatMap({ Int64($0) }), from >= whole { break }
-                }
-            }
-            if !request.isCancelled { request.finishLoading() }
-        } catch {
-            if !request.isCancelled { request.finishLoading(with: error) }
-        }
     }
 }

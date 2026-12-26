@@ -75,7 +75,7 @@ private struct SongBlock: View {
     var body: some View {
         let song = app.player.song, love = app.player.shown.keys.love
         HStack(spacing: sizes.inner) {
-            Button(action: app.toggleNow) { CoverView(covers: app.covers, path: app.barCover).overlay { if let album = song?.album_id, app.barCover != nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)) }
+            Button(action: app.toggleNow) { CoverView(covers: app.covers, path: app.barCover).overlay { if let album = song?.album_id, app.barCover != nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)).spot(app.watch.spots, "bar") }
                 .buttonStyle(Plain())
                 .overlay { if app.nowIsOpen { RoundedRectangle(cornerRadius: 5).inset(by: -2.5).stroke(palette.ink) } }
                 .hand()
@@ -96,6 +96,10 @@ private struct SongBlock: View {
                     .foregroundStyle(palette.barMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if app.watch.has(song), let song {
+                    SignKey(sign: "video", words: "Watch the video", size: sizes.small) { Task { await app.watch.open(song, from: "bar") } }
+                        .transition(.opacity.animation(.easeOut(duration: 0.3)))
+                }
                 SignKey(sign: love.sign, words: love.words, can: love.can, size: sizes.small, press: app.player.pressLove)
             }
         }

@@ -75,6 +75,9 @@ final class MapModel: NSObject {
         run("mapHost.side(\(side), false); mapHost.shows(\(on))")
     }
 
+    /// Something lies over the whole window. The map draws nothing then.
+    @ObservationIgnored var isCovered = false { didSet { if isCovered != oldValue { run("mapHost.covered(\(isCovered))") } } }
+
     @ObservationIgnored private var side = false
     /// The side place slides in over it, or out.
     func gives(way: Bool) {

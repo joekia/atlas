@@ -24,6 +24,8 @@ mod lists;
 mod tray;
 #[path = "parts/vibe.rs"]
 mod vibe;
+#[path = "parts/videos.rs"]
+mod videos;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -232,9 +234,10 @@ fn main() {
     let heard = Mutex::new(heard::Heard::default());
     let tray = Mutex::new(tray::Tray::new());
     let moves = moves::Moves::new();
+    let videos = videos::Videos::new();
     let server = FakeNavidrome::start_with_open_lines(move |call| {
         // First: one that takes long keeps nobody else waiting.
-        if let Some(reply) = moves.answer(call, &files) {
+        if let Some(reply) = moves.answer(call, &files).or_else(|| videos.answer(call, &files)) {
             return reply;
         }
         let id = call.param("id").unwrap_or("");

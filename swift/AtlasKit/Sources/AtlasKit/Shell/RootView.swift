@@ -39,6 +39,22 @@ struct SignedIn: View {
     var body: some View {
         let sizes = BarSizes(window), head = clamp(64, 0.091 * window.height, 90), edge = clamp(24, 0.031 * window.width, 66)
         ZStack {
+            page(sizes, head, edge)
+                // All of the window is a video's: nothing here is drawn, and no key of the keyboard gets here.
+                .opacity(app.watch.covers ? 0 : 1)
+                .disabled(app.watch.covers)
+                .accessibilityHidden(app.watch.on != nil)
+            WatchView(app: app)
+            Veil(screen: app.screen)
+        }
+        .coordinateSpace(.named("window"))
+        .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
+        .onChange(of: app.moves, initial: true) { app.moving.follow(app.moves) }
+        .onChange(of: app.nowIsOpen, initial: true) { app.moving.pagesAreCovered = app.nowIsOpen }
+    }
+
+    private func page(_ sizes: BarSizes, _ head: Double, _ edge: Double) -> some View {
+        ZStack {
             if app.nowIsOpen { Backdrop(app: app) }
             if let light = app.litBy { SleeveLight(covers: app.covers, of: light.covers, tint: Binding { app.tint } set: { app.tint = $0 }).id(light.id).transition(.identity) }
             if app.mapIsOn { MapView(app: app) }
@@ -83,10 +99,6 @@ struct SignedIn: View {
             PopMenuView(menu: app.menu, foot: window.height - sizes.deck)
             AskView(asks: app.library.asks)
         }
-        .coordinateSpace(.named("window"))
-        .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
-        .onChange(of: app.moves, initial: true) { app.moving.follow(app.moves) }
-        .onChange(of: app.nowIsOpen, initial: true) { app.moving.pagesAreCovered = app.nowIsOpen }
     }
 
     @ViewBuilder private func now(_ sizes: BarSizes) -> some View {

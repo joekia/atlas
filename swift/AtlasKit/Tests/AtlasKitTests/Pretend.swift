@@ -10,12 +10,13 @@ final class Server: @unchecked Sendable {
     private let input = Pipe()
 
     /// `moves`: the albums whose covers move, and how they come (`shared/examples/parts/moves.rs`).
-    init(moves: String = "") throws {
+    /// `videos`: the songs with a music video, and how it is (`shared/examples/parts/videos.rs`).
+    init(moves: String = "", videos: String = "") throws {
         let swift = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let output = Pipe()
         process.executableURL = swift.deletingLastPathComponent().appending(path: "shared/target/release/examples/pretend")
         process.arguments = [swift.appending(path: "build/songs").path()]
-        if !moves.isEmpty { process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves]) { $1 } }
+        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         try process.run()

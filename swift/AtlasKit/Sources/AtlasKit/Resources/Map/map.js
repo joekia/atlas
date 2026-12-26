@@ -77,7 +77,9 @@ addEventListener("unhandledrejection", (event) => note(`error: ${event.reason}`)
 let onSong = null, onGoes = false, lineUp = true, onShow = false;
 const current = () => onSong && { id: onSong };
 const isGoing = () => onGoes;
-const roomIsOpen = () => false, watchIsOpen = () => false;
+// Something lies over the whole window: a music video, or the picture for across the room.
+let onCovered = false;
+const roomIsOpen = () => false, watchIsOpen = () => onCovered;
 // (whatever lies over the map: the app takes the whole page away then)
 const newsIsOpen = () => !onShow;
 
@@ -87,6 +89,10 @@ const mapHost = {
   hears(song, goes, up) {
     [onSong, onGoes, lineUp] = [song, goes, up];
     mapHears();
+  },
+  covered(on) {
+    onCovered = on;
+    byId("watch").hidden = !on;
   },
   shows(on) {
     if (on === onShow) return;

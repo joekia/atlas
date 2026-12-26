@@ -103,6 +103,10 @@ extension AppModel {
         let song = queue.lineup.songs[nth], first = queue.plan.first
         var rows: [PopMenu.Row] = []
         if nth > first { rows.append(.init("playNext", "Play next") { Task { await self.queue.move(nth, to: first) } }) }
+        if watch.has(song) {
+            let serials = queue.lineup.serials
+            rows.append(.init("video", "Watch the video") { Task { await self.watch.open(song, from: serials.indices.contains(nth) ? "queue-\(serials[nth])" : nil) } })
+        }
         if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
         if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
         if library.line.up { rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) }) }
@@ -192,7 +196,7 @@ private struct NowCard: View {
     var body: some View {
         let nth = app.queue.lineup.at ?? 0, isHere = app.library.saved.contains(song.id)
         HStack(spacing: 12) {
-            Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 60, height: 60)
+            Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 60, height: 60).spot(app.watch.spots, "queue-\(app.queue.lineup.serials.indices.contains(nth) ? app.queue.lineup.serials[nth] : 0)")
             VStack(alignment: .leading, spacing: 0) {
                 title(song, isHere: isHere, face: .sansSemi, size: 15, line: 21, ink: .white, arrow: Color(0xffffff, 0xd1 / 255.0))
                 Text(who(song)).small().foregroundStyle(Color(0xffffff, 0xd1 / 255.0))
@@ -363,7 +367,7 @@ private struct QueueRow: View {
     var body: some View {
         HStack(spacing: 10) {
             grip
-            Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 40, height: 40)
+            Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 40, height: 40).spot(app.watch.spots, "queue-\(serial)")
             words
             end
         }

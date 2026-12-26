@@ -48,6 +48,7 @@ struct ArtistView: View {
             LazyVGrid(columns: cards.columns(cards.artist), alignment: .leading, spacing: 24) { ForEach(kind.albums) { AlbumCard(app: app, album: $0, withArtist: false) } }
                 .padding(.top, 4)
         }
+        if !page.clips.isEmpty { ClipsRow(app: app, clips: page.clips).padding(.top, 27).transition(.opacity) }
         MissingOf(app: app, artist: artist, page: page)
         if !page.connected.isEmpty { ConnectedPart(app: app, artist: artist, all: page.connected).padding(.top, 51).transition(.opacity) }
     }
@@ -60,6 +61,10 @@ struct ArtistView: View {
             key("playLast", "Play Last · \(who)") { library.play(artist, .last) }
             if library.line.up { key(isLoved ? "loved" : "love", isLoved ? "Loved. Press to take it back" : "Love this artist") { library.love(artist: artist.id, artist.loved) } }
             key("look", "Change the look · \(who)") { app.picks.toggle(page) }
+            if let first = page.clips.first {
+                PageKey(sign: "video", words: "Watch \(page.clips.count == 1 ? "the video" : "the \(page.clips.count) videos") · \(who)") { Task { await app.watch.open(first.song, from: "clips", video: first.video, row: page.clips) } }
+                    .spot(app.watch.spots, "clips").transition(.opacity)
+            }
         }
     }
 
@@ -94,7 +99,7 @@ struct ArtistStage: View {
         let high = min(0.82 * window.height, 0.62 * window.width)
         ZStack {
             if let look = page.look, page.hasStage {
-                StagePicture(app: app, still: look.still, film: calm ? nil : look.video, isPhoto: look.video == nil && look.still?.kind == "photo", size: CGSize(width: window.width, height: high), isOut: page.up >= high)
+                StagePicture(app: app, still: look.still, film: calm ? nil : look.video, isPhoto: look.video == nil && look.still?.kind == "photo", size: CGSize(width: window.width, height: high), isOut: page.up >= high || app.watch.covers)
                     .id([look.video, look.still])
                     .transition(.opacity.animation(.easeOut(duration: 0.7)))
             }

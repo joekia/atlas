@@ -79,7 +79,8 @@ struct MapTests {
         let (app, stage) = try await open(), root = try #require(stage.window.contentView), high = root.bounds.height
         func map(_ x: Double, _ y: Double) -> Bool { root.hitTest(CGPoint(x: x, y: high - y))?.isDescendant(of: app.map.view) == true }
         #expect(map(600, 400) && map(100, 200) && map(700, 700), "All between the header and the bar is the map's.")
-        #expect(!map(600, 30) && !map(300, 780), "The header and the bar are over it.")
+        // The model is ready a moment before the window is drawn anew.
+        try await until("the header and the bar over it") { !map(600, 30) && !map(300, 780) }
         app.press(.queue)
         try await until("the queue") { app.sideIsOpen && !map(1100, 400) }
         #expect(try await js(app, "byId('page').classList.contains('map-queue')") == true && map(600, 400))

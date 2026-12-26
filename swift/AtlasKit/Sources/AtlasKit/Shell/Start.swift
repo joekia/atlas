@@ -39,6 +39,7 @@ public enum Start {
             if !["bar", "map"].contains(shows) { app.openNow() }
             if shows == "alone" { app.press(.lyrics) }
             #if os(macOS)
+            if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_WHOLE"] { await whole(app, file) }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_FRAMES"] {
                 try? await Task.sleep(for: .seconds(6))
@@ -68,6 +69,23 @@ public enum Start {
             try? said.write(toFile: file, atomically: true, encoding: .utf8)
             try? await Task.sleep(for: .milliseconds(500))
         }
+    }
+
+    /// Gives the app's own window the whole screen and takes it back, behind the wallpaper where nobody sees it, and writes
+    /// down how it stood each time: its frame, its style, and whether it can have the keyboard.
+    private static func whole(_ app: AppModel, _ file: String) async {
+        guard let window = app.screen.window else { return }
+        window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        var said = ""
+        func say(_ when: String) { said += "\(when): \(window.frame) of \(window.screen?.frame ?? .zero), style \(window.styleMask.rawValue), keyboard \(window.canBecomeKey), content \(window.contentView?.frame ?? .zero), \(type(of: window))\n" }
+        say("before")
+        for on in [true, false] {
+            app.screen.take(on)
+            say("at once")
+            try? await Task.sleep(for: .seconds(2))
+            say(on ? "whole" : "after")
+        }
+        try? said.write(toFile: file, atomically: true, encoding: .utf8)
     }
 
     /// Writes down when each frame came, for 30 seconds.

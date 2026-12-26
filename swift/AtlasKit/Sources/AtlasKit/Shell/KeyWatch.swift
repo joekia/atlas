@@ -15,6 +15,7 @@ final class KeyWatch {
     }
 
     static func took(_ event: NSEvent, _ app: AppModel) -> Bool {
+        if app.watch.on != nil { return watchTook(event, app.watch) }
         // An open menu has the arrows, Space, Return and Esc to itself. They mean something else to the page under it.
         if app.menu.key != nil, let step = menuStep(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
             app.menu.step(step)
@@ -37,6 +38,33 @@ final class KeyWatch {
             switch key { case .louder, .seek, .scroll: break; default: return true }
         }
         return app.shortcut(key)
+    }
+
+    /// A video has all keys to itself, but Tab and Return, which go through its own, and what the Mac does with Command.
+    private static func watchTook(_ event: NSEvent, _ watch: WatchModel) -> Bool {
+        let main = event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control), letter = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if [48, 36, 76].contains(event.keyCode) { return false }
+        let key: WatchModel.Key? = switch event.keyCode {
+        case 53: .leave
+        case _ where event.modifierFlags.contains(.option): nil
+        case 126: .louder(5)
+        case 125: .louder(-5)
+        case 124: main ? .next : .seek(5)
+        case 123: main ? .previous : .seek(-5)
+        // These would do something to the page.
+        case _ where main: ["r", "f", "k", "l", ",", "["].contains(letter) ? .other : nil
+        case 49: .toggle
+        default: letter == "f" ? .whole : .other
+        }
+        guard let key else {
+            watch.wake()
+            return false
+        }
+        if event.isARepeat {
+            switch key { case .louder, .seek: break; default: return true }
+        }
+        watch.key(key)
+        return true
     }
 
     /// What the map does with a key, or none when the key is not the map's. While the map has the keyboard it gets the arrows

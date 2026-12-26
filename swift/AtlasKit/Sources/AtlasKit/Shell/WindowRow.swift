@@ -61,6 +61,7 @@ struct WindowRow: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             hears.forEach(NotificationCenter.default.removeObserver)
             hears = []
+            app?.screen.window = window
             guard let window, parts != nil else { return }
             full = window.styleMask.contains(.fullScreen)
             tell(!full)

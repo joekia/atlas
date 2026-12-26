@@ -79,6 +79,9 @@ public final class Engine: Sendable {
         return try await on(asks) { [bridge] in try JSONDecoder().decode(Kept.self, from: bridge.keepPick(font: font, name: name, bytes: bytes)).f }
     }
 
+    /// No music video is on show any more: nothing more of it is fetched.
+    func videoOver() { asks.async { [bridge] in bridge.videoOver() } }
+
     /// Whether plays, hearts and changes to playlists go out. Off until it is switched on.
     public func report(_ on: Bool) { bridge.report(on: on) }
 

@@ -29,6 +29,10 @@ public final class AppModel {
     let map: MapModel
     /// Covers that move.
     let moving: MovingModel
+    /// Music videos.
+    let watch: WatchModel
+    /// The dark, and the window as large as the screen.
+    let screen = WholeScreen()
     /// The small menu at a key.
     let menu = PopMenu()
 
@@ -44,6 +48,8 @@ public final class AppModel {
         set { if mapIsOn { besideMap = newValue } else { besidePages = newValue } }
     }
     @ObservationIgnored private var queueWasOpen = true
+    /// Where the page was scrolled to before the window took the whole screen.
+    @ObservationIgnored private var stood: (page: OpenPage, at: Double)?
     @ObservationIgnored private var hears = false
     @ObservationIgnored private var controls: SystemControls?
     @ObservationIgnored private var other: OtherPlayer?
@@ -73,6 +79,7 @@ public final class AppModel {
         picks = PicksModel(engine: engine, library: library)
         map = MapModel(engine: engine, library: library, player: player)
         moving = MovingModel(engine: engine)
+        watch = WatchModel(engine: engine, player: player, covers: covers, screen: screen)
         queue = QueueModel(player: player)
         people = PeopleModel(engine: engine)
         past = PastModel(engine: engine)
@@ -94,12 +101,21 @@ public final class AppModel {
         library.moves = { [weak self] in self?.picks.close() }
         library.isCovered = { [weak self] in self?.nowIsOpen ?? false }
         library.leads = { [weak self] in self?.closeNow() }
+        watch.covered = { [weak self] on in
+            self?.moving.allIsCovered = on
+            self?.map.isCovered = on
+        }
+        watch.resizes = { [weak self] before in
+            guard let self else { return }
+            if before { if !screen.isOn { stood = library.here.map { ($0, $0.scrolled) } } } else if let stood, library.here === stood.page { stood.page.scroll.scrollTo(y: stood.at) }
+        }
+        watch.gone = { [weak library] song in withAnimation(.easeOut(duration: 0.3)) { library?.here?.clips.removeAll { $0.song.id == song } } }
     }
 
     /// Joins the app to the second player, the keyboard and the system's media controls. Not for a window that is only a picture.
     public func join() {
         guard controls == nil else { return }
-        controls = SystemControls(player: player, covers: covers)
+        controls = SystemControls(player: player, covers: covers, watch: watch)
         other = OtherPlayer(player: player)
         #if os(macOS)
         library.trays.isSeen = { NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) } }
@@ -148,6 +164,7 @@ public final class AppModel {
         besideMap = false
         map.awaits()
         moving.begins()
+        watch.begins()
         stage = .signedIn
         await player.open()
         library.open()

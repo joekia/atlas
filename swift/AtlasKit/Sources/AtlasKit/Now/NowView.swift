@@ -38,6 +38,10 @@ private struct NowSong: View {
                 .disabled(song?.album_id == nil)
                 .hand(song?.album_id != nil)
                 .help("Open album")
+                .spot(app.watch.spots, "now")
+                .overlay(alignment: .bottomLeading) {
+                    if app.watch.has(song), let song { NowWatchKey { Task { await app.watch.open(song, from: "now") } }.padding(14).transition(.opacity.animation(.easeOut(duration: 0.3))) }
+                }
             VStack(alignment: .leading, spacing: dressed ? clamp(8, 0.015 * window.height, 16) : 8) {
                 NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: width, high: window.height)
                 if let song { By(app: app, song: song, dressed: dressed) }

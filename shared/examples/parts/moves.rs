@@ -62,7 +62,7 @@ impl Moves {
 }
 
 /// The same boxes with nothing right in them.
-fn damaged(whole: &[u8]) -> Vec<u8> {
+pub fn damaged(whole: &[u8]) -> Vec<u8> {
     let (mut out, mut at) = (whole.to_vec(), 0);
     while at + 8 <= out.len() {
         let long = u32::from_be_bytes([out[at], out[at + 1], out[at + 2], out[at + 3]]) as usize;

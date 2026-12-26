@@ -11,7 +11,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Library, Albums, Songs, Artists, and the album page with its light and its story;
   - search, in the lyrics too;
   - the queue panel: the playing card, pulling songs to another place, the song menu, Clear and its Undo, the sleep timer;
-  - the artist page: the name or the logo, the photo or video behind it, Play, Shuffle and Play Last for all their songs, the story, releases by kind, and The look with its fonts, logos and backgrounds. Who they are connected with, and through whom. And what of theirs is not in your library. Not on it yet: music videos;
+  - the artist page: the name or the logo, the photo or video behind it, Play, Shuffle and Play Last for all their songs, the story, releases by kind, and The look with its fonts, logos and backgrounds. Who they are connected with, and through whom. And what of theirs is not in your library. And their music videos in a row;
   - Explore with the Daily mix, "Get a new one" and its rows of albums. With Talk a vibe on it, and its page. And "How are these two connected?": the two of the day, the chain between any two artists, another way, and picking others;
   - Favorites: the band of loved songs, the albums and the artists;
   - Playlists: folders, pins, a playlist's own page, new covers, pulling a song by its number, dragging a card onto a folder, the box that asks which playlist songs go to, your months, the songs that are not here yet with Get it, the Apple Music tab, and making or changing a smart playlist;
@@ -20,8 +20,9 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - History: any names, dates and times in one field, the year of days, what was played most, and every session;
   - the Orbits map, which the app now opens on, with its opening. It is today's own map, its files unchanged, shown inside; the header, the queue and the bar over it are the new ones. Clicks, keys, carrying a song to the bar, the map alone, and opening from the kept copy without a line are tested;
   - covers that move: large on an album's page and on Now playing, small in the grids, the lists, the queue and on the bar. Only those in sight move, and at most 32 at once;
+  - music videos: a key on the bar, on the cover of Now playing and in the queue's menu, and the row on an artist's page. A video grows out of the cover and goes back into it, the song waits, and it has its own line, volume, keys, whole screen and "Not this video";
   - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
-- **Next:** music videos and Across the room. Then Settings, Roadmap, What's new and the mini player. A tab or key whose page is not in yet says so.
+- **Next:** Across the room. Then Settings, Roadmap, What's new and the mini player. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -74,14 +75,16 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    7. Play a song and press the key with a person on the bar. Then press one of the names. Are the right people there?
    8. Play a song you know well and press the key with the bars on the bar. Then press the clock at the top right, and type an artist and "last summer". Do the numbers match your own ATLAS?
    9. Open the Inbox and go through its tabs. Is the same waiting there as in your own ATLAS, and the same under Fixes?
-   10. The app opens on the Orbits map. Drag it and zoom: does it feel like today's with all your songs? Click a song, click twice for its album, press Back, and press H for the map alone.
+   10. Open a song that has a music video and press Video on its cover. Press F for the whole screen, try Space and the arrows, and press Esc twice. Is the window back as it was, and does the song go on where it was?
+   11. The app opens on the Orbits map. Drag it and zoom: does it feel like today's with all your songs? Click a song, click twice for its album, press Back, and press H for the map alone.
 
    It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
 2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
    - Apple's iPhone simulator, through Xcode (a download of several GB).
    - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
 3. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
-4. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+4. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
+5. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
 
 ## For the engine
 
@@ -93,6 +96,7 @@ Nothing in `engine/` was changed. To know:
 
 ## Decided along the way
 
+- For the whole screen the window loses its title for that time, as in today's app. SwiftUI's window then gives up the keyboard, so its class is told to keep it for the one window that has the whole screen. Checked in the built app, behind the wallpaper.
 - The volume does not get the keyboard when the app opens, so the arrows scroll the page, as today.
 - The app is called "ATLAS Swift", with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
 - It reports no plays, and refuses to change hearts and playlists, until that is switched on. A test holds it to that.
@@ -106,7 +110,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 192 of 192. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 201 of 202 in the last full run. The one that failed looked whether the header lies over the map before the window was drawn. It now waits for that, and passes with the other map tests; the full run comes again with the next piece. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
-| Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. What moving covers cost in power is not measured yet |
+| Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. The same goes for music videos: only their still, their keys and their places could be compared. A made-up video of 150 MB takes about 220 MB of memory while it plays, and gives half of that back. What moving covers cost in power is not measured yet |

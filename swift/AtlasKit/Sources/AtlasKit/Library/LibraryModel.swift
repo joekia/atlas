@@ -27,6 +27,8 @@ final class OpenPage: Identifiable {
     var dressed: [String: Dressed] = [:]
     /// Who an artist is connected with, once it is known.
     var connected: [Connected] = []
+    /// Their music videos, once they are known.
+    var clips: [Clip] = []
     /// The two of the day, on Explore.
     var pair: Chain.Found?
     /// A look with all that has to be here before it is worn.
@@ -336,15 +338,23 @@ final class LibraryModel {
                 told.is(story ?? nil)
                 if late, let story { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = story } }
             }
+            let watched = Later<[Clip]>()
+            Task {
+                guard let all = try? await engine.ask("artist_videos", ["id": .text(artist.id)], as: [Clip].self) else { return watched.is(page.clips) }
+                let late = watched.isLate
+                watched.is(all)
+                if late, all != page.clips { withAnimation(.easeOut(duration: 0.5)) { page.clips = all } }
+            }
             Task {
                 // Without Atlas the page is as it was.
                 guard let all = try? await engine.ask("connected", ["id": .text(artist.id), "name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: [Connected].self), all != page.connected else { return }
                 if showsPhotos { askPhotos() }
                 withAnimation(.easeOut(duration: 0.5)) { page.connected = all }
             }
-            // Neither can keep the page waiting for long.
+            // None can keep the page waiting for long.
             let until = ContinuousClock.now + .milliseconds(400)
             if let dressed = await looked.within(until - .now) { wear(dressed, on: page) }
+            if let clips = await watched.within(until - .now), clips != page.clips { page.clips = clips }
             return Made(title: "Artist", content: .artist(artist), story: await told.within(until - .now) ?? nil, empty: artist.albums.isEmpty ? "Navidrome lists no albums for this artist." : "", marks: [got.mark])
         case .person(let id):
             let got: Marked<PersonPage> = try await engine.ask("person", ["id": .text(id), "have": had])

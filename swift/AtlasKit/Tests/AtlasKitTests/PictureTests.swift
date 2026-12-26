@@ -476,6 +476,59 @@ struct PictureTests {
         }
     }
 
+    /// Music videos. In today's page here a video does not play, so what it shows is the still, and that it is loading.
+    @Test func theVideos() async throws {
+        WatchFilm.isSilent = true
+        let server = try Server(videos: "s-1:narrow s-2 s-3:bare s-5:gone")
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.isDressed = true
+        await app.start()
+        var songs: [Song] = []
+        for id in ["s-1", "s-2", "s-3", "s-5"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        #expect(await app.player.play(songs, at: 0))
+        try await today.open()
+        func keep(_ name: String) throws {
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        try await until("who has one") { !app.watch.songs.isEmpty }
+        app.openNow()
+        try await today.does("openNow()")
+        try await Task.sleep(for: .seconds(3))
+        try keep("video-key")
+        app.watch.times.rests = 60
+        await app.watch.open(songs[0], from: "now")
+        try await today.does("openWatch(queue.songs[0], { from: byId('now-album') }); setInterval(wakeWatch, 500)")
+        try await until("the video") { app.watch.film.isLit && app.watch.film.at > 2.6 }
+        app.watch.toggle()
+        try await Task.sleep(for: .seconds(1))
+        try keep("video")
+        app.watch.notThisVideo()
+        try await today.does("notThisVideo()")
+        try await Task.sleep(for: .seconds(1))
+        try keep("video-says")
+        await app.watch.close()
+        try await today.does("closeWatch()")
+        let artist = try #require(songs[0].artist_id)
+        app.closeNow()
+        app.library.go(.artist(artist))
+        try await today.does("closeNow(); go({ kind: 'artist', id: '\(artist)' })")
+        try await until("the row") { app.library.here?.clips.isEmpty == false }
+        try await Task.sleep(for: .seconds(2))
+        try keep("video-artist")
+        app.library.here?.scroll.scrollTo(y: 520)
+        try await today.does("scroller().scrollTop = 520")
+        try await Task.sleep(for: .seconds(2))
+        try keep("video-row")
+        let row = app.library.here!.clips
+        await app.watch.open(row[1].song, from: row[1].spot, video: row[1].video, row: row, at: 1)
+        try await today.does("document.querySelectorAll('.clip')[1].click()")
+        try await Task.sleep(for: .seconds(2))
+        try keep("video-of-row")
+        await app.watch.close()
+    }
+
     @Test func theFixes() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

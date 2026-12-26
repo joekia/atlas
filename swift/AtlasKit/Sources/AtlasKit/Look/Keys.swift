@@ -75,6 +75,8 @@ struct BracketKey: View {
     /// The one key a page is about.
     var isLarge = false
     var edge: Color?
+    /// What it lies on where a picture is under it. Pointed at, only its edge changes then.
+    var ground: Color?
     let press: () -> Void
     @Environment(\.palette) private var palette
     @State private var hovered = false
@@ -85,8 +87,8 @@ struct BracketKey: View {
             (Text("[ ").foregroundStyle(mark) + Text(words).foregroundStyle(ink) + Text(" ]").foregroundStyle(mark))
                 .type(.mono, isLarge ? 12 : 11, line: isLarge ? 16 : 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase).lineLimit(1)
                 .padding(.horizontal, isLarge ? 17 : isTight ? 10 : side).padding(.vertical, isLarge ? 12 : isTight ? 8 : (high - 14) / 2)
-                .background(isRed ? (hovered ? Color(0xff6a52) : palette.signal) : on ? palette.ink : hovered && can ? palette.surface2 : .clear)
-                .overlay { Rectangle().strokeBorder(isRed ? palette.signal : edge ?? palette.lineStrong) }
+                .background(isRed ? (hovered ? Color(0xff6a52) : palette.signal) : on ? palette.ink : ground ?? (hovered && can ? palette.surface2 : .clear))
+                .overlay { Rectangle().strokeBorder(isRed ? palette.signal : ground != nil && hovered && can ? .white : edge ?? palette.lineStrong) }
                 .contentShape(.rect)
         }
         .buttonStyle(Plain())
