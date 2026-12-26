@@ -42,6 +42,7 @@ Follow `design/README.md`. Short version: black `ground`, bone `ink`, square cor
 - Tests: `cargo test` in `engine/`. On the NAS cargo runs in a container: `tools/nas-cargo.sh test`. The code for the Mac and for Windows can't be built there, only type-checked: `tools/nas-check-targets.sh`. Run both before a commit that touches `engine/`.
 - The app is `app/` (Tauri shell in `app/src/`, pages in `app/ui/`). The NAS can only type-check it, for the Mac: `tools/nas-check-app.sh`. Run it before a commit that touches `app/`, and `tools/check-pages.py` too: that script looks for slips in the pages (unpaired brackets, ids and commands that do not exist, missing files). Then `tools/nas-show-pages.sh`: it draws the pages in WebKit with a pretend Rust side, checks what they do (`tools/pages/steps.js`) and leaves pictures to look at. Add a step there for each new screen, and its answer in `tools/pages/fake.js`. How it looks and works on the Mac itself is still seen on the Mac only. Rust code that needs no window goes where `cargo test` can reach it, not into `app/`. The steps for running the app on Joey's Mac are in `docs/MAC-APP.md`.
 - The steps for Joey's Mac are in `docs/MAC-TEST.md`. Keep them in step with the tool.
+- **Updates are drops** (Joey, Dec 25, 2026): what is done is gathered and goes out as one update, Friday releases too. None goes out without its entry in the changelog, `app/ui/changes.js`: update number, version number and what changed. Settings shows it at the top.
 
 ## Agent skills
 
