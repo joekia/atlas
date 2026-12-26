@@ -403,6 +403,32 @@ struct PictureTests {
         try await open("history-none", "nothing like this")
     }
 
+    @Test func theInbox() async throws {
+        for key in ["inbox-tab", "wish-seen"] { UserDefaults.standard.removeObject(forKey: key) }
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        try await today.open()
+        func keep(_ name: String, _ after: Double = 1200) async throws {
+            try await Task.sleep(for: .milliseconds(after))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        func down(_ name: String, _ far: Double) async throws {
+            app.library.here?.scroll.scrollTo(y: far)
+            try await today.does("scroller().scrollTop = \(far)")
+            try await keep(name)
+        }
+        for tab in ["waiting", "arrived", "wanted", "releases"] {
+            app.library.openInbox(.init(rawValue: tab)!)
+            try await today.does("go({ kind: 'inbox', tab: '\(tab)' })")
+            try await until(tab) { app.library.trayPage?.tab.rawValue == tab && app.library.here?.isDrawn == true }
+            try await keep("inbox-\(tab)", 2500)
+            try await down("inbox-\(tab)-2", 600)
+        }
+    }
+
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

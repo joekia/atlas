@@ -89,6 +89,9 @@ public final class AppModel {
         controls = SystemControls(player: player, covers: covers)
         other = OtherPlayer(player: player)
         #if os(macOS)
+        library.trays.isSeen = { NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) } }
+        // How many wait stands on the app's icon in the Dock, unless that was switched off.
+        library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 && UserDefaults.standard.string(forKey: "inbox-badge") != "off" ? "\($0)" : nil }
         keys = KeyWatch(app: self)
         #endif
     }

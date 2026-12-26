@@ -48,6 +48,13 @@ struct Palette: Equatable, Sendable {
         palette.surface2 = Color(0x050505, 0x5c / 255.0)
         return palette
     }()
+
+    /// A small box in the light of a cover, whose keys look as they do on the page.
+    static let boxed = {
+        var palette = Palette()
+        (palette.line, palette.lineStrong, palette.inkMuted) = (dressed.line, dressed.lineStrong, dressed.inkMuted)
+        return palette
+    }()
 }
 
 extension EnvironmentValues {

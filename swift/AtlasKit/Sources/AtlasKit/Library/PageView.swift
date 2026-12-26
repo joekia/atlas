@@ -67,6 +67,7 @@ private struct Opened: View {
         case .vibe(let vibe): VibeView(app: app, vibe: vibe)
         case .chain(let chain): ChainView(app: app, page: page, chain: chain)
         case .history(let history): HistoryView(app: app, history: history)
+        case .tray(let box): InboxView(app: app, page: box)
         case .person(let person): PersonView(app: app, person: person)
         case .favorites(let told): FavoritesView(app: app, page: page, told: told)
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)

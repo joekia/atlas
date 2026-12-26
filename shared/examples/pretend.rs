@@ -16,6 +16,8 @@ mod credits;
 mod heard;
 #[path = "parts/lists.rs"]
 mod lists;
+#[path = "parts/tray.rs"]
+mod tray;
 #[path = "parts/vibe.rs"]
 mod vibe;
 
@@ -206,6 +208,7 @@ fn main() {
     let lists = Mutex::new(lists::Lists::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
     let brought = Mutex::new(brought::Brought::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
     let heard = Mutex::new(heard::Heard::default());
+    let tray = Mutex::new(tray::Tray::new());
     let server = FakeNavidrome::start_with_open_lines(move |call| {
         let id = call.param("id").unwrap_or("");
         let found = SONGS.iter().find(|song| song.0 == id);
@@ -224,6 +227,12 @@ fn main() {
             lists.add(&name, songs);
         }
         if let Some(reply) = brought.answer(call, &SONGS.iter().map(|song| song.0).collect::<Vec<_>>(), lists.songs("p-2")) {
+            return reply;
+        }
+        if let Some(cover) = tray::Tray::cover(&call.path) {
+            return cover.map_or_else(|| Reply::page(404, "application/json", b"{}"), |cover| Reply::page(200, "image/jpeg", &files[&cover]));
+        }
+        if let Some(reply) = tray.lock().unwrap().answer(call) {
             return reply;
         }
         if let Some(reply) = vibe::answer(call, &SONGS.iter().map(|song| song.0).collect::<Vec<_>>()) {

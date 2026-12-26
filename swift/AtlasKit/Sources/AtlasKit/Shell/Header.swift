@@ -80,12 +80,23 @@ private struct TabKey: View {
     let app: AppModel
     let tab: Tab
     @State private var hovered = false
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let on = !app.nowIsOpen && app.library.here?.place.tab == tab
         Button { app.library.go(tab.place) } label: {
             VStack(spacing: 6) {
                 SignView(name: tab.sign, size: 16)
+                    .overlay(alignment: .topLeading) {
+                        // How many wait, at the corner of the sign. When none do, a square says that something wanted came.
+                        let trays = app.library.trays
+                        if tab == .inbox, trays.waits > 0 {
+                            Text(trays.waits > 99 ? "99+" : "\(trays.waits)").font(Face.mono.font(10).weight(.semibold)).foregroundStyle(palette.inkInverse).fixedSize().padding(.horizontal, 3)
+                                .frame(minWidth: 14, minHeight: 14, maxHeight: 14).background(palette.ink).offset(x: 12, y: -6)
+                        } else if tab == .inbox, trays.newsWaits > 0 {
+                            Rectangle().fill(palette.ink).frame(width: 7, height: 7).offset(x: 16, y: -2)
+                        }
+                    }
                 Text(tab.name).font(Face.sansSemi.font(13)).frame(height: 13)
             }
             .foregroundStyle(on || hovered ? .white : app.isLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
@@ -97,7 +108,7 @@ private struct TabKey: View {
         .fixedSize()
         .onHover { hovered = $0 }
         .hand()
-        .accessibilityLabel(tab.name)
+        .accessibilityLabel(tab == .inbox ? app.library.trays.says : tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

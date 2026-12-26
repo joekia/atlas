@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), later
     }
 
     /// A page of two artists that are drawn learns who they are.
@@ -119,6 +119,8 @@ final class LibraryModel {
     @ObservationIgnored private(set) var ownLists: Int?
     /// The box that asks something, and what is dragged.
     let asks = Asks()
+    /// What waits, wherever the app is.
+    let trays: TrayModel
     let carry = Carry()
     /// The songs of the playlist that is on show, while they can be pulled.
     @ObservationIgnored var pulls: Pulls?
@@ -143,6 +145,7 @@ final class LibraryModel {
     init(engine: Engine, player: Player, covers: Covers) {
         (self.engine, self.player, self.covers) = (engine, player, covers)
         fonts = OwnFonts(engine: engine)
+        trays = TrayModel(engine: engine)
         shows = UserDefaults.standard.stringArray(forKey: "shows").map(Set.init) ?? Shows.atFirst
         showsAudiomuse = UserDefaults.standard.string(forKey: "audiomuse-playlists") != "hidden"
         showsMonths = UserDefaults.standard.string(forKey: "months") != "hidden"
@@ -401,6 +404,19 @@ final class LibraryModel {
             let history = History(words: words)
             try await open(history)
             return Made(title: "History", content: .history(history))
+        case .inbox:
+            if case .tray(let box)? = page.content {
+                if let tab = trays.opensAt { _ = box.open(tab) }
+                trays.opensAt = nil
+                for source in Set(box.tab.from) { Task { await box.ask(source, engine) } }
+                return nil
+            }
+            // When something waits that comes first, and else the tab that was open last.
+            let box = TrayPage(trays.opensAt ?? (trays.waits > 0 ? .waiting : UserDefaults.standard.string(forKey: "inbox-tab").flatMap(TrayPage.Tab.init) ?? .waiting), model: trays)
+            trays.opensAt = nil
+            for source in box.tab.from.dropFirst() { Task { await box.ask(source, engine) } }
+            if let first = box.tab.from.first { await box.ask(first, engine) }
+            return Made(content: .tray(box))
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
@@ -556,8 +572,15 @@ final class LibraryModel {
         Task { _ = await player.ask("queue_hear", ["song": .of(one.song), "seconds": .number(one.from ?? 0)]) }
     }
 
-    /// Comes with the Inbox.
+    /// Goes to the Inbox with this tab open.
+    func openInbox(_ tab: TrayPage.Tab) {
+        trays.opensAt = tab
+        go(.inbox)
+    }
+
+    /// Comes with the page of a search.
     func searchSoulseek(_ words: String) { say("Soulseek is not in this version yet.") }
+    func searchSoulseek(artist: String?, title: String?) { searchSoulseek([artist, title].compactMap(\.self).joined(separator: " ")) }
 
     /// The next part of a long list. A refusal is said above it, and More can be pressed again.
     func more() {
@@ -718,6 +741,10 @@ final class LibraryModel {
                 let returned = !line.up && told.up, changed = line.up != told.up
                 if line != told { line = told }
                 turn += 1
+                if told.up {
+                    await trays.count()
+                    await trays.lookForNews()
+                }
                 if changed || (turn % 5 == 0 && told.up && player.shown.goes) { markFiles() }
                 if returned {
                     comesBack()

@@ -39,6 +39,8 @@ enum Place: Hashable, Sendable {
     case albums(String), songs(String), artists, album(String), artist(String), person(String), search(String)
     /// How two artists are connected, "ar-1 ar-2". One that is left out is drawn, or picked first.
     case chain(String, picks: Bool = false)
+    /// What a search on Soulseek found, and a folder of the Inbox that needs a look.
+    case soulseek(String), review(String)
 
     var tab: Tab? {
         switch self {
@@ -47,7 +49,7 @@ enum Place: Hashable, Sendable {
         case .library, .albums, .songs, .artists, .album, .artist, .person: .library
         case .playlists, .folder, .playlist, .imports, .imported, .smart: .playlists
         case .favorites: .favorites
-        case .inbox: .inbox
+        case .inbox, .soulseek, .review: .inbox
         case .history, .search: nil
         }
     }
@@ -70,7 +72,8 @@ enum Place: Hashable, Sendable {
         switch self {
         case .orbits: "Loading your library…"
         case .history: "Getting what you listened to…"
-        case .inbox: "Asking Atlas."
+        case .inbox, .soulseek: "Asking Atlas."
+        case .review: "Asking Library Doctor."
         default: "Asking Navidrome."
         }
     }

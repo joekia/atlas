@@ -119,7 +119,7 @@ struct MissingRow: View {
                 HStack(spacing: 8) {
                     if !one.stands.isEmpty { Rectangle().fill(one.stands == "here" ? palette.ink : one.stands == "wrong" ? palette.signal : .clear).overlay { Rectangle().strokeBorder(one.stands == "wrong" ? palette.signal : palette.ink) }.frame(width: 8, height: 8) }
                     let words = Text(one.line).small().lineLimit(1).foregroundStyle(["here", "moving"].contains(one.stands) ? palette.ink : palette.inkMuted)
-                    if one.stands == "here" { Button { library.go(.inbox) } label: { words.overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }.contentShape(.rect) }.buttonStyle(Plain()).hand() } else { words }
+                    if one.stands == "here" { Button { library.openInbox(.waiting) } label: { words.overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }.contentShape(.rect) }.buttonStyle(Plain()).hand() } else { words }
                 }
                 .help(one.more.flatMap { $0.isEmpty ? nil : $0 } ?? one.line)
                 .frame(maxWidth: .infinity, alignment: .leading)
