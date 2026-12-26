@@ -13,14 +13,14 @@
 - It takes a new version of itself, and leaves one alone that does not start. One that starts and never shows a page that works gives way to the one before at the third opening.
 
 **Next**
-- The first hour on the PC, below. Nothing has run on a real PC yet.
+- **Joey's first test on the PC, Dec 26: it runs.** The sound through the Scarlett, the top row, Windows' panel, six songs with the window minimised, the map and the number on the taskbar were fine. Three faults came out of it. Two are cured on this branch, not yet seen on the PC: the white frame around the mini player, and presses of the play/pause key that were lost. The third, what Now playing costs, is brought down, and how far depends on the PC's screen. The second look is the list below.
 - The branch goes into `main` with a drop that needs a new Mac app anyway. From then on updates reach the PC by themselves.
 
 ### For Joey
 
 **The PC, as far as it is known** (Joey, Dec 26): it plays through a Scarlett, Tailscale is set up, and Smart App Control is off. It stays as it is.
 
-**The first hour on the PC.** There is nothing to install first, and nothing of Windows' protection is switched off.
+**The second look.** The same line as the first time puts the new ATLAS in the place of the old one. Close ATLAS first.
 
 **Put ATLAS on the PC.** Tailscale has to be on. Open PowerShell from the Start menu, the plain way and not as an administrator. Paste this one line and press Enter:
 
@@ -28,7 +28,7 @@
    & { $ErrorActionPreference='Stop'; $n='\\100.100.152.72\documents'; $f="$n\code\atlas_app\atlas-for-windows\ATLAS.exe"; $t="$env:LOCALAPPDATA\Programs\ATLAS"; try { if (Get-Process ATLAS -ErrorAction SilentlyContinue) { throw 'ATLAS is open. Close it, then paste this again.' }; if (-not (Test-NetConnection '100.100.152.72' -Port 445 -InformationLevel Quiet -WarningAction SilentlyContinue)) { throw 'the NAS does not answer. Is Tailscale on?' }; if (-not [IO.File]::Exists($f)) { New-PSDrive NAS FileSystem $n -Credential ([pscredential]::new((Read-Host 'Your name on the NAS'),(Read-Host 'Your password there' -AsSecureString))) | Out-Null }; New-Item $t -ItemType Directory -Force | Out-Null; Copy-Item $f $t -Force; Start-Process "$t\ATLAS.exe" '--start-menu' -Wait; Start-Process "$t\ATLAS.exe" -RedirectStandardError "$t\first-run.txt"; 'Done. ATLAS opens now.' } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red } }
    ```
 
-It asks for the name and the password you have on the NAS, the ones you open its folders with on the Mac. Then it copies ATLAS, puts it in the Start menu and opens it. If something is in the way it says "It stopped", and why. In ATLAS sign in with `music.tail37e969.ts.net` and your name and password for the music. Settings also speaks of a key for updates: leave that for now.
+It asks for the name and the password you have on the NAS, the ones you open its folders with on the Mac. Then it copies ATLAS, puts it in the Start menu and opens it. If something is in the way it says "It stopped", and why. You stay signed in to the music.
 
 **What Windows may show.** ATLAS has no signature, which costs money. Copied like this, Windows should still open it without a question, because its warnings are for files that a browser or the Explorer brought. So:
 
@@ -49,26 +49,17 @@ If ATLAS does not open, or goes away again, this shows what it wrote down:
 
 **What to try, in this order:**
 
-1. **The sound, through the Scarlett.** Play an album. Does the player bar say bit-perfect? Are there gaps or crackles? Pause: does another program have its sound back? Does ATLAS go on after that? Play a music video too. Then send what this prints. It only reads, and says which Scarlett it is and whose driver it has:
-
-   ```
-   Get-CimInstance Win32_PnPSignedDriver | Where-Object { "$($_.DeviceName) $($_.DriverProviderName)" -match 'Scarlett|Focusrite' } | Format-List DeviceName, DriverProviderName, DriverVersion
-   ```
-
-2. **What Now playing costs.** Play a song, open Now playing, paste this into PowerShell and leave the PC alone for 30 seconds, with ATLAS in sight. Send the sentence it prints. On the Mac it is 46.6% of one processor core:
+1. **The play/pause key.** Press it fast ten times, then ten times about twice a second. Does the music follow each press? Then hold it down for two seconds: does it count as one press?
+2. **The mini player.** Is the white frame gone, are its corners round, and does it have a shadow? Look at both of its forms. And does it stay when you press Windows and D?
+3. **What Now playing costs.** As the first time: a song with words, Now playing on show, and this in PowerShell. It was 92.2%:
 
    ```
    & { $look={ $h=@{}; Get-CimInstance Win32_Process -Filter "Name='ATLAS.exe' OR Name='msedgewebview2.exe'" | Where-Object { $_.Name -eq 'ATLAS.exe' -or $_.CommandLine -like '*\local.atlas.desktop\EBWebView*' } | ForEach-Object { $h["$($_.ProcessId) $($_.CreationDate.Ticks)"]=[double]$_.KernelModeTime+$_.UserModeTime }; $h }; $a=& $look; $w=[Diagnostics.Stopwatch]::StartNew(); if (-not $a.Count) { 'ATLAS is not open. Open it, then paste this again.'; return }; 'Measuring for 30 seconds ...'; Start-Sleep 30; $b=& $look; $s=$w.Elapsed.TotalSeconds; $sum=0; foreach ($k in $b.Keys) { $sum+=$b[$k]-[double]$a[$k] }; "ATLAS took $([Math]::Round($sum/1e5/$s,1))% of one processor core over $([Math]::Round($s)) seconds ($($b.Count) processes)" }
    ```
 
-3. **The top row.** Drag the window, double-click the row, drag it to an edge, rest on the enlarge key until Windows' layouts come, and press F11.
-4. **Windows' panel for what plays** (the media keys, or the sound icon on the taskbar). Is it called ATLAS, with its icon and the cover? Do its keys work?
-5. **Six songs with the window minimised.** Do they follow each other, and are all six in History?
-6. **The map on the home page.** Does it move as smoothly as on the Mac?
-7. **The mini player.** Do its corners look right, and does it stay when you press Windows and D?
-8. **The taskbar.** Is there a red number on the icon when albums wait in the Inbox?
+   And one thing to look up: Windows' Settings, System, Display, Advanced display. **Which refresh rate does it say?** What was cured saves about 40% on a fast screen (144 Hz), and only 10 to 15% on one with 60 Hz. If yours has 60, I look for the rest elsewhere.
 
-**To decide after that hour:** exclusive mode is on from the start. While ATLAS plays, other programs on the PC are silent, and a pause gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect.
+**To decide:** exclusive mode is on from the start. While ATLAS plays, other programs on the PC are silent, and a pause of a second gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect.
 
 ## Why today's app, and not a new one
 
@@ -145,8 +136,8 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 1. The release with the six tabs, and update 66. Done.
 2. Everything that needs no PC. Done, but for what the PC will show.
 3. The first build for the PC. Done.
-4. **An hour of use on the PC,** with the list at the top.
-5. What is different gets put right, the small things first. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
+4. An hour of use on the PC. Done on Dec 26: it runs, with three faults.
+5. **What is different gets put right,** the small things first. What came out of the first hour waits for a second look on the PC, with the list at the top. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
 6. It goes out, together with Swift.
 
 ## Where it is built
@@ -168,6 +159,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 The Mac tells a program that the key was pressed. Windows never does. It says Play or Pause, by what the program told it last. ATLAS told it twice a second, so of ten quick presses a second three quarters came as a word that asked for what was so already, and did nothing (measured on the NAS with the real engine and a pretend Windows, Dec 26, 2026).
 
 - **After each press Windows is told at once** how things stand (`system_controls` in `app/src/main.rs`).
+- Under a music video the same rule holds. There Windows was told that the song stands, so its Play is the key.
 - **A word that asks for what is so already is the key once more,** as long as Windows can't know better: it was told something else last, or heard of the change less than a quarter second ago. After that a Pause is a Pause: earphones that are taken out send one, also when the music stands.
 - **Less than 60 ms after the last press it is the same press:** a key that is held down.
 - The rule is `Heard` in `engine/src/system.rs`, with tests in which Windows hears late.
@@ -177,6 +169,24 @@ Not known until the PC shows it: whether Windows repeats a key that is held down
 ## The mini player's window
 
 Tauri makes room for a frame around a window that is to have a shadow. Windows keeps that room out of sight on a window whose size can be changed, and draws it white on one like the mini player's. So this window asks for no shadow, and gets it from Windows together with the round corners. The page fills its corners, and Windows cuts them. In Wine the window is now as large as its page, in both forms; it draws neither round corners nor shadows, so those are seen on the PC only.
+
+## What Now playing costs
+
+Joey's PC, Dec 26: 92.2% of a processor core, against 46.6% on the Mac. Measured on the NAS in Chromium with the PC's kind of web view, by the browser's own processes and without the graphics chip's part. The numbers are for comparing with each other, not with the PC's.
+
+**The cause:** the web view puts the whole window together anew for every frame in which anything moves. The words asked for every frame of the screen, 144 a second on a fast one. Two transitions did the same without being noticed: a word that rises when it is sung, and the line under the card in the queue.
+
+| A song with words, share of a core | Before | Now |
+| --- | --- | --- |
+| A screen with 144 frames a second | 79% | 51% |
+| One with 60 | 37% | 32% |
+| 144, words timed by the line | 35% | 26% |
+| 144, no words | 21% | 13% |
+
+- **One clock** for the words and the light (`inStep` in `app/ui/sung.js`). Nothing asks for a frame that nothing is drawn in, and a screen with more than 100 a second has every second or third one. Up to 100 nothing changes. The Mac has 60.
+- **The light** is worked out in half the time, with the same result: 1.9 million numbers compared, and no difference. This helps the Mac too.
+- **The line in the queue** takes a small step with each answer of the engine's, four a second, and slides only after a jump.
+- **Left as it is:** the soft blur on the lines, which is the next largest part, and the glide of the lines from one to the next. Both would show.
 
 ## Exclusive mode, for bit-perfect
 

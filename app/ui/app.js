@@ -775,7 +775,7 @@ function drawTime() {
   }
   drawScale(length, at);
   // (the queue is read after this script)
-  if (document.readyState !== "loading") drawQueueFar(length, at);
+  if (document.readyState !== "loading") drawQueueFar(length, playingAt());
   byId("time-at").textContent = clock(at);
   byId("time-all").textContent = clock(length);
   // The lyrics follow the song, not a slider that is being held.

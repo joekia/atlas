@@ -29,7 +29,6 @@ let sungRows = [];
 // The row the view goes by, or -1 before the first, and the rows that are being sung.
 let sungHead = -1;
 let sungNow = new Set();
-let sungFrame = 0;
 const sungClock = { read: null, at: 0, when: 0, told: 0 };
 
 // ---- One clock for what moves with the music
@@ -38,9 +37,9 @@ const sungClock = { read: null, at: 0, when: 0, told: 0 };
 // Each one costs, because the web view puts the whole window together anew for it. So whoever moves says here when it is due
 // again, all that is due is drawn in one frame, and until then the web view is asked for none.
 //
-// How long a frame stands at least, in ms: on a screen with 60 a second each one is used, with 120 or 144 every second one.
+// How long a frame stands at least, in ms: on a screen with up to 100 a second each one is used, with 120 or 144 every second one.
 // A long wait is a timer's, which wakes a little early, because one that is late would lose a frame.
-const FRAME_STANDS = 11.5, WAKES = 8;
+const FRAME_STANDS = 9.5, WAKES = 8;
 const due = new Map();
 const beat = { timer: 0, frame: 0, now: 0, last: 0 };
 
@@ -218,8 +217,6 @@ const soundIsShown = () => Boolean(nowFor) && playing.sound === nowFor.id;
 // The next place that is told is a jump, however near it is.
 function lightJumps() {
   sungClock.read = null;
-  // The words are not to wait for their next turn.
-  sungFrame = 0;
 }
 
 // True while the sound moves on: not while it is paused, being opened or fetched.
@@ -243,7 +240,9 @@ function sungAt() {
   // A small difference is taken up bit by bit, and never by going back. A large one is a jump.
   const off = read - guess;
   const jump = sungClock.read === null || off > 0.3 || off < -LIGHT_WAITS;
-  Object.assign(sungClock, { read, at: jump ? read : Math.max(sungClock.told, guess + off * 0.2), when });
+  // An answer that is late holds the light back by a frame at most. The words of a song that is timed by the line are drawn
+  // only a few times a second, and from what was drawn last they would fall behind further with each one.
+  Object.assign(sungClock, { read, at: jump ? read : Math.max(sungClock.told, guess - 0.016, guess + off * 0.2), when });
   return (sungClock.told = sungClock.at);
 }
 
@@ -255,8 +254,9 @@ function followLyrics() {
   if (!wordsMove()) return;
   if (!soundMoves()) {
     showSung(sungAt() * 1000 + LIGHT_EARLY);
-  } else if (!sungFrame) {
-    sungFrame = inStep(stepSung, 0);
+  } else {
+    // Also when they would not move before their next line: an answer is right at the moment it comes, and it may be a jump.
+    inStep(stepSung, 0);
   }
 }
 
@@ -274,12 +274,11 @@ function sungStands(ms) {
 }
 
 function stepSung() {
-  sungFrame = 0;
   if (!wordsMove()) return letRise();
   const ms = sungAt() * 1000 + LIGHT_EARLY;
   moveRising();
   showSung(ms);
-  if (soundMoves()) sungFrame = inStep(stepSung, sungStands(ms));
+  if (soundMoves()) inStep(stepSung, sungStands(ms));
   else letRise();
 }
 

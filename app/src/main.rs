@@ -1761,7 +1761,12 @@ fn system_controls(app: &tauri::App) {
     let there = app.handle().clone();
     std::thread::spawn(move || {
         for (pressed, came) in presses {
-            // Windows was told that the song stands, so of its one key for Play and Pause it always makes Play.
+            let playing = there.state::<Playing>();
+            #[cfg(not(target_os = "windows"))]
+            let _ = came;
+            #[cfg(target_os = "windows")]
+            let Some(pressed) = hears.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).meant(pressed, playing.goes(), came) else { continue };
+            // Under a video Windows was told that the song stands, so of its one key for Play and Pause it always makes Play.
             #[cfg(target_os = "windows")]
             let pressed = if pressed == system::Press::Play && there.state::<Watching>().0.load(Ordering::SeqCst) { system::Press::Toggle } else { pressed };
             // The song stands still under a video, and is to stay so.
@@ -1769,11 +1774,6 @@ fn system_controls(app: &tauri::App) {
                 let _ = there.emit("system-press", words);
                 continue;
             }
-            let playing = there.state::<Playing>();
-            #[cfg(not(target_os = "windows"))]
-            let _ = came;
-            #[cfg(target_os = "windows")]
-            let Some(pressed) = hears.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).meant(pressed, playing.goes(), came) else { continue };
             playing.pressed(pressed);
             // Windows goes by what it was told when the key is pressed again, so it is told at once.
             if cfg!(target_os = "windows") {

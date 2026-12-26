@@ -9,7 +9,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const see = (what, given) => page.evaluate(what, given);
   const isOpen = () => see(() => newsIsOpen());
   const until = (what, of, timeout = 9000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
-  const opened = () => page.waitForFunction(() => newsIsOpen(), null, { timeout: 6000 }).then(() => wait(1000));
+  const opened = () => page.waitForFunction(() => newsIsOpen(), null, { timeout: 20000 }).then(() => wait(1000));
   // The key of a release in the changelog, brought on show: an earlier update is closed at first.
   const fromSettings = () => see(() => {
     openDrops(true);

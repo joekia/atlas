@@ -1847,7 +1847,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is(`the light goes evenly with the sound, never back, and rests while it is paused (${run.count} frames, ${Math.round(run.off)} ms off${run.back ? ", went back" : ""}${run.still ? "" : ", did not rest"})`, run.count > 15 && run.still && !run.back && run.off < 120);
   // Each frame costs, and a fast screen would have more than twice as many (Joey's PC, Dec 26). On a pretend one, a second long:
   // none is left out up to 100 a second, and of more every second or third one.
-  const paces = await page.evaluate(() => [60, 75, 120, 144, 165, 240].map((hz) => {
+  const paces = await page.evaluate(() => [60, 75, 90, 100, 120, 144, 165, 240].map((hz) => {
     const was = [window.requestAnimationFrame, performance.now, [...due]], waiting = [];
     let now = 1000, drawn = 0;
     const draws = () => (drawn += 1, inStep(draws, 0));
@@ -1868,7 +1868,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     for (const [does] of was[2]) inStep(does, 0);
     return drawn;
   }));
-  is(`a fast screen has it drawn no more than 90 times a second, and no other one less often than it can (${paces})`, paces[0] === 60 && paces[1] === 75 && paces.slice(2).every((one) => one >= 60 && one <= 90));
+  is(`a fast screen has it drawn no more than 90 times a second, and no other one less often than it can (${paces})`, paces.slice(0, 4).join() === "60,75,90,100" && paces.slice(4).every((one) => one >= 60 && one <= 90));
   is("a word that rises goes on by itself when the music stops", await page.evaluate(async () => {
     const word = document.querySelector("#words .word"), move = word.animate([{ transform: "none" }, { transform: "none" }], 60);
     move.pause();
@@ -1891,6 +1891,45 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return { from: heads[0], to: heads.at(-1), back: heads.some((one, at) => at && one < heads[at - 1]) };
   });
   is(`a late answer of the engine's takes no line back (${JSON.stringify(late)})`, late.to === late.from + 1 && !late.back);
+  const behind = await page.evaluate(() => {
+    const was = [performance.now, { ...playing }];
+    let now = 1000;
+    performance.now = () => now;
+    lightJumps();
+    Object.assign(playing, { sound: "s-61", moves: true, settles: false });
+    // Drawn four times a second, as words that wait for their next line, and every second answer is 0.6 s late.
+    for (let nth = 0; nth < 20; nth += 1) {
+      now = 1000 + nth * 250;
+      playing.at = 13 + nth * 0.25 - (nth % 2 ? 0.6 : 0);
+      sungAt();
+    }
+    const off = 13 + 19 * 0.25 - sungAt();
+    delete performance.now;
+    playing = was[1];
+    lightJumps();
+    return off;
+  });
+  is(`nor do late answers hold the light back more and more (${behind.toFixed(2)} s after five)`, Math.abs(behind) < 0.15);
+  // Words that wait for their next line look at each answer when it comes. A quarter of a second later it would be old, and
+  // the line late.
+  const soon = await page.evaluate(async () => {
+    const was = [sungStands, showSung, { ...playing }], seen = [];
+    sungStands = () => 250;
+    lightJumps();
+    Object.assign(playing, { sound: "s-61", moves: true, settles: false, at: 13 });
+    drawTime();
+    await new Promise((done) => setTimeout(done, 120));
+    showSung = (ms) => seen.push([performance.now(), ms - LIGHT_EARLY]);
+    // A jump that was made somewhere else.
+    const asked = performance.now();
+    playing.at = 40;
+    drawTime();
+    await new Promise((done) => setTimeout(done, 200));
+    [sungStands, showSung, playing] = was;
+    lightJumps();
+    return { waits: Math.round(seen[0][0] - asked), at: Math.round(seen[0][1]) };
+  });
+  is(`an answer of the engine's is looked at when it comes (${JSON.stringify(soon)})`, soon.waits < 110 && soon.at >= 40000 && soon.at < 40100);
   // The sound is another song's than the one on show: the words stay as they are.
   is("the last song's words do not jump to their start while the next song comes", await page.evaluate(async () => {
     const was = { ...playing }, box = byId("words"), stood = sungHead;
