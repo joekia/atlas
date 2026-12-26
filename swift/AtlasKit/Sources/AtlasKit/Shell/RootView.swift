@@ -78,6 +78,9 @@ private struct Header: View {
                 .allowsHitTesting(!app.headIsAway)
         }
         .contentShape(.rect)
+        #if os(macOS)
+        .gesture(WindowDragGesture())
+        #endif
         .onHover { pointed = $0; if $0 { app.headIsAway = false } }
         .task(id: [app.nowIsOpen, pointed]) {
             guard app.nowIsOpen, !pointed else { return app.headIsAway = false }

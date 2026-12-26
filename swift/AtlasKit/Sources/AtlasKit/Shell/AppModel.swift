@@ -28,6 +28,11 @@ public final class AppModel {
     private(set) var side = Side.queue
     private(set) var sideIsOpen = true
     @ObservationIgnored private var queueWasOpen = true
+    @ObservationIgnored private var controls: SystemControls?
+    @ObservationIgnored private var other: OtherPlayer?
+    #if os(macOS)
+    @ObservationIgnored private var keys: KeyWatch?
+    #endif
     /// The cover on the bar. It waits while songs are leafed through.
     private(set) var barCover: String?
     /// The small picture of the current cover that the colours come from, and whose it is.
@@ -49,6 +54,18 @@ public final class AppModel {
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         player.follows.append { [weak self] _ in self?.songs() }
     }
+
+    /// Joins the app to the second player, the keyboard and the system's media controls. Not for a window that is only a picture.
+    public func join() {
+        controls = SystemControls(player: player, covers: covers)
+        other = OtherPlayer(player: player)
+        #if os(macOS)
+        keys = KeyWatch(app: self)
+        #endif
+    }
+
+    /// The last thing before the app goes: the queue is written down.
+    public func leaves() { engine.save() }
 
     /// Asks who is signed in, and hears the engine from then on.
     public func start() async {
@@ -185,6 +202,7 @@ public final class AppModel {
         case .louder(let by): player.turn(to: player.shown.volume.percent + by)
         case .seek(let by): player.jump(to: player.at + by)
         case .love: player.pressLove()
+        case .room: openRoom()
         case .leave:
             guard nowIsOpen else { return false }
             closeNow()
@@ -193,7 +211,7 @@ public final class AppModel {
     }
 }
 
-public enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, leave }
+public enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable

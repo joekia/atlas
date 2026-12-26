@@ -53,6 +53,28 @@ struct BridgeTests {
         #expect(player.shown.signal.mode == "Bit-perfect")
     }
 
+    /// Apple's player takes over, muted: it plays, jumps, pauses, and the next song comes when one is over.
+    @Test func theSecondPlayerDoesWhatTheEngineSays() async throws {
+        let player = try await player(playing: ["s-6", "s-1"])
+        let other = OtherPlayer(player: player, silent: true)
+        await player.ask("player_switch", ["engine": .yes(false)])
+        #expect(!player.shown.engine)
+        try await until("the sound") { player.shown.moves && player.at > 0.5 }
+        #expect(player.shown.by != "engine")
+        player.press("play")
+        try await until("the pause") { !player.shown.goes }
+        let stood = player.at
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(abs(player.at - stood) < 0.3)
+        player.press("play")
+        try await until("going on") { player.shown.moves && player.at > stood + 0.3 }
+        player.jump(to: player.shown.length - 1.5)
+        try await until("the next song") { player.song?.id == "s-1" && player.shown.moves && player.at > 0.3 && player.at < 20 }
+        await player.ask("player_switch", ["engine": .yes(true)])
+        try await until("the engine again") { player.shown.by == "engine" && player.shown.moves }
+        withExtendedLifetime(other) {}
+    }
+
     @Test func turnsOfTheDialArriveInTheirOrder() async throws {
         let player = try await player(playing: ["s-1"])
         for percent in stride(from: 99.0, through: 40, by: -1) { player.turn(to: percent) }

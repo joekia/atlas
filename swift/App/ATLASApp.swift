@@ -1,0 +1,41 @@
+import AtlasKit
+import SwiftUI
+
+/// The app's start. All else is in AtlasKit.
+@main
+struct ATLASApp: App {
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
+    #endif
+    @State private var app = Start.app()
+
+    var body: some Scene {
+        #if os(macOS)
+        Window("ATLAS", id: "main") { root.frame(minWidth: 900, minHeight: 600).onAppear { delegate.leaves = app.leaves } }
+            .windowStyle(.hiddenTitleBar)
+            .windowResizability(.contentMinSize)
+            .defaultSize(width: 1280, height: 828)
+        #else
+        WindowGroup { root }
+        #endif
+    }
+
+    private var root: some View {
+        RootView(app: app)
+            #if ATLAS_TRIAL && os(macOS)
+            .background { Start.Behind() }
+            #endif
+            .task {
+                app.join()
+                await app.start()
+            }
+    }
+}
+
+#if os(macOS)
+final class Delegate: NSObject, NSApplicationDelegate {
+    var leaves: () -> Void = {}
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ note: Notification) { leaves() }
+}
+#endif
