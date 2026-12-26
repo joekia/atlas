@@ -108,14 +108,14 @@ final class TrayPage {
         var from: [Source] {
             switch self {
             case .waiting: [.tray]
-            case .fixes: []
+            case .fixes: [.fixes]
             case .wanted: [.wishes, .tray]
             case .releases: [.wishes]
             case .arrived: [.wishes, .tray]
             }
         }
     }
-    enum Source: Hashable, Sendable { case tray, wishes }
+    enum Source: Hashable, Sendable { case tray, fixes, wishes }
     /// A row of the wishlist. Taken off, it stays where it is until the tab is left, and has no place there.
     struct Row: Identifiable, Equatable { var one: Want; var place: String?; var id: String { one.id } }
     private struct Asked { var mark: String?; var at: ContinuousClock.Instant?; var nth = 0; var isAsking = false }
@@ -130,6 +130,10 @@ final class TrayPage {
     private(set) var leftOut: Set<String> = []
     private(set) var wrong: [Source: String] = [:]
     let said = RowNotes()
+    /// What needs a fix, and how many albums do.
+    let ill = FixesPage()
+    private(set) var illCount = 0
+    @ObservationIgnored private var illCountedAt: ContinuousClock.Instant?
     var notes: [String: RowNotes.Note] { said.notes }
     var asks: Set<String> { said.asks }
     /// Which of the new releases are on show, and how many cards.
@@ -161,6 +165,14 @@ final class TrayPage {
                 guard asked[source]?.nth == mine.nth else { return }
                 if let mark = got.mark { asked[source]?.mark = mark }
                 if let page = got.page { take(page) }
+            case .fixes:
+                let got: Marked<FixesTold> = try await engine.ask("fixes", TrayModel.clock(mine.mark))
+                guard asked[source]?.nth == mine.nth else { return }
+                if let mark = got.mark { asked[source]?.mark = mark }
+                if let page = got.page {
+                    ill.take(page)
+                    (illCount, illCountedAt) = (page.count, .now)
+                }
             case .wishes:
                 let got: Marked<WishesTold> = try await engine.ask("wishes", TrayModel.clock(mine.mark))
                 guard asked[source]?.nth == mine.nth else { return }
@@ -189,14 +201,26 @@ final class TrayPage {
             guard let one = asked[source] else { return true }
             return !one.isAsking && (one.at.map { .now - $0 > hold(source) } ?? true)
         }
-        if !tab.from.contains(.tray) { await model.count() }
-        await withTaskGroup { all in for source in due { all.addTask { await self.ask(source, engine) } } }
+        await withTaskGroup { all in
+            for source in due { all.addTask { await self.ask(source, engine) } }
+            if !tab.from.contains(.tray) { all.addTask { await self.model.count() } }
+            if tab != .fixes { all.addTask { await self.countIll(engine) } }
+        }
+    }
+
+    /// How many albums need a fix is counted on while another tab is open. Nothing is said when it is not known.
+    private func countIll(_ engine: Engine) async {
+        guard illCountedAt.map({ .now - $0 >= .seconds(180) }) ?? true else { return }
+        illCountedAt = .now
+        struct Count: Decodable, Sendable { var count: Int }
+        if let told = try? await engine.ask("fixes_count", as: Count.self) { illCount = told.count }
     }
 
     /// For how long the last answer is good.
     func hold(_ source: Source) -> Duration {
         switch source {
         case .tray: return tray?.busy == true ? .seconds(2) : .seconds(15)
+        case .fixes: return ill.told?.busy == true ? .seconds(2) : .seconds(15)
         case .wishes:
             guard let wishes, wrong[.wishes] == nil else { return .seconds(15) }
             if wishes.looking, tab == .releases { return .seconds(12) }
@@ -291,7 +315,7 @@ final class TrayPage {
     func count(_ tab: Tab) -> Int {
         switch tab {
         case .waiting: model.waits
-        case .fixes: 0
+        case .fixes: illCount
         // What is on its way counts too when it was never on the wishlist.
         case .wanted: wishes.map { $0.count.wanted + (tray?.moving.count { $0.want == nil && $0.state != "done" } ?? 0) } ?? 0
         case .releases: wishes?.count.releases ?? 0
@@ -322,7 +346,9 @@ extension LibraryModel {
         let done = await page.said.does(row) { () async throws(Because) -> String? in try await engine.ask(command, with, as: Said?.self)?.said }
         guard done else { return false }
         page.soon()
+        page.soon(.fixes)
         await page.ask(.tray, engine)
+        if page.tab == .fixes { await page.ask(.fixes, engine) }
         return true
     }
 

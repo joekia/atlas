@@ -12,6 +12,8 @@ mod common;
 mod brought;
 #[path = "parts/credits.rs"]
 mod credits;
+#[path = "parts/fixes.rs"]
+mod fixes;
 #[path = "parts/heard.rs"]
 mod heard;
 #[path = "parts/lists.rs"]
@@ -241,6 +243,8 @@ fn main() {
         let asked = || serde_json::from_slice::<Json>(&call.body).unwrap_or_default();
         let lines = |asked: &Json| asked["lines"].as_array().cloned().unwrap_or_default();
         match call.path.as_str() {
+            // The file that may take the place of one that breaks off.
+            path if path.starts_with("/atlas/api/repair/") => Reply::file(call, "audio/flac", &files["s-4.flac"]),
             "/rest/ping" if call.param("u") == Some("wrong") => Reply::refused(40, "Wrong username or password"),
             "/rest/ping" | "/rest/scrobble" => Reply::ok(""),
             "/rest/stream" => match found.and_then(|song| Some((song, files.get(&format!("{}.{}", song.0, song.8)).or_else(|| files.get("s-6.flac"))?))) {

@@ -137,7 +137,7 @@ impl Brought {
                 }
                 Reply::json(&json!({"ok": true, "ids": done}).to_string())
             }
-            "/atlas/api/wants" if !is_get => {
+            "/atlas/api/wants" if !is_get && sent()["ref"].is_null() => {
                 let sent = sent();
                 match sent["action"].as_str()? {
                     "add" => {

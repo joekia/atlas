@@ -18,8 +18,8 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Credits: who made the song that plays, beside it, and a page for each person with every song they are on;
   - You and this song: since when you know the song that plays, how often you came back, and what often comes after it;
   - History: any names, dates and times in one field, the year of days, what was played most, and every session;
-  - the Inbox: Waiting, Wanted, Releases and Arrived, its number on the tab and the Dock, the Soulseek search, and the page of a folder that needs a look.
-- **Next:** the Fixes tab of the Inbox, then the Orbits map. A tab or key whose page is not in yet says so.
+  - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
+- **Next:** the Orbits map, shown inside. Then videos and moving covers. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -60,9 +60,9 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    6. On Explore, type a mood under Talk a vibe and press Enter. Then press one of the words it understood.
    7. Play a song and press the key with a person on the bar. Then press one of the names. Are the right people there?
    8. Play a song you know well and press the key with the bars on the bar. Then press the clock at the top right, and type an artist and "last summer". Do the numbers match your own ATLAS?
-   9. Open the Inbox and go through its tabs. Is the same waiting there as in your own ATLAS? Fixes is not in yet.
+   9. Open the Inbox and go through its tabs. Is the same waiting there as in your own ATLAS, and the same under Fixes?
 
-   It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
+   It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
 2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
    - Apple's iPhone simulator, through Xcode (a download of several GB).
    - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
@@ -91,7 +91,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 164 of 164 |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 173 of 173 |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
 | Pictures of each screen that is in, beside today's | the same to within about a point |

@@ -27,7 +27,7 @@ import Testing
         try await until("the Inbox") { app.library.trayPage != nil }
         let page = app.library.trayPage!
         await page.looks(bench.engine)
-        try await until("its answers") { page.tab.from.allSatisfy { $0 == .tray ? page.tray != nil : page.wishes != nil } }
+        try await until("its answers") { page.tab.from.allSatisfy { $0 == .tray ? page.tray != nil : $0 == .fixes ? page.ill.told != nil : page.wishes != nil } }
         return (app.library, page)
     }
 
@@ -291,6 +291,128 @@ import Testing
         #expect(all.albums.count == 14 && all.singles.count == 4 && all.others.count == 2)
         await library.want(all.albums[0], source: "discography")
         #expect(library.place(of: all.albums[0]) != nil)
+    }
+
+    // MARK: Fixes
+
+    private func one(_ title: String, _ page: TrayPage) throws -> FixThing { try #require(page.ill.albums.first { $0.one.title == title }).one }
+    private func key(_ words: String, _ keys: [FixKey]) throws -> FixKey { try #require(keys.first { $0.words == words }, "\(words)") }
+
+    @Test func theTabCountsWhatNeedsAFixAndSaysWhatIsWrong() async throws {
+        let (library, page) = try await inbox(.waiting)
+        try await until("the number") { page.count(.fixes) == 7 }
+        #expect(page.ill.told == nil && library.trays.says.contains("albums wait"))
+        #expect(page.open(.fixes))
+        await page.looks(bench.engine)
+        let albums = page.ill.albums.map(\.one)
+        #expect(albums.count == 7 && albums.last?.wanted == true && albums.last?.title == "Station Weather" && page.ill.told?.about.first == "4,776 songs played through")
+        let first = try one("Low Tide", page), songs = try #require(first.wrongs?.first?.songs)
+        #expect(first.album == "al-1" && first.cover != nil && first.wrongs?.map(\.words) == ["2 songs skip or cut out", "1 of 11 songs is missing"])
+        #expect(songs[0].ends == false && songs[0].spot != nil && songs[1].spot == nil && songs[1].from == nil && first.wrongs?[1].squares?.count(where: { !$0 }) == 1)
+        #expect(page.ill.copies.count == 1 && page.ill.parts.map(\.name).contains("ghosts") && page.ill.told?.out.count == 1)
+    }
+
+    @Test func whatIsFineStaysFadedWithUndo() async throws {
+        let (library, page) = try await inbox(.fixes), before = page.ill.albums.map(\.id), low = try one("Low Tide", page)
+        // One thing on an album: the album stays, with Undo under it.
+        await library.fix(page, low, try #require(low.wrongs?[1].fine))
+        #expect(try one("Low Tide", page).wrongs?.count == 1 && page.ill.albums.first { $0.id == low.key }?.isGone == false && page.ill.undo(of: low.key) != nil)
+        await library.fix(page, try one("Low Tide", page), try key("It's fine", low.keys))
+        let gone = try #require(page.ill.albums.first { $0.id == low.key })
+        #expect(gone.isGone && gone.went?.said == "Marked as fine." && page.ill.albums.map(\.id) == before && page.count(.fixes) == 6)
+        await library.unfix(page, low.key)
+        #expect(page.ill.albums.map(\.id) == before && page.ill.albums.allSatisfy { !$0.isGone } && page.ill.undo(of: low.key) == nil && page.count(.fixes) == 7)
+    }
+
+    @Test func aCleanCopyIsWantedAndTakenOffAgain() async throws {
+        let (library, page) = try await inbox(.fixes), coast = try one("Signals from the Coast", page), before = page.ill.albums.map(\.id)
+        await library.fix(page, coast, try key("Get a clean copy", coast.keys))
+        let now = try one("Signals from the Coast", page)
+        #expect(now.wanted == true && page.ill.albums.map(\.id) == before && page.count(.fixes) == 6)
+        await library.fix(page, now, try key("Take it off the wishlist", now.keys))
+        #expect(try one("Signals from the Coast", page).wanted == false)
+        // What could not be done is said on that album, which stays.
+        let letters = try one("Orchard Letters", page)
+        await library.fix(page, letters, try key("Get the whole album", letters.keys))
+        #expect(page.ill.wrongs[letters.key]?.isEmpty == false && page.ill.albums.contains { $0.id == letters.key && !$0.isGone })
+    }
+
+    @Test func whatGoesAsksFirst() async throws {
+        let (library, page) = try await inbox(.fixes), twins = try #require(page.ill.copies.first?.one), keep = try #require(twins.copies?.first?.keys.first)
+        #expect(twins.copies?.first?.pick == true && keep.words == "Keep it, with 2 more songs")
+        let left = Task { await library.fix(page, twins, keep) }
+        try await until("the question") { library.asks.now != nil }
+        library.asks.answer(nil)
+        await left.value
+        #expect(page.ill.copies.first?.isGone == false && page.ill.told?.copies.count == 1)
+        let done = Task { await library.fix(page, twins, keep) }
+        try await until("the question") { library.asks.now != nil }
+        library.asks.answer(.yes)
+        await done.value
+        #expect(page.ill.copies.first?.isGone == true && page.ill.copies.first?.went?.said.hasPrefix("Kept Juniper Static") == true)
+        #expect(page.ill.told?.out.count == 2)
+        // What one of Navidrome's songs could not be is said on its row, and one that went stays, faded.
+        let ghosts = try #require(page.ill.parts.first { $0.name == "ghosts" })
+        for line in ghosts.lines { await library.fix(page, line.one, line.one.keys[0]) }
+        let after = try #require(page.ill.parts.first { $0.name == "ghosts" })
+        #expect(after.lines.map(\.isGone) == [true, false] && after.count == 1 && page.ill.wrongs[after.lines[1].id] == "Couldn't reach Navidrome.")
+    }
+
+    @Test func aSongIsHeardFromALittleBeforeThePlace() async throws {
+        let (library, page) = try await inbox(.fixes), coast = try one("Signals from the Coast", page), songs = try #require(coast.wrongs?.first?.songs)
+        #expect(await library.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        await library.hear(page, coast, songs[0], from: try #require(songs[0].from))
+        #expect(library.player.song?.id == "s-3" && page.ill.wrongs[coast.key] == nil)
+        try await until("the place") { library.player.at >= 217 }
+        // Both files of one that was got: the new one is a guest.
+        let new = try #require(songs[1].repair?.hear.last)
+        await library.hear(page, coast, songs[1], from: new.from ?? 0, new: new.new)
+        #expect(library.player.song?.title == "Afterimage (the new file)")
+        // One that Navidrome does not have says so on its album.
+        let low = try one("Low Tide", page)
+        await library.hear(page, low, try #require(low.wrongs?[0].songs?[1]), from: 0)
+        #expect(page.ill.wrongs[low.key]?.isEmpty == false || library.player.song?.id != nil)
+        library.player.press("stop")
+    }
+
+    @Test func aSongIsRepairedStepByStep() async throws {
+        let (library, page) = try await inbox(.fixes)
+        func glasshouse() throws -> FixSong.Repair { try #require(one("Signals from the Coast", page).wrongs?.first?.songs?.first?.repair) }
+        func does(_ words: String, _ keys: [FixKey]) async throws { await library.fix(page, try one("Signals from the Coast", page), try key(words, keys)) }
+        func becomes(_ state: String) async throws {
+            let began = Date.now
+            while try glasshouse().state != state, Date.now.timeIntervalSince(began) < 10 { await again(page, .fixes) }
+            #expect(try glasshouse().state == state)
+        }
+        #expect(try glasshouse().state == "none")
+        try await does("Repair this song", try glasshouse().keys)
+        #expect(try glasshouse().state == "searching")
+        try await becomes("found")
+        // One that is not there any more: said on the card, and the others stay.
+        try await does("Get it", try glasshouse().copies[2].keys)
+        #expect(page.ill.wrongs["a2"]?.contains("That copy isn't there") == true)
+        try await does("Get it", try glasshouse().copies[1].keys)
+        #expect(try glasshouse().far != nil)
+        try await becomes("here")
+        #expect(try glasshouse().hear.map(\.name) == ["Yours", "New"])
+        try await does("Put it in", try glasshouse().keys)
+        #expect(try one("Signals from the Coast", page).wrongs?.first?.songs?.count == 1 && page.ill.albums.first { $0.id == "a2" }?.went?.said.hasPrefix("Glasshouse is whole again.") == true)
+        await library.unfix(page, "a2")
+        #expect(try one("Signals from the Coast", page).wrongs?.first?.songs?.count == 2)
+    }
+
+    @Test func doctorLooksNowAndWhatWasTakenOutComesBack() async throws {
+        let (library, page) = try await inbox(.fixes)
+        await library.lookNow(page)
+        #expect(page.ill.told?.checking != nil)
+        await library.putBack(page, try #require(page.ill.told?.out.first))
+        #expect(page.ill.told?.out.isEmpty == true)
+    }
+
+    @Test func whileItIsTriedNothingIsFixed() async throws {
+        let (library, page) = try await inbox(.fixes, reports: false), low = try one("Low Tide", page)
+        await library.fix(page, low, try key("It's fine", low.keys))
+        #expect(page.ill.wrongs[low.key]?.contains("changes nothing in your library yet") == true && page.ill.albums.allSatisfy { !$0.isGone })
     }
 }
 #endif

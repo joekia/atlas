@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value as Json, json};
 
 use crate::common::{Call, Reply};
+use crate::fixes::Fixes;
 
 pub struct Tray {
     items: Vec<Json>,
@@ -19,9 +20,10 @@ pub struct Tray {
     recent: Vec<Json>,
     looking: bool,
     nth: usize,
+    fixes: Fixes,
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
 
@@ -41,7 +43,7 @@ fn day(from_today: i64) -> String {
     format!("{}-{month:02}-{:02}", year + days.div_euclid(146_097) * 400 + i64::from(month <= 2), of_year - (153 * from_march + 2) / 5 + 1)
 }
 
-fn with(mut one: Json, more: Json) -> Json {
+pub fn with(mut one: Json, more: Json) -> Json {
     if let (Some(one), Json::Object(more)) = (one.as_object_mut(), more) {
         one.extend(more);
     }
@@ -111,7 +113,7 @@ impl Tray {
                 past("h-3", 4400, "Hoshi Trio", "Late Trains", 2024, json!({"merged": [{"moved": 2, "kept": 0, "trashed": 8}], "dup": "keep", "undoable": false})),
                 past("h-4", 5000, "Somebody", "Not Read In Yet", 2020, json!({})),
             ],
-            bin: vec![thrown("i:1", "Dovetail - Paper Lanterns", "inbox", 13.2), thrown("i:2", "leftovers of Rook - Belfry", "leftovers", 4.0), thrown("l:was", "Signals from the Coast", "replace", 13.0)],
+            bin: vec![thrown("i:1", "Dovetail - Paper Lanterns", "inbox", 13.2), thrown("i:2", "leftovers of Rook - Belfry", "leftovers", 4.0), thrown("l:was", "Signals from the Coast", "replace", 13.0), thrown("l:1", "Hoshi Trio - Slow Signal", "library", 13.0)],
             downloads: vec![
                 download("somebody1", "Velvet Antenna - Moon Static", "active", moving),
                 download("somebody2", "Kite Season - Wires", "queued", queued(4, 2)),
@@ -145,6 +147,7 @@ impl Tray {
             recent: Vec::new(),
             looking: false,
             nth: 200,
+            fixes: Fixes::new(),
         }
     }
 
@@ -207,6 +210,9 @@ impl Tray {
                 let all = if sent["op"] == "inbox_undo" { &mut self.past } else { &mut self.bin };
                 let Some(at) = all.iter().position(|one| one["id"] == sent["id"]) else { return no("Error: that isn't there any more.") };
                 let one = all.remove(at);
+                if one["origin"] == "library" {
+                    return said("Putting it back…");
+                }
                 self.items.push(if one["folder"].is_object() { one["folder"].clone() } else { folder(20, "Dovetail", "Paper Lanterns", "ready", 1, json!({})) });
                 said("Putting it back…")
             }
@@ -233,7 +239,7 @@ impl Tray {
                 }
                 said("Took it apart.")
             }
-            _ => no("Unknown action"),
+            _ => self.fixes.doctor(sent, &mut self.bin).unwrap_or_else(|| no("Unknown action")),
         }
     }
 
@@ -356,12 +362,12 @@ impl Tray {
             (true, "/doctor/api/inbox") => told(self.inbox()),
             (true, "/doctor/api/inbox/history") => told(json!({"days": 14, "imports": self.past})),
             (true, "/doctor/api/bin") => told(json!({"days": 14, "batches": self.bin})),
-            (true, "/doctor/api/state") => told(json!({"token": "token"})),
+            (true, "/doctor/api/state") => told(self.fixes.state()),
             (true, path) if path.starts_with("/doctor/api/inbox/item/") => Some(match self.review(path.rsplit('/').next()?) {
                 Some(one) => Reply::json(&one.to_string()),
                 None => Reply::page(404, "application/json", br#"{"error":"gone"}"#),
             }),
-            (false, "/doctor/api/action") => Some(self.doctor(&sent())).filter(|_| sent()["op"].as_str().is_some_and(|op| op.starts_with("inbox_") || op == "bin_restore")),
+            (false, "/doctor/api/action") => Some(self.doctor(&sent())),
             // What MusicBrainz knows of an artist: albums, a few that are here, singles, and one that was played live.
             (true, path) if path.starts_with("/atlas/api/mb/artist/") => {
                 let groups: Vec<Json> = (0..21)
@@ -386,7 +392,13 @@ impl Tray {
             }
             (false, "/atlas/api/slskd") => Some(self.soulseek(&sent())),
             (true, "/atlas/api/wants") => told(json!({"items": self.wants, "deepcrate": {"on": true, "paused": false}})),
+            (false, "/atlas/api/wants") if sent()["ref"].is_string() => {
+                self.fixes.unwant(sent()["ref"].as_str()?);
+                Some(Reply::json(r#"{"ok":true,"removed":1}"#))
+            }
             (false, "/atlas/api/wants") => self.wish(&sent()),
+            (true, "/atlas/api/repair") => told(self.fixes.repairs()),
+            (false, "/atlas/api/repair") => Some(self.fixes.repair(&sent())),
             (true, "/atlas/api/releases") => {
                 let told = told(json!({"groups": self.groups, "ts": now() - 5 * 3600, "running": self.looking}));
                 self.looking = false;

@@ -81,10 +81,10 @@ struct PicksTests {
 
     @Test func ofPressesThatComeFastTheLastOneIsShown() async throws {
         let (app, page) = try await open()
-        for face in ["Didot", "Georgia", "Futura", "Optima"] { app.picks.write(in: .init(face: face)) }
+        // Many, so that they would come out of order if they did not wait for each other.
+        for face in Array(repeating: ["Didot", "Georgia", "Futura"], count: 12).flatMap(\.self) + ["Optima"] { app.picks.write(in: .init(face: face)) }
         #expect(app.picks.pick.font?.face == "Optima", "At once, before the answer.")
-        try await until("the last") { page.face.isPicked }
-        try await Task.sleep(for: .milliseconds(300))
+        try await until("the last") { CTFontCopyFamilyName(page.face.make(20)) as String == "Optima" }
         #expect(page.look?.font?.face == "Optima" && CTFontCopyFamilyName(page.face.make(20)) as String == "Optima")
         #expect(try await kept().font?.face == "Optima")
     }

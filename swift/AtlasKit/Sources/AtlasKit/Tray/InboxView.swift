@@ -15,7 +15,7 @@ struct InboxView: View {
                 if !page.why.isEmpty { Text(page.why).small().foregroundStyle(palette.signal) }
                 switch page.tab {
                 case .waiting: Waiting(app: app, page: page)
-                case .fixes: Text("Fixes are not in this version yet.").small().foregroundStyle(palette.inkMuted)
+                case .fixes: Fixes(app: app, page: page)
                 case .wanted: Wanted(app: app, page: page)
                 case .releases: Releases(app: app, page: page)
                 case .arrived: Arrived(app: app, page: page)
@@ -428,7 +428,7 @@ private struct ArrivedCard: View {
     }
 }
 
-private struct OutRow: View {
+struct OutRow: View {
     let app: AppModel
     let page: TrayPage
     let one: TrayTold.Out

@@ -35,6 +35,8 @@ final class PicksModel {
     @ObservationIgnored private let engine: Engine
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private var turn = 0
+    /// The pick that is being kept. The next one waits for it, so that the last press is also the last one kept.
+    @ObservationIgnored private var keeps: Task<Because?, Never>?
 
     init(engine: Engine, library: LibraryModel) { (self.engine, self.library) = (engine, library) }
 
@@ -83,9 +85,15 @@ final class PicksModel {
         // The next press goes on from this one, also when it comes before the answer.
         page.look = look
         said = ""
+        let earlier = keeps, keep = Task { () -> Because? in
+            _ = await earlier?.value
+            do throws(Because) { _ = try await engine.ask("artist_pick", ["id": .text(artist.id), "pick": Json.of(pick)], as: Json.self) } catch { return error }
+            return nil
+        }
+        keeps = keep
         return Task {
             do throws(Because) {
-                _ = try await engine.ask("artist_pick", ["id": .text(artist.id), "pick": Json.of(pick)], as: Json.self)
+                if let why = await keep.value { throw why }
                 try await library.dress(page, artist) { mine == self.turn }
             } catch {
                 guard mine == turn else { return }

@@ -56,9 +56,11 @@ struct WishCover: View {
     let album: String?
     let title: String
     var isSmall = false, leavesFoot = false
+    /// Its cover, where that has another name than the album.
+    var cover: String?
 
     var body: some View {
-        let sleeve = WishSleeve(app: app, id: id, album: album, title: title, isSmall: isSmall, leavesFoot: leavesFoot)
+        let sleeve = WishSleeve(app: app, id: id, album: cover ?? album, title: title, isSmall: isSmall, leavesFoot: leavesFoot)
         if let album { Button { app.library.go(.album(album)) } label: { sleeve }.buttonStyle(Plain()).hand().accessibilityLabel("Open \(title)") } else { sleeve.accessibilityHidden(true) }
     }
 }

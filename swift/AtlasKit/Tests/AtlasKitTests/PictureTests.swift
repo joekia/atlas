@@ -429,6 +429,24 @@ struct PictureTests {
         }
     }
 
+    @Test func theFixes() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        try await today.open()
+        app.library.openInbox(.fixes)
+        try await today.does("go({ kind: 'inbox', tab: 'fixes' })")
+        try await until("the fixes") { app.library.trayPage?.ill.told != nil }
+        for (at, far) in [0, 330, 940, 1500, 2100, 2650, 3300].enumerated() {
+            app.library.here?.scroll.scrollTo(y: Double(far))
+            try await today.does("scroller().scrollTop = \(far)")
+            try await Task.sleep(for: .milliseconds(1300))
+            try stage.keep("fixes-\(at)")
+            try beside.keep("fixes-\(at)-today")
+        }
+    }
+
     @Test func theSearchAndTheFolder() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
