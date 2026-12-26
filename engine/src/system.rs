@@ -148,6 +148,46 @@ pub enum Press {
     Repeat(&'static str),
 }
 
+/// For this long after it was told of a change, Windows may still go by what was before.
+pub const HEARS_LATE: Duration = Duration::from_millis(250);
+/// No hand presses one key twice in less than this. What comes sooner is a key that is held down.
+pub const ONE_PRESS: Duration = Duration::from_millis(60);
+
+/// What Windows was told of Play and Pause, and when. A keyboard has one key for the two. The Mac says that it was pressed.
+/// Windows makes Play or Pause of it by itself, by what it was told last: a press that comes before it has heard of the one
+/// before arrives as the same word again, and would do nothing.
+#[derive(Debug, Default)]
+pub struct Heard {
+    going: Option<bool>,
+    since: Option<Instant>,
+    pressed: Option<Instant>,
+}
+
+impl Heard {
+    /// Windows was told that the music goes, or that it stands.
+    pub fn tell(&mut self, going: bool, now: Instant) {
+        if self.going.replace(going) != Some(going) {
+            self.since = Some(now);
+        }
+    }
+
+    /// What a press that came at `now` is to do while the music goes, or stands (`goes`). One that asks for what is so already is the key once
+    /// more, as long as Windows can't know better. After that it is meant as it is said: earphones that are taken out ask for
+    /// a pause, also when there is one. None: the key is only being held down.
+    pub fn meant(&mut self, press: Press, goes: bool, now: Instant) -> Option<Press> {
+        let asks = match press {
+            Press::Play => true,
+            Press::Pause => false,
+            _ => return Some(press),
+        };
+        if self.pressed.replace(now).is_some_and(|last| now.duration_since(last) < ONE_PRESS) {
+            return None;
+        }
+        let late = self.going.is_some_and(|told| told != goes) || self.since.is_some_and(|since| now.duration_since(since) < HEARS_LATE);
+        Some(if asks == goes && late { if goes { Press::Pause } else { Press::Play } } else { press })
+    }
+}
+
 impl Press {
     /// The press in a word, for the record.
     pub fn word(self) -> &'static str {

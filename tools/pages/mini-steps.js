@@ -237,7 +237,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await calm.close();
 
     const pc = await open(STRIP, "mini.html", false, { before: () => Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/143.0.0.0" }) });
-    is("on Windows its corners are as round as Windows cuts them", await pc.evaluate(() => getComputedStyle(document.getElementById("mini")).borderRadius === "8px"));
+    is("on Windows it fills the corners, and its edge is as round as Windows cuts them", await pc.evaluate(() => [null, "::after"].map((of) => getComputedStyle(document.getElementById("mini"), of).borderRadius).join() === "0px,8px"));
     await pc.close();
   }
 };

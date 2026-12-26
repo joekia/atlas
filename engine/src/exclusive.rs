@@ -40,8 +40,10 @@ use crate::play::{Feed, Offer, Output, Plan, Wire};
 const OPENING: Duration = Duration::from_secs(5);
 /// How long it runs on silence before the music starts, as in `output.rs`: many swallow the first samples at a new rate.
 const SETTLE: Duration = Duration::from_millis(300);
-/// How long a pause is before the device is given back. Shorter ones do not have it switch for nothing.
-const LET_GO: Duration = Duration::from_millis(250);
+/// How long a pause is before the device is given back. To have it again takes a third of a second or more, so whoever presses
+/// Play and Pause in quick turns would hear nothing in between. Much longer would be no better: a program that starts its sound
+/// meanwhile gets none.
+const LET_GO: Duration = Duration::from_secs(1);
 /// How long it is tried to get it back after a pause: another program may take a moment to let go of it.
 const TAKING_BACK: Duration = Duration::from_secs(1);
 /// A device takes samples every hundredth of a second or so. One that does not for this long has stopped.
@@ -50,6 +52,14 @@ const SILENT: Duration = Duration::from_secs(2);
 const BY_CLOCK: i64 = 8;
 /// How many times in a row a device may ask for sound and then have no room for it, before it counts as broken.
 const MISSED_AT_MOST: u32 = 50;
+
+/// True while a music video is on show, which waits for the device.
+static WANTED: AtomicBool = AtomicBool::new(false);
+
+/// While ATLAS itself wants the device for something else, a pause gives it back at once.
+pub fn wanted(on: bool) {
+    WANTED.store(on, Ordering::SeqCst);
+}
 
 /// A device to have to itself, by the name Windows knows it by.
 pub struct Alone {
@@ -362,7 +372,7 @@ fn run(id: &str, plan: &Plan, feed: &Feed, ends: &AtomicBool, tell: &mpsc::Sende
     while !ends.load(Ordering::SeqCst) {
         if !feed.is_held() {
             held = None;
-        } else if held.get_or_insert_with(Instant::now).elapsed() >= LET_GO {
+        } else if held.get_or_insert_with(Instant::now).elapsed() >= LET_GO || WANTED.load(Ordering::SeqCst) {
             drop(open);
             while feed.is_held() {
                 if ends.load(Ordering::SeqCst) {

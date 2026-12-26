@@ -163,12 +163,27 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 
 **The processor's number** counts ATLAS and the web view's processes. Windows' own share for drawing the window is not in it, nor is the Mac's in the Mac's number. People report that Windows 11 counts a program's time too low, so compare it with another day on the same PC, and with the Mac only roughly.
 
+## The play/pause key of the keyboard
+
+The Mac tells a program that the key was pressed. Windows never does. It says Play or Pause, by what the program told it last. ATLAS told it twice a second, so of ten quick presses a second three quarters came as a word that asked for what was so already, and did nothing (measured on the NAS with the real engine and a pretend Windows, Dec 26, 2026).
+
+- **After each press Windows is told at once** how things stand (`system_controls` in `app/src/main.rs`).
+- **A word that asks for what is so already is the key once more,** as long as Windows can't know better: it was told something else last, or heard of the change less than a quarter second ago. After that a Pause is a Pause: earphones that are taken out send one, also when the music stands.
+- **Less than 60 ms after the last press it is the same press:** a key that is held down.
+- The rule is `Heard` in `engine/src/system.rs`, with tests in which Windows hears late.
+
+Not known until the PC shows it: whether Windows repeats a key that is held down.
+
+## The mini player's window
+
+Tauri makes room for a frame around a window that is to have a shadow. Windows keeps that room out of sight on a window whose size can be changed, and draws it white on one like the mini player's. So this window asks for no shadow, and gets it from Windows together with the round corners. The page fills its corners, and Windows cuts them. In Wine the window is now as large as its page, in both forms; it draws neither round corners nor shadows, so those are seen on the PC only.
+
 ## Exclusive mode, for bit-perfect
 
 In shared mode, the usual one, Windows mixes what all programs play and takes it to one rate. Nothing is bit-perfect then. In exclusive mode ATLAS has the device to itself, at the song's own rate and in the device's own kind of number, and nothing is converted.
 
 - **It is tried first,** and shared mode is the way back: when it is switched off, when another program has the device, or when the device is not given to one program. The player bar says which it is, and why.
-- **Other programs are silent meanwhile.** A pause of a quarter second gives the device back, so a music video has its sound, and going on takes it again with the very next sample. A device that was at another rate meanwhile gets a third of a second of silence first, as at a song's start.
+- **Other programs are silent meanwhile.** A pause of a second gives the device back, and a music video gets it at once. Going on takes it again with the very next sample. To take it can last a third of a second or more, so until Dec 26 (it was given back after a quarter second then) Play and Pause in quick turns gave hardly any music in between. A device that was at another rate meanwhile gets a third of a second of silence first, as at a song's start.
 - **When it can't be had again after a pause,** because it was unplugged or another program keeps it, the song goes on from its place on whatever there is.
 - **The switch in Settings** counts from the next song on.
 - **The volume in ATLAS** still works. Below full the bar says that it is not bit-perfect, as on the Mac.

@@ -234,6 +234,11 @@ impl<T: House> Playing<T> {
         answer
     }
 
+    /// True while the sound goes, or is about to.
+    pub fn goes(&self) -> bool {
+        self.held().player.goes()
+    }
+
     /// How things stand, queue and all: for a page that has just come.
     pub fn told(&self) -> Json {
         self.answer(&mut self.held(), true)
