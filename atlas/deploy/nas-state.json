@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "plcovers2",
+  "release": "readings1",
   "installed": "2026-12-25",
   "versions": {
-    "atlas_server": "0.6.67",
+    "atlas_server": "0.6.68",
     "atlas_app": "0.6.70",
     "doctor": "2.23.0",
     "inbox": "2.15.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "e6bb93738190ad95b31392187a3a61019cfd9c54d9d903edda89f8eef9e95ae7",
+    "scripts/atlas.py": "887b644f6d48aac0582e23afca7d420b649925e9bd70984f6e826bf57f34be0d",
     "scripts/library_doctor.py": "867f9991931667b60261dabe6703e568bce0ebf2798287286ca3020432a0a996",
     "scripts/doctor_inbox.py": "42f9706ad2a87a15a5290f1040a07ba1b2b44794cd6d45c0d80073257cda772f",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -31,7 +31,9 @@
     "scripts/atlas_videos.py": "7beca69411af5440423d163454c8fbb7a486b3dc529333b517c350c05329083c",
     "scripts/atlas_moments.py": "fb636d694c65718ea4f70757a755d7a7ca228446c02b9f0525644c052237ddbd",
     "scripts/atlas_vibe.py": "5b99478d93205e726bd1873843f4df67d7c30dc4f7e775c724de2522af6f2f03",
-    "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e"
+    "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e",
+    "scripts/atlas_readings.py": "2bbe62638741047606925d13aa341ca90495bddf2e5fb529470eb90eddf60164",
+    "scripts/atlas_readings.dat": "dc5f2971ab8c22247384ebc709e904a3bcb9c369c9f1cb800f7489d7fcd83969"
   },
   "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
   "history": [
@@ -960,6 +962,14 @@
       "commit": "2d868255d55182d4b200189ab74c7e0bb4cabfcc",
       "sha256": "f2917521c842ea91119b38a4a42e44ed6936009b5d823493b96dcaa69edd92f1",
       "note": "An imported playlist brings its Apple Music cover into Navidrome, once, never over a picture that is there (Doctor 2.23.0)"
+    },
+    {
+      "release": "readings1",
+      "action": "installed",
+      "date": "2026-12-25",
+      "commit": "f34e55b2e9dfd60e70df3216f12b1f207823556e",
+      "sha256": "8c2a7c700ab107ae9fd9988198f9ea4ebfb5988136760b607f1e74b27417bc6b",
+      "note": "How lyrics in another script sound, in our letters"
     }
   ]
 }
