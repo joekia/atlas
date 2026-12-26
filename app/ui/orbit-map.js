@@ -283,7 +283,7 @@ function createOrbitFrame(top,model,v,look) {
   /* What the look reads of the place it runs in. `now` is the clock in seconds, set by the page before each
      picture. `playing`: music is on. `nogl`: the graphics chip took a WebGL context away, so none is asked for. */
   const env={now:0,playing:false,nogl:false};
-  const frame={model,v,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
+  const frame={model,v,eye,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
     update,size:fitAll,advance,draw,hover:-1,dragging:false,
     arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},get landing(){return landing;},
     // False when nothing moves any more: the page asks for no further picture then.

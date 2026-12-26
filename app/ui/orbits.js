@@ -125,7 +125,7 @@ class LibraryOrbits extends HTMLElement {
   // stood before the picture that is being drawn moved it. See `clocked`.
   before = 0;
   pace = null;
-  stood = { zoom: 1, x: 0, y: 0 };
+  stood = { zoom: 1, x: 0, y: 0, turn: 0 };
 
   prepare(model, place) {
     const songs = model.songs;
@@ -479,7 +479,7 @@ class LibraryOrbits extends HTMLElement {
       return;
     }
     const stood = this.stood;
-    stood.zoom = f.zoom; stood.x = f.cam.x; stood.y = f.cam.y;
+    stood.zoom = f.zoom; stood.x = f.cam.x; stood.y = f.cam.y; stood.turn = f.eye.rotation + f.eye.sky + f.eye.disc;
     f.advance((now - this.last) / 1000);
     this.last = now;
     // Has the map's size changed since its last picture (the queue slides beside it, the window is made
@@ -524,9 +524,11 @@ class LibraryOrbits extends HTMLElement {
     if (mapClocked.lines >= 20 || now - mapClocked.at < 10000) return;
     mapClocked.lines += 1;
     mapClocked.at = now;
+    // What the move was, by what it changed. One that changed nothing is a push against the end of the zoom.
     const grew = Math.log(f.zoom / p.zoom), at = f.zoom.toFixed(1);
     const move = Math.abs(grew) > .02 ? `a zoom ${grew > 0 ? "in" : "out"} from ${p.zoom.toFixed(1)} to ${at}`
-      : Math.hypot(f.cam.x - p.x, f.cam.y - p.y) > 2 ? `a pan at zoom ${at}` : `a turn at zoom ${at}`;
+      : Math.hypot(f.cam.x - p.x, f.cam.y - p.y) > 2 ? `a pan at zoom ${at}`
+      : Math.abs(f.eye.rotation + f.eye.sky + f.eye.disc - p.turn) > .002 ? `a turn at zoom ${at}` : `a move at zoom ${at}`;
     const line = `map: ${move} drew ${n} pictures in ${seconds.toFixed(1)} s (${Math.round(n / seconds)} a second, the slowest took ${(p.slowest / 1000).toFixed(2)} s); ` +
       `${Math.round(p.grains / n).toLocaleString("en-US")} grain points a picture, the page's own work ${(p.own / n).toFixed(1)} ms a picture; ` +
       `${this.state.mode === "rings" ? "Rings" : "Genres"}, ${f.W} by ${f.H} at ${f.dpr}`;
