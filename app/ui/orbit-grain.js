@@ -859,13 +859,16 @@ void main() { o = vCol; }`;
     }
 
     /* A slow machine draws less grain. While pictures follow one another, the time from one to the next is kept
-       as a running mean. Real trouble (slower than 25 pictures a second, for 12 pictures on end) takes something
+       as a running mean. Real trouble (slower than 25 pictures a second, for 12 slow pictures) takes something
        away: first the copies that are drawn from close by, then a quarter of the grain at a time, down to half of
        it and no further, for with less the map is not itself. (Until Dec 25, 2026 a step took 45 pictures on
        end, which is as long as many a zoom lasts: the guard never helped while a hand moved the map.) When
        pictures come fast again (quicker than 50 a second, for 120 on end) it is given back, a step at a time
-       and at most one every ten seconds of drawing. A screen that is held at 30 pictures a second is neither:
-       there nothing changes.
+       and at most one every ten seconds of drawing.
+       While the mean is slow, the pictures that were slow themselves are counted, and the count begins anew
+       when the mean is no longer slow. A screen that is held at 30 pictures a second is neither slow nor fast,
+       and two late pictures there lift the mean for a dozen more that came in time. Counted by the mean
+       alone, they took grain away that never came back, for at 30 a second no picture is fast.
        A step is in the next picture: the copies come down from what is drawn now, not from all four. (They
        came down from four at one a second: between zoom 1 and 3, where two or three are drawn, a step changed
        nothing for up to three seconds.) And while a step still comes into the picture the pictures do not
@@ -884,7 +887,7 @@ void main() { o = vCol; }`;
       if (f.intro < 1) G.wait = 2;
       if (G.wait > 0) { G.wait -= dt; G.mean = .016; G.slow = G.fast = 0; return; }
       G.mean += (dt - G.mean) * .12; G.since += dt;
-      G.slow = G.mean > .04 && S.share === G.share && S.copies === G.copies ? G.slow + 1 : 0;
+      if (!(G.mean > .04) || S.share !== G.share || S.copies !== G.copies) G.slow = 0; else if (dt > .034) G.slow++;
       G.fast = G.mean < .02 ? G.fast + 1 : 0;
       if (G.slow >= 12) {
         const drawn = S.U ? S.U.copies : 1;
