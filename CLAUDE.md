@@ -427,6 +427,10 @@ the normal way from then on.
   tests. What somebody writes never goes to the log. Raise `SONGS_V` when what is in songs.npz changes.
   numpy gets two threads in Atlas (`OPENBLAS_NUM_THREADS`, vibe2): one for each of the 20 cores made a phrase 50 times
   slower whenever the NAS was busy. `tests/test_vibe.py`, `tests/vibe_sound.py` (numpy, from nas-check). docs/history/vibe1-NOTES.md.
+- **Finding a song by its words (0.6.69, lyricfind1):** `server/atlas_words.py`, `GET api/lyrics/search?q=&by=nd`, for the
+  players: Navidrome's lyrics, Navidrome's ids, the second of the line. Without `by=nd` it is the page's own search in
+  beets' lyrics, which stays as it is. The index is made ahead and looked over beside a search, never before one; keep a
+  search under 100 ms (12 ms on Dec 25, 2026 with 3,407 songs). `tests/test_words.py`.
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
   the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and
