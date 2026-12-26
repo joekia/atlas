@@ -1,8 +1,9 @@
 //! Finding a song by a line of its words.
 //!
-//! Atlas looks through the lyrics that are in the files (`GET /api/lyrics/search?by=nd`): as they are written, and as they
-//! sound in our letters. Here the songs it names are fetched from Navidrome, whole, as a queue takes them, and the words that
-//! were looked for are marked in the line. A song starts a moment before its line.
+//! Atlas looks through the lyrics that are in the files (`GET /api/lyrics/search?by=nd&english=1`): as they are written, as
+//! they sound in our letters, and, in a list of its own, what they mean in English where that was made. Here the songs it
+//! names are fetched from Navidrome, whole, as a queue takes them, and the words that were looked for are marked in the line.
+//! A song starts a moment before its line.
 
 use std::ops::Range;
 use std::thread;
@@ -15,36 +16,45 @@ use crate::browse::{self, Json};
 use crate::subsonic::Server;
 
 const PATIENCE: Duration = Duration::from_secs(8);
-/// How many songs are shown at first, and how many Navidrome is asked for at once.
+/// How many songs of a list are shown at first, and how many Navidrome is asked for at once.
 const FIRST: usize = 6;
 const AT_ONCE: usize = 8;
 /// How long before the line a song starts, in seconds.
 const BEFORE: f64 = 2.0;
 
-/// The songs with these words in them: `{words, total, more, songs: [{song, line, sound, from}], why}`. `line` and `sound`
-/// are cut into pieces, `[[text, whether it is what was looked for], ...]`, and `sound` is only there when that is what was
-/// found. `from` is where the song starts, in seconds. `more` says that there are more than these; with `all` as many come as
-/// Atlas names. `why` says that nobody could look.
-pub fn found(server: &Server, words: &str, all: bool) -> Json {
+/// The songs with these words in them: `{words, why, sung, english}`. `sung` has the ones where they are sung, `english` the
+/// ones that mean it in another language; a song is in one of them. Each is `{total, more, songs: [{song, line, sound,
+/// english, from}]}`. `line`, `sound` and `english` are cut into pieces, `[[text, whether it is what was looked for], ...]`,
+/// and `sound` and `english` are only there when that is what was found. `from` is where the song starts, in seconds. `more`
+/// says that there are more than these. With `all`, "sung" or "english", that list comes as long as Atlas has it, and the
+/// other one is null. `why` says that nobody could look.
+pub fn found(server: &Server, words: &str, all: Option<&str>) -> Json {
     let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    let nothing = |why: &str| json!({"words": words, "total": 0, "more": false, "songs": [], "why": why});
-    let answer = match Who::Atlas.asked(server, &format!("/api/lyrics/search?by=nd&q={}", in_an_address(&words)), PATIENCE) {
-        Ok((200, answer)) => answer,
-        // Too little to look for. The other lists of a search say nothing of it either.
-        Ok((400, _)) => return nothing(""),
-        Ok((status, answer)) => return nothing(&Who::Atlas.refused(status, &answer)),
-        Err(why) => return nothing(&why),
+    let answer = |why: &str, lists: &Value| {
+        let list = |name: &str, of: &Value| if all.is_none_or(|all| all == name) { a_list(server, of, &words, all.is_some()) } else { Value::Null };
+        json!({"words": words, "why": why, "sung": list("sung", lists), "english": list("english", &lists["english"])})
     };
+    match Who::Atlas.asked(server, &format!("/api/lyrics/search?by=nd&english=1&q={}", in_an_address(&words)), PATIENCE) {
+        Ok((200, lists)) => answer("", &lists),
+        // Too little to look for. The other lists of a search say nothing of it either.
+        Ok((400, _)) => answer("", &Value::Null),
+        Ok((status, said)) => answer(&Who::Atlas.refused(status, &said), &Value::Null),
+        Err(why) => answer(&why, &Value::Null),
+    }
+}
+
+/// One of the lists, of what Atlas names in it.
+fn a_list(server: &Server, of: &Value, words: &str, all: bool) -> Json {
     let mut lines: Vec<&Value> = Vec::new();
-    for one in answer["results"].as_array().into_iter().flatten() {
+    for one in of["results"].as_array().into_iter().flatten() {
         // The same song on two albums is found once.
         let is = |other: &&&Value| ["title", "artist", "line"].iter().all(|name| other[name] == one[name]);
         if !lines.iter().any(|other| is(&other)) {
             lines.push(one);
         }
     }
-    let same = answer["results"].as_array().map_or(0, Vec::len) - lines.len();
-    let total = (answer["total"].as_u64().unwrap_or(0) as usize).saturating_sub(same);
+    let same = of["results"].as_array().map_or(0, Vec::len) - lines.len();
+    let total = (of["total"].as_u64().unwrap_or(0) as usize).saturating_sub(same);
     let shown = if all { lines.len() } else { FIRST.min(lines.len()) };
     let mut songs = Vec::new();
     for some in lines[..shown].chunks(AT_ONCE) {
@@ -53,17 +63,19 @@ pub fn found(server: &Server, words: &str, all: bool) -> Json {
             asked.into_iter().map(|one| one.join().unwrap_or_default()).collect()
         });
         // One that Navidrome does not have any more is left out.
-        songs.extend(some.iter().zip(whole).filter_map(|(one, song)| Some(a_line(one, song?, &words))));
+        songs.extend(some.iter().zip(whole).filter_map(|(one, song)| Some(a_line(one, song?, words))));
     }
-    json!({"words": words, "total": total, "more": lines.len() > shown, "songs": songs, "why": ""})
+    json!({"total": total, "more": lines.len() > shown, "songs": songs})
 }
 
 fn a_line(one: &Value, song: Json, words: &str) -> Json {
     let text = |name: &str| one[name].as_str().unwrap_or_default();
-    let by_sound = one["how"] == "sound" && !text("sound").is_empty();
-    let line = pieces(text("line"), if by_sound { "" } else { words }, false);
+    let by = |how: &str| one["how"] == how && !text(how).is_empty();
+    let (by_sound, in_english) = (by("sound"), by("english"));
+    let line = pieces(text("line"), if by_sound || in_english { "" } else { words }, false);
     let sound = by_sound.then(|| pieces(text("sound"), words, true));
-    json!({"song": song, "line": line, "sound": sound, "from": one["at"].as_f64().map(|at| (at - BEFORE).max(0.0))})
+    let english = in_english.then(|| pieces(text("english"), words, false));
+    json!({"song": song, "line": line, "sound": sound, "english": english, "from": one["at"].as_f64().map(|at| (at - BEFORE).max(0.0))})
 }
 
 /// Text as it can stand in an address after `=`.

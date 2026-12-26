@@ -16,12 +16,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
   await see(() => (window.FAKE_LINES = 9));
   await search("heart of");
-  is("songs with the words in their lyrics stand under the others, a few at first", await until(() => document.querySelectorAll(".found-lines .track").length === 6) && await see(() => document.querySelector(".found-lines > .ma-label").textContent === "Lyrics · the first 6. More words find fewer." && document.querySelector(".found-lines").previousElementSibling.classList.contains("tracks")));
+  is("songs with the words in their lyrics stand under the others, a few at first", await until(() => document.querySelectorAll(".found-lines .track").length === 6) && await see(() => document.querySelector(".found-list > .ma-label").textContent === "Lyrics · the first 6. More words find fewer." && document.querySelector(".found-lines").previousElementSibling.classList.contains("tracks")));
   is("each with its line, the words marked, and when it is sung", await see(() => {
     const [first] = document.querySelectorAll(".found-lines .track");
     return first.querySelector(".found-words").textContent === "Oh, heart of of mine" && [...first.querySelectorAll("mark")].map((one) => one.textContent).join() === "heart of" && first.querySelector(".found-at").textContent === "0:51" && Boolean(first.querySelector(".cover") && first.querySelector(".track-heart"));
   }));
-  is("one that was found by its sound shows both", await see(() => { const row = document.querySelectorAll(".found-lines .track")[1]; return row.querySelectorAll(".found-words").length === 2 && row.querySelector(".found-sound mark").textContent === "heart of" && !row.querySelector(".found-words:not(.found-sound) mark"); }));
+  is("one that was found by its sound shows both", await see(() => { const row = document.querySelectorAll(".found-lines .track")[1]; return row.querySelectorAll(".found-words").length === 2 && row.querySelector(".found-under mark").textContent === "heart of" && !row.querySelector(".found-words:not(.found-under) mark"); }));
   await page.locator("#view > .link").click();
   is("a line on top goes there", await until(() => document.querySelector(".found-lines").getBoundingClientRect().top < 260) && (await page.locator("#view > .link").innerText()) === "9 songs have it in the lyrics");
   await page.waitForTimeout(500);
@@ -36,8 +36,25 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }, [lined]));
   await page.locator(".found-lines .track").nth(3).locator(".track-title").click();
   is("where nobody knows when it is sung it plays from the start", await until(() => window.FAKE_ASKED.filter(([name]) => name === "queue_hear").length === 2) && (await asked("queue_hear"))[1].seconds === 0 && await see(() => !document.querySelectorAll(".found-lines .track")[3].querySelector(".found-at")));
-  await page.locator(".found-lines > .ma-btn").click();
-  is("More shows all of them", await until(() => document.querySelectorAll(".found-lines .track").length === 9 && !document.querySelector(".found-lines > .ma-btn")) && await see(() => document.querySelector(".found-lines > .ma-label").textContent === "Lyrics · 9"));
+  await page.locator(".found-list > .ma-btn").click();
+  is("More shows all of them", await until(() => document.querySelectorAll(".found-lines .track").length === 9 && !document.querySelector(".found-list > .ma-btn")) && await see(() => document.querySelector(".found-list > .ma-label").textContent === "Lyrics · 9"));
+
+  // Songs that mean it in another language.
+  await see(() => { window.FAKE_LINES = 7; window.FAKE_ENGLISH = 8; });
+  await search("the rain");
+  is("songs that mean it in another language have a list of their own under those that sing it", await until(() => document.querySelectorAll(".found-list").length === 2) && await see(() => [...document.querySelectorAll(".found-list > .ma-label")].map((one) => one.textContent).join("|") === "Lyrics · the first 6. More words find fewer.|In other languages · the first 6. More words find fewer." && document.querySelector("#view > .link").textContent === "15 songs have it in the lyrics"));
+  is("each with its line and the English of it, the words marked there", await see(() => {
+    const [line, english] = document.querySelectorAll(".found-list:last-child .track .found-words");
+    return line.textContent === "雨が降る夜に" && !line.querySelector("mark") && english.textContent === "On a night when the rain falls" && english.querySelector("mark").textContent === "the rain";
+  }));
+  await see(() => document.querySelector(".found-list:last-child").scrollIntoView());
+  await shot(page, "lines-english");
+  await page.locator(".found-list:last-child > .ma-btn").click();
+  is("More shows the rest of that list and leaves the other", await until(() => document.querySelectorAll(".found-list:last-child .track").length === 8) && await see(() => document.querySelectorAll(".found-list:first-child .track").length === 6 && Boolean(document.querySelector(".found-list:first-child > .ma-btn"))) && (await asked("search_lines")).at(-1).all === "english");
+  await see(() => { window.FAKE_LINES = 0; window.FAKE_ENGLISH = 1; });
+  await search("only meant");
+  is("when nobody sings it, only the others stand there", await until(() => document.querySelectorAll(".found-list").length === 1) && await see(() => document.querySelector(".found-list > .ma-label").textContent === "In other languages · 1" && document.querySelector("#view > .link").textContent === "1 song has it in the lyrics"));
+  await see(() => (window.FAKE_ENGLISH = 0));
 
   // Atlas takes longer than Navidrome.
   await see(() => { window.FAKE_LINES_WAIT = 1500; window.FAKE_LINES = 2; });

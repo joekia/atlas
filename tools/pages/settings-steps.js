@@ -74,6 +74,11 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.locator("#set-keep-playing").click();
   is("what is found can be set there", await until((was) => autoplay.on === !was && byId("keep-playing").checked === !was, was));
 
+  await find("translation");
+  is("English under the lyrics has its switch, and it is the key above the lyrics too", (await names()).join() === "In English" && await see(() => UNDER.english.on && byId("lyric-english").checked));
+  await page.locator("#set-lyric-english").click();
+  is("switched off it stays off for the next time", await until(() => !UNDER.english.on && !byId("lyric-english").checked && localStorage.getItem("now-english") === "off" && byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds")));
+
   // The Log.
   await page.locator("#settings-tabs button", { hasText: "Log" }).click();
   is("the Log has what happened, from top to bottom of the window", await page.locator("#log").isVisible() && (await page.locator("#log").innerText()).includes("sound out") && await see(() => byId("settings-all").hidden && byId("log").getBoundingClientRect().bottom <= innerHeight && byId("log").getBoundingClientRect().height > 250));

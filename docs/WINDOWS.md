@@ -1,6 +1,6 @@
 # ATLAS on Windows
 
-**Windows keeps today's app: the same pages and the same engine as the Mac, one to one with it** (Joey, Dec 24, 2026). The work is on the branch `windows/first-run`. The whole direction is in `DIRECTION.md` in the `hub` folder, beside this repo.
+**Windows keeps today's app: the same pages and the same engine as the Mac, one to one with it** (Joey, Dec 24, 2026). The work came into `main` with update 68. The whole direction is in `DIRECTION.md` in the `hub` folder, beside this repo.
 
 ## Where it stands, Dec 26
 
@@ -14,7 +14,8 @@
 
 **Next**
 - **Joey's first test on the PC, Dec 26: it runs.** The sound through the Scarlett, the top row, Windows' panel, six songs with the window minimised, the map and the number on the taskbar were fine. Three faults came out of it. Two are cured on this branch, not yet seen on the PC: the white frame around the mini player, and presses of the play/pause key that were lost. The third, what Now playing costs, is brought down, and how far depends on the PC's screen. The second look is the list below.
-- The branch goes into `main` with a drop that needs a new Mac app anyway. From then on updates reach the PC by themselves.
+- What came out of that test is on the branch `windows/first-run`, for the next drop that needs a new Mac app.
+- Updates that reach the PC by themselves: once ATLAS has run there and Joey has said yes, `tools/publish.py` gets a Windows part.
 
 ### For Joey
 
