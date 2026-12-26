@@ -53,6 +53,7 @@ use audio_probe::history;
 use audio_probe::imports;
 use audio_probe::keys::{Keys, Locker};
 use audio_probe::library;
+use audio_probe::lines;
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
 use audio_probe::loved;
@@ -959,6 +960,12 @@ async fn album(session: tauri::State<'_, Session>, id: String, have: Option<Stri
 #[tauri::command]
 async fn search(session: tauri::State<'_, Session>, words: String, have: Option<String>) -> Result<Json, String> {
     ask(&session, move |server| browse::unless_had(browse::search(server, &words), have.as_deref())).await
+}
+
+/// The songs with these words in their lyrics, by the line (`lines::found`).
+#[tauri::command]
+async fn search_lines(session: tauri::State<'_, Session>, words: String, all: bool) -> Result<Json, String> {
+    ask(&session, move |server| Ok(lines::found(server, &words, all))).await
 }
 
 /// How the line to Navidrome stands, for the notice at the top of the page: up or down, why, and for how
@@ -2386,6 +2393,7 @@ fn main() {
             fixes_count,
             fixes_tell,
             fixes_song,
+            search_lines,
             soulseek_search,
             soulseek_found,
             soulseek_folder,

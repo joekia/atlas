@@ -40,6 +40,8 @@ pub mod inbox;
 pub mod fixes;
 #[cfg(feature = "navidrome")]
 pub mod repair;
+#[cfg(feature = "navidrome")]
+pub mod lines;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;

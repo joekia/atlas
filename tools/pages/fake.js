@@ -578,6 +578,14 @@
     artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist: ({ id }) => marked({ id, name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
+    // What is found in the lyrics (`FAKE_LINES`, how many songs): nothing, unless a step says so. `FAKE_LINES_WAIT` in ms.
+    search_lines: async ({ words, all }) => {
+      if (window.FAKE_LINES_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_LINES_WAIT));
+      if (window.FAKE_NO_LINES) return { words, total: 0, more: false, songs: [], why: window.FAKE_NO_LINES };
+      const count = window.FAKE_LINES || 0, shown = all ? count : Math.min(6, count);
+      const line = (n) => (n === 1 ? { line: [["君の目に映るものが", false]], sound: [["kimi no me ni ", false], [words, true], [" mono ga", false]] } : { line: [["Oh, ", false], [words, true], [n === 2 ? " of mine, and a line that somebody made far longer than there is room for beside anything else on a page, so that it goes on under itself" : " of mine", false]], sound: null });
+      return { words, total: count, more: shown < count, why: "", songs: many(shown, (n) => ({ song: song(n + 40), ...line(n), from: n === 3 ? null : 50.69 + n })) };
+    },
     songs: ({ from }) => marked({ songs: many(100, (n) => song(n + from)), next: from < 200 ? from + 100 : null, total: 4287 }),
     orbit_library: async ({ have, saved }) => {
       // "#map-saved": this computer has the map, from before the last songs were played, and Navidrome is slow: it answers

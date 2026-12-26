@@ -596,11 +596,19 @@ const places = {
   },
 
   async search(place, have) {
+    // The lyrics are Atlas's to look through. When that takes a while they come in behind the rest (lines.js).
+    const late = (count) => {
+      if (!count) return;
+      place.empty = "";
+      if (here === place && shown && byId("library-said").textContent.startsWith("Nothing found")) said("library-said", "", false);
+      if (here === place) markPlaying();
+    };
+    const asked = have ? null : foundLines(place.words.trim(), late);
     const got = await tauri.core.invoke("search", { words: place.words, have: have ? have[0] : null });
     if (got.same) {
       return null;
     }
-    const found = got.page;
+    const found = got.page, lines = await (asked || foundLines(place.words.trim(), late));
     const nodes = [];
     if (found.artists.length) {
       const names = el("div", "names");
@@ -626,7 +634,10 @@ const places = {
       }
       nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
     }
-    const empty = nodes.length ? "" : found.words ? `Navidrome found nothing for "${found.words}".` : "Type something to search for.";
+    // Under a long list the way to the lyrics is on top.
+    if (nodes.length) nodes.unshift(lines.jump);
+    const empty = nodes.length || lines.box.querySelector(".track") ? "" : found.words ? `Nothing found for "${found.words}".` : "Type something to search for.";
+    nodes.push(lines.box);
     if (found.words) {
       const further = press("ma-btn online-only", () => soulseekFor({ words: found.words }));
       further.textContent = "Search Soulseek for it";
