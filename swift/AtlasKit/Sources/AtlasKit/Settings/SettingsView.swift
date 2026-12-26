@@ -20,7 +20,7 @@ struct SettingsView: View {
                     if window.width <= 900, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, -12) }
                 }
                 .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 .coordinateSpace(.named("settings"))
             }
             .scrollPosition($settings.scroll)

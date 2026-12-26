@@ -85,7 +85,6 @@ struct BesideMap: View {
     var body: some View {
         let isOpen = app.sideIsOpen
         SidePlace(app: app)
-            .padding(.bottom, 14)
             .frame(width: 340)
             .background(Color(0x050505))
             .offset(x: isOpen ? -edge : 352)

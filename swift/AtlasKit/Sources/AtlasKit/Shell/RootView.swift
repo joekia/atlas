@@ -77,7 +77,6 @@ struct SignedIn: View {
                     if window.width > 900 {
                         SidePlace(app: app)
                             .frame(width: 340)
-                            .padding(.bottom, 14)
                             .frame(width: app.sideIsOpen ? 340 : 0, alignment: .leading)
                             .offset(x: app.sideIsOpen ? 0 : edge)
                             .clipped()
@@ -134,6 +133,18 @@ struct SidePlace: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            box.padding(.bottom, isUnder ? 0 : 14)
+            if !app.library.line.up { said("Navidrome can't be reached. \(app.library.line.why ?? "") Songs marked ↓ are available offline. Search and edits return when connected.").foregroundStyle(palette.signal) }
+            if let note = app.session?.note, !note.isEmpty { said(note).foregroundStyle(palette.inkMuted) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
+        .background(app.staged == nil ? .clear : Color(0x050505, 0xa8 / 255.0))
+    }
+
+    private func said(_ words: String) -> some View { Text(words).small().fixedSize(horizontal: false, vertical: true) }
+
+    private var box: some View {
+        VStack(alignment: .leading, spacing: 16) {
             switch app.side {
             case .lyrics: LyricsPane(app: app, isSmall: true)
             case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
@@ -145,7 +156,6 @@ struct SidePlace: View {
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
         .padding(EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
         .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)
-        .background(app.staged == nil ? .clear : Color(0x050505, 0xa8 / 255.0))
         .overlay { Rectangle().strokeBorder(palette.line) }
     }
 }

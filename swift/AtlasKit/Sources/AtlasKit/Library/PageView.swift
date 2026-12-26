@@ -27,7 +27,8 @@ private struct Opened: View {
                 if window.width <= 900, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
                 Color.clear.frame(height: 16)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // From the top: lists that are not drawn whole only guess how high they are, and guess otherwise while the queue slides.
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .coordinateSpace(.named("page"))
         }
         .scrollPosition($page.scroll)

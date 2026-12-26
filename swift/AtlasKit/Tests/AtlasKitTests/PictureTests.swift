@@ -654,6 +654,71 @@ struct PictureTests {
         stage.settle()
     }
 
+    /// The queue goes and comes, on pages that are not drawn whole. The cards are on their way in between, and the page's
+    /// top stays where it is all the while.
+    @Test func theCardsGlideAndTheTopStays() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        // How far down the page's first letters are, and how far right the bright things of a row of cards go.
+        func look() throws -> (top: Int, right: Int) {
+            let picture = try stage.picture(), wide = picture.width, high = picture.height
+            let pen = try #require(CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            pen.draw(picture, in: CGRect(x: 0, y: 0, width: wide, height: high))
+            let dots = UnsafeBufferPointer(start: pen.data!.assumingMemoryBound(to: UInt8.self), count: wide * high)
+            let from = high * 160 / 1656
+            let top = (from..<high).first { y in (82..<300).contains { dots[y * wide + $0] > 120 } } ?? 0
+            let right = (0..<wide).last { dots[(high * 400 / 1656) * wide + $0] > 60 } ?? 0
+            return (top, right)
+        }
+        for (name, place) in [("library", Place.library), ("albums", .albums("newest")), ("songs", .songs("title")), ("artists", .artists)] {
+            app.library.go(place)
+            try await until("the page") { app.library.here?.isDrawn == true && app.library.here?.place == place }
+            try await Task.sleep(for: .milliseconds(1000))
+            for way in ["goes", "comes"] {
+                let before = try look()
+                app.press(.queue)
+                var tops: [Int] = [], rights: Set<Int> = []
+                let began = Date.now
+                while Date.now.timeIntervalSince(began) < 0.6 {
+                    let now = try look()
+                    tops.append(now.top)
+                    rights.insert(now.right)
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                #expect(tops.allSatisfy { $0 == before.top }, "\(name), the queue \(way): the top was at \(before.top) and went to \(tops)")
+                if place == .library { #expect(rights.count > 2, "The cards were at their end at once: \(rights)") }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        stage.settle()
+    }
+
+    /// With no line the side place says so under the queue.
+    @Test func withNoLine() async throws {
+        let server = try Server()
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        await app.start()
+        let song: Song = try await bench.engine.ask("song", ["id": .text("s-1")])
+        #expect(await app.player.play([song], at: 0))
+        app.player.press("play")
+        app.library.go(.library)
+        try await until("the page") { app.library.here?.isDrawn == true }
+        try await today.open()
+        try await today.does("byId('go-library').click()")
+        try await Task.sleep(for: .milliseconds(1500))
+        server.stop()
+        try await until("the line to be gone", within: 30) { !app.library.line.up }
+        let why = String(decoding: try JSONEncoder().encode(app.library.line.why ?? ""), as: UTF8.self)
+        try await today.does("drawLine({ up: false, seconds: \(app.library.line.seconds ?? 0), why: \(why) })")
+        try await Task.sleep(for: .milliseconds(800))
+        try stage.keep("noline")
+        try beside.keep("noline-today")
+        stage.settle()
+        beside.settle()
+    }
+
     /// The mini player in its two forms, and with nothing on it.
     @Test func theMiniPlayer() async throws {
         #expect(try await bench.signIn(server).signed_in)

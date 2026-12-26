@@ -51,7 +51,12 @@ final class MapModel: NSObject {
         setup.userContentController.addScriptMessageHandler(MapEar(map: self), contentWorld: .page, name: "atlas")
         let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 828), configuration: setup)
         page.navigationDelegate = self
-        page.underPageBackgroundColor = .init(srgbRed: 10 / 255, green: 10 / 255, blue: 10 / 255, alpha: 1)
+        let dark: CGFloat = 10.0 / 255
+        #if os(macOS)
+        page.underPageBackgroundColor = NSColor(srgbRed: dark, green: dark, blue: dark, alpha: 1)
+        #else
+        page.underPageBackgroundColor = UIColor(red: dark, green: dark, blue: dark, alpha: 1)
+        #endif
         self.page = page
         load()
         return page
