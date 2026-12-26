@@ -5,6 +5,8 @@ struct BarSizes: Equatable {
     let share, gap, inner, keys, time, side: Double
     let small, sideKey: CGSize
     let deck, cover, title, by: Double
+    /// An iPad mini held upright: what the signal is stands under the time, so that the song keeps its name.
+    let isNarrow: Bool
 
     init(_ window: CGSize) {
         let (wide, high) = (window.width, window.height), tight = wide <= 1100
@@ -12,6 +14,11 @@ struct BarSizes: Equatable {
         share = wide <= 960 ? 0.24 : tight ? 0.26 : 0.27
         #else
         share = tight ? 0.31 : 0.27
+        #endif
+        #if os(macOS)
+        isNarrow = false
+        #else
+        isNarrow = wide < 820
         #endif
         gap = tight ? 10 : clamp(12, 0.016 * wide, 30)
         (inner, keys, time) = tight ? (8, 0, 6) : (12, 4, 10)
@@ -28,7 +35,7 @@ struct BarSizes: Equatable {
         sideKey = CGSize(width: tight ? 34 : 40, height: 40)
         #endif
         deck = clamp(80, 0.106 * high, 116)
-        cover = clamp(44, 0.062 * high, 70)
+        cover = isNarrow ? 56 : clamp(44, 0.062 * high, 70)
         title = clamp(14, 0.0123 * wide, 18)
         by = clamp(12, 0.0105 * wide, 15)
     }
@@ -46,8 +53,15 @@ struct BarView: View {
         Row(share: sizes.share, gap: sizes.gap) {
             SongBlock(app: app, sizes: sizes)
             Transport(player: app.player, sizes: sizes)
-            TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
-            SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
+            if sizes.isNarrow {
+                VStack(alignment: .leading, spacing: 5) {
+                    TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
+                    SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
+                }
+            } else {
+                TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
+                SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
+            }
             // An iPad has keys of its own for that.
             #if os(macOS)
             Dial(player: app.player)

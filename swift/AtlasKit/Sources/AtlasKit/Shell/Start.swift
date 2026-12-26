@@ -27,7 +27,7 @@ public enum Start {
 
     #if DEBUG || ATLAS_TRIAL
     /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the real one, and with "mute" in it at volume 0). Its folder
-    /// is `ATLAS_TRY_FOLDER`, which whoever starts it takes away again, and its keychain is only in its memory. `ATLAS_TRY_SHOWS` says what is on show: "bar", "now", "alone" or "map".
+    /// is `ATLAS_TRY_FOLDER`, which whoever starts it takes away again, and its keychain is only in its memory. `ATLAS_TRY_SHOWS` says what is on show: "bar", "now", "alone", "map" or "sign-in".
     private static func trial(_ address: String, _ version: String) -> AppModel {
         let folder = ProcessInfo.processInfo.environment["ATLAS_TRY_FOLDER"].map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory.appending(path: "atlas-trial")
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
@@ -36,6 +36,7 @@ public enum Start {
         if shows != "map" { LibraryModel.home = .library }
         Task {
             while app.stage != .signIn(app.session ?? Session(signed_in: false)) { try? await Task.sleep(for: .milliseconds(50)) }
+            if shows == "sign-in" { return }
             guard await app.signIn(address: address, user: "trial", password: "trial") == nil else { return }
             var songs: [Song] = []
             for id in ProcessInfo.processInfo.environment["ATLAS_TRY_SONGS"]?.split(separator: ",").map(String.init) ?? ["s-1", "s-2", "s-5", "s-3"] { if let song: Song = try? await engine.ask("song", ["id": .text(id)]) { songs.append(song) } }

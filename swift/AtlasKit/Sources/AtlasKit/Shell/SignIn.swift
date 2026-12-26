@@ -6,11 +6,12 @@ struct Hello<Inside: View>: View {
     @ViewBuilder let inside: Inside
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
+    @Environment(\.edges) private var edges
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text("// Desktop client").label().foregroundStyle(palette.inkFaint)
+                Text(false.orTouch ? "// Music player" : "// Desktop client").label().foregroundStyle(palette.inkFaint)
                 Text("ATLAS").font(Face.display.font(96)).frame(height: 88)
                 VStack(alignment: .leading, spacing: 12) { inside }
                     .padding(16)
@@ -18,7 +19,7 @@ struct Hello<Inside: View>: View {
                     .overlay { Rectangle().strokeBorder(palette.line) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: app.buttonsTake > 0 ? clamp(64, 0.091 * window.height, 90) + 16 : 48, leading: 32, bottom: 32, trailing: 32))
+            .padding(EdgeInsets(top: app.buttonsTake > 0 ? clamp(64, 0.091 * window.height, 90) + 16 : max(48, edges.top + 24), leading: window.isSmall ? 16 : 32, bottom: 32, trailing: window.isSmall ? 16 : 32))
         }
         #if os(macOS)
         // Without the row the window is moved by a strip at its top, as high as a title bar.
@@ -54,11 +55,14 @@ struct SignIn: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Address").label().foregroundStyle(palette.inkFaint)
             Field(text: $address, hint: "music.example.ts.net")
+                #if os(iOS)
+                .keyboardType(.URL)
+                #endif
             Text("User name").label().foregroundStyle(palette.inkFaint)
-            Field(text: $user)
+            Field(text: $user).textContentType(.username)
             Text("Password").label().foregroundStyle(palette.inkFaint)
             HStack(spacing: 8) {
-                Field(text: $password, isSecret: !isShown).focused($onPassword)
+                Field(text: $password, isSecret: !isShown).textContentType(.password).focused($onPassword)
                 BracketKey(words: isShown ? "Hide" : "Show") { isShown.toggle() }
             }
             HStack(spacing: 8) {
@@ -81,11 +85,17 @@ struct SignIn: View {
     private func go() {
         guard !asking else { return }
         asking = true
+        #if os(iOS)
+        // The answer stands where the keyboard is.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
         said = ("Asking Navidrome.", false)
         Task {
             if let why = await app.signIn(address: address, user: user, password: password) {
                 said = (why, true)
+                #if os(macOS)
                 onPassword = true
+                #endif
             } else { password = "" }
             asking = false
         }
@@ -109,11 +119,11 @@ struct Field: View {
         #if os(iOS)
         .textInputAutocapitalization(.never)
         #endif
-        .font(Face.mono.font(12))
+        .font(Face.mono.font(false.orTouch ? 15 : 12))
         .foregroundStyle(palette.ink)
         .focused($focused)
         .padding(.horizontal, 13)
-        .frame(height: 34)
+        .frame(height: false.orTouch ? 44 : 34)
         .background(palette.surface1)
         .overlay { Rectangle().strokeBorder(palette.lineStrong) }
         .overlay { if focused { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
