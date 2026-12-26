@@ -81,8 +81,11 @@ struct Timed {
     @Binding var follows: Bool
     @Environment(\.accessibilityReduceMotion) private var calm
 
-    final class Held { var again = 0; var jumped = 0; var isCovered = false }
-    func makeCoordinator() -> Held { Held() }
+    @MainActor final class Held {
+        var again = 0, jumped = 0, isCovered = false
+        let steps = SongSteps()
+    }
+    @MainActor func makeCoordinator() -> Held { Held() }
 
     @MainActor func make(_ held: Held) -> WordsView {
         (held.again, held.jumped) = (again, player.jumped)
@@ -97,14 +100,20 @@ struct Timed {
         view.follows = { now in DispatchQueue.main.async { follows = now } }
         view.show(words.lines, style: style)
         if held.again != again { held.again = again; view.followAgain() }
-        if held.jumped != player.jumped { held.jumped = player.jumped; view.jumped() }
         if held.isCovered != isCovered {
             held.isCovered = isCovered
             view.jumped()
         }
+        hear(view, held)
+        held.steps.follow(player) { [weak view, weak held] in if let view, let held { hear(view, held) } }
+    }
+
+    /// With each step of the song, and when anything else has changed.
+    @MainActor private func hear(_ view: WordsView, _ held: Held) {
+        if held.jumped != player.jumped { held.jumped = player.jumped; view.jumped() }
         // The last song's words stay as they are until the next one's are here.
         guard player.shown.settles || player.shown.sound == song || player.shown.sound.isEmpty else { return }
-        view.hear(player.at, moves: !isCovered && player.shown.moves && player.shown.sound == song)
+        view.hear(player.stands, moves: !isCovered && player.shown.moves && player.shown.sound == song)
     }
 }
 
@@ -112,13 +121,13 @@ struct Timed {
 extension Timed: NSViewRepresentable {
     func makeNSView(context: Context) -> WordsView { make(context.coordinator) }
     func updateNSView(_ view: WordsView, context: Context) { update(view, context.coordinator) }
-    static func dismantleNSView(_ view: WordsView, coordinator: Held) { view.stop() }
+    static func dismantleNSView(_ view: WordsView, coordinator: Held) { coordinator.steps.stop(); view.stop() }
 }
 #else
 extension Timed: UIViewRepresentable {
     func makeUIView(context: Context) -> WordsView { make(context.coordinator) }
     func updateUIView(_ view: WordsView, context: Context) { update(view, context.coordinator) }
-    static func dismantleUIView(_ view: WordsView, coordinator: Held) { view.stop() }
+    static func dismantleUIView(_ view: WordsView, coordinator: Held) { coordinator.steps.stop(); view.stop() }
 }
 #endif
 

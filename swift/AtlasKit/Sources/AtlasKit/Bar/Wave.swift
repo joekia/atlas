@@ -86,7 +86,6 @@ struct WaveView: View {
     let wave: Wave
     /// Where the slider is held, in seconds.
     @Binding var held: Double?
-    @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.palette) private var palette
     @FocusState private var focused: Bool
@@ -95,11 +94,9 @@ struct WaveView: View {
     var body: some View {
         let length = player.shown.length, can = player.shown.can_jump
         GeometryReader { room in
-            let width = room.size.width, at = held ?? player.at
-            // Counted in dots of the screen: until the mark moves by one, nothing is drawn again.
-            let here = length > 0 ? (min(1, max(0, at / length)) * width * scale).rounded() / scale : 0
+            let width = room.size.width
             Growing(since: wave.since, calm: calm) { grown in
-                Bars(bars: wave.bars, before: wave.before, grown: grown, length: length, here: here).equatable()
+                WaveBars(player: player, bars: wave.bars, before: wave.before, grown: grown, held: held)
             }
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0)
@@ -157,35 +154,6 @@ struct WaveView: View {
             .task(id: since) {
                 try? await Task.sleep(for: .seconds(max(0, Wave.grows + 0.03 + since.timeIntervalSinceNow)))
                 if !Task.isCancelled { done = since }
-            }
-        }
-    }
-
-    private struct Bars: View, Equatable {
-        let bars: Wave.Bars, before: Wave.Bars
-        let grown: Double, length: Double, here: Double
-
-        var body: some View {
-            Canvas(rendersAsynchronously: false) { pen, room in
-                let (wide, high) = (room.width, room.height)
-                func box(_ x: Double, _ width: Double, _ tall: Double) -> CGRect { CGRect(x: x, y: (high - tall) / 2, width: width, height: tall) }
-                let to = bars.heights(width: wide, length: length)
-                let from = grown < 1 ? before.heights(width: wide, length: length) : []
-                var heard = Path(), ahead = Path()
-                for (at, one) in to.enumerated() {
-                    let was = from.indices.contains(at) ? from[at] : 0, x = Double(at) * 3
-                    let bar = box(x, 2, max(1, (grown < 1 ? was + (one - was) * grown : one) * (high - 2)))
-                    if x + 1 <= here { heard.addRect(bar) } else { ahead.addRect(bar) }
-                }
-                pen.fill(ahead, with: .color(Color(0x717882)))
-                // The rest of the song is not here yet.
-                let rest = Double(to.count) * 3
-                if rest < wide - 2 {
-                    pen.fill(Path(box(rest, wide - rest, 1)), with: .color(Color(0x5a6069)))
-                    if here > rest { heard.addRect(box(rest, here - rest, 1)) }
-                }
-                pen.fill(heard, with: .color(Color(0xf1f4f8)))
-                if length > 0 { pen.fill(Path(box(min(wide - 2, max(0, here - 1)), 2, high - 2)), with: .color(Color(0xffca85))) }
             }
         }
     }

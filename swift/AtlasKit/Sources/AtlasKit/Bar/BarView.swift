@@ -190,7 +190,7 @@ struct TimeBlock: View {
         let player: Player
         let held: Double?
         var body: some View {
-            let words = clock(held ?? player.at)
+            let words = clock(held ?? Double(player.second))
             // The room is that of as many noughts, so that the bar is not set anew each second.
             Text(words.replacing(/[0-9]/, with: "0")).fixedSize().hidden().overlay(alignment: .leading) { Text(words).fixedSize() }
         }

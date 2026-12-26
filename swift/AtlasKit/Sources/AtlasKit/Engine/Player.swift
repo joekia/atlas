@@ -8,8 +8,13 @@ import Observation
 public final class Player {
     /// All but where the song is.
     public private(set) var shown = Shown()
-    /// How far into the song the sound is, in seconds.
-    public private(set) var at: Double = 0 { didSet { if Int(at) != second { second = Int(at) } } }
+    /// How far into the song the sound is, in seconds. Not for a view's body: see `SongSteps`.
+    public private(set) var at: Double = 0 { didSet {
+        stands = at
+        if Int(at) != second { second = Int(at) }
+    } }
+    /// The same, for whoever reads it while a view is made and hears of its steps in another way.
+    @ObservationIgnored private(set) var stands: Double = 0
     /// The same in whole seconds, for what shows no more than that: whoever reads this is only drawn anew once a second.
     public private(set) var second = 0
     public private(set) var lineup = Lineup()

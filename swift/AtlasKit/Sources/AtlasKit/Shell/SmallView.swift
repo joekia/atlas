@@ -34,7 +34,7 @@ struct SmallFoot: View {
             .padding(.leading, 16).padding(.trailing, 8)
             .frame(height: Self.row)
             .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1) }
-            .overlay(alignment: .topLeading) { HowFar(player: app.player) }
+            .overlay(alignment: .top) { HowFar(player: app.player, ink: palette.ink).frame(height: 1).accessibilityHidden(true) }
             .highPriorityGesture(DragGesture(minimumDistance: 24).onEnded { if $0.translation.height < -40 { app.openNow() } })
             HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0).frame(maxWidth: .infinity) } }
                 .padding(.horizontal, 6)
@@ -45,20 +45,6 @@ struct SmallFoot: View {
         .overlay(alignment: .topLeading) { SmallSaid(app: app).alignmentGuide(.top) { $0.height + 8 } }
         .foregroundStyle(palette.barInk)
         .monospacedDigit()
-    }
-
-    /// A line as long as the song has come. Alone, so that nothing else is looked at when the time goes on.
-    private struct HowFar: View {
-        let player: Player
-        @Environment(\.palette) private var palette
-        var body: some View {
-            GeometryReader { room in
-                let length = player.shown.length
-                Rectangle().fill(palette.ink).frame(width: length > 0 ? room.size.width * clamp(0, player.at / length, 1) : 0, height: 1)
-            }
-            .frame(height: 1)
-            .accessibilityHidden(true)
-        }
     }
 }
 

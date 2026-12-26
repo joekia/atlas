@@ -220,7 +220,7 @@ private struct NowCard: View {
             // It is much larger than the card. Cut off for the eye, it would still take the presses all round.
             .allowsHitTesting(false)
         }
-        .overlay(alignment: .bottomLeading) { FarLine(app: app) }
+        .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).accessibilityHidden(true) }
         .clipped()
         .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x2e / 255.0)) }
         .background { OtherButton { _ in app.openSongMenu(nth, at: "card") } }
@@ -240,22 +240,6 @@ private struct LeftOf: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-}
-
-/// How far the song is, along the foot of its card.
-private struct FarLine: View {
-    let app: AppModel
-    @Environment(\.displayScale) private var scale
-    var body: some View {
-        let length = app.player.shown.length
-        GeometryReader { room in
-            // Counted in dots of the screen, as the bar's waveform is.
-            let far = length > 0 ? (min(1, app.player.at / length) * room.size.width * scale).rounded() / scale : 0
-            Rectangle().fill(.white).frame(width: far, height: 2)
-        }
-        .frame(height: 2)
-        .accessibilityHidden(true)
     }
 }
 
