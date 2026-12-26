@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use audio_probe::alone::Either;
 use audio_probe::deck::{Deck, Devices, Follower, HEARD_EVERY, Mixes, Pair, Played};
 use audio_probe::decode::Decoder;
 use audio_probe::media::{Desk, PART, Patience};
@@ -46,6 +47,8 @@ struct Rig {
     /// Says that its rate was changed after this many samples, though it was not, and stops: each time it has
     /// been started, for so many times.
     false_news: Option<(usize, u64)>,
+    /// Is given back in a pause, and can't be had again after it: the first time it is opened.
+    let_go: bool,
     /// While true the device asks for nothing: a device that is slower than the decoder.
     held: Arc<AtomicBool>,
     /// The device stops asking (`held`) once it has been handed this many samples.
@@ -99,6 +102,7 @@ impl Rig {
             refuses: None,
             fails_after: None,
             false_news: None,
+            let_go: false,
             held: Arc::default(),
             holds_at: None,
             pace: Arc::default(),
@@ -197,6 +201,13 @@ impl Output for Pretend {
                 // an end called in between would read as "the end, and nothing came", and the device would
                 // leave with the song still queued.
                 let ending = feed.is_ending();
+                if rig.let_go && at == 0 && feed.is_held() {
+                    while feed.is_held() && !stopped.load(Ordering::SeqCst) {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    feed.give_away("the device could not be had again after the pause: another program has it".to_string());
+                    return;
+                }
                 if rig.held.load(Ordering::SeqCst) || (feed.waiting() < chunk && !ending && !rig.greedy) {
                     thread::yield_now();
                     continue;
@@ -728,6 +739,27 @@ fn a_pause_gives_the_device_silence_and_the_music_goes_on_from_the_very_next_sam
 }
 
 #[test]
+fn a_device_that_was_given_back_in_a_pause_and_is_gone_is_asked_for_anew() {
+    let mut rig = Rig::scarlett();
+    rig.let_go = true;
+    let (deck, samples) = part_way(&mut rig);
+    deck.pause();
+    rig.held.store(false, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!((deck.told(0)["state"].as_str(), place(&deck), rig.made.load(Ordering::SeqCst)), (Some("paused"), 100_352, 1));
+
+    deck.go_on();
+    // The second one stops asking at the same count of its own.
+    until("the second device to stop asking", || rig.held.load(Ordering::SeqCst));
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 1, "ended");
+    let opened = rig.opened();
+    assert_eq!((opened.len(), rig.open_now.load(Ordering::SeqCst)), (2, 0));
+    assert!([opened[0].heard.clone(), opened[1].heard.clone()].concat() == samples, "a sample was lost or given twice around the pause");
+    assert!(lines(&deck).contains(&"engine: The device could not be had again after the pause: another program has it. It is asked for anew, and the song goes on.".to_string()), "{:?}", lines(&deck));
+}
+
+#[test]
 fn a_song_paused_while_it_was_being_opened_starts_paused() {
     let rig = Rig::scarlett();
     rig.slow_to_open.store(true, Ordering::SeqCst);
@@ -1236,6 +1268,25 @@ fn songs_of_one_rate_follow_each_other_with_nothing_between_them() {
 }
 
 #[test]
+fn a_device_that_is_chosen_another_way_is_asked_for_by_the_next_song() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(20_000);
+    let deck = rig.deck();
+    let ((a, first), (b, second)) = (long(), short());
+    followed_by(&deck, vec![("b", b.clone()), ("c", b)]);
+    assert_eq!(deck.play("a", Box::new(Cursor::new(a)), Arc::default())["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    deck.chosen_anew();
+    rig.held.store(false, Ordering::SeqCst);
+    until_state(&deck, 3, "ended");
+    // The song that plays stays where it is. The next one opens the device anew, and the one after it follows on.
+    let opened = rig.opened();
+    assert_eq!((opened.len(), rig.made.load(Ordering::SeqCst)), (2, 2));
+    assert!(opened[0].heard == first && opened[1].heard == [second.clone(), second].concat());
+    assert_eq!(now(&deck), (3, "c".to_string(), Some(2), "ended".to_string()));
+}
+
+#[test]
 fn what_is_told_changes_to_the_next_song_when_the_device_has_taken_the_last_sample_of_this_one() {
     let mut rig = Rig::scarlett();
     // The device stops asking 960 samples before the long song's end.
@@ -1600,6 +1651,26 @@ fn a_device_that_cant_be_had_or_opened_leaves_the_song_to_the_web_player() {
     let deck = Deck::new(Box::new(|| Err("there is no sound output device to play to".to_string())));
     let answer = play(&deck, tone().0);
     assert_eq!(answer, json!({"then": "web", "play": 1, "said": "Not played by the engine: There is no sound output device to play to. The web player plays it."}));
+}
+
+#[test]
+fn a_device_that_atlas_cant_have_to_itself_is_shared() {
+    // To itself it has another rate than the song, so the song is changed for it, and has to be read anew once it is shared.
+    for rates in [vec![44_100], vec![96_000]] {
+        let (mut alone, shared) = (Rig::scarlett(), Rig::scarlett());
+        (alone.rates, alone.refuses) = (rates, Some("another program has it to itself"));
+        let (tried, played) = (alone.devices(), shared.devices());
+        let deck = Deck::new(Box::new(move || Ok((Box::new(Either::new(played()?.0, Some(tried()?.0))) as Box<dyn Output>, None))));
+        let (bytes, samples) = tone();
+        let answer = play(&deck, bytes);
+        assert_eq!((&answer["then"], &answer["bit_perfect"]), (&json!("engine"), &json!(false)));
+        assert!(answer["said"].as_str().unwrap().ends_with("44100 Hz, NOT bit-perfect: ATLAS could not have the device to itself, so Windows mixes and resamples"), "{answer}");
+        until_state(&deck, 1, "ended");
+        assert!(alone.opened().is_empty());
+        let opened = shared.opened();
+        assert_eq!((opened.len(), opened[0].plan.rate), (1, 44_100));
+        assert_eq!(opened[0].heard, samples, "every sample, from the first");
+    }
 }
 
 #[test]

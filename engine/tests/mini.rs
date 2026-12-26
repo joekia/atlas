@@ -1,7 +1,7 @@
 //! The mini player: where it stands, and which way it grows (`audio_probe::mini`).
 #![cfg(feature = "navidrome")]
 
-use audio_probe::mini::{Area, Aside, GAP, Left, Shape};
+use audio_probe::mini::{Area, Aside, GAP, Left, Screen, Shape};
 
 /// A Mac's own screen, under its menu bar and above its Dock, and a second one to the left of it and higher up.
 const OWN: Area = Area { x: 0.0, y: 25.0, width: 1440.0, height: 800.0 };
@@ -68,6 +68,38 @@ fn it_never_grows_off_the_screen() {
     assert_eq!(left(Shape::Strip, (20.0, 20.0)).turns((20.0, 20.0), &[tiny]), (5.0, 7.0));
     // On no screen at all, it stays where it is.
     assert_eq!(left(Shape::Strip, (20.0, 20.0)).turns((20.0, 20.0), &[]), (20.0, 20.0));
+}
+
+#[test]
+fn on_windows_two_screens_that_are_not_as_fine_are_told_apart() {
+    // A screen with a dot to each unit, and at its right one with one and a half. In units the second would lie over the first.
+    let screens = [
+        Screen { room: Area::new((0.0, 0.0), (1920.0, 1032.0)), scale: 1.0 },
+        Screen { room: Area::new((1920.0, 0.0), (3840.0, 2088.0)), scale: 1.5 },
+    ];
+    let (wide, high) = Shape::Strip.size();
+    let first = (1920.0 - wide - GAP, 1032.0 - high - GAP);
+    let second = (5760.0 - (wide + GAP) * 1.5, 2088.0 - (high + GAP) * 1.5);
+    let opens = |left: Left, beside| left.opens_on(&screens, beside);
+    assert_eq!(opens(Left::default(), Some(0)), Some((screens[0], first)));
+    assert_eq!(opens(Left::default(), Some(1)), Some((screens[1], second)));
+    assert_eq!([None, Some(7)].map(|beside| opens(Left::default(), beside)), [Some((screens[0], first)); 2]);
+    assert_eq!(screens.map(|screen| screen.corner()), [(0.0, 0.0), (1280.0, 0.0)]);
+    // It comes back where it was left, whichever screen the large window is on.
+    for (on, at) in [(0, first), (1, second), (1, (2000.0, 300.0))] {
+        assert_eq!([0, 1].map(|beside| opens(left(Shape::Strip, at), Some(beside))), [Some((screens[on], at)); 2]);
+    }
+    assert_eq!(opens(left(Shape::Strip, (5700.0, 300.0)), Some(0)), Some((screens[1], (5760.0 - wide * 1.5, 300.0))));
+    assert_eq!(left(Shape::Strip, second).opens_on(&screens[..1], Some(0)), Some((screens[0], first)), "its screen is gone");
+    assert_eq!(left(Shape::Strip, first).opens_on(&[], None), None);
+    // It grows away from the corner it stands in, on that screen.
+    for (screen, corner) in screens.iter().zip([first, second]) {
+        let mut mini = left(Shape::Strip, corner);
+        let (large, grown) = Shape::Cover.size();
+        let to = (corner.0 + (wide - large) * screen.scale, corner.1 + (high - grown) * screen.scale);
+        assert_eq!(mini.turns_on(corner, screen), to);
+        assert_eq!((mini.shape, mini.at), (Shape::Cover, Some(to)));
+    }
 }
 
 #[test]

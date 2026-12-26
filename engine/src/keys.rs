@@ -24,6 +24,9 @@ use std::time::{Duration, Instant};
 
 use crate::account::Vault;
 
+/// What the system calls the place where the sign-in is kept, for whoever reads about it.
+pub const KEPT_IN: &str = if cfg!(target_os = "windows") { "Windows' Credential Manager" } else { "the keychain" };
+
 /// The system's keychain, as this build of the app meets it. An error is why, in words, and never holds a secret.
 pub trait Locker {
     /// Reads without asking the person anything. An error when the Mac would have to ask first.

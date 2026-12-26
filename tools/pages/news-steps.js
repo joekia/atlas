@@ -580,9 +580,16 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.close();
 
   // History under it, with something asked for, and as a place to go.
-  page = await open(WIDE, "", false, { releases: 1, before: () => localStorage.setItem("news-seen", "0") });
+  // Something open holds the release back until there is something typed: on a busy computer it came before the first press.
+  page = await open(WIDE, "", false, { releases: 1, before: () => {
+    localStorage.setItem("news-seen", "0");
+    document.addEventListener("DOMContentLoaded", () => byId("page").append(Object.assign(document.createElement("i"), { id: "held-back", className: "picks", style: "position: fixed; width: 0; height: 0; padding: 0; border: 0" })));
+  } });
+  await wait(2000);
+  is("a release does not open over a menu", !(await isOpen()));
   await page.click("#go-history");
   await page.fill(".past-ask .field", "mira");
+  await see(() => byId("held-back").remove());
   await until(() => document.querySelector(".past-name").textContent === "mira");
   await wait(2500);
   is("it does not open while something is typed in History", !(await isOpen()));

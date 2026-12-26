@@ -4,8 +4,8 @@
 #
 # It needs Rust and Microsoft's C++ Build Tools. docs/WINDOWS.md says how they get there.
 #
-# The app takes no updates yet: they are for the Mac (docs/WINDOWS.md). So it is not given the name of its Rust side, as the
-# Mac's is, and says in Settings that it runs from the source code. A new one is built with this again.
+# The app is given the name of its Rust side (tools/native-id.ps1), as the Mac's is. With it, it takes the updates of its
+# pages from GitHub by itself. When the Rust side has changed, it says so in Settings, and is built with this again.
 # The sign-in, the queue, the downloads and the settings are kept outside the app, so a new one finds them.
 #
 # Written for the PowerShell that comes with Windows (5.1): plain letters only, and nothing newer.
@@ -29,6 +29,11 @@ if (-not $Tools) { Stop-Here "Microsoft's C++ Build Tools are not on this PC, or
 if ([IO.File]::ReadAllText((Join-Path $Root 'app/ui/index.html')).Contains("`r`n")) {
     Stop-Here 'the files have Windows'' ends of lines. Get the repository anew, with: git clone -c core.autocrlf=false'
 }
+# ATLAS would be open as an administrator too then, and the Start menu's could not reach it.
+$Me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if ($Install -and $Me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Stop-Here 'this PowerShell runs as administrator, and ATLAS does not need that. Open one from the Start menu, and run this there'
+}
 # Windows does not let go of a program that runs.
 if ($Install -and (Get-Process -Name ATLAS, atlas-desktop -ErrorAction SilentlyContinue)) {
     Stop-Here 'ATLAS is open. Close it, then run this again'
@@ -38,6 +43,7 @@ $Version = (Get-Content -Raw (Join-Path $Root 'app/tauri.conf.json') | ConvertFr
 Say "building version $Version. The first time takes a good while."
 # The HTTPS library brings its assembler parts ready made, so that NASM is not needed too.
 $env:AWS_LC_SYS_PREBUILT_NASM = '1'
+$env:ATLAS_NATIVE = & (Join-Path $PSScriptRoot 'native-id.ps1')
 Push-Location (Join-Path $Root 'app')
 try { & cargo build --release --locked --features tauri/custom-protocol } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { Stop-Here 'the build failed. What cargo said stands above' }
@@ -67,16 +73,11 @@ try { Copy-Item $Program $App } catch {
     if (Test-Path $Before) { Move-Item -Force $Before $App }
     Stop-Here "ATLAS could not be put in ${Place}: $($_.Exception.Message) What was there is back"
 }
-try {
-    $Entry = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\ATLAS.lnk'))
-    $Entry.TargetPath = $App
-    $Entry.WorkingDirectory = $Place
-    $Entry.Save()
-    Say "ATLAS $Version is in the Start menu."
-} catch {
-    Say "ATLAS $Version is at $App. It could not be put in the Start menu: $($_.Exception.Message)"
-}
 # A Windows app has no window to write to. What it says this first time goes to a file, to be read when something is wrong.
 $Log = Join-Path $Place 'first-run.txt'
+# It writes its own entry in the Start menu: only a program can put the name in it that Windows' media panel goes by.
+$Entry = Start-Process -FilePath $App -ArgumentList '--start-menu' -Wait -PassThru -RedirectStandardError $Log
+if ($Entry.ExitCode -eq 0) { Say "ATLAS $Version is in the Start menu." }
+else { Say "ATLAS $Version is at $App. It could not be put in the Start menu: $([IO.File]::ReadAllText($Log).Trim())" }
 Start-Process -FilePath $App -WorkingDirectory $Place -RedirectStandardError $Log
 Say "It opens now. What it writes down until it is closed is in $Log"

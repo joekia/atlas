@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use audio_probe::updates::{self, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
+use audio_probe::updates::{self, Computer, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use common::{FakeNavidrome, Reply};
 use serde_json::{Value, json};
@@ -84,6 +84,10 @@ impl World {
     /// The app, opened.
     fn open(&self) -> Updates {
         Updates::open(Some(NATIVE), &self.key(), &self.dir, Box::new(own))
+    }
+
+    fn open_on(&self, computer: Computer) -> Updates {
+        Updates::open_on(computer, Some(NATIVE), &self.key(), &self.dir, Box::new(own))
     }
 
     fn feed(&self) -> Feed {
@@ -431,6 +435,70 @@ fn a_new_app_is_waited_for_and_then_fetched() {
 }
 
 #[test]
+fn a_new_app_that_could_not_be_unpacked_is_tried_again_when_that_is_asked_for() {
+    let world = World::new("app-again");
+    world.publish_app(1, "native-2", Some(b"a new app"));
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    let arrived = app.arrived().unwrap();
+    app.unpacked(Err("The disk is full.".to_string()));
+    assert_eq!((app.told(true)["state"].clone(), app.told(true)["why"].clone(), app.arrived()), (json!("trouble"), json!("The disk is full."), None));
+    // Nothing was published since, so a look by itself forgets it.
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.told(true)["state"].clone(), app.arrived(), app.ready()), (json!("current"), None, None));
+
+    app.ask_anew();
+    let before = world.asked().len();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.arrived(), Some(arrived.clone()));
+    assert_eq!(world.asked()[before..], ["update.json"], "what is on the disk is not fetched a second time");
+    app.unpacked(Ok(PathBuf::from("/somewhere/ATLAS.app")));
+    assert_eq!(app.told(true)["state"], "app");
+    // The zip was not kept: then it is fetched.
+    fs::remove_file(&arrived.zip).unwrap();
+    app.ask_anew();
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(fs::read(&arrived.zip).unwrap(), b"a new app");
+}
+
+#[test]
+fn each_computer_takes_the_app_that_was_built_for_it() {
+    let world = World::new("windows");
+    let publish = |number: u64, windows: Option<&[u8]>| {
+        let mut update = world.update(number, "native-2", &[("index.html", "<!doctype html>")]);
+        world.put("mac-build", "ATLAS.zip", b"for the Mac");
+        update["mac"] = json!({"branch": "mac-build", "path": "ATLAS.zip", "sha256": sum(b"for the Mac")});
+        if let Some(windows) = windows {
+            world.put("windows-build", "ATLAS-windows.zip", windows);
+            update["windows"] = json!({"branch": "windows-build", "path": "ATLAS-windows.zip", "sha256": sum(windows)});
+        }
+        world.put("updates", "update.json", &world.envelope(&update));
+    };
+    // One was built for the Mac alone. On Windows it is waited for, and the Mac's is not touched.
+    publish(1, None);
+    let app = world.open_on(Computer::Windows);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.told(true)["state"].clone(), app.arrived(), world.asked()), (json!("building"), None, vec!["update.json".to_string()]));
+
+    publish(2, Some(b"for Windows"));
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(fs::read(app.arrived().unwrap().zip).unwrap(), b"for Windows");
+    let mac = world.open();
+    mac.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(fs::read(mac.arrived().unwrap().zip).unwrap(), b"for the Mac");
+
+    // Pages are the same for both: these are for the Rust side they have.
+    world.publish(3, &NEW);
+    let app = world.open_on(Computer::Windows);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.show()["reload"], true);
+
+    let mut update = world.update(4, "native-2", &NEW);
+    update["windows"] = json!({"branch": "windows-build", "path": "ATLAS-windows.zip", "sha256": "../../x"});
+    assert!(updates::read(&world.envelope(&update), &world.key()).is_err());
+}
+
+#[test]
 fn a_new_app_that_did_not_work_is_not_fetched_again() {
     let world = World::new("app-bad");
     world.publish_app(1, "native-2", Some(b"a new app"));
@@ -511,6 +579,21 @@ fn one_app_takes_anothers_place() {
     // The new one is gone: nothing is touched.
     assert!(exchange(&old, &new, &aside).is_err());
     assert_eq!((says(&old).as_str(), says(&aside).as_str()), ("new", "old"));
+}
+
+#[test]
+fn on_windows_an_app_is_one_file() {
+    let world = World::new("exchange-file");
+    let (old, new, aside) = (world.dir.join("Programs/ATLAS/ATLAS.exe"), spare(&world.dir, Spare::New), spare(&world.dir, Spare::Before));
+    for (at, says) in [(&old, "old"), (&new, "new"), (&aside, "older still")] {
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, says).unwrap();
+    }
+    exchange(&old, &new, &aside).unwrap();
+    assert_eq!((fs::read_to_string(&old).unwrap().as_str(), fs::read_to_string(&aside).unwrap().as_str(), new.exists()), ("new", "old", false));
+    // The way back.
+    exchange(&old, &way_back(&world.dir), &spare(&world.dir, Spare::Broken)).unwrap();
+    assert_eq!(fs::read_to_string(&old).unwrap(), "old");
 }
 
 #[cfg(unix)]

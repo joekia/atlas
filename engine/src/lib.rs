@@ -16,6 +16,10 @@ pub mod ahead;
 #[cfg(feature = "navidrome")]
 pub mod deck;
 pub mod decode;
+/// A device that ATLAS has to itself, or shares with other programs: the rules. Only Windows has the two ways.
+pub mod alone;
+/// The number on the icon in the taskbar, as a picture.
+pub mod badge;
 /// Songs kept on disk, so that they are still here after the app is closed and opened again.
 pub mod kept;
 #[cfg(feature = "navidrome")]
@@ -65,6 +69,9 @@ pub mod lyrics;
 mod sounds;
 #[cfg(feature = "navidrome")]
 mod english;
+/// A sound device that ATLAS has to itself. Only on Windows.
+#[cfg(target_os = "windows")]
+pub mod exclusive;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;

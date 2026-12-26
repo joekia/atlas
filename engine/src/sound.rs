@@ -60,9 +60,11 @@ fn nothing(said: String, chosen: Option<&str>) -> Json {
     json!({"devices": [], "plays_to": null, "chosen": chosen, "said": said, "wrong": true, "lines": [format!("{MARK}: {said}")]})
 }
 
-/// The rate a device runs at now, as a sentence.
+/// The rate a device runs at now, as a sentence. Windows only says at which it mixes what all programs play. In exclusive mode
+/// the device runs at the song's rate, and nobody else is told of that.
 fn rate_now(device: &Listed) -> String {
     match &device.rate_now {
+        Ok(rate) if cfg!(target_os = "windows") => format!("Windows mixes at {rate} Hz."),
         Ok(rate) => format!("It runs at {rate} Hz now."),
         Err(why) => format!("The rate it runs at now could not be read: {}", sentence(why)),
     }
@@ -101,9 +103,20 @@ fn one(device: &Listed, plays: bool, chosen: bool) -> Json {
     })
 }
 
-/// The device chosen in the app, as the text of the file it is kept in.
-pub fn keep(chosen: Option<&str>) -> String {
-    json!({"play_to": chosen}).to_string()
+/// The device chosen in the app, as the text of the file it is kept in. `alone` is the switch for exclusive mode, on
+/// Windows, and nothing on the Mac.
+pub fn keep(chosen: Option<&str>, alone: Option<bool>) -> String {
+    let mut kept = json!({"play_to": chosen});
+    if let Some(alone) = alone {
+        kept["alone"] = json!(alone);
+    }
+    kept.to_string()
+}
+
+/// Whether ATLAS is to have the device to itself on Windows, read from the same text. It is, unless that was switched off:
+/// without it nothing is bit-perfect there.
+pub fn kept_alone(text: &str) -> bool {
+    serde_json::from_str::<Json>(text).ok().and_then(|kept| kept["alone"].as_bool()).unwrap_or(true)
 }
 
 /// The device chosen in the app, read from the text of the file it is kept in. None when none was chosen,
