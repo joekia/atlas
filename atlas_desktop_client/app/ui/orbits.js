@@ -11,6 +11,8 @@ const MAP_OPENED = "map-opened";
 // the ones that knew no opening yet left no word of it. updates.js says where this page came from.
 if (cameFrom) sessionStorage.setItem(MAP_OPENED, "1");
 const mapOpening = { waits: 0 };
+// What the map has written into the record about how fast it drew (`clocked`): how many lines, and when the last one.
+const mapClocked = { lines: 0, at: -1e9 };
 function awaitOpening(on) {
   clearTimeout(mapOpening.waits);
   document.body.classList.toggle("map-opens", on);
@@ -118,6 +120,12 @@ class LibraryOrbits extends HTMLElement {
   // What a picture looks like is the look's (orbit-look.js); the layers under this canvas are its own.
   // The picture that has been asked of the browser (0: none, the map rests or cannot be seen).
   next = 0;
+  // When the picture before this one began, if that picture itself asked for this one (0: the map had rested, or
+  // something else asked). And the move of the camera that is being clocked now, if any, and where the camera
+  // stood before the picture that is being drawn moved it. See `clocked`.
+  before = 0;
+  pace = null;
+  stood = { zoom: 1, x: 0, y: 0, turn: 0 };
 
   prepare(model, place) {
     const songs = model.songs;
@@ -313,6 +321,8 @@ class LibraryOrbits extends HTMLElement {
 
   connectedCallback() {
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    // (from now the map is loading for a moment: see `clocked`)
+    this.opened = performance.now();
     this.frame.start();
     this.state.motion = this.frame.env.playing = isGoing();
     this.resize = new ResizeObserver(this.measure);
@@ -337,6 +347,7 @@ class LibraryOrbits extends HTMLElement {
     document.removeEventListener("visibilitychange", this.measure);
     cancelAnimationFrame(this.next);
     this.next = 0;
+    this.pace = null;
     this.visible = false;
     this.closeOpening();
     this.frame.arrive();
@@ -358,6 +369,8 @@ class LibraryOrbits extends HTMLElement {
     if (!this.visible) {
       cancelAnimationFrame(this.next);
       this.next = 0;
+      // (a move that the map was covered in is not clocked: its pictures stopped for another reason than a slow computer)
+      this.pace = null;
       this.closeOpening();
       return;
     }
@@ -436,14 +449,20 @@ class LibraryOrbits extends HTMLElement {
   }
 
   // `soon`: the next picture may show it, when one is on its way. A scroll can say more often than that.
+  // One is on its way, too, when a wheel, a pinch or a key has just told a camera at rest where to go
+  // (`gliding`): the camera has not moved yet, and the picture of this refresh (`tick`) is the first that shows
+  // it move. A picture drawn here as well would be the one that is on the screen already. (Until Dec 25, 2026
+  // it was drawn: every zoom began with a whole picture for nothing. With less motion asked for the camera
+  // is where it was sent at once, never glides, and the picture is drawn here.)
   paint(soon) {
     if (!this.visible || !this.isConnected) return;
     const f = this.frame;
     f.env.now = performance.now() / 1000;
     f.update(this.clientWidth, this.clientHeight, this.ratio, this.reduced.matches);
-    if (!soon || !this.next) f.draw();
+    if (!soon || !(this.next || f.gliding)) f.draw();
     if (f.active && !this.next) {
       this.last = performance.now();
+      this.before = 0;
       this.next = requestAnimationFrame(this.tick);
     }
   }
@@ -461,14 +480,70 @@ class LibraryOrbits extends HTMLElement {
       this.next = requestAnimationFrame(this.tick);
       return;
     }
+    const stood = this.stood;
+    stood.zoom = f.zoom; stood.x = f.cam.x; stood.y = f.cam.y; stood.turn = f.eye.rotation + f.eye.sky + f.eye.disc;
     f.advance((now - this.last) / 1000);
     this.last = now;
     // Has the map's size changed since its last picture (the queue slides beside it, the window is made
     // larger or smaller)? Then the browser tells `measure` so later in this same frame, and that draws the
     // picture, for the size it is now: one picture a frame, not two.
     if (this.clientWidth === f.W && this.clientHeight === f.H) f.draw();
+    this.clocked(now, performance.now() - now);
     if (f.active) this.next = requestAnimationFrame(this.tick);
+    this.before = this.next ? now : 0;
   };
+
+  /* The map says how fast it drew. Nobody but Joey can see how the map runs on Joey's Mac. So after a move of
+     the camera (a zoom, a turn, a pan) that was slow, one line goes into the record at the foot of Settings,
+     where it can be read and copied: how many pictures the move had and how fast they came, how many points
+     the grain was made of, and how long the page itself worked on a picture (the rest of a picture's time is
+     the browser's and the graphics chip's). Slow is: 20 ms or more from one picture to the next on average (a
+     screen shows one every 16.7 ms), or one picture that took longer than 50 ms, in a move of ten pictures
+     or more. Only numbers are written, and which view it was: no name of a song, an artist or an album.
+     Never while the camera moves, for writing into the record is work too; not for a move that began in the
+     opening, or in the two seconds after it or after the map came onto the page, when the app is still
+     loading; at most one line every ten seconds, and twenty for as long as the pages are loaded. Counting is
+     a few sums a picture.
+     The move began where the camera stood before its first picture (`stood`, noted in `tick`): the first
+     picture of a zoom has moved the camera a good way already. A picture that took longer than two seconds
+     is left out: the browser stood still then and did not say so (the computer slept), and no computer draws
+     that slowly. A move that the map was covered in or taken off the page in is not clocked at all (`measure`).
+     `now`: when this picture began. `own`: how long the page worked on it. Both in ms. */
+  clocked(now, own) {
+    const f = this.frame;
+    if (f.intro < 1) this.opened = now;
+    let p = this.pace;
+    if (f.gliding || f.dragging) {
+      if (!p) p = this.pace = { ...this.stood, pictures: 0, time: 0, slowest: 0, own: 0, grains: 0, loading: now - this.opened < 2000 };
+      // (only a picture that the one before it asked for: how long a picture takes to come after a rest says
+      // how slow the hand was, not the computer)
+      if (!this.before) return;
+      const took = now - this.before;
+      if (took > 2000) return;
+      p.pictures += 1; p.time += took; p.slowest = Math.max(p.slowest, took); p.own += own; p.grains += f.look.grains;
+      return;
+    }
+    if (!p) return;
+    this.pace = null;
+    const n = p.pictures, seconds = p.time / 1000;
+    if (p.loading || n < 10 || !(p.time / n >= 20 || p.slowest > 50)) return;
+    if (mapClocked.lines >= 20 || now - mapClocked.at < 10000) return;
+    mapClocked.lines += 1;
+    mapClocked.at = now;
+    // What the move was, by what it changed. One that changed nothing is a push against the end of the zoom.
+    const grew = Math.log(f.zoom / p.zoom), at = f.zoom.toFixed(1);
+    const move = Math.abs(grew) > .02 ? `a zoom ${grew > 0 ? "in" : "out"} from ${p.zoom.toFixed(1)} to ${at}`
+      : Math.hypot(f.cam.x - p.x, f.cam.y - p.y) > 2 ? `a pan at zoom ${at}`
+      : Math.abs(f.eye.rotation + f.eye.sky + f.eye.disc - p.turn) > .002 ? `a turn at zoom ${at}` : `a move at zoom ${at}`;
+    const line = `map: ${move} drew ${n} pictures in ${seconds.toFixed(1)} s (${Math.round(n / seconds)} a second, the slowest took ${(p.slowest / 1000).toFixed(2)} s); ` +
+      `${Math.round(p.grains / n).toLocaleString("en-US")} grain points a picture, the page's own work ${(p.own / n).toFixed(1)} ms a picture; ` +
+      `${this.state.mode === "rings" ? "Rings" : "Genres"}, ${f.W} by ${f.H} at ${Number(f.dpr.toFixed(2))}`;
+    // (written once the camera has stood still for a moment: another move may follow this one at once, and
+    // it has begun as soon as the camera is told where to go, before its first picture. A map that cannot be
+    // seen draws nothing, so the line is written there at once: the wait would not end until the map is back)
+    const write = () => { if (this.visible && (this.pace || f.gliding || f.dragging)) setTimeout(write, 700); else note(line); };
+    setTimeout(write, 700);
+  }
 }
 
 customElements.define("atlas-orbits", LibraryOrbits);

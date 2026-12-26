@@ -183,6 +183,8 @@ const OrbitLook = (() => {
       pick: 9, reach: 9,
       // The lines at which the followed song's label changes sides.
       sides: [TAG_X, TAG_Y],
+      // How many points the grain's last picture was made of (the page writes down how fast the map drew: `clocked` in orbits.js).
+      get grains() { return grain.sent; },
       // How much the music turns the map: none while the glass lies on it (see `lens`).
       drift: 1,
       // The followed song's cover as colours.js gives it: `of` the song, `dots` once they have come (see `cover`).
@@ -651,10 +653,15 @@ const OrbitLook = (() => {
           }
           // Close up, where a decade's band fills the frame, the years have their lines too: where one year ends
           // and the next begins, as the ticks on the top scale. (In order by year each year has its orbit already.)
+          // From here most of every such ring lies far outside the window. Only the pieces of it that reach into
+          // the frame are drawn, and all of them as one line with one stroke. (They were 63 strokes of 240
+          // pieces each in every picture from close by, and nearly all of those pieces could not be seen.)
           const close = smooth(4, 7, f.zoom) * (1 - oE);
           if (close > .02) {
             c.strokeStyle = ink(.035 * close * al);
-            for (let k = 0; k < K; k++) for (let y = 1; y < 10; y++) f.ringPath(c, edge[k] + (edge[k + 1] - edge[k]) * (.08 + .84 * y / 10), 240);
+            c.beginPath();
+            for (let k = 0; k < K; k++) for (let y = 1; y < 10; y++) this.arcs(f, c, edge[k] + (edge[k + 1] - edge[k]) * (.08 + .84 * y / 10), 240);
+            c.stroke();
           }
           c.strokeStyle = ink(.045 * al);
           c.beginPath();
@@ -667,6 +674,23 @@ const OrbitLook = (() => {
           c.stroke();
           const m = f.ringPoint(0, 0);
           if (m) { c.fillStyle = ink(.45 * al); this.bar(f, c, m[0] - 4, m[1], 9, 1); this.bar(f, c, m[0], m[1] - 4, 1, 9); }
+        }
+      },
+
+      // A ring of the disc, added to the line that is being laid: only those of its pieces that reach into the
+      // frame, which is all of it that can be seen. The pieces are the ones `ringPath` in orbit-map.js draws,
+      // between the same points, so what is seen of the ring is the same line.
+      arcs(f, c, r, steps) {
+        const [x0, y0, x1, y1] = this.box, by = 2;
+        let px = 0, py = 0, was = false, pen = false;
+        for (let j = 0; j <= steps; j++) {
+          const p = f.ringPoint(r, j / steps * TAU), x = p ? p[0] : 0, y = p ? p[1] : 0;
+          if (p && was && Math.max(x, px) >= x0 - by && Math.min(x, px) <= x1 + by && Math.max(y, py) >= y0 - by && Math.min(y, py) <= y1 + by) {
+            if (!pen) c.moveTo(px, py);
+            c.lineTo(x, y);
+            pen = true;
+          } else pen = false;
+          px = x; py = y; was = Boolean(p);
         }
       },
 
