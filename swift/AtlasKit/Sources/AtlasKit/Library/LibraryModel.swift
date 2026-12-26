@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), map, later
     }
 
     /// A page of two artists that are drawn learns who they are.
@@ -235,10 +235,15 @@ final class LibraryModel {
     func open() {
         trail = []
         here = nil
-        go(.library)
+        go(Self.home)
         askKeys()
         watchLine()
     }
+
+    /// Where the app opens. A test may open elsewhere.
+    static var home = Place.orbits
+    /// Tells the map that it was asked for, and whether it was on show already.
+    @ObservationIgnored var asksMap: (Bool) -> Void = { _ in }
 
     private struct Made {
         var title = "", content: OpenPage.Content, story: Story? = nil, lines: FoundLines? = nil, empty = "", marks: [String?] = []
@@ -247,6 +252,13 @@ final class LibraryModel {
     @discardableResult
     private func ask(_ page: OpenPage, again: Bool = false, quiet: Bool = false) -> Task<Void, Never> {
         page.asks += 1
+        // The map asks for its songs itself, and says itself how that goes.
+        guard page.place != .orbits else {
+            (page.isDrawn, page.content) = (true, .map)
+            say("")
+            asksMap(again)
+            return Task {}
+        }
         let mine = page.asks, have = again ? page.marks : []
         if !quiet { say(line.up ? page.place.waits : "Opening saved copy.") }
         return Task {
@@ -668,11 +680,14 @@ final class LibraryModel {
 
     /// Right after the current song, or at the end.
     func add(_ songs: [Song], next: Bool) {
-        Task {
-            let songs = line.up ? songs : await savedSongs(songs)
-            guard !songs.isEmpty, await player.ask("queue_add", ["songs": .of(songs), "next": .yes(next)]) else { return }
-            say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").")
-        }
+        Task { if await adds(songs, next: next) { say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").") } }
+    }
+
+    /// The same, and whether they were.
+    func adds(_ songs: [Song], next: Bool) async -> Bool {
+        let songs = line.up ? songs : await savedSongs(songs)
+        guard !songs.isEmpty else { return false }
+        return await player.ask("queue_add", ["songs": .of(songs), "next": .yes(next)])
     }
 
     /// Comes with the playlists.

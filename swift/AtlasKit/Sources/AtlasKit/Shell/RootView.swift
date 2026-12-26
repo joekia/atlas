@@ -20,7 +20,7 @@ public struct RootView: View {
             .environment(\.cards, Cards(window: room.size, sideIsOpen: app.sideIsOpen))
         }
         #if os(macOS)
-        .background { WindowRow(app: app, away: app.stage == .signedIn && app.headIsAway, isIn: app.stage == .signedIn) }
+        .background { WindowRow(app: app, away: app.stage == .signedIn && (app.isBare ? !app.map.rowIsPointed : app.headIsAway), isIn: app.stage == .signedIn) }
         #endif
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -41,10 +41,11 @@ struct SignedIn: View {
         ZStack {
             if app.nowIsOpen { Backdrop(app: app) }
             if let light = app.litBy { SleeveLight(covers: app.covers, of: light.covers, tint: Binding { app.tint } set: { app.tint = $0 }).id(light.id).transition(.identity) }
+            if app.mapIsOn { MapView(app: app) }
             if let page = app.staged { ArtistStage(app: app, page: page).id(ObjectIdentifier(page)).transition(.identity) }
             VStack(spacing: 0) {
-                Header(app: app).frame(height: head)
-                HStack(alignment: .top, spacing: 0) {
+                Group { if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
+                if app.mapIsOn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
                     ZStack { if app.nowIsOpen { now(sizes) } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // In a narrow window it is under the page, and scrolls with it.
@@ -59,11 +60,20 @@ struct SignedIn: View {
                     }
                 }
                 .padding(.top, 16)
-                .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen)
+                .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen) }
             }
-            .padding(.horizontal, edge)
+            .padding(.horizontal, app.isBare ? 0 : edge)
             .padding(.bottom, sizes.deck)
-            BarView(app: app).frame(maxHeight: .infinity, alignment: .bottom)
+            if app.mapIsOn, !app.isBare { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, sizes.deck) }
+            // The map gets no press that was meant for the header or the bar.
+            if app.mapIsOn, !app.isBare {
+                VStack(spacing: 0) {
+                    BareRow(high: head).frame(height: head)
+                    Spacer(minLength: 0).allowsHitTesting(false)
+                    Color.clear.frame(height: sizes.deck).contentShape(.rect).onTapGesture {}
+                }
+            }
+            if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
             if app.picks.page != nil, !app.nowIsOpen {
                 PicksMenu(app: app, most: window.height - head - sizes.deck - 34)
                     .transition(calm ? .identity : .asymmetric(insertion: .offset(y: -6).combined(with: .opacity).animation(.easeOut(duration: 0.22)), removal: .identity))

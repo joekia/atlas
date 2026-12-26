@@ -163,7 +163,7 @@ impl Brought {
                 None => Reply::page(404, "application/json", br#"{"error":"That playlist isn't there."}"#),
             },
             // What was played: 30 of the songs a few times each, all within this hour.
-            "/atlas/api/lib" => Reply::json(&json!({"tracks": songs.iter().map(|id| json!([format!("k-{id}")])).collect::<Vec<_>>(), "listensN": HEARD}).to_string()),
+            "/atlas/api/lib" => Reply::json(&super::map_told(HEARD).to_string()),
             "/atlas/api/listens" => {
                 let first = now() - HEARD as u64;
                 let gaps: Vec<u64> = (0..HEARD).map(|at| if at == 0 { first } else { 1 }).collect();

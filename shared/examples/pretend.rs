@@ -55,7 +55,9 @@ const BANDS: [&str; 17] = ["Alder Row", "Beacon Hour", "Cold Atlas", "Dovetail",
 
 /// The three with sound, and 70 more by 17 others, so that there is something to scroll.
 static ALBUMS: LazyLock<Vec<Album>> = LazyLock::new(|| {
-    let more = (0..70).map(|at: usize| {
+    // For measuring the map: as many as a real library has.
+    let many = std::env::var("PRETEND_ALBUMS").ok().and_then(|many| many.parse().ok()).unwrap_or(70);
+    let more = (0..many).map(|at: usize| {
         let name = if at % 7 == 3 { format!("{} {} and Other Things We Meant to Say", PLACES[at % 14], KINDS[at % 9]) } else { format!("{} {}", PLACES[at % 14], KINDS[at % 9]) };
         (&*format!("al-{}", at + 10).leak(), &*name.leak(), BANDS[at * 5 % 17], &*format!("ar-{}", at * 5 % 17 + 10).leak(), 1974 + (at * 11 % 52) as u32)
     });
@@ -95,6 +97,22 @@ fn song(song: &Song, loved: &BTreeSet<String>) -> Json {
 fn cover(album: &str) -> String {
     let number: usize = album.trim_start_matches("al-").parse().unwrap_or(1);
     format!("c-{}", (number - 1) % 3 + 1)
+}
+
+/// The library as Atlas has it, for the map: each album's year, family and colour, and where each song's sound is.
+fn map_told(heard: usize) -> Json {
+    let nobody = Json::Null;
+    let albums: Vec<Json> = ALBUMS.iter().enumerate().map(|(at, one)| {
+        // One album in seven has no colour, and wears its genre's.
+        let colour = if at % 7 == 4 { Json::Null } else { json!(["#d98f3c", "#5f8f2e", "#a83a5e", "#3c78c4", "#8c63c9"][at % 5]) };
+        json!([format!("a-{}", one.0), nobody, one.1, nobody, one.4, at % 9, nobody, nobody, nobody, nobody, nobody, colour, nobody, one.0])
+    }).collect();
+    let tracks: Vec<Json> = SONGS.iter().enumerate().map(|(at, one)| {
+        let far = at as f64;
+        let point = if at % 9 == 5 { Json::Null } else { json!([(far * 23.0).sin() * 0.6, far.sin() * 0.25, (far * 9.0).cos() * 0.6]) };
+        json!([format!("k-{}", one.0), nobody, format!("a-{}", one.3), nobody, nobody, nobody, nobody, at * 7 % 59, nobody, nobody, point])
+    }).collect();
+    json!({"albums": albums, "tracks": tracks, "listensN": heard})
 }
 
 /// A song as Navidrome's own page gets it.

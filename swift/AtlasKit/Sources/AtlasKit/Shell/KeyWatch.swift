@@ -14,7 +14,7 @@ final class KeyWatch {
         }
     }
 
-    private static func took(_ event: NSEvent, _ app: AppModel) -> Bool {
+    static func took(_ event: NSEvent, _ app: AppModel) -> Bool {
         // An open menu has the arrows, Space, Return and Esc to itself. They mean something else to the page under it.
         if app.menu.key != nil, let step = menuStep(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
             app.menu.step(step)
@@ -31,11 +31,27 @@ final class KeyWatch {
             guard event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control), key == .search || key == .refresh else { return false }
             return app.shortcut(key!)
         }
+        if app.mapIsOn, app.library.asks.now == nil, let took = mapTook(event, app) { return took }
         guard let key = shortcut(event.keyCode, event.charactersIgnoringModifiers?.lowercased(), event.modifierFlags) else { return false }
         if event.isARepeat {
             switch key { case .louder, .seek, .scroll: break; default: return true }
         }
         return app.shortcut(key)
+    }
+
+    /// What the map does with a key, or none when the key is not the map's. While the map has the keyboard it gets the arrows
+    /// and the like itself. Its letters work wherever the keyboard is.
+    private static func mapTook(_ event: NSEvent, _ app: AppModel) -> Bool? {
+        guard event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return nil }
+        let has = app.map.hasKeyboard
+        if event.keyCode == 53 { return app.map.isAlone ? has ? false : app.map.press("Escape") : nil }
+        if let letter = event.charactersIgnoringModifiers?.lowercased(), ["h", "g", "r", "y"].contains(letter), !event.modifierFlags.contains(.shift) { return has ? false : event.isARepeat || app.map.press(letter) }
+        // Space, F and the slash are the app's.
+        guard has, ![49, 48].contains(event.keyCode) else { return nil }
+        return switch shortcut(event.keyCode, event.charactersIgnoringModifiers?.lowercased(), event.modifierFlags) {
+        case .scroll, .seek, nil: false
+        default: nil
+        }
     }
 
     nonisolated static func menuStep(_ code: UInt16) -> PopMenu.Step? {

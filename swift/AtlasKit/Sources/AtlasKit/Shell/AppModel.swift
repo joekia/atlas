@@ -25,6 +25,8 @@ public final class AppModel {
     let past: PastModel, yours: YoursModel
     /// What was picked for the look of an artist's page, and its menu.
     let picks: PicksModel
+    /// The Orbits map.
+    let map: MapModel
     /// The small menu at a key.
     let menu = PopMenu()
 
@@ -32,7 +34,13 @@ public final class AppModel {
     private(set) var session: Session?
     private(set) var nowIsOpen = false
     private(set) var side = Side.queue
-    private(set) var sideIsOpen = true
+    /// The map keeps apart from the other pages whether the side place is open beside it.
+    private var besideMap = false
+    private var besidePages = true
+    private(set) var sideIsOpen: Bool {
+        get { mapIsOn ? besideMap : besidePages }
+        set { if mapIsOn { besideMap = newValue } else { besidePages = newValue } }
+    }
     @ObservationIgnored private var queueWasOpen = true
     @ObservationIgnored private var hears = false
     @ObservationIgnored private var controls: SystemControls?
@@ -61,6 +69,7 @@ public final class AppModel {
         lyrics = LyricsModel(engine: engine)
         library = LibraryModel(engine: engine, player: player, covers: covers)
         picks = PicksModel(engine: engine, library: library)
+        map = MapModel(engine: engine, library: library, player: player)
         queue = QueueModel(player: player)
         people = PeopleModel(engine: engine)
         past = PastModel(engine: engine)
@@ -133,6 +142,8 @@ public final class AppModel {
     private func shows(_ session: Session) async {
         self.session = session
         guard session.signed_in else { return stage = .signIn(session) }
+        besideMap = false
+        map.awaits()
         stage = .signedIn
         await player.open()
         library.open()
@@ -181,7 +192,7 @@ public final class AppModel {
         guard nowIsOpen else { return }
         nowIsOpen = false
         headIsAway = false
-        if side == .lyrics { sideIsOpen = true }
+        if side == .lyrics { besidePages = true }
         lyrics.isOnShow = side == .lyrics && sideIsOpen
     }
 
@@ -235,6 +246,11 @@ public final class AppModel {
     var buttonsTake = 0.0
     /// How much of a page is on show, for Page Up and Page Down.
     @ObservationIgnored var pageIsHigh = 600.0
+
+    /// The Orbits map has the window.
+    var mapIsOn: Bool { !nowIsOpen && library.here?.place == .orbits }
+    /// Only the map is on show: no header, no bar and nothing beside it.
+    var isBare: Bool { mapIsOn && map.isAlone }
 
     /// Whether a key of the side place is lit. On Now playing "lyrics" means that nothing stands beside them.
     func isOn(_ side: Side) -> Bool {

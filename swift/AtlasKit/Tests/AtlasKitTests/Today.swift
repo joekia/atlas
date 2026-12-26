@@ -19,9 +19,7 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
         setup.websiteDataStore = .nonPersistent()
         for scheme in ["today", "media"] { setup.setURLSchemeHandler(self, forURLScheme: scheme) }
         view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 828), configuration: setup)
-        // WebKit draws nothing in a window that is covered, and this one always is.
-        let covered = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
-        if let does = view.method(for: covered), view.responds(to: covered) { unsafeBitCast(does, to: (@convention(c) (NSObject, Selector, ObjCBool) -> Void).self)(view, covered, false) }
+        view.drawsCovered()
         let pages = view.configuration.userContentController
         pages.addScriptMessageHandler(self, contentWorld: .page, name: "ask")
         pages.addUserScript(WKUserScript(source: Self.shell, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -84,4 +82,12 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
     }
 
     func webView(_ view: WKWebView, stop task: any WKURLSchemeTask) { stopped.insert(ObjectIdentifier(task)) }
+}
+
+extension WKWebView {
+    /// WebKit draws nothing in a window that is covered, and the ones of the tests always are.
+    func drawsCovered() {
+        let covered = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        if let does = method(for: covered), responds(to: covered) { unsafeBitCast(does, to: (@convention(c) (NSObject, Selector, ObjCBool) -> Void).self)(self, covered, false) }
+    }
 }

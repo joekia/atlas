@@ -74,7 +74,7 @@ private struct Opened: View {
         case .favorites(let told): FavoritesView(app: app, page: page, told: told)
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
         case .search(let found): FoundList(app: app, page: page, found: found)
-        case .later, nil: EmptyView()
+        case .map, .later, nil: EmptyView()
         }
     }
 

@@ -59,6 +59,8 @@ final class Bench: Sendable {
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     func signIn(_ server: Server) async throws -> Session {
-        try await engine.ask("sign_in", ["address": .text(server.address), "user": "joey", "password": "sesame-7"])
+        // Most tests begin in the library. The map is on show where a test goes there.
+        await MainActor.run { LibraryModel.home = .library }
+        return try await engine.ask("sign_in", ["address": .text(server.address), "user": "joey", "password": "sesame-7"])
     }
 }

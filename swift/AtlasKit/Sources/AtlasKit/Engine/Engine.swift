@@ -57,6 +57,11 @@ public final class Engine: Sendable {
         }
     }
 
+    /// The same, and the answer as it came: for the map, which reads its songs itself.
+    func words(_ what: String, _ with: Json = [:]) async throws(Because) -> String {
+        try await on(asks) { [bridge] in String(decoding: try bridge.ask(what: what, with: JSONEncoder().encode(with)), as: UTF8.self) }
+    }
+
     /// A picture, or a part of a song or a video, by its path: "/cover/al-1/400".
     public func media(_ path: String, range: String? = nil) async throws(Because) -> Media {
         try await on(asks) { [bridge] in

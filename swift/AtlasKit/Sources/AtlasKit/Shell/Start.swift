@@ -24,23 +24,31 @@ public enum Start {
 
     #if DEBUG || ATLAS_TRIAL
     /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the Mac's own). Its folder
-    /// is `ATLAS_TRY_FOLDER`, which whoever starts it takes away again, and its keychain is only in its memory. `ATLAS_TRY_SHOWS` says what is on show: "bar", "now" or "alone".
+    /// is `ATLAS_TRY_FOLDER`, which whoever starts it takes away again, and its keychain is only in its memory. `ATLAS_TRY_SHOWS` says what is on show: "bar", "now", "alone" or "map".
     private static func trial(_ address: String, _ version: String) -> AppModel {
         let folder = ProcessInfo.processInfo.environment["ATLAS_TRY_FOLDER"].map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory.appending(path: "atlas-trial")
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
         let app = AppModel(engine: engine), shows = ProcessInfo.processInfo.environment["ATLAS_TRY_SHOWS"] ?? "now"
+        if shows != "map" { LibraryModel.home = .library }
         Task {
             while app.stage != .signIn(app.session ?? Session(signed_in: false)) { try? await Task.sleep(for: .milliseconds(50)) }
             guard await app.signIn(address: address, user: "trial", password: "trial") == nil else { return }
             var songs: [Song] = []
             for id in ProcessInfo.processInfo.environment["ATLAS_TRY_SONGS"]?.split(separator: ",").map(String.init) ?? ["s-1", "s-2", "s-5", "s-3"] { if let song: Song = try? await engine.ask("song", ["id": .text(id)]) { songs.append(song) } }
             _ = await app.player.play(songs, at: 0)
-            if shows != "bar" { app.openNow() }
+            if !["bar", "map"].contains(shows) { app.openNow() }
             if shows == "alone" { app.press(.lyrics) }
             #if os(macOS)
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_FRAMES"] {
                 try? await Task.sleep(for: .seconds(6))
+                if shows == "map", let moves = ProcessInfo.processInfo.environment["ATLAS_TRY_MOVES"], let script = try? String(contentsOfFile: moves, encoding: .utf8) {
+                    // What went wrong stands in the file, with what the map wrote down.
+                    let came: String
+                    do { came = try await app.map.view.callAsyncJavaScript("\(script)\nreturn JSON.stringify(await mapMoves())", contentWorld: .page) as? String ?? "" } catch { came = "\(error) \(app.map.record)" }
+                    try? came.write(toFile: file, atomically: true, encoding: .utf8)
+                    return
+                }
                 frames = Frames(file)
             }
             #endif

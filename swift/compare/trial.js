@@ -10,7 +10,7 @@
   const [, shows, run, ids, frames] = session.user.split("-");
   const songs = await Promise.all(ids.split(".").map((id) => tauri.core.invoke("song", { id: `s-${id}` })));
   await change(tauri.core.invoke("queue_play", { songs, at: 0, from: null }));
-  if (shows !== "bar") openNow();
+  if (!["bar", "map"].includes(shows)) openNow();
   await wait(100);
   if (shows === "alone") byId("toggle-words").click();
   // Twice a second, whether the page is on show and the song goes: a line for each, with the time.
@@ -22,6 +22,10 @@
   if (!frames) return;
   // When each frame came, for 30 seconds, by the clock at the moment it was called: the Swift side counts the same way.
   await wait(6000);
+  if (shows === "map") {
+    localStorage.setItem("frames", JSON.stringify(await mapMoves()));
+    return;
+  }
   const came = [], from = performance.now();
   await new Promise((done) => requestAnimationFrame(function step() { const now = performance.now(); came.push(Math.round(now * 100) / 100); now - from < 30000 ? requestAnimationFrame(step) : done(); }));
   localStorage.setItem("frames", JSON.stringify(came));

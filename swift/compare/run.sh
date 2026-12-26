@@ -1,6 +1,7 @@
 #!/bin/bash
 # Measures one app on one screen, with the pretend server's songs. Its window opens behind the others and is closed again.
-#   compare/run.sh swift|today|none  bar|now|alone  [seconds]  [--frames]
+# It is never brought forward: when "on_show" is false it was covered, drew nothing, and its numbers do not count.
+#   compare/run.sh swift|today|none  bar|now|alone|map  [seconds]  [--frames]
 #   SONGS=6,7,8 compare/run.sh ...    other songs than the usual ones
 # "none" measures the same with no app, to know what the Mac spends anyway. The songs are all but silent (about -73 dB on
 # average, -56 dB at most) and go to the Mac's own output in both, because that is a part of what an app costs.
@@ -14,7 +15,7 @@ case "$WHICH" in
   none) APP="" PROGRAM="" ;;
   *) stop "swift, today or none, not '$WHICH'" ;;
 esac
-case "$SHOWS" in bar|now|alone) ;; *) stop "bar, now or alone, not '$SHOWS'" ;; esac
+case "$SHOWS" in bar|now|alone|map) ;; *) stop "bar, now, alone or map, not '$SHOWS'" ;; esac
 mine() { pgrep -f "^$PROGRAM( |\$)" || true; }
 # Without the Mac's question whether to open the windows of last time again, which it asks after a crash.
 PLAIN=(--args -ApplePersistenceIgnoreState YES)
@@ -38,6 +39,8 @@ trap 'exit 130' INT TERM
 PID=$$
 if [ -n "$APP" ]; then
   mkfifo "$WORK/in"
+  # The map is measured with as many songs as a real library has: about 5,000.
+  [ "$SHOWS" != map ] || export PRETEND_ALBUMS=640
   ../shared/target/release/examples/pretend build/songs < "$WORK/in" > "$WORK/address" 2>/dev/null &
   SERVER=$!
   exec 9> "$WORK/in"
@@ -46,7 +49,7 @@ if [ -n "$APP" ]; then
   [ -z "$FRAMES" ] || rm -f "$KEPT" "$KEPT.held.txt"
   OPENED=yes
   if [ "$WHICH" = swift ]; then
-    open -g -n "$APP" --env ATLAS_TRY="$ADDRESS" --env ATLAS_TRY_SOUND=1 --env ATLAS_TRY_FOLDER="$WORK/app" --env ATLAS_TRY_STATE="$WORK/state" \
+    open -g -n "$APP" --env ATLAS_TRY_MOVES="$PWD/compare/map-moves.js" --env ATLAS_TRY="$ADDRESS" --env ATLAS_TRY_SOUND=1 --env ATLAS_TRY_FOLDER="$WORK/app" --env ATLAS_TRY_STATE="$WORK/state" \
       --env ATLAS_TRY_SHOWS="$SHOWS" --env ATLAS_TRY_SONGS="s-${SONGS//,/,s-}" ${FRAMES:+--env ATLAS_TRY_FRAMES="$PWD/$KEPT"} "${PLAIN[@]}"
   else
     open -g -n "$APP" --env ND_URL="$ADDRESS" --env ND_USER="trial-$SHOWS-$RUN-${SONGS//,/.}${FRAMES:+-frames}" --env ND_PASS=trial "${PLAIN[@]}"
@@ -57,7 +60,7 @@ if [ -n "$APP" ]; then
   sleep 8
 fi
 FROM="$(date +%s)"
-if [ -n "$FRAMES" ]; then sleep 33; else SAID="$(build/tools/measure "$PID" "$LONG")"; fi
+if [ -n "$FRAMES" ]; then sleep 36; else SAID="$(build/tools/measure "$PID" "$LONG")"; fi
 TO="$(date +%s)"
 [ -z "$APP" ] || [ "$(mine | head -1)" = "$PID" ] || stop "$APP closed by itself"
 if [ "$WHICH" = today ]; then

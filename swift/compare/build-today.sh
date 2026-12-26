@@ -6,14 +6,14 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/swift/build/today" NAME=local.atlas.compare TITLE="ATLAS Compare"
 mkdir -p "$OUT"
 rsync -a --delete "$ROOT/app/ui/" "$OUT/ui/"
-cp "$ROOT/swift/compare/trial.js" "$OUT/ui/"
+cp "$ROOT/swift/compare/trial.js" "$ROOT/swift/compare/map-moves.js" "$OUT/ui/"
 python3 - "$ROOT" "$OUT" "$NAME" > "$OUT/config.json" <<'PY'
 import json, sys
 root, out, name = sys.argv[1:]
 page = open(f"{out}/ui/index.html").read()
 # The notes on an update are not a part of what is measured.
 open(f"{out}/ui/seen.js", "w").write('localStorage.setItem("news-seen", "99999");\n')
-page = page.replace("<head>", '<head>\n  <script src="seen.js"></script>', 1).replace("</body>", '<script src="trial.js"></script>\n</body>', 1)
+page = page.replace("<head>", '<head>\n  <script src="seen.js"></script>', 1).replace("</body>", '<script src="map-moves.js"></script><script src="trial.js"></script>\n</body>', 1)
 open(f"{out}/ui/index.html", "w").write(page)
 # The copy counts how many pictures of the flowing colours it draws, so that both apps can be seen to do the same work.
 dressed, draws = open(f"{out}/ui/dressed.js").read(), "chip.drawArrays(chip.TRIANGLES, 0, 3);"

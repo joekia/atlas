@@ -429,6 +429,35 @@ struct PictureTests {
         }
     }
 
+    @Test func theMap() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        app.player.press("play")
+        try await today.open()
+        app.map.view.drawsCovered()
+        app.library.go(.orbits)
+        try await today.does("sessionStorage.setItem('map-opened', '1'); go({ kind: 'orbits' })")
+        try await Task.sleep(for: .seconds(4))
+        _ = app.map.press("")
+        try await Task.sleep(for: .seconds(1.5))
+        try stage.keep("map")
+        try beside.keep("map-today")
+        app.press(.queue)
+        try await today.does("byId('toggle-queue').click()")
+        try await Task.sleep(for: .seconds(1.5))
+        try stage.keep("map-queue")
+        try beside.keep("map-queue-today")
+        app.press(.queue)
+        try await today.does("byId('toggle-queue').click()")
+        for script in ["mapOf().shapes.g()", "mapOnly(true)"] { _ = try await app.map.view.evaluateJavaScript("\(script); null") }
+        try await today.does("document.querySelector('atlas-orbits').shapes.g(); mapOnly(true)")
+        try await Task.sleep(for: .seconds(6))
+        try stage.keep("map-bare")
+        try beside.keep("map-bare-today")
+    }
+
     @Test func theFixes() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

@@ -18,8 +18,9 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Credits: who made the song that plays, beside it, and a page for each person with every song they are on;
   - You and this song: since when you know the song that plays, how often you came back, and what often comes after it;
   - History: any names, dates and times in one field, the year of days, what was played most, and every session;
+  - the Orbits map, which the app now opens on, with its opening. It is today's own map, its files unchanged, shown inside; the header, the queue and the bar over it are the new ones. Clicks, keys, carrying a song to the bar, the map alone, and opening from the kept copy without a line are tested;
   - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
-- **Next:** the Orbits map, shown inside. Then videos and moving covers. A tab or key whose page is not in yet says so.
+- **Next:** videos, moving covers and Across the room. Then Settings, Roadmap, What's new and the mini player. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -38,6 +39,17 @@ The same songs in both, on Joey's Mac (M5, on battery), 1280x828, release builds
 
 With neither app open the Mac drew 4.8 W in that round.
 
+**The Orbits map,** with about 5,000 made-up songs and music playing. Two rounds of 15 seconds each, and two of 30 seconds with the camera moving:
+
+| | ATLAS Swift | Today's app |
+|---|---|---|
+| Frames a second, camera moving | 60, none late | 60, none late |
+| Processor, the map drifting | 101-102% | 98-99% |
+| Power, the map drifting | 2.9 W | 2.8 W |
+| Memory | 690-740 MB | 575 MB |
+
+So the map is as smooth as today's, and stays the one shown inside. It saves nothing: nearly all of it is the map's own drawing, the same in both. The frames are counted inside the page, not seen on the screen.
+
 What these numbers do not say:
 
 - **Memory is not a fair race yet.** Today's app has the whole library loaded and mine has none. Measured again when step 3 is done.
@@ -51,7 +63,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For Joey
 
-1. **Ready to try: the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
+1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
    1. Scroll through Albums and Artists. Is it smoother than today's?
    2. Open an album, then press Back. Are you where you were?
    3. Play an album, pull a song in the queue to another place, press Clear, then Undo.
@@ -61,12 +73,14 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    7. Play a song and press the key with a person on the bar. Then press one of the names. Are the right people there?
    8. Play a song you know well and press the key with the bars on the bar. Then press the clock at the top right, and type an artist and "last summer". Do the numbers match your own ATLAS?
    9. Open the Inbox and go through its tabs. Is the same waiting there as in your own ATLAS, and the same under Fixes?
+   10. The app opens on the Orbits map. Drag it and zoom: does it feel like today's with all your songs? Click a song, click twice for its album, press Back, and press H for the map alone.
 
    It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
 2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
    - Apple's iPhone simulator, through Xcode (a download of several GB).
    - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
-3. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+3. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
+4. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
 
 ## For the engine
 
@@ -91,7 +105,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 173 of 173 |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 183 of 183 in four of five full runs. Once the map did not take a test's click on a song. It did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
 | Pictures of each screen that is in, beside today's | the same to within about a point |
