@@ -226,6 +226,8 @@ final class MovingModel {
         try? await Task.sleep(for: .seconds(seconds))
         #if os(macOS)
         guard MovingFilm.movesCovered || NSApplication.shared.windows.contains(where: { $0.occlusionState.contains(.visible) }) else { return 0 }
+        #else
+        guard !Sight.shared.isOut else { return 0 }
         #endif
         return seconds
     }

@@ -184,6 +184,7 @@ public final class AppModel {
         library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 ? "\($0)" : nil }
         keys = KeyWatch(app: self)
         #else
+        library.trays.isSeen = { !Sight.shared.isOut }
         sound = PhoneSound(player: player, watch: watch) { [record] in record.note($0) }
         #endif
         news.begins()

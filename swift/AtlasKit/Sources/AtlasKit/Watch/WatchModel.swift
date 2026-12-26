@@ -432,6 +432,9 @@ final class WatchModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled, let self, on != nil else { return }
+                #if os(iOS)
+                guard !Sight.shared.isOut else { continue }
+                #endif
                 let shape = film.shape
                 // A video that fills the window has none.
                 guard film.isLit, shape.width > 0, abs(shape.width * room.height / (shape.height * room.width) - 1) > 0.005, let moment = film.moment() else { continue }

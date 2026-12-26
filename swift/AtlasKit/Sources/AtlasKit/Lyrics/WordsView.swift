@@ -106,6 +106,9 @@ final class WordsView: PlatformScroll {
 
     private func goOn() {
         guard !lines.isEmpty else { return }
+        #if os(iOS)
+        guard !Sight.shared.isOut else { return }
+        #endif
         let now = CACurrentMediaTime()
         let at = songClock.at(now, read: heard.read, moves: heard.moves)
         show(ms: (at + SongClock.early) * 1000, at: now)
@@ -514,8 +517,11 @@ final class WordsView: PlatformScroll {
         fades.endPoint = CGPoint(x: 0, y: 1)
         panGestureRecognizer.addTarget(self, action: #selector(dragged))
         page.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil)
         start()
     }
+
+    @objc private func seen() { goOn() }
 
     required init?(coder: NSCoder) { fatalError() }
 

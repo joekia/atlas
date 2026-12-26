@@ -246,9 +246,15 @@ final class FilmView: PlatformView {
     @objc private func seen() { turn() }
     #else
     private var root: CALayer { layer }
-    private var isSeen: Bool { window != nil }
+    private var isSeen: Bool { window != nil && !Sight.shared.isOut }
     override func layoutSubviews() { super.layoutSubviews(); place() }
-    override func didMoveToWindow() { super.didMoveToWindow(); turn() }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil) }
+        turn()
+    }
+    @objc private func seen() { turn() }
     #endif
 }
 

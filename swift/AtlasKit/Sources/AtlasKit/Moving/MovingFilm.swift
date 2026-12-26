@@ -114,9 +114,15 @@ final class MovingHost: PlatformView {
     @objc private func seen() { look() }
     #else
     private var root: CALayer { layer }
-    private var isSeen: Bool { window != nil }
+    private var isSeen: Bool { window != nil && !Sight.shared.isOut }
     override func layoutSubviews() { super.layoutSubviews(); place() }
-    override func didMoveToWindow() { super.didMoveToWindow(); look() }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil) }
+        look()
+    }
+    @objc private func seen() { look() }
     #endif
 }
 

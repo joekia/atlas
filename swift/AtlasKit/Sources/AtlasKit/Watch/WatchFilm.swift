@@ -46,6 +46,10 @@ final class WatchFilm {
         player.allowsExternalPlayback = false
         layer.player = player
         layer.videoGravity = .resizeAspect
+        #if os(iOS)
+        // Out of sight its sound plays on, as the music does.
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        #endif
     }
 
     /// As loud as the music would be at the same place of the dial: the engine's goes by the cube too (`play.rs`).

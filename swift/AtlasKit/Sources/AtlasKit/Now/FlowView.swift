@@ -102,8 +102,15 @@ final class FlowCanvas: PlatformView {
     private func makeLink() -> CADisplayLink { displayLink(target: self, selector: #selector(step)) }
     #else
     override func layoutSubviews() { super.layoutSubviews(); fits() }
-    override func didMoveToWindow() { super.didMoveToWindow(); window == nil ? stop() : run() }
-    private var isSeen: Bool { window != nil }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil) }
+        window == nil ? stop() : run()
+    }
+
+    @objc private func seen() { isSeen ? run() : stop() }
+    private var isSeen: Bool { window != nil && !Sight.shared.isOut }
     private func makeLink() -> CADisplayLink { CADisplayLink(target: self, selector: #selector(step)) }
     #endif
 
@@ -111,7 +118,9 @@ final class FlowCanvas: PlatformView {
         guard link == nil, !of.isEmpty, metal.drawableSize.width > 1 else { return }
         // Behind other windows nothing moves. What stands there is right all the same when it comes to light.
         guard isSeen else {
+            #if os(macOS)
             draw(0, calm: true)
+            #endif
             return
         }
         let link = makeLink()
