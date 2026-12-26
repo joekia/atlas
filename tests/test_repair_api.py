@@ -183,6 +183,11 @@ check("thrown away: the other copies can be chosen from again", r["state"] == "f
 code, r = R.post({"action": "stop", "song": 7})
 check("stop forgets them", code == 200 and R.view()[1] == {"repairs": []}, (code, r))
 
+R.post({"action": "search", "song": 7})
+R.post({"action": "get", "song": 7, "copy": second})
+asked = json.load(open(R.file))["songs"]["7"]["asked"]
+doctor(state="away", file=None, new=None)
+check("stop right after it was thrown away works too, and stops nothing", R.post({"action": "stop", "song": 7})[0] == 200 and not S.cancelled, S.cancelled)
 os.remove(os.path.join(DOC, "repairs.json"))
 S.over = False
 R.post({"action": "search", "song": 7, "q": "tin  kites boats"})

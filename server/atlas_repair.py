@@ -353,9 +353,13 @@ class Repair:
         one = songs.pop(n, None)
         if not one:
             return
-        if one.get("asked") and (self.done().get(n) or {}).get("asked") == one["asked"]:
+        did = self.done().get(n) or {}
+        came = one.get("asked") and did.get("asked") == one["asked"]
+        if came and did.get("state") in ("checking", "here"):
             raise No(409, "The file is here already. Put it in or throw it away.")
-        if one.get("asked"):
+        if came:
+            pass                                      # it was put in or thrown away: there is nothing left to stop
+        elif one.get("asked"):
             f = self.transfer(one)
             if f and self.slskd["state"](f.get("state")) in ("active", "queued"):
                 self.slskd["cancel"](one["get"]["_user"], f)
