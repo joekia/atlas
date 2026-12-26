@@ -712,7 +712,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await see(() => openSettings("Roadmap"));
       is("on the Roadmap a release that is in has left the list, and the next one is first", await until(() => {
         const left = [...document.querySelectorAll(".road.is-ideas .road-number")].map((one) => Number(one.textContent)), here = NEWS.map((one) => one.release);
-        return document.querySelector(".road-later") && left.length + here.length === 18 && !left.some((one) => here.includes(one)) && (!left.length || left[0] === Math.max(...here) + 1);
+        return document.querySelector(".road-later") && left.length + here.length === STEPS.length && !left.some((one) => here.includes(one)) && (!left.length || left[0] === Math.max(...here) + 1);
       }));
     }
     await page.close();

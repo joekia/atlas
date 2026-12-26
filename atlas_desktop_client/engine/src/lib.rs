@@ -56,6 +56,9 @@ pub mod offline;
 /// A song's lyrics, as a page shows them. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod lyrics;
+/// How lyrics in another script sound, in our letters. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+mod sounds;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;

@@ -967,7 +967,7 @@ async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, St
     ask(&session, move |server| browse::song(server, &id)).await
 }
 
-/// A song's lyrics: `{timing, lang, lines: [{at, end, text, words, back, voice}]}`, as `audio_probe::lyrics::read` tells them.
+/// A song's lyrics: `{timing, lang, lines: [{at, end, text, words, back, voice, sound, sounds}]}`, as `audio_probe::lyrics::read` tells them.
 /// `timing` is "lines" when each line has its moment in the song, "plain" when not, "none" when Navidrome
 /// has no words for the song.
 #[tauri::command]

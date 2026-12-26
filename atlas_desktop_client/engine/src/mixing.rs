@@ -75,7 +75,7 @@ fn hints(has: &impl Has, server: &Server, (now, next): &(String, String), (one, 
             has.queue(|queue| queue.set_keys(keys));
         }
     }
-    let sung = |id: &str| lyrics::page(server, id).ok().and_then(|page| sung(&page));
+    let sung = |id: &str| lyrics::words(server, id).ok().and_then(|page| sung(&page));
     Hints { bpm: (one.bpm, other.bpm), key, sung: (sung(now).map(|(_, over)| over), sung(next).map(|(comes, _)| comes)) }
 }
 
