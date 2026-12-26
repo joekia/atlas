@@ -664,9 +664,14 @@ final class LibraryModel {
 
     // MARK: What is known besides
 
+    /// The songs at the side that are not in the queue.
+    @ObservationIgnored var besides: () -> [String] = { [] }
+    /// The connection is back.
+    @ObservationIgnored var returned: () -> Void = {}
+
     /// Which songs on show, in the queue too, are on this computer.
     func markFiles() {
-        let ids = Set((here?.songs ?? []).map(\.id) + player.lineup.songs.map(\.id))
+        let ids = Set((here?.songs ?? []).map(\.id) + player.lineup.songs.map(\.id) + besides())
         guard !ids.isEmpty else { return }
         Task {
             guard let told: [String] = try? await engine.ask("available", ["ids": .list(ids.sorted().map(Json.text))]) else { return }
@@ -702,7 +707,10 @@ final class LibraryModel {
                 if line != told { line = told }
                 turn += 1
                 if changed || (turn % 5 == 0 && told.up && player.shown.goes) { markFiles() }
-                if returned { comesBack() }
+                if returned {
+                    comesBack()
+                    self.returned()
+                }
             }
         }
     }

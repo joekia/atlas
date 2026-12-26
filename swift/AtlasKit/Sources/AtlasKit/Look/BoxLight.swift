@@ -6,17 +6,18 @@ struct BoxLight: View {
     /// Covers, by their ids.
     let of: [String]
     var tint: Binding<Color?> = .constant(nil)
+    /// Where each light stands in the box and how large it is, in parts of it.
+    var spots = Self.wide
     @State private var shades: Colours.Shades?
 
-    /// Where each light stands in the box and how large it is, in parts of it.
-    private static let spots = [CGRect(x: -0.38, y: -1.3, width: 0.95, height: 2.8), CGRect(x: 0.38, y: -1.5, width: 0.95, height: 2.8), CGRect(x: -0.12, y: 0, width: 0.95, height: 2.8), CGRect(x: 0.5, y: -0.2, width: 0.95, height: 2.8)]
+    static let wide = [CGRect(x: -0.38, y: -1.3, width: 0.95, height: 2.8), CGRect(x: 0.38, y: -1.5, width: 0.95, height: 2.8), CGRect(x: -0.12, y: 0, width: 0.95, height: 2.8), CGRect(x: 0.5, y: -0.2, width: 0.95, height: 2.8)]
 
     var body: some View {
         ZStack {
             if let shades {
                 Canvas { pen, room in
                     pen.fill(Path(CGRect(origin: .zero, size: room)), with: .color(Color(dots: shades.ground)))
-                    for (spot, colour) in zip(Self.spots, shades.shines) {
+                    for (spot, colour) in zip(spots, shades.shines) {
                         var light = pen
                         light.translateBy(x: spot.midX * room.width, y: spot.midY * room.height)
                         light.scaleBy(x: spot.width * room.width / 2, y: spot.height * room.height / 2)

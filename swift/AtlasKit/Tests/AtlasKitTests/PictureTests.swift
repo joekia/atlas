@@ -334,6 +334,38 @@ struct PictureTests {
         #expect(!app.nowIsOpen)
     }
 
+    /// You and this song, and everything that was listened to.
+    @Test func thePast() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.isDressed = true
+        app.library.shows = Shows.atFirst
+        await app.start()
+        var songs: [Song] = []
+        for id in ["s-1", "s-5", "s-6"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        #expect(await app.player.play(songs, at: 0))
+        try await today.open()
+        func keep(_ name: String, _ after: Double = 1200) async throws {
+            try await Task.sleep(for: .milliseconds(after))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        app.library.go(.library)
+        try await today.does("go({ kind: 'library' })")
+        app.press(.yours)
+        try await today.does("byId('toggle-yours').click()")
+        try await until("the numbers") { app.yours.shown.past != nil }
+        try await keep("yours", 1800)
+        #expect(await app.player.ask("queue_jump", ["at": 1]))
+        try await until("the answer") { app.yours.shown.song?.id == "s-5" && app.yours.shown.past != nil }
+        try await keep("yours-never", 1800)
+        app.openNow()
+        try await today.does("byId('open-now').click()")
+        #expect(await app.player.ask("queue_jump", ["at": 2]))
+        try await until("the next") { app.yours.shown.song?.id == "s-6" && app.yours.shown.past != nil }
+        try await keep("yours-now", 1800)
+    }
+
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

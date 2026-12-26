@@ -12,6 +12,8 @@ mod common;
 mod brought;
 #[path = "parts/credits.rs"]
 mod credits;
+#[path = "parts/heard.rs"]
+mod heard;
 #[path = "parts/lists.rs"]
 mod lists;
 #[path = "parts/vibe.rs"]
@@ -203,6 +205,7 @@ fn main() {
     let loved = Mutex::new(["s-2", "al-14", "al-1", "al-9", "al-31", "ar-13", "ar-15", "ar-10", "ar-1"].iter().copied().chain(SONGS.iter().skip(20).step_by(23).map(|song| song.0)).map(String::from).collect::<BTreeSet<_>>());
     let lists = Mutex::new(lists::Lists::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
     let brought = Mutex::new(brought::Brought::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
+    let heard = Mutex::new(heard::Heard::default());
     let server = FakeNavidrome::start_with_open_lines(move |call| {
         let id = call.param("id").unwrap_or("");
         let found = SONGS.iter().find(|song| song.0 == id);
@@ -210,6 +213,10 @@ fn main() {
         let mut lists = lists.lock().unwrap();
         let hearts: Vec<String> = SONGS.iter().filter(|one| loved.contains(one.0)).map(|one| one.0.to_string()).collect();
         if let Some(reply) = lists.answer(call, &hearts, |id| SONGS.iter().find(|one| one.0 == id).map_or(Json::Null, |one| row(one, &loved))) {
+            return reply;
+        }
+        let its: Vec<heard::Song> = SONGS.iter().map(|song| (song.0, song.1, song.2, song.3, song.5)).collect();
+        if let Some(reply) = heard.lock().unwrap().answer(call, &its, &ALBUMS.iter().map(|album| (album.0, album.1, album.2, album.4)).collect::<Vec<_>>()) {
             return reply;
         }
         let mut brought = brought.lock().unwrap();

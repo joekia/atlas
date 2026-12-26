@@ -21,6 +21,8 @@ public final class AppModel {
     let queue: QueueModel
     /// Who made the songs.
     let people: PeopleModel
+    /// What was listened to, and you and the song that plays.
+    let past: PastModel, yours: YoursModel
     /// What was picked for the look of an artist's page, and its menu.
     let picks: PicksModel
     /// The small menu at a key.
@@ -61,9 +63,18 @@ public final class AppModel {
         picks = PicksModel(engine: engine, library: library)
         queue = QueueModel(player: player)
         people = PeopleModel(engine: engine)
+        past = PastModel(engine: engine)
+        yours = YoursModel(engine: engine, player: player, past: past)
         queue.changed = { [weak library] in library?.markFiles() }
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         player.follows.append { [weak self] _ in self?.songs() }
+        past.isUp = { [weak library] in library?.line.up ?? false }
+        past.came = { [weak yours] in Task { await yours?.ask() } }
+        past.isLooked = { [weak self] in self?.isOn(.yours) ?? false }
+        yours.isLooked = { [weak self] in self?.isOn(.yours) ?? false }
+        yours.changed = { [weak library] in library?.markFiles() }
+        library.besides = { [weak yours] in yours?.shown.past?.next.compactMap(\.id) ?? [] }
+        library.returned = { [weak yours] in yours?.draw(came: true) }
         library.moves = { [weak self] in self?.picks.close() }
         library.leads = { [weak self] in self?.closeNow() }
     }
@@ -124,6 +135,7 @@ public final class AppModel {
         let song = player.song
         wave.follow(song?.id)
         lyrics.follow(song, after: player.lineup)
+        yours.draw()
         guard !player.shown.settles else { return }
         let path = Covers.path(song?.cover)
         if path != barCover { barCover = path }
@@ -245,6 +257,7 @@ public final class AppModel {
         }
         lyrics.isOnShow = nowIsOpen || (self.side == .lyrics && sideIsOpen)
         lyrics.follow(player.song, after: player.lineup)
+        yours.draw(came: true)
     }
 
     // These two are screens of their own, and are not here yet.
