@@ -119,7 +119,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.close();
 
   // On Windows the page draws the keys.
-  page = await open({ width: 1280, height: 828 }, "", false, { releases: 1, before: () => { window.FAKE_PC = { large: false, whole: false, front: true }; } });
+  page = await open({ width: 1280, height: 828 }, "", false, { releases: 1, before: () => {
+    window.FAKE_PC = { large: false, whole: false, front: true };
+    // The release is opened further down, and not by itself before the first press.
+    localStorage.setItem("news-seen", "1");
+  } });
   await page.click("#go-library");
   await page.waitForTimeout(400);
   const keys = () => page.evaluate(() => ["shrink", "enlarge", "close"].map((name) => byId(`window-${name}`).getAttribute("aria-label")).join());
