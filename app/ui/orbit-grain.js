@@ -868,7 +868,8 @@ void main() { o = vCol; }`;
        there nothing changes.
        A step is in the next picture: the copies come down from what is drawn now, not from all four. (They
        came down from four at one a second: between zoom 1 and 3, where two or three are drawn, a step changed
-       nothing for up to three seconds.)
+       nothing for up to three seconds.) And while a step still comes into the picture the pictures do not
+       count: they are slow by the grain that is on its way out, and the guard took two steps where one was enough.
        The opening and the two seconds after it do not count: the app is loading then.
        G: what the guard allows now, and what it has counted. */
     const G = { share: 1, copies: COPIES, mean: .016, slow: 0, fast: 0, wait: 2, since: 10, last: -1, ran: false };
@@ -883,7 +884,7 @@ void main() { o = vCol; }`;
       if (f.intro < 1) G.wait = 2;
       if (G.wait > 0) { G.wait -= dt; G.mean = .016; G.slow = G.fast = 0; return; }
       G.mean += (dt - G.mean) * .12; G.since += dt;
-      G.slow = G.mean > .04 ? G.slow + 1 : 0;
+      G.slow = G.mean > .04 && S.share === G.share && S.copies === G.copies ? G.slow + 1 : 0;
       G.fast = G.mean < .02 ? G.fast + 1 : 0;
       if (G.slow >= 12) {
         const drawn = S.U ? S.U.copies : 1;
