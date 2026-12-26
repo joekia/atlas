@@ -133,7 +133,7 @@ private struct PhotoView: View {
 /// One song in a list: its number or its cover, its title, who, its heart, what kind of file, how long, and keys that add it
 /// to the queue. A press anywhere else plays it.
 struct SongRow: View {
-    enum Look { case list, album }
+    enum Look { case list, numbered, album }
     let app: AppModel
     let song: Song
     var look = Look.list
@@ -154,7 +154,7 @@ struct SongRow: View {
             Columns(gap: look == .album ? 4 : 12) {
                 if look == .album {
                     Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
-                } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
+                } else if look == .numbered { Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted).frame(width: 28, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
                 VStack(alignment: .leading, spacing: 0) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                         .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
@@ -164,7 +164,7 @@ struct SongRow: View {
                 .padding(.leading, look == .album ? 10 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .share(look == .album ? 1 : 2)
-                if look == .list || room > 640 {
+                if look != .album || room > 640 {
                     let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
                     if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
                 }
@@ -176,7 +176,7 @@ struct SongRow: View {
                 Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
                     .padding(.leading, look == .album && rate ? 6 : 0)
                 let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
-                if look == .list { time }
+                if look != .album { time }
                 Group {
                     key("playNext", "Next · \(title)") { library.add([song], next: true) }
                     key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
@@ -188,8 +188,8 @@ struct SongRow: View {
             if let found { FoundLine(found: found).padding(.leading, 52).padding(.bottom, 4) }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, look == .album ? 4 : 7)
-        .frame(minHeight: look == .album ? 45 : 55)
+        .padding(.vertical, look == .album ? 4 : look == .numbered ? 8 : 7)
+        .frame(minHeight: look == .album ? 45 : look == .numbered ? 44 : 55)
         .background(hovered ? palette.surface2 : .clear)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
         .padding(.bottom, 1)

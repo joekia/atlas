@@ -100,6 +100,16 @@ fn album_told(id: &str) -> Json {
     json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "releaseTypes": kinds, "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": year % 23, "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
 }
 
+const STARRED: &str = "2026-12-01T10:00:00Z";
+
+/// With its star, when it has one.
+fn starred(mut told: Json, loved: &BTreeSet<String>) -> Json {
+    if told["id"].as_str().is_some_and(|id| loved.contains(id)) {
+        told["starred"] = STARRED.into();
+    }
+    told
+}
+
 /// Lines sung word by word, one every `every` ms from `from`. A line that starts with "2:" is the second singer's, and what
 /// stands after " / " is sung behind it.
 fn sung(lines: &[&str], from: u64, every: u64) -> Json {
@@ -174,7 +184,7 @@ fn main() {
     let folder = PathBuf::from(std::env::args().nth(1).expect("the folder with the songs"));
     let mut files: BTreeMap<String, Vec<u8>> = std::fs::read_dir(&folder).expect("the songs: run swift/pretend/songs.sh").flatten().map(|file| (file.file_name().to_string_lossy().into_owned(), std::fs::read(file.path()).unwrap_or_default())).collect();
     files.insert("x-1.flac".to_string(), noise(50_000, 3));
-    let loved = Mutex::new(BTreeSet::from(["s-2".to_string()]));
+    let loved = Mutex::new(["s-2", "al-14", "al-1", "al-9", "al-31", "ar-13", "ar-15", "ar-10", "ar-1"].iter().copied().chain(SONGS.iter().skip(20).step_by(23).map(|song| song.0)).map(String::from).collect::<BTreeSet<_>>());
     let server = FakeNavidrome::start_with_open_lines(move |call| {
         let id = call.param("id").unwrap_or("");
         let found = SONGS.iter().find(|song| song.0 == id);
@@ -197,8 +207,12 @@ fn main() {
             "/rest/getLyricsBySongId" => inside("lyricsList", match lyrics(id) { Json::Null => json!({}), lines => json!({"structuredLyrics": lines}) }),
             // One song whose heart is refused, to see that said.
             "/rest/star" | "/rest/unstar" if id == "s-7" => Reply::refused(50, "Not today"),
-            "/rest/star" => { loved.insert(id.to_string()); Reply::ok("") }
-            "/rest/unstar" => { loved.remove(id); Reply::ok("") }
+            "/rest/star" | "/rest/unstar" => {
+                // An album and an artist are named another way than a song.
+                let one = ["id", "albumId", "artistId"].iter().find_map(|name| call.param(name)).unwrap_or_default().to_string();
+                if call.path == "/rest/star" { loved.insert(one); } else { loved.remove(&one); }
+                Reply::ok("")
+            }
             "/rest/getRandomSongs" => inside("randomSongs", json!({"song": HEARD.iter().map(|one| song(one, &loved)).collect::<Vec<_>>()})),
             "/rest/getAlbumList2" => {
                 let number = |name: &str, or: usize| call.param(name).and_then(|told| told.parse().ok()).unwrap_or(or);
@@ -250,7 +264,7 @@ fn main() {
                 None => Reply::page(404, "application/json", br#"{"error":"not found"}"#),
             },
             "/rest/getAlbum" if ALBUMS.iter().any(|album| album.0 == id) => {
-                let mut told = album_told(id);
+                let mut told = starred(album_told(id), &loved);
                 told["song"] = SONGS.iter().filter(|song| song.3 == id).map(|one| song(one, &loved)).collect();
                 inside("album", told)
             }
@@ -263,9 +277,12 @@ fn main() {
             }
             "/rest/getArtist" => match ALBUMS.iter().filter(|album| album.3 == id).collect::<Vec<_>>() {
                 all if all.is_empty() => Reply::refused(70, "Artist not found"),
-                all => inside("artist", json!({"id": id, "name": all[0].2, "albumCount": all.len(), "album": all.iter().map(|album| album_told(album.0)).collect::<Vec<_>>()})),
+                all => inside("artist", starred(json!({"id": id, "name": all[0].2, "albumCount": all.len(), "album": all.iter().map(|album| album_told(album.0)).collect::<Vec<_>>()}), &loved)),
             },
-            "/rest/getStarred2" => inside("starred2", json!({"song": SONGS.iter().filter(|one| loved.contains(one.0)).map(|one| song(one, &loved)).collect::<Vec<_>>()})),
+            "/rest/getStarred2" => inside("starred2", json!({
+                "album": ALBUMS.iter().filter(|one| loved.contains(one.0)).map(|one| starred(album_told(one.0), &loved)).collect::<Vec<_>>(),
+                "artist": ALBUMS.iter().map(|one| (one.3, one.2)).collect::<BTreeSet<_>>().into_iter().filter(|one| loved.contains(one.0)).map(|(id, name)| json!({"id": id, "name": name, "albumCount": ALBUMS.iter().filter(|album| album.3 == id).count(), "starred": STARRED})).collect::<Vec<_>>(),
+                "song": SONGS.iter().filter(|one| loved.contains(one.0)).map(|one| song(one, &loved)).collect::<Vec<_>>()})),
             "/rest/search3" => {
                 let (words, number) = (call.param("query").unwrap_or("").to_lowercase(), |name: &str| call.param(name).and_then(|told| told.parse().ok()).unwrap_or(20));
                 let has = |name: &str| name.to_lowercase().contains(&words);

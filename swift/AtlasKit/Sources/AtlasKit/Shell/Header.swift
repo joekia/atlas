@@ -61,7 +61,7 @@ struct Header: View {
                 .foregroundStyle(palette.ink)
                 .focused($types)
                 .onSubmit { library.search(again: true) }
-                .padding(.horizontal, window.width <= 1080 ? 7 : 12)
+                .padding(.horizontal, window.width <= 1080 ? 8 : 13)
                 .frame(height: 34)
                 .overlay { if types { Rectangle().strokeBorder(palette.inkMuted) } else { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1).frame(maxHeight: .infinity, alignment: .bottom) } }
                 .accessibilityLabel("Search artists, albums, songs and lyrics")
@@ -71,7 +71,7 @@ struct Header: View {
     }
 
     private func key(_ sign: String, _ words: String, on: Bool = false, can: Bool = true, _ press: @escaping () -> Void) -> some View {
-        BoxKey(sign: sign, words: words, size: CGSize(width: 34, height: 34), on: on, can: can, icon: 16, ink: palette.ink, edge: Color(0xffffff, 0x24 / 255.0), hoverEdge: Color(0xffffff, 0x55 / 255.0), hoverGround: Color(0xffffff, 0x0c / 255.0), press: press)
+        BoxKey(sign: sign, words: words, size: CGSize(width: 34, height: 34), on: on, can: can, ink: palette.ink, edge: Color(0xffffff, 0x24 / 255.0), hoverEdge: Color(0xffffff, 0x55 / 255.0), hoverGround: Color(0xffffff, 0x0c / 255.0), press: press)
     }
 }
 

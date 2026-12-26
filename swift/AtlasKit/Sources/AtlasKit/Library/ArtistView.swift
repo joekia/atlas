@@ -53,7 +53,7 @@ struct ArtistView: View {
     private var keys: some View {
         let library = app.library, isLoved = library.isLoved(artist.id, artist.loved), who = name(artist.name)
         return HStack(spacing: 12) {
-            SignKey(sign: "play", words: "Play · \(who)", can: !page.asksMore, main: true, size: CGSize(width: 62, height: 62), icon: 20, rim: .clear, ground: app.tint ?? Color(0xf6f6f4)) { library.play(artist, .play) }
+            PageKey(sign: "play", words: "Play · \(who)", can: !page.asksMore, tint: app.tint, main: true) { library.play(artist, .play) }
             key("shuffle", "Shuffle · \(who)") { library.play(artist, .shuffle) }
             key("playLast", "Play Last · \(who)") { library.play(artist, .last) }
             if library.line.up { key(isLoved ? "loved" : "love", isLoved ? "Loved. Press to take it back" : "Love this artist") { library.love(artist: artist.id, artist.loved) } }
@@ -62,7 +62,21 @@ struct ArtistView: View {
     }
 
     private func key(_ sign: String, _ words: String, _ press: @escaping () -> Void) -> some View {
-        SignKey(sign: sign, words: words, can: !page.asksMore, size: CGSize(width: 44, height: 44), rests: Color(0xf6f6f4), rim: Color(0xffffff, 0x4d / 255.0), floor: Color(0x050505, 0x4d / 255.0), press: press)
+        PageKey(sign: sign, words: words, can: !page.asksMore, press: press)
+    }
+}
+
+/// One of the large keys of an artist's page and of Favorites, which stand on colours.
+struct PageKey: View {
+    let sign: String, words: String
+    var can = true
+    var tint: Color?
+    var main = false
+    let press: () -> Void
+    var body: some View {
+        if main { SignKey(sign: sign, words: words, can: can, main: true, size: CGSize(width: 62, height: 62), icon: 20, rim: .clear, ground: tint ?? Color(0xf6f6f4), press: press) } else {
+            SignKey(sign: sign, words: words, can: can, size: CGSize(width: 44, height: 44), icon: 14, rests: Color(0xf6f6f4), rim: Color(0xffffff, 0x4d / 255.0), floor: Color(0x050505, 0x4d / 255.0), press: press)
+        }
     }
 }
 
@@ -141,7 +155,7 @@ private struct StagePicture: View {
 }
 
 /// A picture that fills a box, cut so that faces stay in it.
-private struct Fitted: View {
+struct Fitted: View {
     let picture: CGImage
     let box: CGSize
     let down: Double

@@ -53,7 +53,7 @@ struct AlbumView: View {
     }
 
     private func key(_ sign: String, _ words: String, main: Bool = false, _ press: @escaping () -> Void) -> some View {
-        SignKey(sign: sign, words: words, main: main, size: CGSize(width: 39, height: 39), rests: palette.ink, rim: Color(0xffffff, 0x36 / 255.0), ground: main ? app.tint : nil, press: press)
+        HeadKey(sign: sign, words: words, main: main, tint: app.tint, press: press)
     }
 }
 

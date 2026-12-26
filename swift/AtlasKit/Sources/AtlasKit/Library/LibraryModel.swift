@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), later
     }
 
     let place: Place
@@ -19,6 +19,10 @@ final class OpenPage: Identifiable {
     var look: Look?
     var face = NameFace.own
     var logo: CGImage?
+    /// The looks of the artists on Favorites, each once it was near.
+    var dressed: [String: Dressed] = [:]
+    /// A look with all that has to be here before it is worn.
+    struct Dressed { var look: Look?; var face = NameFace.own; var logo: CGImage?; var albums: [Album] = [] }
     /// How far the page is scrolled, for what lies behind an artist's and moves with it.
     var up = 0.0
     /// The marks that came with what is on show, one for each part of a long list.
@@ -44,6 +48,8 @@ final class OpenPage: Identifiable {
         case .library(let page): page.songs.most
         case .songs(let songs, _): songs
         case .album(let page): page.tracks
+        case .mix(let page): page.mix
+        case .favorites(let page): page.songs
         case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
@@ -97,6 +103,7 @@ final class LibraryModel {
         player.follows.append { [weak self] player in
             guard let self, let song = player.song, let loved = song.loved, isLoved(song.id, song.loved) != loved else { return }
             loves[song.id] = loved
+            lovesChanged()
         }
     }
 
@@ -165,10 +172,10 @@ final class LibraryModel {
         var title = "", content: OpenPage.Content, story: Story? = nil, lines: FoundLines? = nil, empty = "", marks: [String?] = []
     }
 
-    private func ask(_ page: OpenPage, again: Bool = false) {
+    private func ask(_ page: OpenPage, again: Bool = false, quiet: Bool = false) {
         page.asks += 1
         let mine = page.asks, have = again ? page.marks : []
-        say(line.up ? page.place.waits : "Opening saved copy.")
+        if !quiet { say(line.up ? page.place.waits : "Opening saved copy.") }
         Task {
             do throws(Because) {
                 let made = try await make(page, have: have)
@@ -248,6 +255,14 @@ final class LibraryModel {
             let until = ContinuousClock.now + .milliseconds(400)
             if let dressed = await looked.within(until - .now) { wear(dressed, on: page) }
             return Made(title: "Artist", content: .artist(artist), story: await told.within(until - .now) ?? nil, empty: artist.albums.isEmpty ? "Navidrome lists no albums for this artist." : "", marks: [got.mark])
+        case .explore, .mix:
+            let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": false, "have": had])
+            guard let told = got.page else { return nil }
+            return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])
+        case .favorites:
+            let got: Marked<FavoritesPage> = try await engine.ask("favorites", ["have": had])
+            guard let told = got.page else { return nil }
+            return Made(title: "Favorites", content: .favorites(told), empty: told.isEmpty ? "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page." : "", marks: [got.mark])
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
@@ -261,8 +276,7 @@ final class LibraryModel {
         }
     }
 
-    /// A look with all that has to be here before it is worn.
-    private struct Dressed { var look: Look?; var face: NameFace; var logo: CGImage? }
+    private typealias Dressed = OpenPage.Dressed
 
     private func dressed(_ look: Look?) async -> Dressed {
         let face = await fonts.face(of: look)
@@ -279,7 +293,7 @@ final class LibraryModel {
         let dressed = await dressed(look)
         guard isLast() else { return }
         wear(dressed, on: page)
-        for was in trail where was.place == .favorites { was.isStale = true }
+        for was in trail where was.place == .favorites { (was.isStale, was.dressed[artist.id]) = (true, nil) }
         // Their photo on the cards may be another now.
         guard !photos.isEmpty else { return }
         photosAt = nil
@@ -305,10 +319,49 @@ final class LibraryModel {
                 switch how {
                 case .play: play(songs, at: 0, from: from)
                 case .last: add(songs, next: false)
-                case .shuffle: play(songs, at: Int.random(in: songs.indices), from: from) { [player] in _ = await player.ask("player_shuffle", ["on": true]) }
+                case .shuffle: shuffle(songs, from: from)
                 }
             } catch { if page === here { say(error.why, wrong: true) } }
         }
+    }
+
+    /// From a song picked by chance on, and the rest in any order.
+    func shuffle(_ songs: [Song], from: Lineup.From) {
+        guard !songs.isEmpty else { return }
+        play(songs, at: Int.random(in: songs.indices), from: from) { [player] in _ = await player.ask("player_shuffle", ["on": true]) }
+    }
+
+    /// Makes another mix for today, and shows it.
+    func anotherMix() {
+        guard let page = here, !page.asksMore else { return }
+        page.asksMore = true
+        say("Making another mix.")
+        Task {
+            defer { page.asksMore = false }
+            do throws(Because) {
+                let _: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": true, "have": nil])
+                // Explore may lie under the mix's own page. It shows the new mix when it comes back.
+                for was in trail where [.explore, .mix].contains(was.place) { was.isStale = true }
+                if page === here { refresh() } else { page.isStale = true }
+            } catch { if page === here { say(error.why, wrong: true) } }
+        }
+    }
+
+    /// What an artist on Favorites is dressed in. One that can't be had leaves the name as it is.
+    func dressLoved(_ artist: Artist, on page: OpenPage) async {
+        guard page.dressed[artist.id] == nil else { return }
+        let got = try? await engine.ask("artist", ["id": .text(artist.id), "have": nil], as: Marked<ArtistPage>.self)
+        guard let told = got?.page, !Task.isCancelled else { return }
+        let look = try? await engine.ask("artist_look", told.whose, as: Look?.self)
+        var dressed = await dressed(look ?? nil)
+        dressed.albums = told.albums
+        if !Task.isCancelled { page.dressed[artist.id] = dressed }
+    }
+
+    /// Something is loved now, or not any more. The page of what is loved is asked for again, now or once it is back.
+    private func lovesChanged() {
+        for was in trail where was.place == .favorites { was.isStale = true }
+        if let here, here.place == .favorites, here.isDrawn { ask(here, again: true, quiet: true) }
     }
 
     /// Album by album, a few asked for at a time.
@@ -464,6 +517,7 @@ final class LibraryModel {
             do throws(Because) {
                 player.took(try await engine.ask("love_song", ["id": .text(song.id), "on": .yes(on)]))
                 loves[song.id] = on
+                lovesChanged()
             } catch { say(error.why, wrong: true) }
         }
     }
@@ -476,6 +530,7 @@ final class LibraryModel {
             do throws(Because) {
                 let _: Json = try await engine.ask("love_mark", ["kind": .text(kind), "id": .text(id), "on": .yes(on)])
                 loves[id] = on
+                lovesChanged()
             } catch { say(error.why, wrong: true) }
         }
     }

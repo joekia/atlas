@@ -27,13 +27,13 @@ enum Tab: String, CaseIterable, Sendable {
 
 /// Somewhere to go to. Two that are equal are the same place.
 enum Place: Hashable, Sendable {
-    case orbits, explore, library, playlists, favorites, inbox, history
+    case orbits, explore, library, playlists, favorites, inbox, history, mix
     case albums(String), songs(String), artists, album(String), artist(String), search(String)
 
     var tab: Tab? {
         switch self {
         case .orbits: .orbits
-        case .explore: .explore
+        case .explore, .mix: .explore
         case .library, .albums, .songs, .artists, .album, .artist: .library
         case .playlists: .playlists
         case .favorites: .favorites
@@ -64,7 +64,7 @@ enum Place: Hashable, Sendable {
     var lists: [Shows.Kind] {
         switch self {
         case .artists: [.artists]
-        case .songs, .album: [.songs]
+        case .songs, .album, .mix: [.songs]
         case .albums, .artist, .explore, .favorites: [.albums]
         case .search: [.songs, .albums]
         default: []

@@ -10,6 +10,8 @@ struct Cards: Equatable, Sendable {
     /// How much room a page has now.
     let room: Double
     let card, artist, photo, wide, pin: Double
+    /// Favorites has its albums in one of two columns, in a narrow place in one.
+    let half, halfRoom: Double
 
     init(window: CGSize = CGSize(width: 1280, height: 828), sideIsOpen: Bool = true) {
         let shut = window.width - 2 * clamp(24, 0.031 * window.width, 66), open = window.width <= 900 ? shut : shut - Self.sideTakes
@@ -19,6 +21,9 @@ struct Cards: Equatable, Sendable {
         photo = Self.width(shut, open, 206)
         wide = Self.width(shut, open, 226)
         pin = Self.width(shut, open, 330)
+        let side = { (room: Double) in room <= 680 ? room : (room - 36) / 2 }
+        half = Self.width(side(shut), side(open), clamp(120, shut * 0.14, 190))
+        halfRoom = side(room)
     }
 
     static func width(_ shut: Double, _ open: Double, _ least: Double) -> Double {
@@ -35,11 +40,11 @@ struct Cards: Equatable, Sendable {
         return ((best > 0 ? best : min(shut, least)) * 32 - 1).rounded(.down) / 32
     }
 
-    func columns(_ wide: Double) -> [GridItem] {
-        Array(repeating: GridItem(.fixed(wide), spacing: Self.gap, alignment: .top), count: many(wide))
+    func columns(_ wide: Double, in room: Double? = nil) -> [GridItem] {
+        Array(repeating: GridItem(.fixed(wide), spacing: Self.gap, alignment: .top), count: many(wide, in: room))
     }
 
-    func many(_ wide: Double) -> Int { max(1, Int((room + Self.gap) / (wide + Self.gap))) }
+    func many(_ wide: Double, in room: Double? = nil) -> Int { max(1, Int(((room ?? self.room) + Self.gap) / (wide + Self.gap))) }
 }
 
 extension EnvironmentValues {

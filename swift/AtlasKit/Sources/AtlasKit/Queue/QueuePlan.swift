@@ -100,6 +100,7 @@ struct QueuePlan: Equatable {
         case "favorites": .favorites
         case "songs": .songs(id ?? "title")
         case "history": .history
+        case "mix": .mix
         default: nil
         }
     }

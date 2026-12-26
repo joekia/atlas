@@ -152,6 +152,11 @@ struct PictureTests {
         try await keep("search", .search("harbour"), "{ kind: 'search', words: 'harbour' }")
         try await keep("search-lines", .search("the water"), "{ kind: 'search', words: 'the water' }")
         for (name, id) in [("artist", "ar-10"), ("artist-film", "ar-13"), ("artist-photo", "ar-15"), ("artist-wide", "ar-17"), ("artist-foreign", "ar-1")] { try await keep(name, .artist(id), "{ kind: 'artist', id: '\(id)' }") }
+        // What stands between them comes with screens of its own.
+        try await today.does("const box = document.createElement('style'); box.textContent = '.vibe-band, .chain-band { display: none !important; }'; document.head.append(box)")
+        try await keep("explore", .explore, "{ kind: 'explore' }")
+        try await keep("mix", .mix, "{ kind: 'mix' }")
+        try await keep("favorites", .favorites, "{ kind: 'favorites' }")
         // The menu for the look, over the page of the last artist but two.
         try await keep("artist-look", .artist("ar-13"), "{ kind: 'artist', id: 'ar-13' }")
         app.picks.open(try #require(app.library.here))
