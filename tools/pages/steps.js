@@ -187,6 +187,67 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.close();
   }
 
+  // The map opens from what this computer has of it, and Navidrome is asked behind it. (Joey, Dec 25: "It took 35
+  // seconds to load": it stood empty until Navidrome had told of every song.)
+  if (part("map-saved")) {
+  const map = () => page.locator("atlas-orbits");
+  const told = () => page.waitForFunction(() => window.FAKE_TELL, null, { timeout: 20000 });
+  const tell = (why) => page.evaluate((why) => window.FAKE_TELL(why), why);
+  const record = (words) => page.waitForFunction((words) => byId("log").textContent.includes(words), words, { timeout: 20000 }).then(() => true, () => false);
+  page = await open(WIDE, "#map-saved");
+  await map().waitFor({ timeout: 20000 }).catch(() => {});
+  await told();
+  is("the map is on show before Navidrome has answered", await map().evaluate((m) => m.frame.model.songs.length === 4348, null, { timeout: 5000 }).catch(() => false));
+  is("and nothing says that something is still on its way", (await page.locator("#library-said").innerText()) === "");
+  const plays = await map().evaluate((m) => { window.FAKE_MAP = m; m.frame.zoomBy(.5); m.paint(); return m.frame.model.songs[m.state.tag].plays; });
+  await tell();
+  is("songs were played since: the map that is on show takes their plays over and is not drawn anew", await page.waitForFunction((plays) => {
+    const m = document.querySelector("atlas-orbits");
+    return m === window.FAKE_MAP && m.frame.model.songs[m.state.tag].plays === plays + 1000 && m.callout.textContent.includes((plays + 1000) + " plays");
+  }, plays, { timeout: 20000 }).then(() => true, () => false));
+  is("the record says which part of it took how long", await record("map: the songs came in 1830 ms, in 3 parts, and what Atlas knows of them in 40 ms"));
+  await page.close();
+
+  page = await open(WIDE, "#map-saved-new");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  await map().evaluate((m) => { window.FAKE_MAP = m; m.frame.zoomBy(.5); m.paint(); m.frame.dragging = true; m.canvas.focus(); });
+  await tell();
+  await record("in 3 parts");
+  await now300(page);
+  is("songs came since: the new map waits while a hand is on the old one", await map().evaluate((m) => m === window.FAKE_MAP));
+  await map().evaluate((m) => { m.frame.dragging = false; });
+  is("then it takes the old one's place, with the camera where it was and the keyboard on it", await page.waitForFunction(() => {
+    const m = document.querySelector("atlas-orbits");
+    return m !== window.FAKE_MAP && m.frame.model.songs.length === 4348 && Math.abs(m.state.zoom - window.FAKE_MAP.state.zoom) < 1e-9 && m.state.zoom > 1.5 && document.activeElement === m.canvas;
+  }, null, { timeout: 8000 }).then(() => true, () => false));
+  await page.close();
+
+  page = await open(WIDE, "#map-saved");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  await tell("Navidrome did not answer.");
+  is("a failure behind a saved map is in the record, and the map stays with nothing said", (await record("asked again for orbits, and it failed: Navidrome did not answer.")) &&
+    (await map().count()) === 1 && (await page.locator("#library-said").innerText()) === "");
+  await page.close();
+
+  // The map is left for another place while Navidrome is still asked, and Back brings it back.
+  page = await open(WIDE, "#map-saved-new");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  const first = await page.evaluateHandle(() => window.FAKE_TELL);
+  await page.evaluate(async () => { window.FAKE_CAMERA = here.camera; await go({ kind: "album", id: "al-1" }); });
+  await tell();
+  await record("in 3 parts");
+  is("an answer that comes while another page is on show leaves the map's camera alone", await page.evaluate(() => trail.at(-1).place.camera === window.FAKE_CAMERA));
+  await page.evaluate(() => back());
+  await page.waitForFunction((first) => window.FAKE_TELL !== first, first, { timeout: 20000 }).catch(() => {});
+  await tell();
+  is("back on the map, it is asked for again, and the songs that came since are there", await page.waitForFunction(() =>
+    document.querySelector("atlas-orbits")?.frame.model.songs.length === 4348, null, { timeout: 20000 }).then(() => true, () => false));
+  await page.close();
+  }
+
   if (part("map")) {
   page = await open({ width: 1440, height: 900 });
   const sky = page.locator("atlas-orbits");
@@ -319,17 +380,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.dblclick(clear.x, clear.y);
   is("and another brings it back", (await inSight()) === rest.length);
   await page.keyboard.press("h");
+  // (at the start the map was asked for twice: what this computer has of it, and the real one)
+  await page.evaluate(() => { window.FAKE_MAP_ASKS = window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length; });
   await page.evaluate(() => go({ kind: "songs", order: "title" }));
   await page.locator("#view .track").first().waitFor({ timeout: 5000 });
   is("leaving the map brings the header and the player back", await shown(page, "top") && await shown(page, "bar"));
   await page.click("#back");
   is("Back restores the same filtered map without another request", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await whole(page, "albums");
   await page.locator("#view .card").first().waitFor({ timeout: 5000 });
   await page.click("#go-orbits");
   is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await sky.locator("select").selectOption("-1");
   await page.keyboard.press("Escape");
   await sky.getByRole("button", { name: "Rings", exact: true }).click();

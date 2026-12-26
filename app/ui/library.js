@@ -688,7 +688,11 @@ async function go(place, keep = true) {
     scroller().scrollTop = 0;
     markPlaying();
     followMoving();
-    timed(`go to ${place.kind}: answered in ${Math.round(answered - from)} ms`, answered);
+    timed(`go to ${place.kind}: ${made.saved ? "had it saved" : "answered"} in ${Math.round(answered - from)} ms`, answered);
+    // What is on show came from this computer: Navidrome is asked behind it. While the line is down that waits for
+    // the line (`refreshLibrary`).
+    place.saved = Boolean(made.saved);
+    if (made.saved && lineUp) refresh(true);
   } catch (why) {
     if (mine === asked) {
       // What was left on show is not what was asked for now.
@@ -744,6 +748,9 @@ function back() {
   if (here.stale) {
     here.stale = false;
     refresh();
+  } else if (here.saved && lineUp) {
+    // It is still the copy from this computer: Navidrome had not answered when it was left.
+    refresh(true);
   }
 }
 
@@ -826,6 +833,7 @@ async function refresh(quiet = false) {
       return;
     }
     const answered = performance.now();
+    place.saved = false;
     if (!made) {
       said("library-said", place.empty, false);
       note(`page: asked again for ${place.kind}: nothing new, answered in ${Math.round(answered - from)} ms. Nothing drawn again`);
@@ -843,14 +851,19 @@ async function refresh(quiet = false) {
     followMoving();
     timed(`asked again for ${place.kind}: something new, answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
-    if (mine === asked) {
+    // (nobody asked for what was asked behind a saved map: it stays, and the record has why)
+    if (mine === asked && !(quiet && place.saved)) {
       said("library-said", String(why), true);
     }
     note(`page: asked again for ${place.kind}, and it failed: ${why}`);
+    // The map on show is an old one, and nobody has been told: it is asked for once more in a while.
+    if (place.saved) setTimeout(() => here === place && shown && place.saved && lineUp && refresh(true), 30000);
   } finally {
     if (again === place) {
       again = null;
     }
+    // It was left and is back on show, and the answer that came meanwhile was let go.
+    if (mine !== asked && here === place && shown && place.saved && lineUp) refresh(true);
   }
 }
 

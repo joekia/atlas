@@ -9,6 +9,10 @@ use crate::browse::Json;
 use crate::kept::{Disk, key};
 use crate::subsonic::Server;
 
+fn name_of(server: &Server, page: &str) -> String {
+    serde_json::json!([server.address(), server.user(), page]).to_string()
+}
+
 #[derive(Default)]
 pub struct Snapshots {
     disk: OnceLock<Mutex<Disk>>,
@@ -64,10 +68,18 @@ impl Snapshots {
         }
     }
 
+    /// What this computer has of a page, and nothing is asked of Navidrome. None when nothing was saved of it.
+    /// While pages are being put back on show it counts as the first ask: the next one goes to Navidrome.
+    pub(crate) fn saved(&self, server: &Server, page: &str) -> Option<Json> {
+        let name = name_of(server, page);
+        self.first_ask_in_a_hurry(&name);
+        self.get(&name).and_then(|(_, bytes)| serde_json::from_slice(&bytes).ok())
+    }
+
     /// Store the full response before the UI's change detection. This also
     /// refreshes the snapshot when the current page already has the same data.
     pub fn page(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {
-        let name = serde_json::json!([server.address(), server.user(), page]).to_string();
+        let name = name_of(server, page);
         let saved = || self.get(&name).and_then(|(_, bytes)| serde_json::from_slice(&bytes).ok());
         if self.first_ask_in_a_hurry(&name)
             && let Some(page) = saved()
