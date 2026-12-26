@@ -50,8 +50,7 @@ final class MapModel: NSObject {
         setup.setURLSchemeHandler(MapFiles(engine: engine), forURLScheme: "atlas")
         setup.userContentController.addScriptMessageHandler(MapEar(map: self), contentWorld: .page, name: "atlas")
         #if !os(macOS)
-        // Without this a page made for a computer is drawn as wide as one, and shrunk.
-        setup.userContentController.addUserScript(WKUserScript(source: "document.head.insertAdjacentHTML('beforeend', '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover\">')", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        setup.userContentController.addUserScript(WKUserScript(source: Self.forTouch, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         #endif
         let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 828), configuration: setup)
         page.navigationDelegate = self
@@ -65,6 +64,33 @@ final class MapModel: NSObject {
         load()
         return page
     }
+
+    #if !os(macOS)
+    /// What today's map lacks on a touch screen. Its own files stay as they are.
+    /// Without the first line a page made for a computer is drawn as wide as one, and shrunk. The heights are `head` in RootView and
+    /// `SmallFoot.high`. On a small screen the keys reach from edge to edge. And where there is no Esc, the line that says so is a key.
+    private static let forTouch = """
+        document.head.insertAdjacentHTML('beforeend', `<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>
+        @media (min-width: 600px) { :root { --header: max(clamp(64px, 9.1vh, 90px), calc(env(safe-area-inset-top) + 64px)); } }
+        @media (max-width: 599px) {
+          :root { --header: calc(env(safe-area-inset-top) + 56px); --deck: calc(\(Int(SmallFoot.row + SmallFoot.tabs))px + max(0px, env(safe-area-inset-bottom) - 10px)); }
+          .orbit-tools, .orbit-actions { left: 16px !important; right: 16px !important; justify-content: space-between; }
+          .orbit-actions { justify-content: flex-start; gap: 7px !important; }
+          .orbit-tools select.orbit-key { flex: 0 1 104px; min-width: 0; text-overflow: ellipsis; }
+          .orbit-count { max-width: calc(100vw - 130px); font-size: 9px; letter-spacing: .04em; }
+          .orbit-count p:first-of-type::before { width: 200px; }
+        }
+        .orbit-return { font-size: 0 !important; left: 50% !important; right: auto !important; transform: translateX(-50%); white-space: nowrap; bottom: 4px !important; padding: 9px 16px !important; pointer-events: auto !important; animation: none !important; opacity: .7; }
+        .orbit-return::after { content: "Touch here to bring the rest back"; font-size: 12px; }
+        @media (max-width: 599px) { .orbit-return { bottom: 14px !important; } .orbit-return::after { font-size: 11px; } }
+        </style>`);
+        document.addEventListener('click', event => {
+          if (event.target.closest?.('.orbit-return')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        }, true);
+        // The clock comes back a moment after the rest does.
+        new ResizeObserver(() => document.querySelector('atlas-orbits')?.measure?.()).observe(document.getElementById('top'));
+        """
+    #endif
 
     private func load() {
         isReady = false

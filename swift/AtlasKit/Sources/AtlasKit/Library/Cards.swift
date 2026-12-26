@@ -241,19 +241,27 @@ struct SongRow: View {
                 }
                 key(isLoved ? "loved" : "love", "\(isLoved ? "Loved. Press to take it back" : "Love") · \(title)", ink: isLoved ? palette.ink : nil, edge: isLoved && !hovered ? .clear : nil) { library.love(song) }
                     .opacity(offline && !isLoved ? 0 : hovered || (isLoved && library.shows.contains("song-loved")) ? 1 : 0)
-                    .allowsHitTesting(!offline)
+                    .allowsHitTesting(!offline && (hovered || isLoved || !false.orTouch))
                     .padding(.leading, look == .album ? 10 : 0)
                 let rate = library.shows.contains("song-rate") && (did == nil || room > (isBare ? 700 : 760))
                 Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
                     .padding(.leading, look == .album && rate ? 6 : 0)
                 let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
                 if look != .album { time }
+                #if os(iOS)
+                // The same menu as on a small screen: a finger points at nothing.
+                if plus == nil, !offline {
+                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, does(title, isLoved)) }
+                        .opensMenu(app.menu, key)
+                }
+                #else
                 Group {
                     key("playNext", "Next · \(title)") { library.add([song], next: true) }
                     key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
                     if plus == nil { last(list, offline, title) }
                 }
                 .opacity(hovered ? 1 : 0)
+                #endif
                 if let plus, !offline { key("more", plus.words, plus.press) }
                 if look == .album { time }
             }

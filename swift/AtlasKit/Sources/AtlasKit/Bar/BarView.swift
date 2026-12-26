@@ -8,12 +8,25 @@ struct BarSizes: Equatable {
 
     init(_ window: CGSize) {
         let (wide, high) = (window.width, window.height), tight = wide <= 1100
+        #if os(macOS)
         share = wide <= 960 ? 0.24 : tight ? 0.26 : 0.27
+        #else
+        share = tight ? 0.31 : 0.27
+        #endif
         gap = tight ? 10 : clamp(12, 0.016 * wide, 30)
         (inner, keys, time) = tight ? (8, 0, 6) : (12, 4, 10)
         side = wide <= 1040 ? 0 : 4
+        #if os(macOS)
         small = tight ? CGSize(width: 31, height: 32) : CGSize(width: 36, height: 36)
+        #else
+        small = CGSize(width: tight ? 34 : 38, height: 40)
+        #endif
+        #if os(macOS)
         sideKey = wide <= 960 ? CGSize(width: 26, height: 32) : small
+        #else
+        // For a finger, in the room the volume leaves.
+        sideKey = CGSize(width: tight ? 34 : 40, height: 40)
+        #endif
         deck = clamp(80, 0.106 * high, 116)
         cover = clamp(44, 0.062 * high, 70)
         title = clamp(14, 0.0123 * wide, 18)
@@ -35,7 +48,10 @@ struct BarView: View {
             Transport(player: app.player, sizes: sizes)
             TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
             SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
+            // An iPad has keys of its own for that.
+            #if os(macOS)
             Dial(player: app.player)
+            #endif
             SideKeys(app: app, sizes: sizes)
         }
         .frame(height: sizes.deck - 1)
@@ -218,7 +234,10 @@ private struct SideKeys: View {
             ForEach(Side.allCases, id: \.self) { side in
                 SignKey(sign: side.sign, words: words[side] ?? "", on: app.isOn(side), size: sizes.sideKey) { app.press(side) }
             }
+            // No window lies over another app's there.
+            #if os(macOS)
             SignKey(sign: "pop", words: app.mini.isOpen ? "Close the mini player" : "Mini player, over your other apps", on: app.mini.isOpen, size: sizes.sideKey, press: app.toggleMini)
+            #endif
         }
         .fixedSize()
     }

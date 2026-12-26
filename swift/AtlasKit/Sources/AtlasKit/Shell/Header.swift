@@ -5,6 +5,7 @@ import SwiftUI
 struct Header: View {
     let app: AppModel
     @State private var pointed = false
+    @State private var touched = false
     @FocusState private var types: Bool
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
@@ -38,6 +39,8 @@ struct Header: View {
                 settings
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // An iPad has its clock over it.
+            .padding(.top, edges.top)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
             .overlay(alignment: .bottom) {
                 ZStack { Rectangle().frame(width: 12, height: 1); Rectangle().frame(width: 1, height: 12) }.foregroundStyle(Color(0x898c90)).offset(y: 6)
@@ -54,9 +57,21 @@ struct Header: View {
         .gesture(WindowDragGesture())
         #endif
         .onHover { pointed = $0; if $0 { app.headIsAway = false } }
-        .task(id: [app.nowIsOpen, app.tabsLeave, pointed, types, library.line.up]) {
+        #if os(iOS)
+        // A finger brings them back for a while.
+        .onTapGesture {
+            app.headIsAway = false
+            touched.toggle()
+        }
+        #endif
+        .task(id: [app.nowIsOpen, app.tabsLeave, pointed, types, library.line.up, touched]) {
             guard app.nowIsOpen, app.tabsLeave, !pointed, !types, library.line.up else { return app.headIsAway = false }
-            try? await Task.sleep(for: .milliseconds(1400))
+            #if os(iOS)
+            let stays = 3500
+            #else
+            let stays = 1400
+            #endif
+            try? await Task.sleep(for: .milliseconds(stays))
             if !Task.isCancelled { app.headIsAway = true }
         }
         .onChange(of: app.searches) { types = true }
@@ -142,7 +157,7 @@ struct TabKey: View {
         let trays = app.library.trays
         if tab == .inbox, trays.waits > 0 {
             Text(trays.waits > 99 ? "99+" : "\(trays.waits)").font(Face.mono.font(10).weight(.semibold)).foregroundStyle(palette.inkInverse).fixedSize().padding(.horizontal, 3)
-                .frame(minWidth: 14, minHeight: 14, maxHeight: 14).background(palette.ink).frame(width: 0, alignment: .leading).offset(x: isAtEnd ? -over : 4)
+                .frame(minWidth: 14, minHeight: 14, maxHeight: 14).background(palette.ink, ignoresSafeAreaEdges: []).frame(width: 0, alignment: .leading).offset(x: isAtEnd ? -over : 4)
         } else if tab == .inbox, trays.newsWaits > 0 {
             Rectangle().fill(palette.ink).frame(width: 7, height: 7).frame(width: 0, alignment: .leading).offset(x: isAtEnd ? -over : 8, y: 4)
         }

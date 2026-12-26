@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pictures of the iPhone app in Apple's simulator, with the pretend server's songs. It makes no sound and is closed again.
+# Pictures of the iPhone or iPad app in Apple's simulator, with the pretend server's songs. It makes no sound and is closed again.
 #   compare/phone.sh <simulator's id> [--build] <screen>...
 # A screen is a name as in Start.walk: library, "album al-1", "now queue", settings. The simulator has to be running
 # (xcrun simctl list devices booted). The pictures: build/pictures/phone-1.png and on, and all side by side in phone.png.

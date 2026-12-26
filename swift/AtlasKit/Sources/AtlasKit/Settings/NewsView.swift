@@ -6,6 +6,7 @@ struct NewsView: View {
     let app: AppModel
     let head: Double, edge: Double
     @Environment(\.window) private var window
+    @Environment(\.edges) private var edges
     @Environment(\.accessibilityReduceMotion) private var calm
 
     static let look = {
@@ -62,7 +63,7 @@ struct NewsView: View {
             Shut { app.news.shut() }
         }
         // On a small screen the clock stands over it.
-        .padding(.bottom, window.isSmall ? 10 : 0)
+        .padding(.bottom, window.isSmall ? 10 : 0).padding(.top, window.isSmall ? 0 : edges.top)
         .frame(maxHeight: .infinity, alignment: window.isSmall ? .bottom : .center)
         .overlay(alignment: .bottom) { Rectangle().fill(Color(0xffffff, 0x2e / 255.0)).frame(height: 1) }
         .contentShape(.rect)

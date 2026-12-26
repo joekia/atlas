@@ -48,6 +48,7 @@ private struct Inside: View {
     let watch: WatchModel
     let on: WatchModel.Shown
     @Environment(\.window) private var window
+    @Environment(\.edges) private var edges
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
@@ -73,10 +74,12 @@ private struct Inside: View {
                 #endif
                 watch.toggle()
             }
+            #if os(macOS)
             .simultaneousGesture(TapGesture(count: 2).onEnded { watch.whole() })
+            #endif
             Waits(watch: watch, most: min(0.8 * window.width, 520) + 38).position(x: window.width / 2, y: 0.44 * window.height)
             FilmKey(sign: "out", words: "Close the video") { Task { await watch.close() } }
-                .padding(.top, 20).padding(.trailing, side)
+                .padding(.top, max(20, edges.top)).padding(.trailing, side)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .modifier(Goes(rests: rests))
             foot(side)
@@ -112,15 +115,20 @@ private struct Inside: View {
                     FilmKey(sign: watch.film.goes ? "pause" : "play", words: watch.film.goes ? "Pause" : "Play", main: true) { watch.toggle() }
                     if on.row.count > 1 { FilmKey(sign: "next", words: "The next video", can: !on.isLast) { watch.step(1) } }
                 }
+                // An iPhone and an iPad have keys of their own for the volume, and it is the whole screen there.
+                #if os(macOS)
                 HStack(spacing: 14) {
                     SignView(name: "speaker", size: 16).accessibilityHidden(true)
                     Loud(app: app).frame(width: clamp(80, 0.09 * window.width, 130))
                     FilmKey(sign: app.screen.isOn ? "shrink" : "whole", words: app.screen.isOn ? "Leave the whole screen" : "Whole screen") { watch.whole() }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                #else
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                #endif
             }
         }
-        .padding(EdgeInsets(top: low ? 60 : 120, leading: side, bottom: clamp(18, 0.026 * window.height, 32), trailing: side))
+        .padding(EdgeInsets(top: low ? 60 : 120, leading: side, bottom: max(clamp(18, 0.026 * window.height, 32), edges.bottom), trailing: side))
         // Under the keys it is dark, whatever the video shows there. A press there is the video's.
         .background { LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black.opacity(0x94 / 255.0), location: 0.42), .init(color: .black.opacity(0xd6 / 255.0), location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false) }
     }

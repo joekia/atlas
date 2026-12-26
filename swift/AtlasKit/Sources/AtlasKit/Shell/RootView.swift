@@ -7,6 +7,8 @@ public struct RootView: View {
     private let given: EdgeInsets?
     #if os(iOS)
     @State private var keyboard = Keyboard()
+    /// How high the clock's row is, for each width: an iPad has it, and an iPhone on its side has none.
+    @State private var clocks: [Double: Double] = [:]
     #endif
     public init(app: AppModel) { (self.app, given) = (app, nil) }
     init(app: AppModel, edges: EdgeInsets?) { (self.app, given) = (app, edges) }
@@ -17,7 +19,9 @@ public struct RootView: View {
             #if os(macOS)
             let whole = room.size, edges = given ?? EdgeInsets()
             #else
-            let edges = room.safeAreaInsets, whole = CGSize(width: room.size.width + edges.leading + edges.trailing, height: room.size.height + edges.top + edges.bottom)
+            let safe = room.safeAreaInsets, wide = room.size.width + safe.leading + safe.trailing
+            // The clock goes for a video and for the map alone. What is under them keeps its place meanwhile.
+            let edges = EdgeInsets(top: max(safe.top, clocks[wide] ?? 0), leading: safe.leading, bottom: safe.bottom, trailing: safe.trailing), whole = CGSize(width: wide, height: room.size.height + safe.top + safe.bottom)
             #endif
             let size = app.screen.kept ?? whole
             ZStack {
@@ -40,6 +44,7 @@ public struct RootView: View {
             .environment(\.edges, edges)
             #if !os(macOS)
             .environment(\.keyboard, keyboard.high)
+            .onChange(of: edges.top, initial: true) { clocks[whole.width] = edges.top }
             #endif
             .environment(\.palette, app.isLit ? .dressed : Palette())
             .environment(\.cards, Cards(window: size, sideIsOpen: app.sideIsOpen))
@@ -51,7 +56,7 @@ public struct RootView: View {
         .ignoresSafeArea(.keyboard)
         .background { Fingers { [weak app] in app?.room.touched = .now } }
         // A video's and the picture's across the room is the whole screen.
-        .statusBarHidden(app.screen.isOn)
+        .statusBarHidden(app.screen.isOn || app.isBare || app.watch.on != nil)
         .persistentSystemOverlays(app.screen.isOn ? .hidden : .automatic)
         #endif
         .preferredColorScheme(.dark)
@@ -72,7 +77,7 @@ struct SignedIn: View {
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        let small = window.isSmall, deck = small ? SmallFoot.high(edges) : BarSizes(window).deck, head = small ? edges.top + 56 : clamp(64, 0.091 * window.height, 90), edge = window.edge
+        let small = window.isSmall, deck = small ? SmallFoot.high(edges) : BarSizes(window).deck, head = small ? edges.top + 56 : max(clamp(64, 0.091 * window.height, 90), edges.top + 64), edge = window.edge
         ZStack {
             page(deck, head, edge)
                 .frame(width: window.width, height: window.height)

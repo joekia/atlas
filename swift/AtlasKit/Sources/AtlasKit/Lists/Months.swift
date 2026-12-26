@@ -291,7 +291,7 @@ struct MonthsBefore: View {
     @Environment(\.cards) private var cards
     @Environment(\.window) private var window
     var body: some View {
-        ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(lists) { MonthOld(app: app, list: $0).frame(width: (window.isSmall ? 250 : clamp(178, 0.23 * cards.room, 232)) + 2) } } }.scrollIndicators(.never).frame(height: 58)
+        ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(lists) { MonthOld(app: app, list: $0).frame(width: (window.isSmall.orTouch ? 250 : clamp(178, 0.23 * cards.room, 232)) + 2) } } }.scrollIndicators(.never).frame(height: 58)
     }
 }
 
@@ -313,7 +313,7 @@ private struct MonthOld: View {
                     Text([Month.year(list.month ?? ""), list.counted].joined(separator: " // ")).type(.mono, 10, line: 16).foregroundStyle(palette.inkMuted)
                 }
                 .lineLimit(1)
-                .padding(.trailing, window.isSmall ? 48 : 8)
+                .padding(.trailing, window.isSmall.orTouch ? 48 : 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(1)

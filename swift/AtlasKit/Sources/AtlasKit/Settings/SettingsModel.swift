@@ -243,13 +243,15 @@ extension [SettingsPart] {
         // What is another way there than on a computer.
         let says = [
             "room-comes": "On a cable, leave ATLAS open and alone while music plays, and the whole screen becomes the cover or the artist, with words you can read from the couch. It stays away while the sleep timer runs.",
+            "tabs-now": "They slide away while Now playing is open. Touch the top of the screen to bring them back.",
+            "tabs-look": "At the top of the screen.",
             "room-now": "Touch the screen and you are back. There is a key for it on Now playing too.",
         ]
         return compactMap { part in
             let rows = part.rows.filter { !gone.contains($0.id) }.map { row in
                 row.id == "sound-out" ? Setting(row.id, row.name, row.what(), words: row.words, .says, wrong: row.wrong) : says[row.id].map { Setting(row.id, row.name, $0, words: row.words, row.kind, wrong: row.wrong, off: row.off) } ?? row
             }
-            return rows.isEmpty ? nil : SettingsPart(name: part.name, rows: rows)
+            return rows.isEmpty ? nil : SettingsPart(name: part.name == "Tabs and Dock" ? "Tabs" : part.name, rows: rows)
         }
     }
 }
