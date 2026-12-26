@@ -57,6 +57,10 @@ struct SettingsTests {
         #expect(!phone.contains { $0.rows.isEmpty })
         let out = phone.flatMap(\.rows).first { $0.id == "sound-out" }
         if case .says = out?.kind {} else { Issue.record("There is a choice where iOS leaves none.") }
+        for id in ["room-comes", "room-now"] {
+            let row = try #require(phone.flatMap(\.rows).first { $0.id == id }), mac = try #require(all.flatMap(\.rows).first { $0.id == id })
+            #expect(row.what() != mac.what() && row.name == mac.name && !row.what().contains("mouse"))
+        }
     }
 
     /// The words are today's own: its files are read, not remembered.

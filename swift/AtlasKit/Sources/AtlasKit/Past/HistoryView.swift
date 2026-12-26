@@ -400,7 +400,7 @@ private struct PastRow: View {
                     BoxKey(sign: "playNext", words: "Next · \(title)") { Task { await library.lineUp(id, next: true) } }
                     BoxKey(sign: "playLast", words: "Add to queue · \(title)") { Task { await library.lineUp(id, next: false) } }
                 }
-                .opacity(hovered ? 1 : 0)
+                .opacity(hovered.orTouch ? 1 : 0)
             }
             if let more { Text(more).data().foregroundStyle(palette.inkMuted).fixedSize() }
         }

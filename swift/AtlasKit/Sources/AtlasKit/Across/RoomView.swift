@@ -41,7 +41,10 @@ private struct RoomFilm: View {
             if let film = room.film {
                 Film(file: film.file, wide: film.part.w ?? 16, high: film.part.h ?? 9, down: 0.3, goes: app.room.isOpen, begins: { room.filmBegins() }, fails: { room.filmFails(film.part.f) })
                     .id(film.file)
-                if sings {
+                if sings, window.height > window.width {
+                    // The words stand over all of it there.
+                    LinearGradient(stops: [.init(color: dark(0x8c), location: 0), .init(color: dark(0x8c), location: 0.55), .init(color: dark(0xc7), location: 1)], startPoint: .top, endPoint: .bottom)
+                } else if sings {
                     LinearGradient(stops: [.init(color: dark(0), location: 0.55), .init(color: dark(0xb3), location: 1)], startPoint: .top, endPoint: .bottom)
                     LinearGradient(stops: [.init(color: dark(0), location: 0.26), .init(color: dark(0xd1), location: 0.66)], startPoint: turned ? .trailing : .leading, endPoint: turned ? .leading : .trailing)
                 } else {
@@ -63,7 +66,9 @@ struct RoomStage: View {
         ZStack(alignment: .topLeading) {
             if let scene = room.scene {
                 let place = Places(size, sings: scene.sings, isFilm: scene.film != nil, turned: room.isTurned)
-                if scene.film != nil {
+                if size.height > size.width {
+                    tall(scene, place)
+                } else if scene.film != nil {
                     RoomText(scene: scene, size: size, width: place.song.width)
                         .frame(width: place.song.width, height: 0.92 * size.height, alignment: .bottomLeading)
                         .offset(x: place.song.minX)
@@ -82,15 +87,27 @@ struct RoomStage: View {
                 }
                 // The words go at once when the scene leaves: the next song's have their place by then.
                 if scene.sings, room.isLit, app.lyrics.song == scene.song.id, let words = app.lyrics.words, words.isTimed {
-                    Timed(player: app.player, song: scene.song.id, words: words, style: WordStyle(size: max(30, min(0.041 * size.width, 0.076 * size.height)), dressed: true, sound: app.lyrics.withSound, english: app.lyrics.withEnglish, isAcross: true), windowHigh: size.height, again: 0, follows: .constant(true))
-                        .frame(width: place.words.width + WordsView.left, height: size.height)
-                        .offset(x: place.words.minX - WordsView.left)
+                    Timed(player: app.player, song: scene.song.id, words: words, style: WordStyle(size: size.height > size.width ? min(0.085 * size.width, 0.05 * size.height) : max(30, min(0.041 * size.width, 0.076 * size.height)), dressed: true, sound: app.lyrics.withSound, english: app.lyrics.withEnglish, isAcross: true), windowHigh: place.words.height, again: 0, follows: .constant(true))
+                        .frame(width: place.words.width + WordsView.left, height: place.words.height)
+                        .offset(x: place.words.minX - WordsView.left, y: place.words.minY)
                         .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 }
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .opacity(room.isLit ? 1 : 0)
+    }
+
+    /// On a tall screen they stand under each other: the song over the words, and turned round under them.
+    private func tall(_ scene: RoomModel.Scene, _ place: Places) -> some View {
+        let isUnder = scene.film != nil || app.room.isTurned, gap = 0.026 * size.height
+        return VStack(alignment: .leading, spacing: gap) {
+            if scene.film == nil, scene.sings || !isUnder { cover(place.cover) }
+            RoomText(scene: scene, size: CGSize(width: size.width, height: scene.sings || scene.film != nil ? size.height : 0.6 * size.height), width: place.song.width, isAlone: !scene.sings && scene.film == nil)
+            if scene.film == nil, !scene.sings, isUnder { cover(place.cover) }
+        }
+        .frame(width: place.song.width, height: place.song.height, alignment: scene.film == nil && !scene.sings ? .leading : isUnder ? .bottomLeading : .topLeading)
+        .offset(x: place.song.minX, y: place.song.minY)
     }
 
     private func cover(_ box: CGRect) -> some View {
@@ -109,7 +126,19 @@ struct RoomStage: View {
 
         init(_ size: CGSize, sings: Bool, isFilm: Bool, turned: Bool) {
             let (w, h) = (size.width, size.height), gap = 0.05 * w
-            if sings || isFilm {
+            if h > w {
+                let edge = 0.08 * w, wide = w - 2 * edge
+                // The song keeps clear of what a phone has at its top and its foot.
+                if sings || isFilm {
+                    let side = min(0.46 * w, 0.22 * h), under = isFilm || turned
+                    cover = CGRect(x: edge, y: 0, width: side, height: side)
+                    song = CGRect(x: edge, y: under ? 0.52 * h : 0.09 * h, width: wide, height: 0.4 * h)
+                    words = CGRect(x: edge, y: under ? 0.04 * h : 0.49 * h, width: wide, height: 0.48 * h)
+                } else {
+                    cover = CGRect(x: edge, y: 0, width: min(wide, 0.5 * h), height: min(wide, 0.5 * h))
+                    song = CGRect(x: edge, y: 0.08 * h, width: wide, height: 0.84 * h)
+                }
+            } else if sings || isFilm {
                 let side = min(0.34 * w, 0.58 * h), edge = 0.06 * w
                 song = CGRect(x: turned ? w - edge - side : edge, y: 0, width: side, height: h)
                 cover = CGRect(x: song.minX, y: 0, width: side, height: side)
@@ -295,5 +324,33 @@ extension RoomHands: NSViewRepresentable {
     func updateNSView(_ view: HandsView, context: Context) { view.room = room }
 }
 #else
-extension RoomHands: View { var body: some View { Color.clear.contentShape(.rect).onTapGesture { room.touch() } } }
+extension RoomHands: View { var body: some View { Color.clear.contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onEnded { _ in room.touch() }) } }
+
+/// Hears of every finger that comes down anywhere in the window, and takes nothing from whom it is meant for.
+struct Fingers: UIViewRepresentable {
+    let down: () -> Void
+
+    final class Hears: UIGestureRecognizer {
+        var down: () -> Void = {}
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            down()
+            state = .failed
+        }
+    }
+    final class Joins: UIView {
+        let hears = Hears()
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            hears.view?.removeGestureRecognizer(hears)
+            window?.addGestureRecognizer(hears)
+        }
+    }
+    func makeUIView(context: Context) -> Joins {
+        let view = Joins()
+        view.isUserInteractionEnabled = false
+        (view.hears.cancelsTouchesInView, view.hears.delaysTouchesEnded) = (false, false)
+        return view
+    }
+    func updateUIView(_ view: Joins, context: Context) { view.hears.down = down }
+}
 #endif

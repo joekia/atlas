@@ -54,6 +54,8 @@ final class Asks {
 /// Lies over the whole window. A press outside the box puts it away.
 struct AskView: View {
     let asks: Asks
+    @Environment(\.keyboard) private var keyboard
+    @Environment(\.edges) private var edges
 
     var body: some View {
         if let question = asks.now {
@@ -67,6 +69,7 @@ struct AskView: View {
                     .overlay { Rectangle().strokeBorder(isRed(question) ? Palette().signal : Palette().lineStrong) }
                     .contentShape(.rect)
                     .padding(24)
+                    .padding(.top, edges.top).padding(.bottom, keyboard)
                     .accessibilityElement(children: .contain)
                     .accessibilityAddTraits(.isModal)
             }
@@ -152,7 +155,7 @@ private struct Rows<All: View>: View {
     var body: some View {
         ScrollView { LazyVStack(spacing: 0) { all } }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(320, Double(many) * 37))
+            .frame(maxHeight: min(320, Double(many) * 37))
             .overlay(alignment: .top) { Rectangle().fill(Palette().line).frame(height: 1).offset(y: -1) }
             .padding(.top, 1)
     }

@@ -89,6 +89,22 @@ public enum Start {
             case "playlist": app.library.goTo(.playlist(of))
             case "history": app.library.goTo(.history())
             case "search": app.library.typed = of
+            case "explore-mix": app.library.goTo(.mix)
+            case "imports": app.library.goTo(.imports)
+            case "smart": app.library.goTo(.smart(of.isEmpty ? nil : of))
+            case "vibe": app.library.goTo(.vibe(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
+            case "chain": app.library.goTo(.chain(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
+            case "person": app.library.goTo(.person(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
+            case "review": app.library.goTo(.review(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
+            case "soulseek": app.library.goTo(.soulseek(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
+            case "tray": if let tab = TrayPage.Tab(rawValue: of) { app.library.openInbox(tab) }
+            case "news": if let last = NewRelease.all.map(\.release).max() { app.news.open(release: last) }
+            case "room": app.openRoom()
+            #if os(iOS)
+            case "cable": app.room.isPlugged = { true }
+            #endif
+            case "down": app.library.here?.scroll.scrollTo(y: Double(of) ?? 600)
+            case "shut": app.library.asks.answer(nil); app.news.shut()
             #if os(iOS)
             // What iOS tells of a call and of headphones, told by hand: the simulator has neither.
             case "call": tellSession(AVAudioSession.interruptionNotification, [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
@@ -111,6 +127,7 @@ public enum Start {
         var said: [String] = []
         while !Task.isCancelled {
             said.append(String(format: "%.1f %@ %.2f", Date.now.timeIntervalSince1970, app.player.shown.goes ? "goes" : "stands", app.player.at) + (app.watch.on == nil ? "" : String(format: ", video %@ %.2f", app.watch.film.goes ? "goes" : "stands", app.watch.film.at)))
+            if !app.library.line.up { said[said.count - 1] += ", no line" }
             try? (said + ["----"] + app.record.lines).joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
             try? await Task.sleep(for: .milliseconds(200))
         }

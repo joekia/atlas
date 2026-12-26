@@ -240,8 +240,15 @@ extension [SettingsPart] {
     /// no updates of its own. An iPhone has no tabs at the top.
     @MainActor func fold(onPhone: Bool) -> [SettingsPart] {
         let gone: Set<String> = onPhone ? ["inbox-badge", "update-change", "tabs-look", "tabs-now"] : ["inbox-badge", "update-change"]
+        // What is another way there than on a computer.
+        let says = [
+            "room-comes": "On a cable, leave ATLAS open and alone while music plays, and the whole screen becomes the cover or the artist, with words you can read from the couch. It stays away while the sleep timer runs.",
+            "room-now": "Touch the screen and you are back. There is a key for it on Now playing too.",
+        ]
         return compactMap { part in
-            let rows = part.rows.filter { !gone.contains($0.id) }.map { $0.id == "sound-out" ? Setting($0.id, $0.name, $0.what(), words: $0.words, .says, wrong: $0.wrong) : $0 }
+            let rows = part.rows.filter { !gone.contains($0.id) }.map { row in
+                row.id == "sound-out" ? Setting(row.id, row.name, row.what(), words: row.words, .says, wrong: row.wrong) : says[row.id].map { Setting(row.id, row.name, $0, words: row.words, row.kind, wrong: row.wrong, off: row.off) } ?? row
+            }
             return rows.isEmpty ? nil : SettingsPart(name: part.name, rows: rows)
         }
     }

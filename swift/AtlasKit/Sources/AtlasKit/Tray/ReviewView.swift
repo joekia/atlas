@@ -236,9 +236,9 @@ struct ReviewView: View {
             TrayHead(label: "You have this already")
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(have, id: \.key) { one in
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    (cards.room < 560 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 14))) {
                         Text("\(one.artist ?? "") · \(one.title ?? "")").type(.sansMedium, 14, line: 19)
-                        Text(one.facts ?? "").data().foregroundStyle(palette.inkMuted).fixedSize()
+                        Text(one.facts ?? "").data().foregroundStyle(palette.inkMuted).fixedSize(horizontal: cards.room >= 560, vertical: true)
                     }
                 }
             }
@@ -281,12 +281,14 @@ private struct ReviewHead: View {
     let app: AppModel
     let page: ReviewPage
     @Environment(\.cards) private var cards
+    @Environment(\.window) private var window
     @Environment(\.palette) private var outside
 
     var body: some View {
         let library = app.library, told = page.told, one = page.album.flatMap(page.option), title = name(one?.title, or: told.folder ?? ""), sleeve = one?.sleeve, room = cards.room
         let palette = sleeve == nil ? outside : Palette.boxed, doing = told.doing ?? "", stands = doing.isEmpty ? one?.percent.map { "\($0)% alike" } ?? "" : doing, cover = clamp(150, 0.27 * room, 300)
-        HStack(alignment: .top, spacing: clamp(18, 0.03 * room, 32)) {
+        // Beside each other, and on a small screen under each other.
+        (window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(alignment: .top, spacing: clamp(18, 0.03 * room, 32)))) {
             WishSleeve(app: app, id: sleeve, album: nil, title: title).frame(width: cover, height: cover).id(sleeve ?? title).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 if !stands.isEmpty { StandsLine(words: stands, isAt: !doing.isEmpty) }
@@ -311,7 +313,7 @@ private struct ReviewHead: View {
                 }
                 NoteLine(page: page.notes, row: "folder")
             }
-            .frame(maxWidth: .infinity, minHeight: cover, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: window.isSmall ? 0 : cover, alignment: .topLeading)
         }
         .padding(1 + clamp(14, 0.02 * room, 24))
         .background { if let sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).padding(1).id(sleeve) } }
@@ -373,19 +375,24 @@ private struct TrackLine: View {
     let out: (() -> Void)?
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
     var body: some View {
-        let isMissing = file == nil || gone, faint = palette.inkFaint
+        let isMissing = file == nil || gone, faint = palette.inkFaint, isSmall = window.isSmall
+        let of = Text(gone ? "In the trash" : file ?? "Missing").type(.sans, 12, line: isSmall ? 16 : 19).foregroundStyle(isMissing ? palette.signal : palette.inkMuted).lineLimit(1)
         Columns(gap: 12) {
             Text(at).data().foregroundStyle(faint).frame(width: 34, alignment: .trailing)
-            Wrap(gap: 10, down: 3, centres: true) {
-                Text(title).type(.sans, 14, line: 19).foregroundStyle(isMissing ? faint : palette.ink)
-                if !gone { ForEach(notes, id: \.self) { NoteTag(words: $0, isOdd: !isMissing) } }
+            VStack(alignment: .leading, spacing: 2) {
+                Wrap(gap: 10, down: 3, centres: true) {
+                    Text(title).type(.sans, 14, line: 19).foregroundStyle(isMissing ? faint : palette.ink)
+                    if !gone { ForEach(notes, id: \.self) { NoteTag(words: $0, isOdd: !isMissing) } }
+                }
+                if isSmall { of }
             }
             .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).share(1.1)
             Text(time ?? "").data().foregroundStyle(faint).frame(width: 44, alignment: .trailing)
-            Text(gone ? "In the trash" : file ?? "Missing").type(.sans, 12, line: 19).foregroundStyle(isMissing ? palette.signal : palette.inkMuted).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).share(1)
-            ZStack { if let out, !isMissing { SignKey(sign: "bin", words: "Throw this file out · \(file ?? "")", size: CGSize(width: 28, height: 28), icon: 14, rests: palette.signal, press: out).opacity(hovered ? 1 : 0) } }.frame(width: 30, height: 28)
+            if !isSmall { of.frame(maxWidth: .infinity, alignment: .leading).share(1) }
+            ZStack { if let out, !isMissing { SignKey(sign: "bin", words: "Throw this file out · \(file ?? "")", size: CGSize(width: 28, height: 28), icon: 14, rests: palette.signal, press: out).opacity(hovered.orTouch ? 1 : 0) } }.frame(width: 30, height: 28)
         }
         .frame(minHeight: 38)
         .padding(.bottom, 1)

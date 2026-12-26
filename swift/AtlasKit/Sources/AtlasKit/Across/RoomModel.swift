@@ -1,5 +1,8 @@
 import Observation
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Across the room: ATLAS left alone while music plays becomes a picture for the whole screen, with the words large enough
 /// to read from the couch. A move of the mouse, a press or a key brings the page back as it was. The keys that steer the
@@ -71,6 +74,13 @@ final class RoomModel {
     @ObservationIgnored var mayCome: () -> Bool = { true }
     @ObservationIgnored var isBusy: () -> Bool = { false }
     @ObservationIgnored var sleeps: () -> Bool = { false }
+    #if os(iOS)
+    /// Whether it is on a cable. The tests by hand say so themselves, as the simulator has no battery.
+    @ObservationIgnored var isPlugged: () -> Bool = {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        return [.charging, .full].contains(UIDevice.current.batteryState)
+    }
+    #endif
     @ObservationIgnored var looks: (Song) async -> (name: String, dressed: OpenPage.Dressed)? = { _ in nil }
     /// Whether an album has a cover that moves.
     @ObservationIgnored var moves: (String) -> Bool = { _ in false }
@@ -115,7 +125,7 @@ final class RoomModel {
             #if os(macOS)
             let window = screen.window, front = NSApplication.shared.isActive && window?.isKeyWindow == true && window?.isMiniaturized == false
             #else
-            let front = true
+            let front = UIApplication.shared.applicationState == .active
             #endif
             return try await engine.ask("room_ask", ["told": told, "front": .yes(front)])
         }
@@ -156,6 +166,7 @@ final class RoomModel {
     /// Asks the rule, with how things stand here.
     func ask() async {
         let music = player.shown.goes
+        holdsScreen()
         // With no music there is nothing to ask. Once more after it, for the screen that was kept on.
         guard running == nil, music || isOpen || hadMusic else { return }
         hadMusic = music
@@ -165,6 +176,15 @@ final class RoomModel {
         do throws(Because) { does = try await rule(told) } catch { return note(error.why) }
         // Somebody may have come back while it was asked.
         if does == "come", Date.now.timeIntervalSince(touched) * 1000 >= still { want(true) } else if does == "go" { want(false) } else if isOpen, Date.now.timeIntervalSince(stood) > times.stands { turnRound() }
+    }
+
+    /// iOS turns the screen off when nobody touches it. Not while this is on show, and on a cable not while it is on its way
+    /// either, or it would never come. On a battery only one that was called keeps the screen on.
+    private func holdsScreen() {
+        #if os(iOS)
+        let holds = player.shown.goes && (isOpen && byHand || isPlugged() && (isOpen || setting?.on == true && !sleeps()))
+        if UIApplication.shared.isIdleTimerDisabled != holds { UIApplication.shared.isIdleTimerDisabled = holds }
+        #endif
     }
 
     // MARK: Coming and going
@@ -210,6 +230,7 @@ final class RoomModel {
             isOpen = true
             covered(true)
             screen.take(true)
+            holdsScreen()
             dress()
             // The window is laid out anew in the dark.
             try? await Task.sleep(for: .milliseconds(60))
@@ -226,6 +247,7 @@ final class RoomModel {
         screen.take(false)
         isOpen = false
         covered(false)
+        holdsScreen()
         #if os(macOS)
         if hidesPointer {
             NSCursor.unhide()

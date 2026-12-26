@@ -4,7 +4,19 @@ import Foundation
 /// Why something did not work: a sentence to show.
 public struct Because: Error, Equatable, CustomStringConvertible {
     public let why: String
+    public init(why: String) { self.why = why.here }
     public var description: String { why }
+}
+
+extension String {
+    /// The engine speaks of "this computer". An iPhone and an iPad are none.
+    var here: String {
+        #if os(iOS)
+        replacing("this computer", with: "this device")
+        #else
+        self
+        #endif
+    }
 }
 
 /// What changed by itself on the Rust side.

@@ -580,6 +580,10 @@ private struct RuleField: View {
         TextField("", text: $words)
             .textFieldStyle(.plain)
             .autocorrectionDisabled()
+            #if os(iOS)
+            // The ones in the middle are numbers. This keyboard has a return key.
+            .keyboardType(isMiddle ? .numbersAndPunctuation : .default)
+            #endif
             .font(Face.sans.font(14))
             .multilineTextAlignment(isMiddle ? .center : .leading)
             .foregroundStyle(palette.ink)

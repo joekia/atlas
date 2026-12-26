@@ -231,6 +231,15 @@ struct RoomTests {
                 for box in [words.words, words.song, none.cover, none.song] { #expect(box.minX > 0.05 * size.width && box.maxX < 0.95 * size.width) }
             }
         }
+        // A tall one has them under each other.
+        for size in [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874), CGSize(width: 834, height: 1194)] {
+            for (turned, isFilm) in [(false, false), (true, false), (false, true)] {
+                let words = RoomStage.Places(size, sings: true, isFilm: isFilm, turned: turned), none = RoomStage.Places(size, sings: false, isFilm: false, turned: turned)
+                #expect(isFilm || turned ? words.words.maxY <= words.song.minY + 0.01 : words.song.maxY <= words.words.minY + 0.01)
+                #expect(none.cover.width > words.cover.width && words.words.width > 0.8 * size.width && words.cover.height < 0.6 * words.song.height)
+                for box in [words.words, words.song, none.song] { #expect(box.minX > 0.05 * size.width && box.maxX < 0.95 * size.width && box.minY >= 0 && box.maxY <= size.height) }
+            }
+        }
         let layer = CALayer()
         Drift.put(on: layer, size: CGSize(width: 1280, height: 720), calm: false)
         #expect(layer.animation(forKey: "drifts")?.duration == 230)

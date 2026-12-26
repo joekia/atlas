@@ -28,6 +28,7 @@ struct SettingsView: View {
         }
         .scrollPosition($settings.scroll)
         .scrollDisabled(fills)
+        .scrollDismissesKeyboard(.interactively)
         .onScrollGeometryChange(for: [Double].self) { [$0.contentOffset.y, $0.contentSize.height, $0.containerSize.height] } action: { _, now in
             settings.scrolled = now[0]
             settings.room = (now[1], now[2])

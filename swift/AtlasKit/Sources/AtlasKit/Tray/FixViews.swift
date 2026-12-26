@@ -353,14 +353,13 @@ private struct TwinsCard: View {
         let one = line.one, copies = one.copies ?? [], many = max(1, min(copies.count, Int((cards.room - 30 + 24) / 344)))
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
+                WithKeys(gap: 12, between: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(name(one.title)).type(.sansSemi, 17, line: 21).foregroundStyle(Color(0xf6f6f4)).lineLimit(2)
                         if let artist = one.artist, !artist.isEmpty { Text(artist).type(.sans, 14, line: 19).foregroundStyle(Color(0xe8e9eb)).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(one.keys, id: \.self) { ThingKey(app: app, page: page, one: one, key: $0) }
-                }
+                } keys: { ForEach(one.keys, id: \.self) { ThingKey(app: app, page: page, one: one, key: $0) } }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: many), alignment: .leading, spacing: 16) { ForEach(copies, id: \.self) { copy($0, of: one) } }
             }
             .gone(line.isGone)
@@ -400,20 +399,18 @@ private struct FixRow: View {
         let one = line.one
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 16) {
+                WithKeys {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(name(one.title)).type(.sansMedium, 14, line: 20).lineLimit(1)
                         Text(one.words ?? "").data().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    keys(one.keys, nil)
-                }
+                } keys: { keys(one.keys, nil) }
                 .frame(minHeight: 34)
                 ForEach(Array((one.lines ?? []).enumerated()), id: \.offset) { _, under in
-                    HStack(spacing: 16) {
+                    WithKeys {
                         Text(under.words).small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                        keys(under.keys, "\(name(one.title)), \(under.words)")
-                    }
+                    } keys: { keys(under.keys, "\(name(one.title)), \(under.words)") }
                     .frame(minHeight: 34)
                     .padding(.leading, 15)
                     .overlay(alignment: .leading) { Rectangle().fill(palette.line).frame(width: 1) }
@@ -426,5 +423,5 @@ private struct FixRow: View {
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
     }
 
-    private func keys(_ all: [FixKey], _ title: String?) -> some View { HStack(spacing: 8) { ForEach(all, id: \.self) { ThingKey(app: app, page: page, one: line.one, key: $0, title: title) } }.fixedSize() }
+    private func keys(_ all: [FixKey], _ title: String?) -> some View { ForEach(all, id: \.self) { ThingKey(app: app, page: page, one: line.one, key: $0, title: title) } }
 }

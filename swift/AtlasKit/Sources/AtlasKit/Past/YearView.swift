@@ -113,18 +113,26 @@ struct YearView: View {
             guard began == nil else { return }
             if case .active(let spot) = hover { if let day = day(at: spot) { now = day } } else { now = nil }
         }
-        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-            if began == nil { began = day(at: drag.startLocation) }
-            if began != nil, let day = day(at: drag.location) { now = day }
-        }.onEnded { _ in
-            defer { (began, now) = (nil, nil) }
-            guard let range else { return }
-            press(range)
-        })
+        #if os(macOS)
+        .gesture(DragGesture(minimumDistance: 0).onChanged { draws($0.startLocation, $0.location) }.onEnded { _ in drew() })
+        #else
+        .onTapGesture { spot in if let day = day(at: spot) { press(day...day) } }
+        .drawnOver(draws, ends: drew)
+        #endif
         .hand()
         .accessibilityElement()
         .accessibilityLabel("The days of \(year.year): \(many(year.listens, "listen", "listens")) on \(many(year.on, "day", "days"))")
         .accessibilityHint("A day is also asked for by typing it")
+    }
+
+    private func draws(_ from: CGPoint, _ to: CGPoint) {
+        if began == nil { began = day(at: from) }
+        if began != nil, let day = day(at: to) { now = day }
+    }
+
+    private func drew() {
+        defer { (began, now) = (nil, nil) }
+        if let range { press(range) }
     }
 
     private func press(_ days: ClosedRange<Int>) {

@@ -276,7 +276,7 @@ struct ComposedHead<About: View>: View {
 
     var body: some View {
         let side = clamp(172, 0.19 * window.width, 306), covers = Covers.once(songs)
-        HStack(alignment: .top, spacing: clamp(18, 0.026 * window.width, 44)) {
+        (window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 20)) : AnyLayout(HStackLayout(alignment: .top, spacing: clamp(18, 0.026 * window.width, 44)))) {
             Group {
                 if songs.isEmpty {
                     LargeSign(name: sign, size: 0.34 * (side - 2))

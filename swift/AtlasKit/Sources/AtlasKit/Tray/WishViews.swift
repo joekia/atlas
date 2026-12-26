@@ -471,7 +471,7 @@ private struct ComingCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if library.line.up {
                 HStack(spacing: 6) {
-                    if one.album == nil { GlassKey(sign: "out", words: "Not for me · \(title)") { Task { await library.leave(out: one, true, page) } }.opacity(hovered ? 1 : 0) }
+                    if one.album == nil { GlassKey(sign: "out", words: "Not for me · \(title)") { Task { await library.leave(out: one, true, page) } }.opacity(hovered.orTouch ? 1 : 0) }
                     WantKey(app: app, one: one, source: "releases")
                 }
                 .opacity(isOut ? 0 : 1).allowsHitTesting(!isOut)
@@ -514,7 +514,7 @@ struct ReleaseCard: View {
                                 if let page { GlassKey(sign: "out", words: "Not for me · \(title)") { Task { await library.leave(out: one, true, page) } } }
                                 GlassKey(sign: "search", words: "Find it on Soulseek · \(title)") { library.searchSoulseek(artist: one.artist, title: one.title) }
                             }
-                            .opacity(hovered ? 1 : 0)
+                            .opacity(hovered.orTouch ? 1 : 0)
                             WantKey(app: app, one: one, source: source)
                         }
                         .padding(8)

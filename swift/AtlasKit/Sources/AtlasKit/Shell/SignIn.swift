@@ -70,7 +70,7 @@ struct SignIn: View {
         .frame(maxWidth: 420, alignment: .leading)
         .onSubmit(go)
         if !said.words.isEmpty { Text(said.words).foregroundStyle(said.wrong ? palette.signal : palette.ink) }
-        Text("The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.").small().foregroundStyle(palette.inkMuted)
+        Text("The password is kept in this computer's keychain and nowhere else. The address and the user name are kept with the app's settings.".here).small().foregroundStyle(palette.inkMuted)
             .onAppear {
                 address = (session.address ?? "").replacing(/^https:\/\//, with: "")
                 user = session.user ?? ""

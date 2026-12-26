@@ -61,7 +61,9 @@ struct NewsView: View {
             Text((["What's new", "Release \(one.release)"] + [one.date.flatMap(Change.day)].compactMap(\.self)).joined(separator: "  //  ")).data().foregroundStyle(Color(0xc9c8c3)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Shut { app.news.shut() }
         }
-        .frame(maxHeight: .infinity)
+        // On a small screen the clock stands over it.
+        .padding(.bottom, window.isSmall ? 10 : 0)
+        .frame(maxHeight: .infinity, alignment: window.isSmall ? .bottom : .center)
         .overlay(alignment: .bottom) { Rectangle().fill(Color(0xffffff, 0x2e / 255.0)).frame(height: 1) }
         .contentShape(.rect)
         #if os(macOS)
@@ -125,12 +127,22 @@ private struct NewsThing: View {
         let gap = clamp(28, 0.05 * window.width, 88)
         GeometryReader { room in
             let words = max(0, room.size.width - gap) * 5 / 11
-            HStack(spacing: gap) {
+            if window.isSmall {
+                // Under each other, and moved with a finger where that is more than fits.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 40) {
+                        self.words(room.size.width).offset(y: came || calm ? 0 : 14).animation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.7).delay(0.16), value: came)
+                        Drawing(app: app, leaf: leaf)
+                    }
+                    .padding(.vertical, 24)
+                }
+                .scrollIndicators(.never)
+            } else { HStack(spacing: gap) {
                 self.words(words).frame(width: words, alignment: .leading)
                     .offset(y: came || calm ? 0 : 14).animation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.7).delay(0.16), value: came)
                 Drawing(app: app, leaf: leaf).frame(maxWidth: 720).frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(width: room.size.width, height: room.size.height)
+            .frame(width: room.size.width, height: room.size.height) }
         }
         .onAppear { came = true }
     }

@@ -42,10 +42,11 @@ struct InboxView: View {
                 TabName(words: tab.name, count: page.count(tab), size: isNarrow ? 25 : 30, on: page.tab == tab, isNews: tab == .arrived && page.model.newsWaits > 0) {
                     if page.open(tab) { Task { await page.looks(app.library.engine) } }
                 }
+                .id(tab.name)
             }
         }
         return Group {
-            if isSmall { VStack(alignment: .leading, spacing: 16) { if app.library.line.up { SeekField(app: app, words: "") }; Along { names } } } else {
+            if isSmall { VStack(alignment: .leading, spacing: 16) { if app.library.line.up { SeekField(app: app, words: "") }; Along(to: page.tab.name) { names } } } else {
                 HStack(alignment: .bottom, spacing: 20) {
                     names.frame(maxWidth: .infinity, alignment: .leading)
                     if app.library.line.up { SeekField(app: app, words: "").frame(width: isNarrow ? 190 : 250).padding(.bottom, 8) }
@@ -126,14 +127,17 @@ struct TrayHead<Keys: View>: View {
 
     var body: some View {
         let size = clamp(24, 0.02 * window.width, 36)
-        ZStack(alignment: .topLeading) {
+        // Keys that have no room beside it stand under it.
+        (window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(ZStackLayout(alignment: .topLeading))) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
                 if let words = words ?? count.map(String.init) { Text(words).data().foregroundStyle(palette.inkFaint) }
             }
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                keys
+            if window.isSmall { Wrap(gap: 8) { keys } } else {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    keys
+                }
             }
         }
         .padding(.bottom, 12)
@@ -392,7 +396,7 @@ private struct CameCard: View {
         VStack(alignment: .leading, spacing: 4) {
             WishCover(app: app, id: nil, album: one.album, title: title, leavesFoot: true)
                 .overlay(alignment: .bottomTrailing) {
-                    if one.undo == true, library.line.up { GlassKey(sign: "again", words: "Undo this import · \(title)", size: 34, can: !page.asks.contains(row)) { Task { await library.undo(page, one) } }.opacity(hovered ? 1 : 0).padding(8) }
+                    if one.undo == true, library.line.up { GlassKey(sign: "again", words: "Undo this import · \(title)", size: 34, can: !page.asks.contains(row)) { Task { await library.undo(page, one) } }.opacity(hovered.orTouch ? 1 : 0).padding(8) }
                 }
                 .overlay(alignment: .top) { if isNews { Rectangle().fill(palette.ink).frame(height: 4) } }
             Text(title).type(.sansMedium, 14, line: 20).lineLimit(1).padding(.top, 4).help(title)

@@ -161,8 +161,8 @@ public final class AppModel {
             #if os(macOS)
             if NSEvent.pressedMouseButtons != 0 { return true }
             #else
-            // Touches are not counted yet, so nobody knows whether somebody is here. It comes only when it is called.
-            guard self == nil else { return true }
+            // By itself it comes only on a cable: it keeps the screen on, and that is too much for a battery.
+            if self?.room.isPlugged() == false { return true }
             #endif
             return self?.library.asks.now != nil || self?.watch.on != nil || self?.news.isOpen == true
         }
@@ -185,6 +185,8 @@ public final class AppModel {
         keys = KeyWatch(app: self)
         #else
         library.trays.isSeen = { !Sight.shared.isOut }
+        // A finger does not shake as a mouse does after the press that called it.
+        room.times.grace = 0.5
         sound = PhoneSound(player: player, watch: watch) { [record] in record.note($0) }
         #endif
         news.begins()

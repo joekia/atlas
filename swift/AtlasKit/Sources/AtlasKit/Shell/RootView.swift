@@ -5,6 +5,9 @@ public struct RootView: View {
     let app: AppModel
     /// For pictures of a screen that keeps something for itself.
     private let given: EdgeInsets?
+    #if os(iOS)
+    @State private var keyboard = Keyboard()
+    #endif
     public init(app: AppModel) { (self.app, given) = (app, nil) }
     init(app: AppModel, edges: EdgeInsets?) { (self.app, given) = (app, edges) }
 
@@ -21,7 +24,11 @@ public struct RootView: View {
                 Color(0x050505)
                 switch app.stage {
                 case .starting(let words): Hello(app: app) { Starting(words: words) }
+                #if os(macOS)
                 case .signIn(let session): Hello(app: app) { SignIn(app: app, session: session) }
+                #else
+                case .signIn(let session): Hello(app: app) { SignIn(app: app, session: session) }.padding(.bottom, keyboard.high)
+                #endif
                 case .signedIn: SignedIn(app: app, whole: whole)
                 }
             }
@@ -31,6 +38,9 @@ public struct RootView: View {
             #endif
             .environment(\.window, size)
             .environment(\.edges, edges)
+            #if !os(macOS)
+            .environment(\.keyboard, keyboard.high)
+            #endif
             .environment(\.palette, app.isLit ? .dressed : Palette())
             .environment(\.cards, Cards(window: size, sideIsOpen: app.sideIsOpen))
         }
@@ -39,6 +49,10 @@ public struct RootView: View {
         .ignoresSafeArea()
         #else
         .ignoresSafeArea(.keyboard)
+        .background { Fingers { [weak app] in app?.room.touched = .now } }
+        // A video's and the picture's across the room is the whole screen.
+        .statusBarHidden(app.screen.isOn)
+        .persistentSystemOverlays(app.screen.isOn ? .hidden : .automatic)
         #endif
         .preferredColorScheme(.dark)
         // Only the font: the body's lines have room around them, which the window has not.
@@ -54,6 +68,7 @@ struct SignedIn: View {
     let whole: CGSize
     @Environment(\.window) private var window
     @Environment(\.edges) private var edges
+    @Environment(\.keyboard) private var keyboard
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
@@ -103,7 +118,7 @@ struct SignedIn: View {
                 .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen) }
             }
             .padding(.horizontal, app.isBare ? 0 : edge)
-            .padding(.bottom, deck) }
+            .padding(.bottom, max(deck, keyboard)) }
             if app.mapIsOn, !app.isBare { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
             // The map gets no press that was meant for the header or the bar.
             if app.mapIsOn, !app.isBare {

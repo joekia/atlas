@@ -189,6 +189,14 @@ private struct Bars: View {
                     // Between bars that stand apart the last one stays.
                     if case .active(let spot) = hover { let at = Int(spot.x / step); if bars.indices.contains(at), spot.x - Double(at) * step < wide { on = at } } else { on = nil }
                 }
+                #if os(iOS)
+                // A finger takes the bar nearest to it, and the same one again lets it go.
+                .onTapGesture { spot in
+                    let at = min(bars.count - 1, max(0, Int(spot.x / step)))
+                    on = on == at ? nil : at
+                }
+                .drawnOver({ on = min(bars.count - 1, max(0, Int($1.x / step))) }, ends: {})
+                #endif
             }
             .frame(height: high)
             .padding(.bottom, 1)

@@ -304,11 +304,7 @@ private struct MonthOld: View {
 
     var body: some View {
         let library = app.library, title = name(list.name), key = "month \(list.id)"
-        #if os(macOS)
-        let shows = hovered || app.menu.key == key
-        #else
-        let shows = true
-        #endif
+        let shows = hovered.orTouch || app.menu.key == key
         Button { library.go(.playlist(list.id)) } label: {
             HStack(spacing: 12) {
                 Sleeve(app: app, cover: list.cover, turn: list.turn).frame(width: 56, height: 56)

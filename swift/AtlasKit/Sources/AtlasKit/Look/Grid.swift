@@ -58,10 +58,32 @@ struct Beside<All: View>: View {
 
 /// A row of keys or names. Where it may be wider than a small screen it is scrolled sideways, out to the screen's edges.
 struct Along<All: View>: View {
+    /// The one that is to be in sight.
+    var to: String?
     @ViewBuilder let all: All
     @Environment(\.window) private var window
     var body: some View {
-        if window.isSmall { ScrollView(.horizontal) { all }.scrollIndicators(.never).contentMargins(.horizontal, window.edge, for: .scrollContent).padding(.horizontal, -window.edge) } else { all }
+        if window.isSmall {
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) { all }.scrollIndicators(.never).contentMargins(.horizontal, window.edge, for: .scrollContent).padding(.horizontal, -window.edge)
+                    .task(id: to) {
+                        // Once it is laid out.
+                        try? await Task.sleep(for: .milliseconds(50))
+                        if let to, !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { reader.scrollTo(to, anchor: .center) } }
+                    }
+            }
+        } else { all }
+    }
+}
+
+/// Words with keys at their end. On a small screen the keys stand under them.
+struct WithKeys<Words: View, Keys: View>: View {
+    var gap = 16.0, between = 8.0
+    @ViewBuilder let words: Words
+    @ViewBuilder let keys: Keys
+    @Environment(\.window) private var window
+    var body: some View {
+        if window.isSmall { VStack(alignment: .leading, spacing: 10) { words; Wrap(gap: 8) { keys } } } else { HStack(spacing: gap) { words; HStack(spacing: between) { keys }.fixedSize() } }
     }
 }
 

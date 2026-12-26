@@ -39,6 +39,7 @@ private struct Opened: View {
             if page.up != up { page.up = up }
         }
         .scrollIndicators(.automatic)
+        .scrollDismissesKeyboard(.interactively)
         // The scroll bar has the gap beside the library to itself.
         .contentMargins(.trailing, 16, for: .scrollContent)
         .padding(.trailing, -16)
