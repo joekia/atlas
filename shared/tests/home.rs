@@ -253,6 +253,98 @@ fn a_question_nobody_knows_or_without_its_words_is_answered_in_words() {
     assert_eq!(quiet, Vec::<&&str>::new());
 }
 
+/// One time the device was opened: at which rate, whether as the song is, and every sample it was handed.
+#[derive(Default)]
+struct Heard {
+    rate: u32,
+    samples: Vec<f32>,
+}
+
+/// A device that keeps what it is handed. It has the rates of a real one.
+struct Keeps(Speaker, Arc<Mutex<Vec<Heard>>>);
+
+impl Output for Keeps {
+    fn name(&self) -> String {
+        "Pretend Solo".to_string()
+    }
+    fn offers(&self) -> Result<Vec<Offer>, String> {
+        Ok([44_100, 48_000, 96_000].map(|rate| Offer { channels: 2, min_rate: rate, max_rate: rate, wire: Wire::F32 }).to_vec())
+    }
+    fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
+        self.0.stop();
+        let (stop, heard) = (Arc::new(AtomicBool::new(false)), self.1.clone());
+        let stopped = stop.clone();
+        let nth = {
+            let mut heard = heard.lock().unwrap();
+            heard.push(Heard { rate: plan.rate, samples: Vec::new() });
+            heard.len() - 1
+        };
+        let device = thread::spawn(move || {
+            let mut out = vec![0.0f32; 512];
+            while !stopped.load(Ordering::SeqCst) && !feed.is_played_out() {
+                if feed.waiting() < out.len() && !feed.is_ending() {
+                    thread::sleep(Duration::from_micros(200));
+                    continue;
+                }
+                let real = feed.pull_f32(&mut out, Instant::now());
+                heard.lock().unwrap()[nth].samples.extend(&out[..real]);
+                thread::sleep(Duration::from_micros(200));
+            }
+        });
+        self.0.0 = Some((stop, device));
+        Ok(Some(plan.rate))
+    }
+    fn stop(&mut self) {
+        self.0.stop();
+    }
+}
+
+/// The whole way a version of ATLAS goes, from the press to the device: what comes out is the files, sample for sample. Two
+/// songs of one rate follow each other with nothing between them, and one of another rate has the device opened anew at its own.
+#[test]
+fn what_reaches_the_device_is_the_files_sample_for_sample() {
+    let one = signal(16, 2, 2 * 44_100);
+    let two: Vec<i32> = signal(16, 2, 2 * 44_100 + 777).iter().map(|sample| -sample / 2).collect();
+    let three: Vec<i32> = signal(16, 2, 96_000 + 333).iter().map(|sample| sample / 3).collect();
+    let files = [plain_flac(&one, 2, 4096).0, plain_flac(&two, 2, 4096).0, {
+        // The same at 96,000: the rate is the first 20 bits of these eight bytes, and four bits at the head of each block.
+        let (mut file, starts) = plain_flac(&three, 2, 4096);
+        for (nth, start) in starts.iter().enumerate() {
+            let end = starts.get(nth + 1).copied().unwrap_or(file.len());
+            file[start + 2] = 0x7b;
+            file[start + 7] = flac_header_check(&file[*start..start + 7]);
+            recheck_flac_block(&mut file[*start..end]);
+        }
+        let facts = u64::from_be_bytes(file[18..26].try_into().unwrap());
+        file[18..26].copy_from_slice(&(facts & (u64::MAX >> 20) | 96_000 << 44).to_be_bytes());
+        file
+    }];
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| match (call.path.as_str(), call.param("id").unwrap_or("")) {
+        ("/rest/ping", _) => Reply::ok(""),
+        ("/rest/stream", id) => Reply::file(call, "audio/flac", &files[id[2..].parse::<usize>().unwrap() - 1]),
+        ("/rest/getSong", id) => Reply::ok(&format!(r#""song":{{"id":"{id}","title":"{id}"}}"#)),
+        _ => Reply::refused(70, "not found"),
+    });
+    let (folder, heard) = (Folder::new(), Arc::new(Mutex::new(Vec::<Heard>::new())));
+    let places = Places { settings: folder.0.join("settings"), cache: folder.0.join("cache"), client: "Atlas Swift".to_string(), version: "0.1".to_string() };
+    let keeps = heard.clone();
+    let home = Home::with_devices(places, Box::new(Chain::default()), Box::new(|_, _| {}), move |_| {
+        let keeps = keeps.clone();
+        Box::new(move || Ok((Box::new(Keeps(Speaker(None), keeps.clone())) as Box<dyn Output>, None)))
+    });
+    signs_in(&home, &navidrome);
+    home.ask("queue_play", json!({"songs": songs(&["s-1", "s-2", "s-3"]), "at": 0})).unwrap();
+    until("the first song", || shown(&home)["moves"] == true);
+    assert_eq!(shown(&home)["signal"]["mode"], "Bit-perfect");
+    until("the last song", || shown(&home)["song"]["id"] == "s-3");
+    until("the end", || heard.lock().unwrap().last().is_some_and(|one| one.rate == 96_000 && one.samples.len() >= three.len()));
+    let whole = |songs: &[&[i32]]| -> Vec<f32> { songs.concat().iter().map(|sample| *sample as f32 / 32_768.0).collect() };
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.iter().map(|one| one.rate).collect::<Vec<_>>(), [44_100, 96_000]);
+    assert!(heard[0].samples == whole(&[&one, &two]), "the first two are not the files, or not without a gap: {} of {}", heard[0].samples.len(), one.len() + two.len());
+    assert!(heard[1].samples == whole(&[&three]), "the third is not the file: {} of {}", heard[1].samples.len(), three.len());
+}
+
 #[test]
 fn the_silent_device_keeps_real_time() {
     let (folder, navidrome) = (Folder::new(), navidrome());
