@@ -59,6 +59,10 @@ def main(path, native, version):
         wrong.append(f"it does not say that it is version {version}")
     if native.encode() not in held:
         wrong.append(f"it was not built from the Rust side {native}")
+    # What tools/nas-try-windows.sh builds in, for trying only.
+    for way_in in (b"remote-debugging-port", b"127.0.0.1:4580"):
+        if way_in in held:
+            wrong.append(f"it is one for trying: it has {way_in.decode()} in it")
     if wrong:
         sys.exit("look: " + "\n      ".join(wrong))
     print(f"look: for a 64-bit PC, with its icon and version {version}, and it needs nothing that Windows 11 does not have", file=sys.stderr)

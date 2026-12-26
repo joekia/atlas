@@ -3,6 +3,7 @@
 #   tools/nas-try-windows.sh build   makes it
 #   tools/nas-try-windows.sh sound   plays four songs of noise through exclusive mode, and compares what came out bit by bit
 #   tools/nas-try-windows.sh walk    starts ATLAS, signs in to a throwaway Navidrome, plays, presses the window's keys
+#   tools/nas-try-windows.sh walk finished   the same with ATLAS made as fast as the finished one is
 #   tools/nas-try-windows.sh update  has ATLAS take a new version of itself from a pretend GitHub
 #   tools/nas-try-windows.sh         all of it
 #
@@ -45,7 +46,13 @@ sound() {
 }
 
 walk() (
-  ready
+  finished="${1:-}"
+  if [ "$finished" = finished ]; then
+    wine_is_ready
+    with_mingw "$BUILD_APP --release" -e TAURI_CONFIG="$TRIED" -e ATLAS_NATIVE=trial-finished
+  else
+    ready
+  fi
   # A Navidrome of its own with made-up songs, as in tools/nas-navidrome.sh. Nothing of Joey's is read, and it has no way out.
   name="atlas-walk-$$"
   songs="${SONGS_IMAGE:-metasauce/beets-flask:latest}" navidrome="${ND_IMAGE:-deluan/navidrome:latest}"
@@ -55,6 +62,7 @@ walk() (
     sudo -n docker network rm "$name" >/dev/null 2>&1 || true
     # Navidrome and ffmpeg wrote there as another user.
     sudo -n docker run --rm --network none --entrypoint sh -v "$dir":/w "$navidrome" -c 'rm -rf /w/music /w/data' >/dev/null 2>&1 || true
+    rm -rf "$dir/app"
     rmdir "$dir" 2>/dev/null || true
   }
   trap clean EXIT
@@ -70,7 +78,13 @@ walk() (
     sudo -n docker run --rm --network "container:$name" --entrypoint curl "$IMAGE" -fs "http://127.0.0.1:4533/rest/search3?u=admin&p=testpass&v=1.16.1&c=walk&f=json&query=Second+Wind" 2>/dev/null | grep -q "Long Way Round" && break
     sleep 1
   done
-  wine walk.sh --network "container:$name"
+  if [ "$finished" = finished ]; then
+    mkdir "$dir/app"
+    cp "$CACHE/target-try/$TARGET/release/atlas-desktop.exe" "$dir/app/ATLAS.exe"
+    wine walk.sh --network "container:$name" -v "$dir/app":/wine/app
+  else
+    wine walk.sh --network "container:$name"
+  fi
   echo "pictures: $CACHE/wine/out"
 )
 
@@ -95,7 +109,8 @@ update() {
 }
 
 case "${1:-all}" in
-  build | sound | walk | update) "$1" ;;
+  build | sound | update) "$1" ;;
+  walk) walk "${2:-}" ;;
   # One after the other, and not with && between them: a shell overlooks what goes wrong inside of a part then.
   all)
     build
