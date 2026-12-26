@@ -32,6 +32,79 @@ let sungNow = new Set();
 let sungFrame = 0;
 const sungClock = { read: null, at: 0, when: 0, told: 0 };
 
+// ---- One clock for what moves with the music
+//
+// The words and the light behind them (dressed.js) move by themselves, and a screen may show 144 frames a second or more.
+// Each one costs, because the web view puts the whole window together anew for it. So whoever moves says here when it is due
+// again, all that is due is drawn in one frame, and until then the web view is asked for none.
+//
+// How long a frame stands at least, in ms: on a screen with 60 a second each one is used, with 120 or 144 every second one.
+// A long wait is a timer's, which wakes a little early, because one that is late would lose a frame.
+const FRAME_STANDS = 11.5, WAKES = 8;
+const due = new Map();
+const beat = { timer: 0, frame: 0, now: 0, last: 0 };
+
+// Has `does` called with the time, in the first of these frames that is `after` ms or more from now, or from the frame that
+// is being drawn.
+function inStep(does, after) {
+  due.set(does, (beat.now || performance.now()) + after);
+  if (!beat.frame) windBeat();
+  return true;
+}
+
+function windBeat() {
+  clearTimeout(beat.timer);
+  const left = Math.max(Math.min(...due.values()), beat.last + FRAME_STANDS) - performance.now(), ask = () => (beat.frame = requestAnimationFrame(onBeat));
+  if (left > 2 * WAKES) beat.timer = setTimeout(ask, left - WAKES);
+  else ask();
+}
+
+function onBeat(now) {
+  const at = performance.now() + 1, early = now < beat.last + FRAME_STANDS, ready = early ? [] : [...due].filter(([, when]) => when <= at).map(([does]) => does);
+  if (ready.length) beat.now = beat.last = now;
+  try {
+    for (const does of ready) {
+      due.delete(does);
+      does(now);
+    }
+  } finally {
+    beat.now = beat.frame = 0;
+    if (due.size) windBeat();
+  }
+}
+
+// A word rises a little when it is its turn, as a transition of half a second. One of those has the web view draw every frame
+// the screen can show, and with word after word there is always one. So it goes by the clock above, where a screen may show
+// more frames than that: WebKit draws sixty at most.
+const FAST_SCREENS = /Chrome\//.test(navigator.userAgent);
+const rising = new Set();
+function rises(word) {
+  if (!FAST_SCREENS || !beat.now) return;
+  for (const move of word.getAnimations()) {
+    if (move.transitionProperty !== "transform") continue;
+    move.pause();
+    rising.add({ move, from: beat.now });
+  }
+}
+
+function moveRising() {
+  for (const one of rising) {
+    const gone = beat.now - one.from, { move } = one;
+    if (move.playState === "paused" && gone < move.effect.getComputedTiming().duration) {
+      move.currentTime = gone;
+      continue;
+    }
+    rising.delete(one);
+    if (move.playState === "paused") move.finish();
+  }
+}
+
+// The music stands, or the words are gone: what is on its way goes there by itself.
+function letRise() {
+  for (const { move } of rising) if (move.playState === "paused") move.play();
+  rising.clear();
+}
+
 const calmly = window.matchMedia("(prefers-reduced-motion: reduce)");
 // Scripts that are written without spaces: a line may be broken after any piece of them.
 const NO_SPACES = /[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]$/;
@@ -145,6 +218,8 @@ const soundIsShown = () => Boolean(nowFor) && playing.sound === nowFor.id;
 // The next place that is told is a jump, however near it is.
 function lightJumps() {
   sungClock.read = null;
+  // The words are not to wait for their next turn.
+  sungFrame = 0;
 }
 
 // True while the sound moves on: not while it is paused, being opened or fetched.
@@ -181,15 +256,31 @@ function followLyrics() {
   if (!soundMoves()) {
     showSung(sungAt() * 1000 + LIGHT_EARLY);
   } else if (!sungFrame) {
-    sungFrame = requestAnimationFrame(stepSung);
+    sungFrame = inStep(stepSung, 0);
   }
+}
+
+// How long the words can stay as they are, in ms: while a line that is timed by the word is sung, or the dots breathe, they
+// move all the time. Otherwise until the next line comes forward or one is over.
+function sungStands(ms) {
+  if (rising.size) return 0;
+  let next = 250;
+  for (const { from, end, dots, pieces } of sungRows) {
+    if (from > ms) return Math.min(next, from - ms);
+    if (ms < end && (dots || pieces.length)) return 0;
+    if (ms < end) next = Math.min(next, end - ms);
+  }
+  return next;
 }
 
 function stepSung() {
   sungFrame = 0;
-  if (!wordsMove()) return;
-  showSung(sungAt() * 1000 + LIGHT_EARLY);
-  if (soundMoves()) sungFrame = requestAnimationFrame(stepSung);
+  if (!wordsMove()) return letRise();
+  const ms = sungAt() * 1000 + LIGHT_EARLY;
+  moveRising();
+  showSung(ms);
+  if (soundMoves()) sungFrame = inStep(stepSung, sungStands(ms));
+  else letRise();
 }
 
 // ---- What it looks like then
@@ -216,9 +307,11 @@ function showSung(ms) {
       const full = ms < piece.at ? 0 : ms >= piece.end ? 1 : (ms - piece.at) / (piece.end - piece.at);
       if (full === piece.full) continue;
       piece.full = full;
+      const up = ms >= piece.starts && !piece.word.classList.contains("is-up");
       piece.node.style.setProperty("--sung", full.toFixed(3));
       piece.word.classList.toggle("is-up", ms >= piece.starts);
       piece.word.classList.toggle("is-sounding", full > 0 && full < 1);
+      if (up) rises(piece.word);
     }
   }
   sungHead = head;

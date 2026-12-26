@@ -1845,6 +1845,37 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return { count, still, back: seen.some((one, at) => at && one[1] < seen[at - 1][1]), off: Math.max(...seen.map(([at, ms]) => Math.abs(ms - 10000 - at))) };
   });
   is(`the light goes evenly with the sound, never back, and rests while it is paused (${run.count} frames, ${Math.round(run.off)} ms off${run.back ? ", went back" : ""}${run.still ? "" : ", did not rest"})`, run.count > 15 && run.still && !run.back && run.off < 120);
+  // Each frame costs, and a fast screen would have more than twice as many (Joey's PC, Dec 26). On a pretend one, a second long:
+  // none is left out up to 100 a second, and of more every second or third one.
+  const paces = await page.evaluate(() => [60, 75, 120, 144, 165, 240].map((hz) => {
+    const was = [window.requestAnimationFrame, performance.now, [...due]], waiting = [];
+    let now = 1000, drawn = 0;
+    const draws = () => (drawn += 1, inStep(draws, 0));
+    clearTimeout(beat.timer);
+    due.clear();
+    Object.assign(beat, { frame: 0, last: 0 });
+    performance.now = () => now;
+    window.requestAnimationFrame = (then) => waiting.push(then);
+    inStep(draws, 0);
+    for (let nth = 0; nth < hz; nth += 1) {
+      now += 1000 / hz;
+      for (const then of waiting.splice(0)) then(now);
+    }
+    delete performance.now;
+    window.requestAnimationFrame = was[0];
+    due.clear();
+    Object.assign(beat, { frame: 0, last: 0 });
+    for (const [does] of was[2]) inStep(does, 0);
+    return drawn;
+  }));
+  is(`a fast screen has it drawn no more than 90 times a second, and no other one less often than it can (${paces})`, paces[0] === 60 && paces[1] === 75 && paces.slice(2).every((one) => one >= 60 && one <= 90));
+  is("a word that rises goes on by itself when the music stops", await page.evaluate(async () => {
+    const word = document.querySelector("#words .word"), move = word.animate([{ transform: "none" }, { transform: "none" }], 60);
+    move.pause();
+    rising.add({ move, from: performance.now() });
+    letRise();
+    return !rising.size && move.playState === "running";
+  }));
   // The lines do not flicker (Joey, Dec 22). An answer of the engine's that comes late takes no line back.
   const late = await page.evaluate(async () => {
     const heads = [], began = performance.now(), was = [showSung, { ...playing }], real = showSung;
