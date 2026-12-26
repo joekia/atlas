@@ -179,8 +179,6 @@ struct PictureTests {
         #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
         app.player.press("play")
         try await today.open()
-        // The month comes with a screen of its own.
-        try await today.does("const box = document.createElement('style'); box.textContent = '.month, .months { display: none !important; }'; document.head.append(box)")
         func keep(_ name: String, _ after: Double = 900) async throws {
             try await Task.sleep(for: .milliseconds(after))
             try stage.keep(name)
@@ -193,7 +191,23 @@ struct PictureTests {
             #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
             try await keep(name)
         }
-        try await open("lists", .playlists, "{ kind: 'playlists' }")
+        // First without a playlist for this month.
+        try await open("month-none", .playlists, "{ kind: 'playlists' }")
+        let played: Marked<[Song]> = try await bench.engine.ask("month_played", ["month": .text(Month.now()), "since": .number(Month.began().timeIntervalSince1970)])
+        let month: Made = try await bench.engine.ask("month_make", ["month": .text(Month.now()), "songs": .list(try #require(played.page).prefix(9).map { .text($0.id) })])
+        app.library.refresh(anew: true)
+        try await today.does("refresh(true)")
+        try await keep("lists")
+        app.library.here?.scroll.scrollTo(y: 480)
+        try await today.does("document.querySelector('.grid').scrollIntoView()")
+        try await keep("lists-down")
+        try await open("month", .playlist(month.id), "{ kind: 'playlist', id: '\(month.id)' }")
+        app.library.here?.scroll.scrollTo(y: 560)
+        try await today.does("document.querySelector('.month-end').scrollIntoView()")
+        try await keep("month-end")
+        try await open("list-missing", .playlist("p-2"), "{ kind: 'playlist', id: 'p-2' }")
+        try await open("imports", .imports, "{ kind: 'playlists', tab: 'apple' }")
+        try await open("import", .imported("am1"), "{ kind: 'import', id: 'am1' }")
         try await open("list-folder", .folder("f-1"), "{ kind: 'playlists', id: 'f-1' }")
         try await open("list-empty", .playlist("p-9"), "{ kind: 'playlist', id: 'p-9' }")
         try await open("list-rules", .playlist("p-8"), "{ kind: 'playlist', id: 'p-8' }")

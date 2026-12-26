@@ -47,14 +47,16 @@ struct FavoritesView: View {
 /// What kind of things stands under it, and how many.
 struct KindHead: View {
     let label: String
-    let count: Int
+    var count = 0
+    /// In the place of the number.
+    var words: String?
     @Environment(\.window) private var window
 
     var body: some View {
         let size = clamp(24, 0.02 * window.width, 36)
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
-            Text("\(count)").data()
+            Text(words ?? "\(count)").data()
         }
     }
 }

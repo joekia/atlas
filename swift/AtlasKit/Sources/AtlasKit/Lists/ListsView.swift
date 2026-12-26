@@ -11,6 +11,7 @@ struct ListsView: View {
 
     var body: some View {
         let library = app.library, folder = told.folders.first { $0.id == inside }, up = library.line.up
+        if folder == nil, let imports = told.imports, imports > 0 { ListTabs(app: app, isApple: false, own: told.lists.count, imports: imports).padding(.bottom, 16) }
         if let folder {
             Way(app: app, way: told.way(to: folder))
             Text(folder.name).type(.display, 40, line: 40).textCase(.uppercase).accessibilityAddTraits(.isHeader)
@@ -28,7 +29,13 @@ struct ListsView: View {
             .padding(.top, 8)
         }
         if let why = told.why { Text(why).small().foregroundStyle(palette.signal) }
-        let pins = folder == nil ? told.pins : [], apart = Set(pins.map(\.id))
+        // The months stand on top of it all, wherever they are kept. In their folder they are as they were.
+        let hasMonths = folder == nil && library.showsMonths, month = hasMonths ? told.thisMonth : nil, before = hasMonths ? told.months : []
+        if hasMonths, let songs = told.monthSongs {
+            MonthBand(app: app, list: month, songs: songs)
+            if !before.isEmpty { MonthsBefore(app: app, lists: before) }
+        }
+        let pins = folder == nil ? told.pins : [], apart = Set((pins + before).map(\.id) + [month?.id].compactMap(\.self))
         if !pins.isEmpty {
             KindHead(label: "Pinned", count: pins.count).padding(.top, 24)
             LazyVGrid(columns: cards.columns(cards.pin), alignment: .leading, spacing: 16) { ForEach(pins) { PinCard(app: app, list: $0) } }
@@ -235,13 +242,14 @@ struct ListView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let songs = told.tracks, list = told.card
+        let songs = told.tracks, list = told.card, behind = app.library.showsMissing ? told.absent?.behind(songs) ?? [:] : [:]
         HStack(alignment: .bottom, spacing: 16) {
             EditCover(app: app, list: list)
             VStack(alignment: .leading, spacing: 8) {
                 Text(name(list.name)).type(.display, 40, line: 40).textCase(.uppercase).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Text(told.facts).data()
                 keys
+                if let missing = told.absent { MissingTold(app: app, page: page, missing: missing) }
                 if let rules = list.rules { RulesTold(app: app, id: list.id, rules: rules).padding(.top, 8) } else if list.fixed == true {
                     Text("Navidrome fills this one by itself. Its songs can't be changed here.").small().foregroundStyle(palette.inkMuted)
                 }
@@ -251,7 +259,12 @@ struct ListView: View {
         .padding(.bottom, 16)
         LazyVStack(spacing: 0) {
             Rectangle().fill(palette.line).frame(height: 1)
-            ForEach(Array(songs.enumerated()), id: \.offset) { at, song in row(song, at) }
+            ForEach(lines(songs, behind)) { line in
+                switch line.is {
+                case .song(let at): row(songs[at], at)
+                case .missing(let one): MissingRow(app: app, one: one)
+                }
+            }
         }
         .coordinateSpace(.named("songs"))
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("window")).minY } action: { pulls.top = $0 }
@@ -263,6 +276,27 @@ struct ListView: View {
         .onChange(of: songs.count) { pulls.rows = pulls.rows.filter { $0.key < songs.count } }
         .onChange(of: songs.map(\.id), initial: true) { pulls.moves = { from, to in Task { await app.library.move(in: told, from, to: to, pulls) } } }
         .onDisappear { if app.library.pulls === pulls { app.library.pulls = nil } }
+        .task(id: told.absent?.moves) { await look() }
+        if list.month == Month.now(), list.fixed != true { MonthEnd(app: app, told: told) }
+    }
+
+    /// While one is on its way, the playlist is asked for again now and then. Not while a song in it is held.
+    private func look() async {
+        while told.absent?.moves == true, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled, app.library.here === page, app.library.line.up, pulls.held == nil { await app.library.refreshed(quiet: true) }
+        }
+    }
+
+    private struct Line: Identifiable {
+        enum Is { case song(Int), missing(Missing.One) }
+        /// A song goes by its place, so that rows stay where they are while songs change places.
+        let id: String
+        let `is`: Is
+    }
+
+    private func lines(_ songs: [Song], _ behind: [Int: [Missing.One]]) -> [Line] {
+        (-1..<songs.count).flatMap { at in (at < 0 ? [] : [Line(id: "\(at)", is: .song(at))]) + (behind[at] ?? []).enumerated().map { Line(id: "\(at) \($0)", is: .missing($1)) } }
     }
 
     private func row(_ song: Song, _ at: Int) -> some View {

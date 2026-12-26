@@ -17,7 +17,7 @@ extension LibraryModel {
         do throws(Because) {
             let told = try await engine.ask(command, about, as: Told.self)
             // What is kept for Back shows playlists as they were before.
-            stale { [.playlists, .folder, .playlist].contains($0.kind) }
+            stale { $0.kind != .other }
             return told
         } catch {
             say(error.why, wrong: true)

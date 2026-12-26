@@ -29,8 +29,9 @@ impl Lists {
         let mut first = some(0, 1, 5);
         first.extend(some(12, 17, 9));
         let rules = json!({"all": [{"is": {"loved": true}}, {"gt": {"playcount": 3}}], "sort": "playcount", "order": "desc", "limit": 50});
+        let months = crate::brought::months_before(4).into_iter().enumerate().map(|(at, name)| list(&format!("p-m{}", at + 1), &name, some(5 + at * 9, 8, 20 - at * 3)));
         Lists {
-            all: vec![
+            all: [
                 list("p-1", "Night drive", first),
                 list("p-2", "Morning coffee", some(3, 29, 8)),
                 list("p-3", "Harbour walks, and the long way home after them", some(7, 11, 22)),
@@ -41,7 +42,7 @@ impl Lists {
                 List { rules: Some(rules), ..list("p-8", "Loved and often", Vec::new()) },
                 list("p-9", "Empty shelf", Vec::new()),
                 List { note: "AudioMuse mood mix", ..list("p-10", "Relaxed & Happy · Rock, Indie", some(25, 6, 15)) },
-            ],
+            ].into_iter().chain(months).collect(),
             folders: json!({"v": 3, "folders": [{"id": "f-1", "name": "Weekends", "parent": null}, {"id": "f-2", "name": "Summer", "parent": "f-1"}, {"id": "f-3", "name": "Old ones", "parent": null}], "in": {"p-5": "f-1", "p-6": "f-1", "p-7": "f-2"}}),
             made: 0,
         }
@@ -51,6 +52,15 @@ impl Lists {
     pub fn cover(&self, id: &str) -> Option<Result<&[u8], usize>> {
         let list = self.all.iter().find(|list| Some(list.id.as_str()) == id.strip_prefix("pl-"))?;
         Some(list.cover.as_deref().ok_or_else(|| list.id.bytes().map(usize::from).sum::<usize>() % 3 + 1))
+    }
+
+    pub fn songs(&self, id: &str) -> &[String] {
+        self.all.iter().find(|list| list.id == id).map_or(&[], |list| &list.songs)
+    }
+
+    pub fn add(&mut self, name: &str, songs: Vec<String>) {
+        self.made += 1;
+        self.all.push(List { id: format!("p-new-{}", self.made), name: name.into(), songs, note: "", rules: None, cover: None, turn: 0 });
     }
 
     /// None when it is not about playlists. `row` tells a song as Navidrome's own page gets it.

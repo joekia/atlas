@@ -46,6 +46,8 @@ struct ListsPage: Decodable, Sendable {
     var why: String?
     /// How many wait to be brought in from Apple Music.
     var imports: Int?
+    /// The songs of this month's playlist. They are asked for with the page.
+    var monthSongs: [Song]?
 
     var pins: [ListCard] { pinned.compactMap { id in lists.first { $0.id == id } } }
 
@@ -76,15 +78,18 @@ struct ListPage: Decodable, Sendable {
     var card: ListCard
     var pinned: Bool
     var tracks: [Song]
+    /// The songs that are not here yet.
+    var absent: Missing?
 
-    private enum Keys: String, CodingKey { case pinned, tracks }
+    private enum Keys: String, CodingKey { case pinned, tracks, absent }
     init(from decoder: any Decoder) throws {
         card = try ListCard(from: decoder)
         let all = try decoder.container(keyedBy: Keys.self)
         (pinned, tracks) = (try all.decodeIfPresent(Bool.self, forKey: .pinned) ?? false, try all.decode([Song].self, forKey: .tracks))
+        absent = try all.decodeIfPresent(Missing.self, forKey: .absent).flatMap { $0.songs.isEmpty ? nil : $0 }
     }
 
-    var facts: String { [card.counted, card.seconds.flatMap { $0 > 0 ? longClock($0) : nil } ?? ""].filter { !$0.isEmpty }.joined(separator: " // ") }
+    var facts: String { [card.counted, card.seconds.flatMap { $0 > 0 ? longClock($0) : nil } ?? "", absent.map { "\($0.songs.count) not here yet" } ?? ""].filter { !$0.isEmpty }.joined(separator: " // ") }
 }
 
 /// What came of adding songs.

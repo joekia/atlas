@@ -146,6 +146,9 @@ struct SongRow: View {
     var found: FoundLines.One?
     /// In a playlist that can be changed.
     var list: ListRow?
+    /// A plus in the place of the key that adds it to any playlist.
+    var plus: Plus?
+    struct Plus { let words: String; let press: () -> Void }
     let play: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
@@ -183,9 +186,10 @@ struct SongRow: View {
                 Group {
                     key("playNext", "Next · \(title)") { library.add([song], next: true) }
                     key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
-                    if let list { if !offline { MiniKey(words: "x", press: list.out).help("Take out of the playlist").accessibilityLabel("Take out of the playlist") } } else if !offline { key("listAdd", "Add to playlist · \(title)") { library.addToPlaylist([song]) } }
+                    if plus == nil { last(list, offline, title) }
                 }
                 .opacity(hovered ? 1 : 0)
+                if let plus, !offline { key("more", plus.words, plus.press) }
                 if look == .album { time }
             }
             if let found { FoundLine(found: found).padding(.leading, 52).padding(.bottom, 4) }
@@ -207,6 +211,10 @@ struct SongRow: View {
         .accessibilityAction(named: "Play next") { library.add([song], next: true) }
         .accessibilityAction(named: "Add to queue") { library.add([song], next: false) }
         .accessibilityAction(named: "Add to playlist") { library.addToPlaylist([song]) }
+    }
+
+    @ViewBuilder private func last(_ list: ListRow?, _ offline: Bool, _ title: String) -> some View {
+        if offline {} else if let list { MiniKey(words: "x", press: list.out).help("Take out of the playlist").accessibilityLabel("Take out of the playlist") } else { key("listAdd", "Add to playlist · \(title)") { app.library.addToPlaylist([song]) } }
     }
 
     private func key(_ sign: String, _ words: String, ink: Color? = nil, edge: Color? = nil, _ press: @escaping () -> Void) -> some View {

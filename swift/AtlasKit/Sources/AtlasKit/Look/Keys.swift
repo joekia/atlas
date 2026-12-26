@@ -71,6 +71,7 @@ struct BracketKey: View {
     var isRed = false
     /// Its words are cut where there is no room for them.
     var shrinks = false
+    var high = 32.0
     let press: () -> Void
     @Environment(\.palette) private var palette
     @State private var hovered = false
@@ -80,7 +81,7 @@ struct BracketKey: View {
         Button(action: press) {
             (Text("[ ").foregroundStyle(mark) + Text(words).foregroundStyle(ink) + Text(" ]").foregroundStyle(mark))
                 .type(.mono, 11, line: 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase).lineLimit(1)
-                .padding(.horizontal, isTight ? 10 : 13).padding(.vertical, isTight ? 8 : 9)
+                .padding(.horizontal, isTight ? 10 : 13).padding(.vertical, isTight ? 8 : (high - 14) / 2)
                 .background(isRed ? (hovered ? Color(0xff6a52) : palette.signal) : on ? palette.ink : hovered && can ? palette.surface2 : .clear)
                 .overlay { Rectangle().strokeBorder(isRed ? palette.signal : palette.lineStrong) }
                 .contentShape(.rect)
@@ -99,6 +100,7 @@ struct BracketKey: View {
 struct RedKey: View {
     let sign: String, words: String, can: Bool
     var size = 32.0
+    var hasRing = true
     let press: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
@@ -109,7 +111,7 @@ struct RedKey: View {
                 .foregroundStyle(!can ? palette.ink : hovered ? Color(0x0a0a0a) : palette.signal)
                 .frame(width: size, height: size)
                 .background(hovered && can ? palette.signal : .clear, in: .circle)
-                .overlay { Circle().strokeBorder(!can ? palette.line : hovered ? palette.signal : palette.signal.opacity(0.45)) }
+                .overlay { if hasRing || hovered { Circle().strokeBorder(!can ? palette.line : hovered ? palette.signal : palette.signal.opacity(0.45)) } }
                 .contentShape(.circle)
         }
         .buttonStyle(Plain())

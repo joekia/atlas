@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), later
     }
 
     let place: Place
@@ -34,6 +34,9 @@ final class OpenPage: Identifiable {
     @ObservationIgnored var isStale = false
     @ObservationIgnored var asks = 0
     var asksMore = false
+    /// The places on the wishlist of all that was put there with one key, for its Undo.
+    var gotAll: [String]?
+    var imports: Imports? { if case .imports(let all) = content { all } else { nil } }
     @ObservationIgnored var scrolled = 0.0
     var scroll = ScrollPosition(edge: .top)
 
@@ -51,6 +54,7 @@ final class OpenPage: Identifiable {
         case .mix(let page): page.mix
         case .favorites(let page): page.songs
         case .list(let page): page.tracks
+        case .lists(let page): page.monthSongs ?? []
         case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
@@ -88,6 +92,18 @@ final class LibraryModel {
             refresh(anew: true)
         }
     }
+    var showsMonths: Bool {
+        didSet {
+            UserDefaults.standard.set(showsMonths ? "shown" : "hidden", forKey: "months")
+            refresh(anew: true)
+        }
+    }
+    var showsMissing: Bool { didSet { UserDefaults.standard.set(showsMissing ? "shown" : "hidden", forKey: "absent-songs") } }
+    var played = PlayedMost()
+    /// The song that was just put into this month's playlist: it comes in where it can be seen.
+    var cameIn: String?
+    /// How many playlists there are, for the tab beside.
+    @ObservationIgnored private(set) var ownLists: Int?
     /// The box that asks something, and what is dragged.
     let asks = Asks()
     let carry = Carry()
@@ -116,6 +132,8 @@ final class LibraryModel {
         fonts = OwnFonts(engine: engine)
         shows = UserDefaults.standard.stringArray(forKey: "shows").map(Set.init) ?? Shows.atFirst
         showsAudiomuse = UserDefaults.standard.string(forKey: "audiomuse-playlists") != "hidden"
+        showsMonths = UserDefaults.standard.string(forKey: "months") != "hidden"
+        showsMissing = UserDefaults.standard.string(forKey: "absent-songs") != "hidden"
         showsPhotos = UserDefaults.standard.object(forKey: "artist-photos") as? Bool ?? true
         player.follows.append { [weak self] player in
             guard let self, let song = player.song, let loved = song.loved, isLoved(song.id, song.loved) != loved else { return }
@@ -177,7 +195,11 @@ final class LibraryModel {
     }
 
     /// The same, and back once what is on show is as it is now.
-    func refreshed() async { if let here { await ask(here, again: here.isDrawn).value } }
+    func refreshed(quiet: Bool = false, anew: Bool = false) async {
+        guard let here else { return }
+        if anew { here.marks = [] }
+        await ask(here, again: here.isDrawn, quiet: quiet).value
+    }
 
     /// What is kept for Back is asked for again once it is on show.
     func stale(_ places: (Place) -> Bool) { for was in trail where places(was.place) { was.isStale = true } }
@@ -295,16 +317,31 @@ final class LibraryModel {
             return Made(title: "Favorites", content: .favorites(told), empty: told.isEmpty ? "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page." : "", marks: [got.mark])
         case .playlists, .folder:
             let got: Marked<ListsPage> = try await engine.ask("playlists", ["audiomuse": .yes(showsAudiomuse), "have": had])
-            guard let told = got.page else { return nil }
+            guard var told = got.page else { return nil }
             var inside: String?
             if case .folder(let id) = page.place { inside = id }
             if let inside, !told.folders.contains(where: { $0.id == inside }) { throw Because(why: told.why ?? "That folder isn't there any more.") }
+            if inside == nil {
+                ownLists = told.lists.count
+                if showsMonths { told.monthSongs = if let list = told.thisMonth, list.songs > 0 { try await engine.ask("playlist", ["id": .text(list.id), "have": nil], as: Marked<ListPage>.self).page?.tracks ?? [] } else { [] } }
+            }
             let isEmpty = inside == nil ? told.lists.isEmpty && told.folders.isEmpty : !told.folders.contains { $0.parent == inside } && !told.lists.contains { $0.folder == inside }
             return Made(title: inside == nil ? "Playlists · \(told.lists.count)" : "Folder", content: .lists(told), empty: !isEmpty ? "" : inside == nil ? "There is no playlist yet." : "Nothing in this folder yet. Drag a playlist onto it, or make one here.", marks: [got.mark])
         case .playlist(let id):
             let got: Marked<ListPage> = try await engine.ask("playlist", ["id": .text(id), "have": had])
             guard let told = got.page else { return nil }
-            return Made(title: "Playlist", content: .list(told), empty: !told.tracks.isEmpty ? "" : told.card.rules != nil ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark])
+            return Made(title: "Playlist", content: .list(told), empty: !told.tracks.isEmpty || told.absent != nil ? "" : told.card.rules != nil ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark])
+        case .imports:
+            let got: Marked<Imports.Page> = try await engine.ask("imports", ["have": had])
+            guard let told = got.page else { return nil }
+            let imports = page.imports ?? Imports()
+            imports.take(told.lists)
+            // One that is made by now is on the other tab.
+            stale { [.playlists, .folder].contains($0.kind) }
+            return Made(title: "Playlists", content: .imports(imports), marks: [got.mark])
+        case .imported(let id):
+            let told: ImportPage = try await engine.ask("imports_one", ["id": .text(id)])
+            return Made(title: "Playlist from Apple Music", content: .imported(told), empty: told.songs.isEmpty ? "There is no song in it." : "")
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil

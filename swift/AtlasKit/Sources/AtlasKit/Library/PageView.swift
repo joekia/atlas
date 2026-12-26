@@ -61,6 +61,8 @@ private struct Opened: View {
         case .mix(let told): MixView(app: app, page: page, told: told)
         case .lists(let told): ListsView(app: app, page: page, told: told, inside: { if case .folder(let id) = page.place { id } else { nil } }())
         case .list(let told): ListView(app: app, page: page, told: told)
+        case .imports(let imports): ImportsView(app: app, page: page, imports: imports)
+        case .imported(let told): ImportView(app: app, told: told)
         case .favorites(let told): FavoritesView(app: app, page: page, told: told)
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
         case .search(let found): FoundList(app: app, page: page, found: found)
@@ -88,13 +90,16 @@ private struct Where: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
+        // Where songs are missing, those can be hidden too.
+        let hasMissing = if case .list(let told)? = page.content { told.absent != nil } else { false }
+        let kinds = page.place.lists + (hasMissing ? [.missing] : [])
         HStack(spacing: 8) {
             Text(page.title).label().foregroundStyle(palette.inkFaint)
             Spacer(minLength: 0)
-            if !page.place.lists.isEmpty { BracketKey(words: "Show", on: isOpen) { isOpen.toggle() } }
+            if !kinds.isEmpty { BracketKey(words: "Show", on: isOpen) { isOpen.toggle() } }
         }
         .frame(minHeight: 32)
-        .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: page.place.lists).offset(y: 36).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }
+        .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: kinds).offset(y: 36).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }
         .pressedOutside(isOpen) { isOpen = false }
         #if os(macOS)
         .onExitCommand { isOpen = false }
@@ -112,12 +117,15 @@ private struct ShowMenu: View {
         HStack(alignment: .top, spacing: 44) {
             ForEach(kinds, id: \.self) { kind in
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(kind == .playlists ? kind.rawValue : "\(kind.rawValue) show").label().foregroundStyle(palette.inkFaint).padding(.bottom, 6)
+                    Text([.playlists, .missing].contains(kind) ? "Playlists" : "\(kind.rawValue) show").label().foregroundStyle(palette.inkFaint).padding(.bottom, 6)
                     switch kind {
                     case .artists: SwitchRow(words: "Photos", on: Binding { library.showsPhotos } set: { library.showsPhotos = $0 })
                     case .songs: rows(Shows.songs)
                     case .albums: rows(Shows.albums)
-                    case .playlists: SwitchRow(words: "AudioMuse playlists", on: Binding { library.showsAudiomuse } set: { library.showsAudiomuse = $0 })
+                    case .playlists:
+                        SwitchRow(words: "AudioMuse playlists", on: Binding { library.showsAudiomuse } set: { library.showsAudiomuse = $0 })
+                        SwitchRow(words: "Your months", on: Binding { library.showsMonths } set: { library.showsMonths = $0 })
+                    case .missing: SwitchRow(words: "Songs that are not here yet", on: Binding { library.showsMissing } set: { library.showsMissing = $0 })
                     }
                 }
                 .frame(minWidth: 232)

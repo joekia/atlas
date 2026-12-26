@@ -223,7 +223,7 @@ struct ListsTests {
 
     @Test func foldersAndPins() async throws {
         let app = try await open(.playlists), library = app.library
-        #expect(library.here?.title == "Playlists · 10" && lists(app)?.pins.isEmpty == true)
+        #expect(library.here?.title == "Playlists · 14" && lists(app)?.pins.isEmpty == true)
         library.pin(try #require(lists(app)?.lists.first { $0.id == "p-4" }), true)
         try await until("the pin") { lists(app)?.pins.map(\.id) == ["p-4"] }
         try await does(app, .name("Winter")) { await library.newFolder(in: nil) }
