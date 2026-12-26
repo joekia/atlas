@@ -580,8 +580,11 @@ void main() { o = vCol; }`;
       // fewer too (S.share), each a little brighter for it, but never as bright as a song.
       const rest = (1 - .5 * far) * S.share;
       // While the camera moves fewer again (MOVING), and each one that is left brighter by as much as there are
-      // fewer: a lane keeps its light. (`lit`: how much light a share of the grain gives. With WebGL2 the last
-      // grains of a share are drawn fainter: see `show` in the shader.)
+      // fewer, as far as its ceiling lets it (`U.one`, below). At home that keeps most of a lane's light: the
+      // grain's layer was measured 8% darker while the camera moves. From close by a grain is at its ceiling
+      // already and none of it is kept: the layer is a fifth to a quarter darker there for as long as the
+      // camera moves, and without WebGL2 two fifths. (`lit`: how much light a share of the grain gives. With
+      // WebGL2 the last grains of a share are drawn fainter: see `show` in the shader.)
       const thin = 1 - (1 - MOVING.share) * S.move * S.move * (3 - 2 * S.move), lit = v => Math.max(v - (gl ? .04 : 0), .02), more = lit(rest) / lit(rest * thin);
       U.vis = rest * thin;
       U.gain = lerp(1, .78, far) * (1 + .6 * smooth(1.2, 4, zoom)) * Math.min(1.6, Math.pow(1 / Math.max(.05, S.share), .8)) * more;
