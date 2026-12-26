@@ -1,6 +1,5 @@
 // What an app costs, with all its helper processes: measure <pid> <seconds>. Prints one line of JSON.
 // Everything is read, nothing is changed, and no extra rights are needed.
-import CoreGraphics
 import Foundation
 import IOKit
 
@@ -69,23 +68,12 @@ func meter() -> (Double, Double) {
     return (told["AccumulatedSystemLoad"]?.doubleValue ?? 0, told["SystemLoadAccumulatorCount"]?.doubleValue ?? 0)
 }
 
-/// The app's windows on the screen, and how much of each no window in front of it covers. Only places are read, not pictures.
-func windows() -> [String] {
-    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    var front: [CGRect] = [], said: [String] = []
-    for window in all {
-        guard let words = window["kCGWindowBounds"] as? NSDictionary, let box = CGRect(dictionaryRepresentation: words), (window["kCGWindowAlpha"] as? Double ?? 0) == 1 else { continue }
-        if window["kCGWindowOwnerPID"] as? pid_t == root {
-            var seen = 0, points = 0
-            for x in stride(from: box.minX + 2, to: box.maxX, by: 8) { for y in stride(from: box.minY + 2, to: box.maxY, by: 8) {
-                points += 1
-                if !front.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { seen += 1 }
-            } }
-            said.append("level \(window["kCGWindowLayer"] ?? "") at \(Int(box.minX)),\(Int(box.minY)) \(Int(box.width))x\(Int(box.height)) seen \(points == 0 ? 0 : seen * 100 / points)%")
-        }
-        front.append(box)
-    }
-    return said
+/// Seconds since somebody last touched the Mac, and whether it runs on its battery.
+func rest() -> (idle: Double, battery: Bool) {
+    let hands = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem")), power = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+    defer { IOObjectRelease(hands); IOObjectRelease(power) }
+    func read(_ from: io_service_t, _ what: String) -> NSNumber? { IORegistryEntryCreateCFProperty(from, what as CFString, nil, 0)?.takeRetainedValue() as? NSNumber }
+    return ((read(hands, "HIDIdleTime")?.doubleValue ?? 0) / 1e9, read(power, "ExternalConnected")?.boolValue == false)
 }
 
 let pids = family(), before = pids.map(usage), chips = chip(), drawn = drawerTime(), load = meter(), began = Date.now
@@ -98,11 +86,11 @@ let time = Date.now.timeIntervalSince(began), after = pids.map(usage), chipsNow 
 func sum(_ what: KeyPath<Cost, Double>) -> Double { zip(before, after).reduce(0) { $0 + $1.1[keyPath: what] - $1.0[keyPath: what] } / time }
 func round_(_ number: Double) -> Double { (number * 1000).rounded() / 1000 }
 let told: [String: Any] = [
-    "seconds": round_(time), "windows": windows(), "each_mb": zip(pids, after).map { "\(name($0)) \(Int($1.memory))" },
+    "seconds": round_(time), "idle_seconds": round_(rest().idle), "on_battery": rest().battery, "helpers_changed": Set(family()) != Set(pids), "each_mb": zip(pids, after).map { "\(name($0)) \(Int($1.memory))" },
     "cpu_percent": round_(sum(\.cpu) * 100), "energy_mw": round_(sum(\.energy) * 1000), "wakes_a_second": round_(sum(\.wakes)),
     "gpu_percent": round_(pids.reduce(0) { $0 + (chipsNow[$1] ?? 0) - (chips[$1] ?? 0) } / time * 100),
     "memory_mb": round_(after.reduce(0) { $0 + $1.memory }), "memory_most_mb": round_(most),
     "drawer_cpu_percent": round_((drawnNow - drawn) / time * 100), "drawer_gpu_percent": round_(((chipsNow[drawer] ?? 0) - (chips[drawer] ?? 0)) / time * 100),
-    "mac_mw": loadNow.1 > load.1 ? round_((loadNow.0 - load.0) / (loadNow.1 - load.1)) : -1, "each_cpu": zip(pids, zip(before, after)).map { "\(name($0)) \(round_(($1.1.cpu - $1.0.cpu) / time * 100))" },
+    "mac_looks": loadNow.1 - load.1, "mac_mw": loadNow.1 > load.1 ? round_((loadNow.0 - load.0) / (loadNow.1 - load.1)) : -1, "each_cpu": zip(pids, zip(before, after)).map { "\(name($0)) \(round_(($1.1.cpu - $1.0.cpu) / time * 100))" },
 ]
 print(String(decoding: try! JSONSerialization.data(withJSONObject: told, options: [.sortedKeys]), as: UTF8.self))

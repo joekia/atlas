@@ -4,16 +4,46 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## Where it is
 
-- **Step 1, the bridge: nearly done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI. It builds into a library for the Mac. Still missing: the Swift side of it, with its own tests.
-- **Step 2, player bar and Now playing: not begun.** The exact measures of today's are written down and ready.
-- No app to open yet. No numbers yet.
+- **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
+- **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS Swift.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Still missing from Now playing: the artist's own font and logo. The mini player and Across the room say that they are not in yet.
+- **Step 3, the rest of the Mac app: next,** screen by screen from `docs/swift/screens.md`. First the header with its tabs, then the lists and the album page, so that there is something to play from.
+
+## The numbers
+
+The same songs in both, on Joey's Mac (M5, on battery), 1280x828, release builds, one app at a time. Today's app was built from this checkout under another name. Four rounds of 20 seconds for each screen, all with the window on show and nobody at the Mac.
+
+| Median (lowest to highest) | ATLAS Swift | Today's app |
+|---|---|---|
+| Processor, Now playing | 7.7% (6.9-8.8) | 46.6% (45.8-47.6) |
+| Processor, the words alone | 7.7% (7.2-9.1) | 46.3% (43.6-46.6) |
+| Processor energy, Now playing | 16 mW (11-21) | 216 mW (203-225) |
+| Graphics chip, Now playing | 3.2% (2.8-3.4) | 4.5% (4.2-4.7) |
+| Times a second it wakes the processor | 83 | 364 |
+| Memory, Now playing | 190 MB | 430 MB |
+| Frames held up, the words alone, 30 s | 0.6 ms a second, worst 33 ms | 2.4 ms a second, worst 29 ms |
+| The whole Mac, the words alone: one round of 100 s | 5.1 W | 7.1 W |
+
+With neither app open the Mac drew 4.8 W in that round.
+
+What these numbers do not say:
+
+- **Memory is not a fair race yet.** Today's app has the whole library loaded and mine has none. Measured again when step 3 is done.
+- **The whole Mac's draw is from one round only.** In the two others somebody used the Mac, and my window was covered part of the time, so they do not count. Today's app drew 7.1 to 7.8 W in all three.
+- **Smoothness is counted inside each app,** by when its main thread gets to each frame: mine 120 a second, today's 60. What the eye sees on the screen could not be counted without recording the screen. In mine the words glide by themselves, also when the main thread is busy. That was one run each, before the last small repair to the lines; after it, a line that comes forward still holds the main thread for less than 4 ms.
+- The player bar alone cost 2.3% against 7.2%, in a first and rougher round with the same caveat about the library.
+
+**The sound is the same.** Both use the same engine, unchanged. A test follows songs the whole way and finds the files sample for sample at the device, two songs with no gap between them, and a third at its own rate (`shared/tests/home.rs`). On this Mac's own speakers both apps went from 44,100 to 96,000 Hz and back at the same songs. Not tried yet: the Scarlett.
+
+To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, then `swift/compare/rounds.sh screens`.
 
 ## For Joey
 
-1. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
+1. **Nothing to try yet.** The player works, but the app has no library to start a song from. That comes first in step 3, and then there is a note here.
+2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
    - Apple's iPhone simulator, through Xcode (a download of several GB).
    - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
-2. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+3. **A small question.** On Now playing with colours, "Bit-perfect" on the bar is white in today's app, and cyan elsewhere. Mine does the same. Is it meant to be?
+4. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
 
 ## For the engine
 
@@ -24,14 +54,17 @@ Nothing in `engine/` was changed. To know:
 
 ## Decided along the way
 
-- The app is called "ATLAS Swift", with the identifier `local.atlas.swift` and folders and keychain entry of its own.
+- The app is called "ATLAS Swift", with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
 - It reports no plays, and refuses to change hearts and playlists, until that is switched on. A test holds it to that.
-- It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`) and a device that makes no sound (`shared/src/silent.rs`).
+- It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`), and in the tests a device that makes no sound (`shared/src/silent.rs`).
+- Behind other windows the colours stand still.
+- The words are drawn in the screen's own colours, ahead of time. Changing them at the last moment held the main thread for up to 42 ms at each line.
 
 ## Checks
 
 | What | Result |
 |---|---|
-| Engine's own tests on this Mac (`cargo test` in `engine/`) | all pass; the one that needs a real Navidrome was not run |
-| `cargo test` in `shared/` | 10 of 10 |
-| Silent device against the clock, five runs of 3 s | at most 13 ms apart |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 23 of 23, three times in a row |
+| `cargo test` in `shared/` | 11 of 11 |
+| Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
+| Pictures of the bar, the words and Now playing beside today's | the same, but for what step 3 brings |

@@ -9,6 +9,12 @@ import UIKit
 typealias PlatformScroll = UIScrollView
 #endif
 
+/// A layer that does only what it is told. Any other fades by itself when something is laid in it: a line that came forward
+/// was then to be seen twice, where it stood and where it was going.
+final class Quiet: CALayer {
+    override func action(forKey event: String) -> (any CAAction)? { nil }
+}
+
 /// The words of a song as they are sung. Each word fills with light while it is sung, and the line it is in stands clear.
 /// The lines around it are softer the further away they are, and glide up as the song goes on.
 ///
@@ -21,7 +27,7 @@ final class WordsView: PlatformScroll {
 
     private final class Row {
         var sheet: RowSheet
-        let layer = CALayer(), still = CALayer()
+        let layer = Quiet(), still = Quiet()
         var live: Live?
         var top = 0.0
         /// How the picture on show was drawn, and how it is to be.
@@ -205,6 +211,7 @@ final class WordsView: PlatformScroll {
         }
         page.set(CGSize(width: room.width, height: y + 0.48 * windowHigh))
         go(to: following ? place(of: sung.head) : down)
+        drawAtOnce()
         dress(slow: false)
         if slides && !calm && stood.count == rows.count {
             for (row, before) in zip(rows, stood) { slide(row.layer, by: before - (row.top - down), wait: 0, over: 0.42) }
@@ -240,7 +247,7 @@ final class WordsView: PlatformScroll {
         for (at, row) in rows.enumerated() {
             let isNow = sung.now.contains(at), clear = !following || pointed == at
             let far = sung.far(at), rests = row.sheet.row.rest == true
-            let look = Look(far: clear ? 0 : far, lit: isNow && !row.sheet.byWord && !rests)
+            let look = look(at)
             let solid = rests && at < sung.head && !isNow ? 0 : clear ? 1 : 1 - 0.145 * Double(far)
             fade(row.layer, to: solid, slow ? 0.45 : 0)
             row.wants = look
@@ -288,6 +295,28 @@ final class WordsView: PlatformScroll {
         guard row.live == nil else { return }
         turnPicture(row.still, to: picture, slow && row.shows != nil ? 0.45 : 0)
         row.shows = look
+    }
+
+    /// Rows that are set anew have no pictures yet. The ones in sight get theirs before anything is shown, on all the
+    /// processor's hands, so that no line is ever missing: not when the words come, and not while the window is made wider.
+    private func drawAtOnce() {
+        let sight = down...(down + room.height), screen = screen
+        let work = rows.indices.filter { rows[$0].top < sight.upperBound && rows[$0].top + rows[$0].sheet.height > sight.lowerBound }.map { at in
+            (Name(row: at, look: look(at)), rows[at].sheet)
+        }
+        guard !work.isEmpty else { return }
+        nonisolated(unsafe) var made = [CGImage?](repeating: nil, count: work.count)
+        made.withUnsafeMutableBufferPointer { made in
+            nonisolated(unsafe) let made = made
+            DispatchQueue.concurrentPerform(iterations: work.count) { nth in made[nth] = work[nth].1.picture(far: work[nth].0.look.far, lit: work[nth].0.look.lit, on: screen) }
+        }
+        for (one, picture) in zip(work, made) { pictures[one.0] = picture }
+    }
+
+    /// How a row is to look now.
+    private func look(_ at: Int) -> Look {
+        let sheet = rows[at].sheet
+        return Look(far: !following || pointed == at ? 0 : sung.far(at), lit: sung.now.contains(at) && !sheet.byWord && sheet.row.rest != true)
     }
 
     /// The pictures for when the next line comes forward are drawn while there is time.
@@ -592,7 +621,7 @@ private final class RowsPage: PlatformView {
 /// The layer's own clock is the song's: it runs while the sound does and stands when that stands.
 @MainActor
 private final class Live {
-    let layer = CALayer()
+    let layer = Quiet()
     private let sheet: RowSheet
     /// Hands over a picture: one drawn ahead, or else drawn now.
     private let picture: (RowSheet.Part) -> CGImage?
@@ -618,18 +647,18 @@ private final class Live {
 
     private func words(calm: Bool) {
         for (at, word) in sheet.words.enumerated() {
-            let holder = CALayer()
+            let holder = Quiet()
             holder.frame = word.box
             layer.addSublayer(holder)
             if word.held, let glow = picture(.glow(at)) {
-                let behind = CALayer()
+                let behind = Quiet()
                 behind.frame = holder.bounds.insetBy(dx: -word.size, dy: -word.size)
                 behind.contents = glow
                 behind.opacity = 0
                 holder.addSublayer(behind)
                 run(behind, "opacity", [0, 1, 1, 0], [word.starts, word.starts + 700, max(word.starts + 700, word.ends), max(word.starts + 700, word.ends) + 700], ease: true)
             }
-            let plain = CALayer()
+            let plain = Quiet()
             plain.frame = holder.bounds.insetBy(dx: -RowSheet.edge, dy: -RowSheet.edge)
             plain.contents = picture(.word(at, far: far))
             holder.addSublayer(plain)
@@ -649,7 +678,7 @@ private final class Live {
     /// quarter of its width behind that place.
     private func light(_ piece: RowSheet.Piece, _ picture: CGImage?, of word: RowSheet.Word, on holder: CALayer) {
         let wide = piece.to - piece.from, high = word.box.height + 2 * RowSheet.edge
-        let lit = CALayer(), mask = CAGradientLayer()
+        let lit = Quiet(), mask = CAGradientLayer()
         lit.frame = CGRect(x: piece.from, y: -RowSheet.edge, width: wide, height: high)
         lit.contents = picture
         mask.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0)]
@@ -671,10 +700,10 @@ private final class Live {
     /// they swell and are gone.
     private func dots(calm: Bool) {
         let (from, to) = (sheet.row.at ?? 0, max(sheet.row.end ?? 0, (sheet.row.at ?? 0) + 1))
-        let all = sheet.dot(0).union(sheet.dot(2)), holder = CALayer()
+        let all = sheet.dot(0).union(sheet.dot(2)), holder = Quiet()
         holder.frame = all
         for nth in 0..<3 {
-            let dot = CALayer()
+            let dot = Quiet()
             dot.frame = sheet.dot(nth).offsetBy(dx: -all.minX, dy: -all.minY)
             dot.cornerRadius = dot.bounds.width / 2
             dot.backgroundColor = CGColor(gray: 1, alpha: 1)
