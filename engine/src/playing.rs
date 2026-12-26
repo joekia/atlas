@@ -19,9 +19,11 @@ use crate::atlas;
 use crate::bar;
 use crate::browse::in_words;
 use crate::deck::{Deck, Played};
+use crate::fixes;
 use crate::mixing::Has;
 use crate::player::{Do, Here, Player, Said};
 use crate::queue::{Queue, Then};
+use crate::repair;
 use crate::subsonic::Starry;
 use crate::system::Press;
 
@@ -475,9 +477,14 @@ impl<T: House> Playing<T> {
         let (before, is_now) = self.house.queue(|queue| (queue.serial(), queue.current().is_some_and(|now| now["id"] == song["id"])));
         if !is_now {
             let one = json!([song]);
-            self.house.queue(|queue| match queue.at() {
-                Some(at) => queue.add(&one, true).and_then(|_| queue.jump(at + 1)),
-                None => queue.play(&one, 0),
+            self.house.queue(|queue| {
+                let Some(at) = queue.at() else { return queue.play(&one, 0) };
+                // Right beside the current one already, as when two are held against each other.
+                let beside = [Some(at + 1), at.checked_sub(1)].into_iter().flatten().find(|at| queue.songs().get(*at).is_some_and(|other| other["id"] == song["id"]));
+                match beside {
+                    Some(at) => queue.jump(at),
+                    None => queue.add(&one, true).and_then(|_| queue.jump(at + 1)),
+                }
             })?;
         }
         let todo = self.asks(&mut held.player, |player, here| {
@@ -488,6 +495,21 @@ impl<T: House> Playing<T> {
         let answer = self.answer(&mut held, moved);
         self.after(held, moved);
         Ok(answer)
+    }
+
+    /// A song's file is another one now, or the new file that waited for its place is gone (`fixes`): what is kept of the old
+    /// one is of no use, and the new file is no song of its own any more. What plays now plays on.
+    pub fn swapped(self: &Arc<Self>, swapped: &Json) {
+        let Some(song) = swapped["song"].as_u64() else { return };
+        self.lines_up(|queue| {
+            let gone: Vec<usize> = queue.songs().iter().enumerate().filter(|(at, one)| Some(*at) != queue.at() && one["id"].as_str().is_some_and(|id| repair::is_the_new_one_of(id, song))).map(|(at, _)| at).collect();
+            gone.iter().rev().filter(|at| queue.remove(**at).is_ok()).count() > 0
+        });
+        let Some(server) = self.house.server().filter(|_| swapped["at"].is_object()) else { return };
+        match fixes::hear(&server, &swapped["at"]) {
+            Ok(song) => self.house.desk().is_another(&server, song["id"].as_str().unwrap_or_default()),
+            Err(why) => self.note(&format!("repair: what is kept of the old file stays. {why}")),
+        }
     }
 
     /// Who plays from now on: the engine, or the other player.

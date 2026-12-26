@@ -130,57 +130,89 @@ def no_twice(pairs):
     return dict(pairs)
 
 
-def news_is_whole():
-    """What each release brought (news.js): comments, then a list that is plain JSON, the newest release first."""
-    held = re.fullmatch(r"(?://[^\n]*\n|\n)*const NEWS = (.*);\s*", read(os.path.join(UI, "news.js")), re.S)
+words = lambda said: isinstance(said, str) and said.strip() != ""
+all_words = lambda one: isinstance(one, list) and all(words(small) for small in one)
+
+
+def read_list(file, name):
+    """The list in a script that is comments, then this list as plain JSON. Its entries, and its words."""
+    held = re.fullmatch(r"(?://[^\n]*\n|\n)*const " + name + r" = (.*);\s*", read(os.path.join(UI, file)), re.S)
     try:
-        news = json.loads(held[1], object_pairs_hook=no_twice) if held else None
+        entries = json.loads(held[1], object_pairs_hook=no_twice) if held else None
     except ValueError as why:
-        wrong.append(f"news.js: the list cannot be read as plain JSON: {why}")
-        return
-    if not isinstance(news, list):
-        wrong.append('news.js: is not comments, then "const NEWS = ", a list and ";"')
-        return
-    words = lambda said: isinstance(said, str) and said.strip() != ""
-    known = {"go": names_in("news-screen.js", "NEWS_PLACES"), "drawing": names_in("news-drawings.js", "NEWS_DRAWINGS")}
-    fits = {
-        "release": lambda one: type(one) is int and one > 0,
-        "date": lambda one: one is None or is_day(one),
-        "name": words, "line": words, "where": words,
-        "go": lambda one: words(one) and one in known["go"],
-        "drawing": lambda one: words(one) and one in known["drawing"],
-        "fixed": lambda one: isinstance(one, list) and all(words(small) for small in one),
-    }
-    wanted = {
-        "release": "a number from 1", "date": 'null or a day like "2026-12-25"', "name": "words", "line": "words", "where": "words",
-        "go": "a name in NEWS_PLACES (news-screen.js)", "drawing": "a name in NEWS_DRAWINGS (news-drawings.js)", "fixed": "a list of words",
-    }
+        wrong.append(f"{file}: the list cannot be read as plain JSON: {why}")
+        return None, ""
+    if not isinstance(entries, list):
+        wrong.append(f'{file}: is not comments, then "const {name} = ", a list and ";"')
+        return None, ""
+    return entries, held[1]
+
+
+def each_is_whole(file, entries, key, parts, may=()):
+    """Every entry has each of these parts, as it should be, and nothing else. The newest goes first. `parts`: for each
+    whether it fits, and what it has to be. `key` is the part with the number, and `may` are the ones it can be without."""
     before = after = None
-    for at, one in enumerate(news):
+    for at, one in enumerate(entries):
         if not isinstance(one, dict):
-            wrong.append(f"news.js: entry {at + 1} is not a release")
+            wrong.append(f"{file}: entry {at + 1} is not {'an' if key == 'update' else 'a'} {key}")
             continue
-        which = f"news.js: release {one.get('release', f'at place {at + 1}')}"
-        for part, fit in fits.items():
+        which = f"{file}: {key} {one.get(key, f'at place {at + 1}')}"
+        for part, (fits, wanted) in parts.items():
             if part not in one:
-                wrong.append(f"{which}: has no {part}")
-            elif not fit(one[part]):
-                wrong.append(f"{which}: its {part} is {json.dumps(one[part], ensure_ascii=False)}, not {wanted[part]}")
-        for part in sorted(set(one) - set(fits)):
+                if part not in may:
+                    wrong.append(f"{which}: has no {part}")
+            elif not fits(one[part]):
+                wrong.append(f"{which}: its {part} is {json.dumps(one[part], ensure_ascii=False)}, not {wanted}")
+        for part in sorted(set(one) - set(parts)):
             wrong.append(f"{which}: has a {part}, which nothing reads")
-        number = one.get("release")
-        if fits["release"](number):
+        number = one.get(key)
+        if parts[key][0](number):
             if before is not None and number >= before:
-                wrong.append(f"{which}: stands after release {before}. " + ("Two have the same number" if number == before else "The newest goes first"))
+                wrong.append(f"{which}: stands after {key} {before}. " + ("Two have the same number" if number == before else "The newest goes first"))
             before = number
         date = one.get("date")
         if is_day(date):
             if after and date > after:
                 wrong.append(f"{which}: went out on {date}, after the newer one of {after}")
             after = date
+
+
+A_NUMBER = (lambda one: type(one) is int and one > 0, "a number from 1")
+A_DAY = (lambda one: one is None or is_day(one), 'null or a day like "2026-12-25"')
+WORDS, LINES = (words, "words"), (all_words, "a list of words")
+
+
+def news_is_whole():
+    """What each release brought (news.js): comments, then a list that is plain JSON, the newest release first."""
+    news, held = read_list("news.js", "NEWS")
+    if news is None:
+        return
+    places, drawings = names_in("news-screen.js", "NEWS_PLACES"), names_in("news-drawings.js", "NEWS_DRAWINGS")
+    each_is_whole("news.js", news, "release", {
+        "release": A_NUMBER, "date": A_DAY, "name": WORDS, "line": WORDS, "where": WORDS,
+        "go": (lambda one: words(one) and one in places, "a name in NEWS_PLACES (news-screen.js)"),
+        "drawing": (lambda one: words(one) and one in drawings, "a name in NEWS_DRAWINGS (news-drawings.js)"), "fixed": LINES,
+    })
     # tools/release.py writes the day over exactly these words.
-    if held[1].count('"date": null') != sum(isinstance(one, dict) and "date" in one and one["date"] is None for one in news):
+    if held.count('"date": null') != sum(isinstance(one, dict) and "date" in one and one["date"] is None for one in news):
         wrong.append('news.js: a date without a day is written "date": null, with one space')
+
+
+def changes_are_whole():
+    """The changelog (changes.js), in the same way: what each update brought. Only the newest can be one that is not out."""
+    changes, _ = read_list("changes.js", "CHANGES")
+    if changes is None:
+        return
+    releases = [one.get("release") for one in read_list("news.js", "NEWS")[0] or [] if isinstance(one, dict)]
+    each_is_whole("changes.js", changes, "update", {
+        "update": A_NUMBER, "version": (lambda one: isinstance(one, str) and bool(re.fullmatch(r"\d+\.\d+\.\d+", one)), 'a version like "0.4.0"'), "date": A_DAY, "name": WORDS,
+        "new": LINES, "better": LINES, "release": (lambda one: one in releases, "a release in news.js"),
+    }, may=["release"])
+    for at, one in enumerate(changes):
+        if isinstance(one, dict) and not one.get("new") and not one.get("better"):
+            wrong.append(f"changes.js: update {one.get('update')}: says nothing of what is in it")
+        if at and isinstance(one, dict) and "date" in one and one["date"] is None:
+            wrong.append(f"changes.js: update {one.get('update')}: has no day, and a newer one stands on it")
 
 
 pages = sorted(name for name in os.listdir(UI) if name.endswith(".html"))
@@ -234,6 +266,7 @@ for script in scripts:
     for called in sorted(set(re.findall(r'invoke\("([^"]+)"', js)) - commands):
         wrong.append(f"{script}: calls the command {called}, which the Rust side does not have")
 news_is_whole()
+changes_are_whole()
 
 for line in wrong:
     print(line)

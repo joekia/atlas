@@ -38,6 +38,10 @@ pub mod inbox;
 /// What Library Doctor found wrong in the library, and what can be done about it.
 #[cfg(feature = "navidrome")]
 pub mod fixes;
+#[cfg(feature = "navidrome")]
+pub mod repair;
+#[cfg(feature = "navidrome")]
+pub mod lines;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;
@@ -59,6 +63,8 @@ pub mod lyrics;
 /// How lyrics in another script sound, in our letters. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 mod sounds;
+#[cfg(feature = "navidrome")]
+mod english;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;

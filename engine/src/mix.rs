@@ -261,8 +261,6 @@ pub enum Found {
     Mix(Blend),
     /// They are to meet as they are.
     Nothing,
-    /// The next one has another rate, and would have to be played at this one's to its end for a few quiet seconds.
-    OtherRate,
     /// There was something, and no time left for it.
     Late,
 }
@@ -353,8 +351,9 @@ pub fn prepare(now: &mut Stream, next: &mut Stream, hints: impl FnOnce(f64) -> H
     }
     match meets {
         Some(Meets::Beat { ease, pairs, tempo, speed, beats }) => on_the_beat(now, next, &end, ease, &pairs, (tempo, speed, beats)).map(Found::Mix),
-        // A song that could have its own rate is not taken to another for a few quiet seconds.
-        Some(Meets::Flow { .. }) if next.is_turned() && !next.is_bound() => Ok(Found::OtherRate),
+        // Also when the next one has another rate, and is played at this one's to its end then: whoever mixes songs wants
+        // them to go into each other, and without it each is played as it is. (Joey, Dec 25: "NO GO" to "Another sample rate
+        // next: no mix".)
         Some(Meets::Flow { from, gone, pause, next: enters }) => flow(now, next, (from, gone, pause, enters)).map(Found::Mix),
         None if suits(0.0).is_some() => Ok(Found::Late),
         None => Ok(Found::Nothing),

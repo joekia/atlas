@@ -154,7 +154,7 @@ pub(crate) fn have_doctor(server: &Server, token: &Mutex<Option<String>>, body: 
         }
         // What it could not do, it says in its own words, sometimes with "Error:" in front, and sometimes as if all were well.
         let said = text(&answer["msg"]);
-        let no = said.strip_prefix("Error: ");
+        let no = said.strip_prefix("Error: ").or_else(|| said.strip_prefix("Refused: "));
         return if status == 200 && no.is_none() && !is_a_no(said) {
             Ok(answer)
         } else if said.is_empty() {
@@ -168,7 +168,7 @@ pub(crate) fn have_doctor(server: &Server, token: &Mutex<Option<String>>, body: 
 
 /// Doctor's ways to say that nothing was done.
 fn is_a_no(said: &str) -> bool {
-    ["That ", "Nothing ", "Unknown action", "Atlas didn't take it", "This album", "Cover Art Archive has no", "Group already"].iter().any(|start| said.starts_with(start))
+    ["That ", "Nothing ", "The old file isn't", "Unknown action", "Atlas didn't take it", "This album", "Cover Art Archive has no", "Group already"].iter().any(|start| said.starts_with(start))
 }
 
 /// How to look a folder up: by a link or an id, by an artist and an album, or as before.

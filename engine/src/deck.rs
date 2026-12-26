@@ -221,12 +221,11 @@ struct Told {
 /// How the current song goes over into the next, as far as that is decided.
 #[derive(Clone, Copy)]
 enum How {
-    /// In this way, from this place in the song on, in seconds.
-    Mixed(Kind, f64),
+    /// In this way, from this place in the song on, in seconds. The next one is played at this rate to its end, when that is
+    /// not its own and the device has its own.
+    Mixed(Kind, f64, Option<u32>),
     /// They meet as they are: nothing suits them.
     AsTheyAre,
-    /// They meet as they are, so that the next one keeps its own rate.
-    OtherRate,
     /// They meet as they are: there is no time left for a mix.
     Late,
 }
@@ -617,15 +616,14 @@ impl Deck {
             "jumpable": told.feed.is_some() && told.jumpable,
             // How the song goes over into the next one, once that is known: `{next, kind, from, to, beats, at, on}`.
             // `kind` is "beat", with the two tempos and over how many beats, "flow", "breath" when only the silence between
-            // them is left out, "none" when nothing suits the two, "rate" when the next one is left at its own sample rate,
-            // or "late" when there is no time left for a mix. `at` is where in the song it begins, and `on` is true while it
-            // is being heard.
+            // them is left out, "none" when nothing suits the two, or "late" when there is no time left for a mix. `at` is
+            // where in the song it begins, and `on` is true while it is being heard. `rate` is the one that the next song is
+            // played at to its end, when it could have its own: it is not bit-perfect then.
             "mix": mix.map(|mix| match mix.how {
-                How::Mixed(Kind::Beat { from, to, beats }, at) => json!({"next": mix.next, "kind": "beat", "from": from, "to": to, "beats": beats, "at": at, "on": mixing}),
-                How::Mixed(Kind::Flow, at) => json!({"next": mix.next, "kind": "flow", "at": at, "on": mixing}),
-                How::Mixed(Kind::Breath, at) => json!({"next": mix.next, "kind": "breath", "at": at, "on": mixing}),
+                How::Mixed(Kind::Beat { from, to, beats }, at, rate) => json!({"next": mix.next, "kind": "beat", "from": from, "to": to, "beats": beats, "at": at, "on": mixing, "rate": rate}),
+                How::Mixed(Kind::Flow, at, rate) => json!({"next": mix.next, "kind": "flow", "at": at, "on": mixing, "rate": rate}),
+                How::Mixed(Kind::Breath, at, rate) => json!({"next": mix.next, "kind": "breath", "at": at, "on": mixing, "rate": rate}),
                 How::AsTheyAre => json!({"next": mix.next, "kind": "none", "on": false}),
-                How::OtherRate => json!({"next": mix.next, "kind": "rate", "on": false}),
                 How::Late => json!({"next": mix.next, "kind": "late", "on": false}),
             }),
             "lines": lines,
@@ -760,7 +758,7 @@ impl Opened {
     fn readout(&self, plan: &play::Plan, device: &str, device_rate: Option<u32>, never: Option<&str>) -> (Verdict, play::Shown) {
         let verdict = match play::verdict(&self.sent(), plan, device_rate, never) {
             Verdict::BitPerfect(_) if self.decoder.is_bound() => Verdict::Not(format!("the device does not run at {} kHz", khz(self.format.sample_rate))),
-            Verdict::BitPerfect(_) if self.decoder.is_turned() => Verdict::Not("it is played at the rate of the song it was mixed with".to_string()),
+            Verdict::BitPerfect(_) if self.decoder.is_turned() => Verdict::Not(format!("it was mixed in, and is played at {} kHz to its end", khz(self.decoder.rate()))),
             verdict => verdict,
         };
         let shown = play::shown(&self.format, device, device_rate, &verdict);
@@ -886,11 +884,11 @@ impl Way {
             };
             let found = match find() {
                 Some((song, Found::Mix(blend))) => {
-                    let how = How::Mixed(blend.kind, blend.from as f64 / f64::from(rate));
+                    let other = (song.decoder.is_turned() && !song.decoder.is_bound()).then_some(rate);
+                    let how = How::Mixed(blend.kind, blend.from as f64 / f64::from(rate), other);
                     (Some((song, blend)), how)
                 }
                 Some((_, Found::Late)) => (None, How::Late),
-                Some((_, Found::OtherRate)) => (None, How::OtherRate),
                 _ => (None, How::AsTheyAre),
             };
             if found.0.is_none() {
@@ -1283,7 +1281,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             looked = true;
             let next = shared.follower(&now.name);
             // It was not worked out in time how the two go over into each other, or there is nothing to it.
-            let how = way.as_ref().and_then(|way| way.how).filter(|how| matches!(how, How::AsTheyAre | How::OtherRate));
+            let how = way.as_ref().and_then(|way| way.how).filter(|how| matches!(how, How::AsTheyAre));
             let how = how.unwrap_or(if now.song.jumpable { How::Late } else { How::AsTheyAre });
             let after = way.take().map(|way| way.next.clone()).or_else(|| next.as_ref().map(|next| next.name.clone()));
             let after = after.filter(|after| shared.stands_mixed(&now.name, after));

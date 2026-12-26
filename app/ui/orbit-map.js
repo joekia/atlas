@@ -274,8 +274,10 @@ function createOrbitFrame(top,model,v,look) {
      when it stops), whether it is over the map, and for how many seconds it has not moved (`still`).
      `held` is the song it holds and `pulled` whether that song has been moved. `maybe` is the song under a
      press that has not yet lasted long enough to be a hold, `since` when its button went down (seconds, on
-     the clock of `env.now`), and `wait` how far it has come, 0 to 1. */
-  const hand={x:-9999,y:-9999,vx:0,vy:0,in:false,down:false,held:-1,pulled:false,still:9,maybe:-1,wait:0,since:0};
+     the clock of `env.now`), and `wait` how far it has come, 0 to 1.
+     `near`: it rests on the songs or close to them, not beside them. `loose`: it lies there and means nothing,
+     so the map moves on under it, until it moves again (see `lets`). `rest`: for how long it has lain so. */
+  const hand={x:-9999,y:-9999,vx:0,vy:0,in:false,down:false,held:-1,pulled:false,still:9,maybe:-1,wait:0,since:0,near:false,loose:false,rest:0};
   // How far the music's drift stands still because a song is under the hand (0 to 1). See advance.
   let calm=0;
   // `busy`: the look still moves something. `intro`: how far the opening is, 0 to 1 (1: over, or there is none).
@@ -560,6 +562,7 @@ function createOrbitFrame(top,model,v,look) {
   function update(w,h,ratio,hold) {
     const first=W===undefined;
     still=hold;
+    if (still) hand.loose=false;
     W=w;
     H=h;
     dpr=ratio;
@@ -598,6 +601,22 @@ function createOrbitFrame(top,model,v,look) {
     star=i;
   }
 
+  /* Does the map move on under a pointer that rests on it? In full screen the map is everywhere, and there is
+     no place beside it to put the pointer. So beside the songs it holds nothing, and among them, on no song,
+     only for LIES seconds. Beside: no song within BESIDE page dots, and more the closer the camera is, as the
+     songs stand further apart then. Back among them is a little closer than that, so that a hand on the rim
+     does not make the map stop and go. Once loose it stays so until it moves: the songs that drift by under it
+     are not pointed at, or the first of them would stop the map again. */
+  const BESIDE=44, LIES=4;
+  function lets(dt) {
+    if (!v.motion || frame.hover>=0 || hand.down || hand.held>=0 || gliding || intro<1) { hand.rest=0; return; }
+    const wide=BESIDE*clamp(eye.zoom,1,4);
+    hand.near=pickSong(frame,hand.x,hand.y,hand.near ? wide : wide*.75)>=0;
+    hand.rest+=dt;
+    // (the followed song is not in `hover`, and is a song under the pointer all the same)
+    hand.loose=!hand.near || (hand.rest>=LIES && pickSong(frame,hand.x,hand.y,look.pick)<0);
+  }
+
   function advance(dt) {
     if (still) return;
     // The opening keeps its length on a computer that draws slowly: it goes by the true time, up to a quarter second.
@@ -611,9 +630,10 @@ function createOrbitFrame(top,model,v,look) {
       if (hand.wait>=1) { hand.held=hand.maybe; hand.maybe=-1; frame.dragging=false; }
     }
     // The songs drift while music plays. They hold still while one of them is under the hand, is held or waits
-    // to be held, and whenever the pointer rests on the map, so that a song can be pressed: the drift slows
+    // to be held, and when the pointer rests among them, so that a song can be pressed: the drift slows
     // down in a fifth of a second and comes back in half a second.
-    const hold=frame.hover>=0 || hand.held>=0 || hand.maybe>=0 || (hand.in && hand.still>.12);
+    if (hand.in && !hand.loose && hand.still>.12) lets(dt);
+    const hold=frame.hover>=0 || hand.held>=0 || hand.maybe>=0 || (hand.in && hand.still>.12 && !hand.loose);
     calm+=((hold?1:0)-calm)*(1-Math.exp(-dt*(hold?14:5)));
     if (calm<.002) calm=0; else if (calm>.998) calm=1;
     // (look.drift: the look can hold the drift too, while its glass lies on the map)
@@ -839,7 +859,7 @@ function createOrbitFrame(top,model,v,look) {
 
     busy=still ? false : Boolean(look.field(frame));
     // The song under the pointer. None while the camera glides: a name would stay behind while its dot moves on.
-    if (hand.in && !frame.dragging && hand.held<0 && intro>=1) {
+    if (hand.in && !hand.loose && !frame.dragging && hand.held<0 && intro>=1) {
       const i=pickSong(frame,hand.x,hand.y,look.pick);
       const now=!gliding && i!==v.tag ? i : -1;
       if (now!==frame.hover) { frame.hover=now; frame.onHover?.(now); }
@@ -971,6 +991,7 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
       hand.vy+=((pos.y-hand.y)/dt-hand.vy)*.5;
     }
     hand.x=pos.x; hand.y=pos.y; hand.in=true; hand.still=0;
+    hand.loose=false; hand.rest=0;
   }
   function leave() {
     hand.in=false;
@@ -1109,6 +1130,8 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const delta=event.deltaY*(event.deltaMode===1?18:event.deltaMode===2?canvas.clientHeight:1);
     const {by,push}=scroll(-delta*(event.ctrlKey ? .009 : .0016),event.timeStamp);
     if (!by) return;
+    // (a hand that zooms is at the map, though the pointer does not move)
+    hand.loose=false; hand.rest=0;
     frame.zoomBy(by,x,y,push);
     redraw();
   },{passive:false});

@@ -847,8 +847,9 @@ async function trayLooks() {
 }
 setInterval(trayLooks, 500);
 
-byId("tabs-look").parentElement.append(switchRow("Inbox number on the app's icon", trayBadge, (on) => {
+// The number on the app's icon, from the settings.
+function setTrayBadge(on) {
   trayBadge = on;
   keepChoice("inbox-badge", on ? "on" : "off");
   trayCounted = 0;
-}, "How many albums wait to be imported, in the Dock."));
+}

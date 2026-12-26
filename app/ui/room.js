@@ -397,26 +397,13 @@ function roomFilmAway() {
 
 // ---- The settings, and the keys that call it
 
-function drawRoomSet() {
-  const { set } = roomOn;
-  for (const key of byId("room-minutes").children) {
-    key.classList.toggle("is-on", key.value === String(set.minutes));
-    key.setAttribute("aria-pressed", String(key.value === String(set.minutes)));
-    key.disabled = !set.on;
-  }
-  for (const key of byId("room-shows").children) {
-    key.classList.toggle("is-on", key.value === set.shows);
-    key.setAttribute("aria-pressed", String(key.value === set.shows));
-  }
-}
-
 async function setRoom(change) {
   try {
     roomOn.set = await tauri.core.invoke("room_set", { on: roomOn.set.on, minutes: roomOn.set.minutes, shows: roomOn.set.shows, ...change });
   } catch (why) {
     note(`across the room: the setting could not be kept. ${why}`);
   }
-  drawRoomSet();
+  drawSettings();
 }
 
 async function openRoomSet() {
@@ -426,21 +413,11 @@ async function openRoomSet() {
     note(`across the room: ${why}`);
     return;
   }
-  const choice = (value, words, change) => {
-    const key = press("ma-btn", () => setRoom(change));
-    key.value = value;
-    key.textContent = words;
-    return key;
-  };
-  byId("room-comes").replaceWith(switchRow("Comes by itself", roomOn.set.on, (on) => setRoom({ on })));
-  byId("room-minutes").replaceChildren(...roomOn.set.choices.map((minutes) => choice(String(minutes), `${minutes} min`, { minutes })));
-  byId("room-shows").replaceChildren(...ROOM_SHOWS.map(([shows, words]) => choice(shows, words, { shows })));
-  drawRoomSet();
+  drawSettings();
 }
 
 buttonIcon(byId("now-room"), "screen", "Across the room: the whole screen (F)");
 byId("now-room").addEventListener("click", () => wantRoom(true, true));
-byId("room-now").addEventListener("click", () => wantRoom(true, true));
-openRoomSet();
+document.addEventListener("DOMContentLoaded", openRoomSet);
 // Pages that were loaded again while it was on show find the window as large as the screen.
 roomWhole(false);

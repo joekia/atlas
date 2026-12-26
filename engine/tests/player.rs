@@ -404,7 +404,7 @@ fn a_song_that_follows_but_is_not_for_the_engine_goes_to_the_other_player() {
     let todo = bare(table.asks(|player, here| player.followed(here, then, &deck)));
     assert_eq!(todo, [Do::Started { play: OTHERS + 1, id: "s-2".to_string(), length: Some(200.0) }]);
     assert_eq!(table.shown()["other"], json!({"number": 1, "song": "s-2", "from": 0.0, "on": true, "jumps": 0, "to": 0.0}));
-    assert_eq!((table.says(), table.shown()["says"]["stays"].clone()), ("The web player plays this one. Why is in Settings, under What happened.".to_string(), json!(3000)));
+    assert_eq!((table.says(), table.shown()["says"]["stays"].clone()), ("The web player plays this one. Why is in Settings, under Log.".to_string(), json!(3000)));
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn a_device_that_goes_away_has_the_other_player_go_on_from_there_and_the_song_is
 fn a_song_that_breaks_off_says_so_and_play_starts_it_again() {
     let mut table = Table::playing(2);
     assert_eq!(table.look(&table.deck("failed", 42.0)), []);
-    assert_eq!((table.says(), table.shown()["says"]["wrong"].clone(), table.sign()), ("The engine stopped playing this song. Why is in Settings, under What happened.".to_string(), json!(true), "play".to_string()));
+    assert_eq!((table.says(), table.shown()["says"]["wrong"].clone(), table.sign()), ("The engine stopped playing this song. Why is in Settings, under Log.".to_string(), json!(true), "play".to_string()));
     let todo = bare(table.asks(Player::press_play));
     table.asked(&todo, "s-1", 0.0);
     assert_eq!(table.says(), "");

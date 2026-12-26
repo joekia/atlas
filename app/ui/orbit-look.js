@@ -438,7 +438,7 @@ const OrbitLook = (() => {
         const passing = env.now - this.laid < .3 && Math.hypot(hand.x - this.laidAt[0], hand.y - this.laidAt[1]) > 12;
         if (this.set && (!(lensOn || twice) || away > R || passing)) this.takeUp();
         // (it is not laid down under a pressed button: what is pressed stays where it is)
-        else if (!this.set && !this.tried && lensOn && !hand.down && this.k === 0 && this.restFor >= DWELL && speed < 8) { this.tried = true; this.setDown(f); }
+        else if (!this.set && !this.tried && lensOn && !hand.down && !hand.loose && this.k === 0 && this.restFor >= DWELL && speed < 8) { this.tried = true; this.setDown(f); }
         this.k = clamp01(this.k + (this.set ? f.dt : -f.dt) / .25);
         if (this.set) this.hold(f, add);
         if (held >= 0) { ox[held] = tx[held] = hand.x + this.grab[0] - hx[held]; oy[held] = ty[held] = hand.y + this.grab[1] - hy[held]; add(held); }

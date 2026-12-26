@@ -6,7 +6,7 @@
 //! it. A page shows the keys as they are given and sends back the `what` of the one that was pressed. Nothing is ever done
 //! to a file without a press, and what goes to Doctor's trash can be put back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,11 +15,12 @@ use serde_json::{Value, json};
 
 use crate::atlas::{self, Who};
 use crate::browse::{self, Json, counted};
-use crate::inbox::{Back, have_doctor, in_a_line, in_navidrome, in_the_trash, in_words, number, plural, quality, size, songs, text, whole};
+use crate::inbox::{Back, have_doctor, in_a_line, in_navidrome, in_the_trash, in_words, number, plural, quality, size, songs, text, time, whole};
+use crate::repair;
 use crate::subsonic::{AlbumOrder, Server};
 use crate::wishes::Now;
 
-const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 /// Doctor may be reading the whole library first.
 const LONG: Duration = Duration::from_secs(60);
 /// How long what Doctor found is used again: it takes Doctor a second to tell all of it. While it plays files through, and
@@ -67,16 +68,17 @@ fn doctor(server: &Server, path: &str, patience: Duration) -> Result<Value, Stri
 impl Fixes {
     /// All there is for the page, for `told` to put in words.
     pub fn ask(&self, server: &Server) -> Result<Json, String> {
-        let (inbox, bin) = thread::scope(|all| {
+        let (inbox, bin, repairs) = thread::scope(|all| {
             let bin = all.spawn(|| doctor(server, "/api/bin", PATIENCE).unwrap_or_default());
-            (doctor(server, "/api/inbox", PATIENCE).unwrap_or_default(), bin.join().unwrap_or_default())
+            let repairs = all.spawn(|| repair::all(server));
+            (doctor(server, "/api/inbox", PATIENCE).unwrap_or_default(), bin.join().unwrap_or_default(), repairs.join().unwrap_or_default())
         });
         // Something it was at is done: then the library is another one.
         let after = Some(inbox["recent"].to_string());
         let began = hold(&self.began).is_some_and(|at| at.elapsed() < BEGINS);
         let state = self.state(server, after, |found, after| found.asked.elapsed() < if began || found.state["run"]["running"] == true { RUNNING } else { FRESH } && (found.after.is_none() || found.after == *after))?;
         let albums = if state["albums"].as_object().is_some_and(|albums| !albums.is_empty()) { self.albums(server) } else { json!([]) };
-        Ok(json!({"state": state, "bin": bin["batches"], "inbox": inbox, "albums": albums, "began": began}))
+        Ok(json!({"state": state, "bin": bin["batches"], "inbox": inbox, "albums": albums, "began": began, "repairs": repairs}))
     }
 
     /// How many albums need a fix, for where only the number is shown: `{count}`.
@@ -163,6 +165,14 @@ impl Fixes {
             "ghosts" => json!({"op": "nd_remove_all"}),
             "rescan" => json!({"op": "nd_rescan"}),
             "check" => json!({"op": "health_run"}),
+            // Atlas's part of a repair. How it stands comes with the page.
+            "repair-search" | "repair-get" | "repair-stop" => return repair::tell(server, &act["repair-".len()..], what).map(|()| json!({"said": "", "undo": null})),
+            "repair-put" => {
+                undo = json!({"act": "repair-undo", "song": what["song"], "at": what["at"]});
+                json!({"op": "repair_put", "song": what["song"]})
+            }
+            "repair-undo" => json!({"op": "repair_undo", "song": what["song"]}),
+            "repair-away" => json!({"op": "repair_away", "song": what["song"]}),
             _ => return Err("Doctor does not know how to do that.".to_string()),
         };
         let answer = have_doctor(server, &self.token, &mut body);
@@ -184,29 +194,36 @@ impl Fixes {
             "clean" => "",
             _ => text(&answer["msg"]),
         };
-        Ok(json!({"said": said, "undo": undo}))
+        let mut answer = json!({"said": said, "undo": undo});
+        if matches!(act, "repair-put" | "repair-undo" | "repair-away") {
+            // Its file is another one now, or the new one is gone: for `Playing::swapped`.
+            answer["swapped"] = json!({"song": what["song"], "at": if act == "repair-away" { &Json::Null } else { &what["at"] }});
+        }
+        Ok(answer)
     }
 }
 
 /// The song on an album that Doctor found something in, as the queue takes it. Navidrome has other numbers for songs than
-/// Doctor, so it goes by the place on the album, and by the title where another song is there.
+/// Doctor, so it goes by the place on the album, and by the title where another song is there. With `new`, it is the file that
+/// waits to take its place (`repair`).
 pub fn hear(server: &Server, song: &Json) -> Result<Json, String> {
     let (_, all) = server.album(text(&song["album"])).map_err(browse::in_words)?;
     let (disc, track, title) = (number(&song["disc"]).max(1), number(&song["track"]), text(&song["title"]).to_lowercase());
     let named = |one: &&crate::subsonic::Song| one.title.to_lowercase().starts_with(&title);
     let placed = |one: &&crate::subsonic::Song| u64::from(one.disc.unwrap_or(1)) == disc && one.track.map(u64::from) == Some(track);
     let found = all.iter().find(|one| placed(one) && named(one)).or_else(|| all.iter().find(named)).or_else(|| all.iter().find(placed));
-    found.map(browse::a_song).ok_or_else(|| "Navidrome does not have this song.".to_string())
+    let found = found.map(browse::a_song).ok_or("Navidrome does not have this song.")?;
+    Ok(if song["new"].is_object() { repair::as_guest(found, &song["new"]) } else { found })
 }
 
 // ---- In words
 
 /// A key: what it says, and what is sent back when it is pressed. `sure` is what is asked first: `{question, yes, warning}`.
-fn key(words: &str, what: Json) -> Json {
+pub(crate) fn key(words: &str, what: Json) -> Json {
     json!({"words": words, "what": what})
 }
 
-fn main_key(words: &str, what: Json) -> Json {
+pub(crate) fn main_key(words: &str, what: Json) -> Json {
     json!({"words": words, "what": what, "main": true})
 }
 
@@ -280,10 +297,15 @@ fn reported(kind: &str) -> &str {
 fn a_finding(aid: u64, kind: &str, label: &str, items: &[&Value]) -> Wrong {
     let many = items.len() as u64;
     let songs_of = |one: &str, more: &str| format!("{} {}", songs(many), if many == 1 { one } else { more });
+    let all_end = |how: &str| !items.is_empty() && items.iter().all(|song| song["ends"] == how);
     let look_again = || json!([key("Have Navidrome look again", json!({"act": "rescan"}))]);
     let (words, note, keys) = match kind {
         "decode" => (songs_of("skips or cuts out", "skip or cut out"), "", json!([])),
-        "short" => (songs_of("ends too early", "end too early"), "", json!([])),
+        "short" => match (all_end("breaks"), all_end("quiet")) {
+            (true, _) => (songs_of("breaks off", "break off"), "", json!([])),
+            (_, true) => (songs_of("is shorter than on another edition", "are shorter than on another edition"), "", json!([])),
+            _ => (songs_of("ends too early", "end too early"), "", json!([])),
+        },
         "cover" => ("It has no cover".to_string(), "Neither in its folder nor in its files.", json!([key("Get one", json!({"act": "cover", "aid": aid}))])),
         "order" => ("The track numbers are off".to_string(), label, json!([])),
         "split" => ("Navidrome shows it as more than one album".to_string(), "", look_again()),
@@ -302,11 +324,20 @@ fn a_finding(aid: u64, kind: &str, label: &str, items: &[&Value]) -> Wrong {
 /// where to start to hear it, in seconds.
 fn a_song(song: &Value, is_heard: bool) -> Json {
     let long = song["length"].as_f64().unwrap_or(0.0);
-    let mut told = json!({"disc": song["disc"], "track": number(&song["track"]), "title": text(&song["title"]), "words": "", "spot": null, "ends": false, "from": null});
+    let mut told = json!({"id": song["id"], "disc": song["disc"], "track": number(&song["track"]), "title": text(&song["title"]), "words": "", "spot": null, "ends": false, "from": null, "repair": null});
     if !is_heard {
         return told;
     }
-    let (words, at, ends) = what_is_heard(text(&song["detail"]), long);
+    let (mut words, at, ends) = what_is_heard(text(&song["detail"]), long);
+    // Doctor listened to its last moment too.
+    let of = song["of"].as_f64().unwrap_or(long);
+    let clock = |seconds: f64| time(seconds.max(0.0) as u64);
+    match (text(&song["ends"]), at) {
+        ("breaks", Some(at)) => words = format!("Breaks off at {} of {}", clock(at), clock(of.round())),
+        ("quiet", Some(at)) => words = format!("Ends quietly at {}. Another edition runs to {}", clock(at), clock(of.round())),
+        _ => {}
+    }
+    (told["of"], told["quiet"]) = (of.into(), (song["ends"] == "quiet").into());
     told["words"] = words.into();
     told["ends"] = ends.into();
     if let Some(at) = at {
@@ -411,7 +442,7 @@ fn needs(state: &Value) -> usize {
 ///
 /// `albums` has a card for each album something is wrong with, the worst first: `{key, title, artist, album, cover, facts,
 /// wanted, wrongs, keys}`. `album` is Navidrome's id, when it has it. Each of `wrongs` is `{kind, words, note, quote, songs,
-/// squares, far, names, keys, fine}`. `copies` has the albums that are there more than once: `{key, title, artist, copies,
+/// squares, far, names, keys, fine}`, and each of its songs has `repair`, what can be done about that one (`repair::told`). `copies` has the albums that are there more than once: `{key, title, artist, copies,
 /// keys}`. `parts` are the other things, each a list of rows: `{name, title, about, count, keys, rows}`, a row
 /// `{key, title, words, lines, keys}`. `out` is what was taken out of the library, for `Inbox::tell` to put back.
 ///
@@ -427,9 +458,12 @@ pub fn told(all: &Json, now: Now) -> Json {
         (id, cover)
     };
 
+    // An Atlas of before says nothing of repairs, and then none is offered.
+    let repairs: Option<BTreeMap<u64, &Json>> = all["repairs"].as_array().map(|all| all.iter().map(|one| (number(&one["song"]), one)).collect());
+    let mut on_a_row = BTreeSet::new();
     let mut albums: Vec<(bool, usize, String, Json)> = wrongs(state)
         .into_iter()
-        .map(|(aid, wrongs)| {
+        .map(|(aid, mut wrongs)| {
             let this = &state["albums"][aid.to_string()];
             // One that was reported may have left the library since.
             let report = state["reports"].as_array().into_iter().flatten().find(|one| number(&one["album"]) == aid);
@@ -440,13 +474,35 @@ pub fn told(all: &Json, now: Now) -> Json {
             let several = wrongs.len() > 1;
             let kinds: Vec<String> = wrongs.iter().map(|one| one.kind.clone()).collect();
             let has = |some: &[&str]| kinds.iter().any(|kind| some.contains(&kind.as_str()));
+            // A song at a time can be repaired, where the album is on the list for what is heard in it.
+            let repairs = repairs.as_ref().filter(|_| !wanted && this.is_object());
+            let mut all_quiet = kinds.iter().all(|kind| kind == "short");
+            for one in wrongs.iter_mut().filter(|one| matches!(one.kind.as_str(), "decode" | "short")) {
+                for row in one.told["songs"].as_array_mut().into_iter().flatten() {
+                    all_quiet &= row["quiet"] == true;
+                    if let Some(repairs) = repairs {
+                        let (song, at) = (number(&row["id"]), json!({"album": id, "disc": row["disc"], "track": row["track"], "title": row["title"]}));
+                        on_a_row.insert(song);
+                        row["repair"] = repair::told(row, &at, repairs.get(&song).copied(), row["quiet"] != true);
+                    }
+                }
+            }
             let mut keys = Vec::new();
+            let get = |words: &str| if repairs.is_some() || all_quiet { key(words, json!({"act": "clean", "aid": aid})) } else { main_key(words, json!({"act": "clean", "aid": aid})) };
             if wanted {
                 keys.push(key("Take it off the wishlist", json!({"act": "unclean", "aid": aid})));
-            } else if has(&["decode", "short", "missing", "report"]) && this.is_object() {
-                keys.push(main_key(if has(&["decode", "short", "report"]) { "Get a clean copy" } else { "Get the whole album" }, json!({"act": "clean", "aid": aid})));
+            } else if has(&["decode", "short"]) && this.is_object() {
+                keys.push(get("Get a clean copy"));
+            } else if has(&["missing", "report"]) && this.is_object() {
+                keys.push(main_key(if has(&["report"]) { "Get a clean copy" } else { "Get the whole album" }, json!({"act": "clean", "aid": aid})));
             }
-            keys.push(key("It's fine", json!({"act": "fine", "aid": aid})));
+            let fine = json!({"act": "fine", "aid": aid});
+            // Nothing breaks off in it: most likely that is just how this edition is.
+            if all_quiet && !wanted {
+                keys.insert(0, main_key("It's fine", fine));
+            } else {
+                keys.push(key("It's fine", fine));
+            }
             let told: Vec<Json> = (wrongs.into_iter())
                 .map(|one| {
                     let mut told = one.told;
@@ -475,11 +531,12 @@ pub fn told(all: &Json, now: Now) -> Json {
     let copies: Vec<Json> = state["dupes"].as_array().into_iter().flatten().map(|group| some_copies(group, state, &place)).collect();
     let back = Back::of(&all["inbox"]);
     let out: Vec<Json> = (all["bin"].as_array().into_iter().flatten())
-        .filter(|one| one["origin"] == "library" && number(&one["audio"]) > 0)
+        .filter(|one| matches!(text(&one["origin"]), "library" | "repair") && number(&one["audio"]) > 0)
         .filter_map(|one| {
             let label = text(&one["label"]);
             // A download goes back to the Inbox's side of things, and a cover is put back by getting another one.
             let (title, from) = match label {
+                _ if one["origin"] == "repair" => (label, "Swapped for a whole one"),
                 _ if label.starts_with("download ") || label.starts_with("cover ") => return None,
                 _ => label.strip_prefix("merged into ").map(|title| (title, "Left over from a merge")).unwrap_or((label.strip_prefix("dupes ").unwrap_or(label), "Taken out")),
             };
@@ -487,6 +544,14 @@ pub fn told(all: &Json, now: Now) -> Json {
         })
         .take(OUT)
         .collect();
+
+    let mut parts = the_rest(state, now);
+    let left: Vec<&Json> = repairs.iter().flatten().filter(|(song, _)| !on_a_row.contains(song)).map(|(_, one)| *one).collect();
+    let left: Vec<Json> = left.into_iter().filter_map(repair::left_over).collect();
+    if !left.is_empty() {
+        parts.insert(0, json!({"name": "repairs", "title": "Songs being repaired", "about": "What was wrong with them is off the list, but a new file was asked for.", "count": left.len(), "keys": [], "rows": left}));
+    }
+    let is_at_it = repairs.iter().flatten().any(|(_, one)| repair::is_at_it(one));
 
     let running = run["running"] == true || all["began"] == true;
     let finished = whole(&run["finished"]);
@@ -497,7 +562,7 @@ pub fn told(all: &Json, now: Now) -> Json {
     ];
     json!({
         "fixes": true, "count": needs(state), "about": about.into_iter().flatten().collect::<Vec<_>>(), "checking": running.then(|| Some(text(&run["progress"])).filter(|words| !words.is_empty()).unwrap_or("Doctor is looking through the library")),
-        "wrong": text(&run["error"]), "check": key("Look now", json!({"act": "check"})), "albums": albums, "copies": copies, "parts": the_rest(state, now), "out": out, "busy": running || !back.jobs.is_empty(),
+        "wrong": text(&run["error"]), "check": key("Look now", json!({"act": "check"})), "albums": albums, "copies": copies, "parts": parts, "out": out, "busy": running || is_at_it || !back.jobs.is_empty(),
     })
 }
 

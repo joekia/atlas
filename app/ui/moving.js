@@ -9,6 +9,9 @@
 // How long it takes to come and to go, how long a cover is on show before its moving one is asked for (songs that are
 // skipped through ask for nothing), and how long the large one has before the small one is asked for, in ms.
 const MOVING_IN = 900, MOVING_OUT = 700, MOVING_WAIT = 350, MOVING_SOON = 250;
+// A large one with no picture has the small one asked for after so many ms. After so many more it is given up. One that
+// plays and still stands at the same picture is looked at so many times, half a second apart.
+const MOVING_NONE = 3000, MOVING_GIVE_UP = 20e3, MOVING_STANDS = 8;
 // How far ahead of the small one the large one is made ready, in seconds, and how long that may take at most, in ms.
 const MEET_AHEAD = 0.6, MEET_MOST = 3000;
 // After so many seconds the record says how far a large one is.
@@ -17,6 +20,8 @@ const MOVING_SLOW = [5, 20, 60];
 // from. `turn` counts the covers, and `comes` says that the large one of this turn is on its way. One that could not be
 // fetched is asked for `again` after so many ms.
 const moving = { box: null, of: "", picture: null, under: null, turn: 0, comes: false, timer: 0, again: 20e3 };
+// The files that were fetched anew since the app was opened. The query keeps the page from what it has of the old copy.
+const movedAnew = new Set();
 const movingPause = (time) => new Promise((done) => setTimeout(done, time));
 
 // Where a cover is to move now, and of which album.
@@ -62,11 +67,17 @@ async function turnMoving() {
   Object.assign(moving, { box, of, picture: null, under: null, turn, comes: Boolean(box) });
   if (!box) return;
   // The file, null when there is none, or nothing when it could not be fetched.
-  const ask = (which) => tauri.core.invoke(which, { id: of }).catch((why) => void noteOnce(`moving cover: ${why}`));
+  const ask = (which, what = { id: of }) => tauri.core.invoke(which, what).catch((why) => void noteOnce(`moving cover: ${why}`));
+  let small = false;
+  const askSmall = () => {
+    if (small || !mine() || moving.picture) return;
+    small = true;
+    ask("moving_small").then((file) => file && mine() && putMoving(file, false, mine));
+  };
   const large = ask("moving_cover"), soon = await Promise.race([large, movingPause(MOVING_SOON).then(() => "late")]);
   if ((soon === "late" || soon === undefined) && mine()) {
     if (soon) sayHowFar(large, mine);
-    ask("moving_small").then((file) => file && mine() && putMoving(file, false, mine));
+    askSmall();
   }
   let file = await large;
   // What came of it so far is kept, so asking again goes on from there.
@@ -74,36 +85,60 @@ async function turnMoving() {
     await movingPause(moving.again);
     if (mine()) file = await ask("moving_cover");
   }
-  if (file && mine()) await putMoving(file, true, mine);
+  // One that can't be played was damaged on this computer: the small one moves instead, and the large one is fetched
+  // anew, once.
+  for (let tries = 0; file && mine() && tries < 2; tries += 1) {
+    const none = setTimeout(askSmall, MOVING_NONE), moves = await putMoving(movedAnew.has(file) ? `${file}?anew` : file, true, mine);
+    clearTimeout(none);
+    if (moves) {
+      const picture = moving.picture;
+      if (!mine() || !picture) return;
+      moving.comes = false;
+      // It may still break off further on.
+      await new Promise((done) => picture.addEventListener("error", done, { once: true }));
+      if (!mine()) return;
+      note(`moving cover: ${file} broke off at ${picture.currentTime.toFixed(1)} s: ${picture.error?.message || "no reason given"}`);
+      Object.assign(moving, { picture: null, comes: true });
+      videoAway(picture);
+    }
+    small &&= Boolean(moving.picture);
+    askSmall();
+    if (tries) break;
+    note(`moving cover: ${file} is fetched anew.`);
+    movedAnew.add(file);
+    file = await ask("moving_anew", { file });
+  }
   if (mine()) moving.comes = false;
 }
 
+// Puts a video over the still cover. False when it can't be played, or plays and stands still.
 async function putMoving(file, isLarge, mine) {
   const picture = await aMovingCover(file, "moving");
-  if (!picture) return;
+  if (!picture) return false;
   if (isLarge && mine() && moving.picture) await meetMoving(picture, moving.picture);
   if (!mine() || (moving.picture && !isLarge)) {
     videoAway(picture);
-    return;
+    return true;
   }
   const under = moving.picture, from = picture.currentTime;
   Object.assign(moving, { picture, under });
   moving.box.append(picture);
   moveOrHold();
   comeIn(picture, MOVING_IN);
-  if (!under) return;
+  if (!isLarge) return true;
   await movingPause(MOVING_IN);
-  const stands = () => moving.picture === picture && !picture.paused && picture.currentTime === from;
-  for (let waits = 0; waits < 8 && stands(); waits += 1) await movingPause(500);
+  const stands = () => moving.picture === picture && (picture.error || (!picture.paused && !document.hidden && picture.currentTime === from));
+  for (let waits = 0; waits < MOVING_STANDS && stands() && !picture.error; waits += 1) await movingPause(500);
   if (stands()) {
     // The small one goes on instead.
     noteOnce(`moving cover: ${file} is here and stands still at ${from.toFixed(1)} s (${stateOf(picture)}). The small one goes on.`);
     Object.assign(moving, { picture: under, under: null });
     videoAway(picture);
-    return;
+    return false;
   }
-  videoAway(under);
+  if (under) videoAway(under);
   if (moving.under === under) moving.under = null;
+  return true;
 }
 
 // Has a video ready at the picture that another one of the same cover will be at in a moment, and waits for that one.
@@ -141,14 +176,21 @@ async function aMovingCover(file, looks) {
   const picture = el("video", looks);
   Object.assign(picture, { muted: true, defaultMuted: true, loop: true, playsInline: true, disablePictureInPicture: true, disableRemotePlayback: true, preload: "auto" });
   picture.setAttribute("aria-hidden", "true");
-  const long = setTimeout(() => noteOnce(`moving cover: there is no picture of ${file} after 8 s (${stateOf(picture)}).`), 8000);
+  let gone = 0, long = 0;
   const came = await new Promise((done) => {
+    // Only while the window can be seen: a system may let a video wait behind others.
+    long = setInterval(() => {
+      if (document.hidden) return;
+      gone += 1000;
+      if (gone === 8000) noteOnce(`moving cover: there is no picture of ${file} after 8 s (${stateOf(picture)}).`);
+      if (gone >= MOVING_GIVE_UP) done(false);
+    }, 1000);
     picture.addEventListener("loadeddata", () => done(true), { once: true });
     picture.addEventListener("error", () => done(false), { once: true });
     picture.src = `${mediaBase}/moving/${file}`;
     picture.load();
   });
-  clearTimeout(long);
+  clearInterval(long);
   if (came) return picture;
   note(`moving cover: it can't be played: ${picture.error ? `${picture.error.code} ${picture.error.message}` : "no reason given"}`);
   videoAway(picture);

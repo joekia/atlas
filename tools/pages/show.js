@@ -75,6 +75,8 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
       return look(route, "white");
     }
     if (url.pathname.startsWith("/moving/")) {
+      // One was damaged on this computer, and one is no better when it is fetched anew.
+      if (/^\/moving\/al-(6\.|7\.)/.test(url.pathname) && (!url.search || url.pathname.includes("al-7."))) return route.fulfill({ contentType: "video/mp4", body: "no video" });
       return look(route, "film.mp4", "moving.mp4");
     }
     // Music videos: twelve seconds with sound, and a still of each but the last.

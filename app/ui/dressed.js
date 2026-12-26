@@ -461,15 +461,17 @@ async function dressNow(song) {
   if (mine === nowTurn) words(artist, look);
 }
 
-// The switch in Settings. library.js, which makes it, is read after this.
-document.addEventListener("DOMContentLoaded", () => byId("now-wears").append(switchRow("The artist's logo", nowLogo, (on) => {
+// Both are in the settings too.
+function setNowLogo(on) {
   nowLogo = on;
   keepChoice("now-logo", on ? "on" : "off");
   if (nowIsOpen()) dressNow(nowFor);
-}, "In the place of their name, under the song. An artist who has none keeps the name.")));
+}
 
-byId("now-look").addEventListener("click", () => {
-  nowPlain = !nowPlain;
-  keepChoice("now-look", nowPlain ? "plain" : "dressed");
+function setNowPlain(plain) {
+  nowPlain = plain;
+  keepChoice("now-look", plain ? "plain" : "dressed");
   dressNow(nowFor);
-});
+}
+
+byId("now-look").addEventListener("click", () => setNowPlain(!nowPlain));

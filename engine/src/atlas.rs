@@ -241,7 +241,12 @@ pub(crate) fn fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, St
         (whole, mark, step) = (Some(total), its, next_step(bytes.len() as u64, took));
         (file.far)(here, total);
     }
-    out.map_or(Ok(()), |out| out.sync_all()).map_err(on_disk)?;
+    out.as_ref().map_or(Ok(()), |out| out.sync_all()).map_err(on_disk)?;
+    // Two apps that are open at once, as while an update takes over, may both have written to it.
+    if out.and_then(|out| out.metadata().ok()).is_some_and(|about| about.len() != here) {
+        let _ = fs::remove_file((file.to)(&mark)?);
+        return Err("Something else wrote to the file while it came.".to_string());
+    }
     Ok(Got::New(mark))
 }
 

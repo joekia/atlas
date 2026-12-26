@@ -7,10 +7,13 @@
 //! (`still`). A page is given `media://localhost/moving/<file>`, or `/moving/small/<file>`, and only once all of the
 //! file is here. The files are fetched a part at a time, so a song goes first. A large one that nobody waits for any more
 //! stops where it is, and goes on from there the next time.
+//!
+//! A file that was damaged on this computer would stand still for good, since Atlas still has the same one: so each is
+//! looked over once whenever the app is opened, and one that a page can't play is fetched anew (`anew`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -47,6 +50,8 @@ pub struct Moving {
     dir: OnceLock<PathBuf>,
     /// The list, whose it is (the server's address), and when it came.
     list: Mutex<Option<(String, Instant, Arc<Albums>)>>,
+    /// The files that were fetched anew since the app was opened, because a page could not play them.
+    renewed: Mutex<BTreeSet<String>>,
     /// The album whose large one was asked for last.
     newest: Mutex<String>,
     /// How far the last large one is that was fetched: its album, how much of it is here, and how much there is.
@@ -125,6 +130,30 @@ impl Moving {
         Ok(self.fetched(server, desk, &key, true)?.map(|name| format!("{SMALL}/{name}")))
     }
 
+    /// Lets go of a file that a page could not play, and fetches it again: the file, or none when that was done already
+    /// since the app was opened. Then it is not the copy.
+    pub fn anew(&self, server: &Server, desk: &Desk, file: &str) -> Result<Option<String>, String> {
+        let (small, name) = file.strip_prefix("small/").map_or((false, file), |name| (true, name));
+        let Some(key) = key_of(name).filter(|_| is_a_file(name)) else { return Ok(None) };
+        let dir = self.folder(small).ok_or("There is no folder to keep moving covers in.")?;
+        if !server.line().up {
+            return Err("It is fetched anew when Navidrome can be reached.".to_string());
+        }
+        if !held(&self.renewed).insert(file.to_string()) {
+            return Ok(None);
+        }
+        let size = if small { &self.small } else { &self.large };
+        {
+            let _mine = size.turn(key);
+            held(&size.current).remove(key);
+            let _ = fs::remove_file(dir.join(name));
+        }
+        if !small {
+            *held(&self.newest) = key.to_string();
+        }
+        Ok(self.fetched(server, desk, key, small)?.map(|name| if small { format!("{SMALL}/{name}") } else { name }))
+    }
+
     /// The albums whose covers move: Navidrome's ids.
     pub fn albums(&self, server: &Server) -> Result<Value, String> {
         Ok(self.list(server)?.keys().map(String::as_str).collect())
@@ -139,8 +168,16 @@ impl Moving {
         let dir = self.folder(small).ok_or("There is no folder to keep moving covers in.")?;
         let size = if small { &self.small } else { &self.large };
         let _mine = size.turn(key);
-        let kept = self.kept(small).into_iter().find(|name| key_of(name) == Some(key));
-        if let Some(name) = kept.as_ref().filter(|_| !server.line().up || held(&size.current).contains(key)) {
+        let known = held(&size.current).contains(key);
+        // One that is not whole is as good as none.
+        let kept = self.kept(small).into_iter().find(|name| key_of(name) == Some(key)).filter(|name| {
+            let whole = known || is_a_video(&dir.join(name));
+            if !whole {
+                let _ = fs::remove_file(dir.join(name));
+            }
+            whole
+        });
+        if let Some(name) = kept.as_ref().filter(|_| known || !server.line().up) {
             shown(&dir.join(name));
             return Ok(kept);
         }
@@ -295,10 +332,39 @@ pub(crate) fn shown(path: &Path) {
     }
 }
 
-/// An MP4 says what it is in its first box.
+/// True for a whole MP4. It is a row of boxes, each with its length and its name: the first says what the file is, one
+/// tells of the pictures and one has them, and the last ends where the file does.
 fn is_a_video(path: &Path) -> bool {
-    let mut first = [0; 8];
-    fs::File::open(path).and_then(|mut file| file.read_exact(&mut first)).is_ok() && first[4..] == *b"ftyp"
+    boxes(path).is_ok_and(|names| names.first().is_some_and(|name| name == b"ftyp") && [b"moov", b"mdat"].iter().all(|name| names.contains(name)))
+}
+
+/// The names of a file's boxes, when they fill it to its last byte.
+fn boxes(path: &Path) -> std::io::Result<Vec<[u8; 4]>> {
+    let mut file = fs::File::open(path)?;
+    let (total, mut at, mut names) = (file.metadata()?.len(), 0, Vec::new());
+    while at < total {
+        file.seek(SeekFrom::Start(at))?;
+        let (mut long, mut name) = ([0; 4], [0; 4]);
+        file.read_exact(&mut long)?;
+        file.read_exact(&mut name)?;
+        let long = match u32::from_be_bytes(long) {
+            // It goes to the end of the file.
+            0 => total - at,
+            // Its length did not fit.
+            1 => {
+                let mut long = [0; 8];
+                file.read_exact(&mut long)?;
+                u64::from_be_bytes(long)
+            }
+            long => u64::from(long),
+        };
+        if long < 8 || long > total - at || names.len() > 1000 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        names.push(name);
+        at += long;
+    }
+    Ok(names)
 }
 
 fn is_plain(part: &str) -> bool {

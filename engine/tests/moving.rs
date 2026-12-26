@@ -45,9 +45,10 @@ impl Drop for Folder {
     }
 }
 
-/// A video of so many bytes.
+/// A video of so many bytes: the three boxes that every one has.
 fn video(of: usize) -> Vec<u8> {
-    [&[0, 0, 0, 24][..], b"ftyp", &noise(of - 8, 7)].concat()
+    let a_box = |name: &[u8], of: usize| [&(of as u32).to_be_bytes()[..], name, &noise(of - 8, 7)].concat();
+    [a_box(b"ftyp", 24), a_box(b"moov", 40), a_box(b"mdat", of - 64)].concat()
 }
 
 fn row(key: &str, navidrome: &str, moves: u8) -> Value {
@@ -136,6 +137,38 @@ fn a_kept_one_is_compared_once_and_a_new_one_takes_its_place() {
     has.lock().unwrap().copy = Some((video(9000), "70b2-2c"));
     assert_eq!(folder.opened().of(&server, &desk, "al-1").unwrap().unwrap(), "a437.70b2-2c.mp4");
     assert_eq!(folder.holds(), ["a437.70b2-2c.mp4", "albums.json", "small"]);
+}
+
+#[test]
+fn a_kept_one_that_was_damaged_is_fetched_again_once() {
+    let has = has();
+    let atlas = atlas(&has);
+    let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
+    let name = folder.opened().of(&server, &desk, "al-1").unwrap().unwrap();
+    let (file, whole) = (folder.0.join(&name), video(1_300_000));
+    // Something was added at its end, or its end is missing: that is seen when the app is opened the next time.
+    for damaged in [[&whole[..], &whole[..700_000]].concat(), whole[..900_000].to_vec(), b"not a video".to_vec()] {
+        std::fs::write(&file, damaged).unwrap();
+        let moving = folder.opened();
+        assert_eq!(moving.of(&server, &desk, "al-1").unwrap().as_ref(), Some(&name));
+        assert!(std::fs::read(&file).unwrap() == whole);
+    }
+    // It is as long as it should be, and only the page finds out.
+    let mut damaged = whole.clone();
+    damaged[600_000..700_000].fill(0);
+    std::fs::write(&file, damaged).unwrap();
+    let moving = folder.opened();
+    let before = asked(&atlas).len();
+    assert_eq!(moving.of(&server, &desk, "al-1").unwrap().as_ref(), Some(&name));
+    assert_eq!(asked(&atlas).len(), before + 2, "the list, and whether it is still the same");
+    assert_eq!(moving.anew(&server, &desk, &name).unwrap().as_ref(), Some(&name));
+    assert!(std::fs::read(&file).unwrap() == whole);
+    // Once: what comes a second time is no better. And only what is a moving cover.
+    let before = asked(&atlas).len();
+    for file in [name.as_str(), "albums.json", "../a437.1-1.mp4", ""] {
+        assert_eq!(moving.anew(&server, &desk, file).unwrap(), None, "{file}");
+    }
+    assert_eq!((asked(&atlas).len(), folder.holds()), (before, vec![name, "albums.json".to_string(), "small".to_string()]));
 }
 
 #[test]

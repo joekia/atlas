@@ -30,7 +30,7 @@ fn in_another_script(text: &str) -> bool {
     text.chars().any(is_foreign)
 }
 
-/// How the lines of a song sound, as Navidrome has it: the finest set of the kind that is in our letters.
+/// What Navidrome has beside the words of a song, line by line: how they sound, or what they mean (`english.rs`).
 #[derive(Default)]
 pub(crate) struct Theirs {
     timed: Vec<Line>,
@@ -42,26 +42,39 @@ impl Theirs {
         let text = |set: &Value| -> Vec<String> { lyrics::texts(set) };
         // Japanese also comes as kana over kanji: that is no help to somebody who reads neither.
         let ours = |set: &&Value| text(set).iter().any(|line| !in_another_script(line)) && text(set).iter().filter(|line| in_another_script(line)).count() * 10 <= text(set).len();
-        let best = sets.iter().filter(|set| set["kind"] == "pronunciation").filter(ours).max_by_key(|set| lyrics::rank(set));
-        let Some(set) = best else { return Theirs::default() };
+        Theirs::from(sets.iter().filter(|set| set["kind"] == "pronunciation").filter(ours).max_by_key(|set| lyrics::rank(set)))
+    }
+
+    pub(crate) fn from(set: Option<&Value>) -> Theirs {
+        let Some(set) = set else { return Theirs::default() };
         match lyrics::rank(set) {
             rank @ (2 | 3) => Theirs { timed: lyrics::timed(set, rank == 3), plain: Vec::new() },
-            _ => Theirs { timed: Vec::new(), plain: text(set) },
+            _ => Theirs { timed: Vec::new(), plain: lyrics::texts(set) },
         }
     }
 
-    /// Puts it under a line that starts at `at`, as the source counts. `shift` is what its row was moved by.
-    pub(crate) fn under(&self, row: &mut Json, at: i64, shift: i64) {
+    /// The line that goes with one that starts at `at`, as the source counts.
+    pub(crate) fn beside(&self, at: i64) -> Option<&Line> {
         // Two lines can start together: the lead's comes first in both.
-        let Some(line) = self.timed.iter().filter(|line| (line.at - at).abs() <= SAME_MOMENT && !line.text.is_empty()).min_by_key(|line| (line.at - at).abs()) else { return };
-        put(row, &line.text, &apart(&line.words), shift);
+        self.timed.iter().filter(|line| (line.at - at).abs() <= SAME_MOMENT && !line.text.is_empty()).min_by_key(|line| (line.at - at).abs())
     }
 
-    /// The same for lines without times. They belong together by their place, so there have to be as many.
-    pub(crate) fn under_all(&self, rows: &mut [Json]) {
-        if self.plain.len() == rows.len() {
-            rows.iter_mut().zip(&self.plain).for_each(|(row, sound)| put(row, sound, &[], 0));
+    /// The lines without times, when there are as many as these: they belong together by their place.
+    pub(crate) fn by_place(&self, many: usize) -> &[String] {
+        if self.plain.len() == many { &self.plain } else { &[] }
+    }
+
+    /// Puts how it sounds under a line that starts at `at`. `shift` is what its row was moved by.
+    pub(crate) fn under(&self, row: &mut Json, at: i64, shift: i64) {
+        if let Some(line) = self.beside(at) {
+            put(row, &line.text, &apart(&line.words), shift);
         }
+    }
+
+    /// The same for lines without times.
+    pub(crate) fn under_all(&self, rows: &mut [Json]) {
+        let sounds = self.by_place(rows.len());
+        rows.iter_mut().zip(sounds).for_each(|(row, sound)| put(row, sound, &[], 0));
     }
 }
 
