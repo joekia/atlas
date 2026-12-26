@@ -1,19 +1,19 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "englist1",
+  "release": "coming1",
   "installed": "2026-12-26",
   "versions": {
     "atlas_server": "0.6.73",
     "atlas_app": "0.6.70",
-    "doctor": "2.24.0",
-    "inbox": "2.16.0",
-    "intake": "2.6"
+    "doctor": "2.25.0",
+    "inbox": "2.17.0",
+    "intake": "2.7"
   },
   "files": {
     "scripts/atlas.py": "0951cb3b3fe6a9614126fc79c4921806292636ab78428798610b0130f67447fe",
-    "scripts/library_doctor.py": "b3795b76bd3bc6c31bf3d75de7d1549c5596d87d73fbaf24d2882664f8ab06d0",
-    "scripts/doctor_inbox.py": "fd5cb5df1b35ee3af0aad484f542cad3dd905666c5763443edf9d1efbf35897f",
-    "scripts/doctor_intake.py": "9723225d34712c0e26228b6f18fe3f447fcbcbd192fe19d3052c0110afc30786",
+    "scripts/library_doctor.py": "59c232c1631ebea9288edf0f41ea3d367b20094c0de39c24b17ba8064c737b06",
+    "scripts/doctor_inbox.py": "8152fe99616f43bad10da4819752369a755c4329728d87a7dd1aed1598333515",
+    "scripts/doctor_intake.py": "bac1d573356a4021f9743f95f1f4c7b4d728634f8333cf4ecc03c52a6809924e",
     "scripts/atlas_beets.py": "af903b631c90dba17e80bb08accf78913eb6ac075fc9cb8c44b44e40bdc93139",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "9241517a883f5e03d71626110f6b37bff05ead1644adb9f70171b5de8313767b",
@@ -1014,6 +1014,14 @@
       "commit": "6bca8d869a8484cad0f6758104ba7b547d4909c6",
       "sha256": "6aa104b6fbb8ec7941e7a04787fe3647e0ccbe9c22d22d9e602e1d98a818d7bf",
       "note": "The lyric search gives songs found by their English a list of their own"
+    },
+    {
+      "release": "coming1",
+      "action": "installed",
+      "date": "2026-12-26",
+      "commit": "c7f0355f562574fc1275f2bac58e7bdae53dd66d",
+      "sha256": "c250cb40ce5dcf22fb17cd248fddb51aeb9fb1b846939d71d93a55fa135a9f2e",
+      "note": "A download shows in the Inbox before it is checked"
     }
   ]
 }
