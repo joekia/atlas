@@ -38,6 +38,8 @@ pub mod inbox;
 /// What Library Doctor found wrong in the library, and what can be done about it.
 #[cfg(feature = "navidrome")]
 pub mod fixes;
+#[cfg(feature = "navidrome")]
+pub mod repair;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;
