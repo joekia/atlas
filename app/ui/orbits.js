@@ -28,16 +28,28 @@ async function orbitPlace(place, have) {
     const prior = trail.findLast(entry => entry.place.kind === "orbits" && !entry.place.stale);
     if (prior) place.camera = prior.place.camera;
     if (prior?.nodes?.[0]?.isConnected === false) {
-      return { title: "Orbits", nodes: prior.nodes, marks: prior.place.marks, empty: "" };
+      return { title: "Orbits", nodes: prior.nodes, marks: prior.place.marks, empty: "", saved: prior.place.saved };
     }
     if (!sessionStorage.getItem(MAP_OPENED) && !isCalm()) awaitOpening(true);
   }
-  let got;
+  // The map opens from what this computer has of it, at once. What is new is asked for behind it (`go` in
+  // library.js). (Joey, Dec 25: "It took 35 seconds to load": it stood empty until Navidrome had told of every song.)
+  let got = null, saved = false;
   try {
-    got = await tauri.core.invoke("orbit_library", { have: have?.[0] ?? null });
+    if (!have) {
+      got = await tauri.core.invoke("orbit_library", { have: null, saved: true });
+      saved = Boolean(got);
+      if (!got && lineUp && here === place) said("library-said", "Reading your whole library for the first time. This can take a minute.", false);
+    }
+    got ||= await tauri.core.invoke("orbit_library", { have: have?.[0] ?? null, saved: false });
   } catch (why) {
     awaitOpening(false);
     throw why;
+  }
+  // (into the record: which part of it took long)
+  if (got.took) {
+    const { songs, asks, atlas, kept } = got.took;
+    note(`map: the songs came in ${songs} ms, in ${plural(asks, "part", "parts")}, and what Atlas knows of them in ${atlas} ms${kept ? ". Atlas did not tell all of it: the map keeps what it had" : ""}`);
   }
   if (got.same) return null;
   if (!got.page.length) {
@@ -51,9 +63,20 @@ async function orbitPlace(place, have) {
     artist: song.artist, song, plays, year, g, accent: colour || null,
     genre: OrbitMap.genres.indexOf(OrbitMap.webFamilies[family] || "Other"),
   }));
+  // Something is new, and a map is on show. Most often a song was played, and nothing has to be drawn anew.
+  // Else the new map takes the old one's place, with the camera where it is, once no hand is on it.
+  const old = have && view.querySelector("atlas-orbits");
+  if (old) {
+    if (old.takes(tracks)) {
+      place.marks = [got.mark];
+      return null;
+    }
+    while (old.isConnected && old.busy) await new Promise((done) => setTimeout(done, 200));
+  }
   const map = document.createElement("atlas-orbits");
   map.prepare(OrbitMap.mapModel(tracks), place);
-  return { title: "Orbits", nodes: [map], marks: [got.mark], empty: "" };
+  map.hadKeys = Boolean(old) && document.activeElement === old.canvas;
+  return { title: "Orbits", nodes: [map], marks: [got.mark], empty: "", saved };
 }
 
 // The music has started or stopped (drawBar in app.js): while it plays the map drifts and its grain runs.
@@ -312,6 +335,18 @@ class LibraryOrbits extends HTMLElement {
     };
     // The song's name does what its dot does: the button of a second click on it holds the waiting song back too.
     callout.addEventListener("pointerdown", event => { if (!event.button && last.i === state.tag) frame.holdBack(true); });
+    // The same songs in the same places and colours, told anew: their plays, their names. The map takes that over as
+    // it stands. (How large a much played dot is waits for the next start.) False, and nothing done, when a song
+    // came, went, or belongs somewhere else.
+    this.takes = (tracks) => {
+      const place = (t) => JSON.stringify([t.key, t.albumKey, t.year, t.g, t.genre, t.accent]);
+      if (tracks.length !== songs.length || tracks.some((t, i) => place(t) !== place(songs[i]))) return false;
+      tracks.forEach((t, i) => Object.assign(songs[i], t));
+      callout.dataset.for = "";
+      describe();
+      this.paint(true);
+      return true;
+    };
     OrbitMap.bindMap(canvas, frame, select, pressed, reset, play, redraw, () => mapOnly(!byId("page").classList.contains("map-only")),
       i => queue([songs[i].song], false));
     facts.setAttribute("aria-live", "polite");
@@ -336,6 +371,13 @@ class LibraryOrbits extends HTMLElement {
     // A canvas draws in another face until its own has been read.
     document.fonts.ready.then(this.measure);
     this.measure();
+    if (this.hadKeys) this.canvas.focus({ preventScroll: true });
+  }
+
+  // Is the opening on, or a hand at work here: does the camera move, is a song held, does a click wait for a second?
+  get busy() {
+    const f = this.frame;
+    return Boolean(this.opens || f.dragging || f.gliding || f.hand.held >= 0 || f.hand.maybe >= 0 || f.pending() >= 0);
   }
 
   // Off the page the map keeps its camera and nothing else. The look's layers go back to orbit-map.js, which

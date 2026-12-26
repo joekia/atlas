@@ -182,7 +182,9 @@ async function start() {
     if (about.system === "windows") {
       mediaBase = "http://media.localhost";
     }
-    showSession(await tauri.core.invoke("session"));
+    const from = performance.now(), who = await tauri.core.invoke("session");
+    note(`page: who is signed in: answered in ${Math.round(performance.now() - from)} ms`);
+    showSession(who);
   } catch (why) {
     said("starting-said", `The sign-in could not be checked: ${why}`, true);
     document.documentElement.classList.remove("is-changing");

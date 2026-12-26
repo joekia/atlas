@@ -2,9 +2,27 @@
 
 mod common;
 
-use audio_probe::{orbits, subsonic::Server};
+use audio_probe::{offline::Snapshots, orbits, subsonic::Server};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use common::*;
 use serde_json::json;
+
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let path = std::env::temp_dir().join(format!("atlas-orbits-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        Folder(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 #[test]
 fn recordings_keep_their_own_ids_even_if_the_titles_match() {
@@ -78,11 +96,70 @@ fn a_failed_later_page_is_not_a_partial_library() {
     let nav = FakeNavidrome::start(|call| match call.path.as_str() {
         "/auth/login" => Reply::json(r#"{"token":"t"}"#),
         "/api/song" if call.param("_start") == Some("0") => {
-            let rows: Vec<_> = (0..500).map(|i| json!({"id": format!("s-{i}")})).collect();
+            let rows: Vec<_> = (0..2000).map(|i| json!({"id": format!("s-{i}")})).collect();
             Reply::json(&json!(rows).to_string())
         }
         _ => Reply::page(500, "text/plain", b""),
     });
     let server = Server::new(&nav.base, "test", "test").unwrap();
     assert!(orbits::page(&server).is_err());
+}
+
+/// Navidrome says how many songs there are, so the parts after the first are asked for side by side: they come in
+/// the right order, none is missing, and there are few of them.
+#[test]
+fn a_large_library_comes_in_a_few_parts_in_the_right_order() {
+    let nav = FakeNavidrome::start(|call| match call.path.as_str() {
+        "/auth/login" => Reply::json(r#"{"token":"t"}"#),
+        "/api/song" => {
+            let from: usize = call.param("_start").unwrap().parse().unwrap();
+            let end: usize = call.param("_end").unwrap().parse().unwrap();
+            let rows: Vec<_> = (from..end.min(4_849)).map(|i| json!({"id": format!("s-{i}")})).collect();
+            let mut reply = Reply::json(&json!(rows).to_string());
+            reply.more.push(("X-Total-Count", "4849".to_string()));
+            reply
+        }
+        _ => Reply::page(404, "text/plain", b""),
+    });
+    let server = Server::new(&nav.base, "test", "test").unwrap();
+    let folder = Folder::new("large");
+    let pages = Snapshots::default();
+    pages.open(&folder.0, 8);
+    let answer = orbits::answer(&pages, &server, None, false).unwrap();
+    let rows = answer["page"].as_array().unwrap();
+    assert_eq!(rows.len(), 4_849);
+    assert!(rows.iter().enumerate().all(|(i, row)| row["song"]["id"] == format!("s-{i}")));
+    assert_eq!(answer["took"]["asks"], 3);
+}
+
+/// At a start the page asks for what this computer has, and gets it without a word to Navidrome. The ask behind it
+/// says when nothing is new. And when Atlas is too busy to answer, the songs keep the colours they had.
+#[test]
+fn the_map_opens_from_its_saved_copy_and_a_busy_atlas_takes_nothing_from_it() {
+    let busy = Arc::new(AtomicBool::new(false));
+    let is_busy = busy.clone();
+    let nav = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/auth/login" => Reply::json(r#"{"token":"t"}"#),
+        "/api/song" => Reply::json(r#"[{"id":"a","title":"A","albumId":"nd-1","playCount":1}]"#),
+        "/atlas/api/lib" if !is_busy.load(Ordering::SeqCst) => Reply::json(r##"{"albums":[["k1","t","n","ar",2001,1,0,"","","",[],"#1A2b3C","","nd-1"]],
+            "tracks":[["ta","A","k1",null,null,1,10,9,0,1,[0.123456789,-0.1,0.3]]]}"##),
+        "/atlas/api/songkeys" => Reply::json(r#"{"songs":{"a":{"t":"ta"}}}"#),
+        _ => Reply::page(503, "text/plain", b"busy"),
+    });
+    let server = Server::new(&nav.base, "test", "test").unwrap();
+    let folder = Folder::new("saved");
+    let pages = Snapshots::default();
+    pages.open(&folder.0, 1);
+    assert!(orbits::answer(&pages, &server, None, true).unwrap().is_null(), "nothing was saved yet");
+    let first = orbits::answer(&pages, &server, None, false).unwrap();
+    assert_eq!(first["page"][0]["plays"], 9);
+    let asked = nav.calls().len();
+    let saved = orbits::answer(&pages, &server, None, true).unwrap();
+    assert_eq!(nav.calls().len(), asked, "Navidrome was not asked");
+    assert_eq!((&saved["mark"], &saved["page"]), (&first["mark"], &first["page"]));
+    let mark = saved["mark"].as_str();
+    assert_eq!(orbits::answer(&pages, &server, mark, false).unwrap()["same"], true);
+    busy.store(true, Ordering::SeqCst);
+    let kept = orbits::answer(&pages, &server, mark, false).unwrap();
+    assert_eq!((&kept["same"], &kept["took"]["kept"]), (&json!(true), &json!(true)));
 }
