@@ -69,8 +69,12 @@ public final class AppModel {
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         player.follows.append { [weak self] _ in self?.songs() }
         past.isUp = { [weak library] in library?.line.up ?? false }
-        past.came = { [weak yours] in Task { await yours?.ask() } }
-        past.isLooked = { [weak self] in self?.isOn(.yours) ?? false }
+        past.came = { [weak yours, weak library] in
+            Task { await yours?.ask() }
+            if case .history(let history)? = library?.here?.content { Task { await library?.ask(history) } }
+        }
+        past.isLooked = { [weak self] in self.map { $0.isOn(.yours) || $0.library.here?.place.isHistory == true } ?? false }
+        library.looksForListens = { [weak past] in Task { await past?.look() } }
         yours.isLooked = { [weak self] in self?.isOn(.yours) ?? false }
         yours.changed = { [weak library] in library?.markFiles() }
         library.besides = { [weak yours] in yours?.shown.past?.next.compactMap(\.id) ?? [] }

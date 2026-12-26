@@ -22,7 +22,7 @@ struct Header: View {
                         Text("for \(clock(library.line.seconds ?? 0))").small().foregroundStyle(palette.inkMuted)
                     }
                 }
-                key("before", "History", on: !app.nowIsOpen && library.here?.place == .history) { library.go(.history) }
+                key("before", "History", on: !app.nowIsOpen && library.here?.place.isHistory == true) { library.go(.history()) }
                 key("settings", "Settings") { library.say("Settings are not in this version yet.") }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

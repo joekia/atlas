@@ -27,7 +27,9 @@ enum Tab: String, CaseIterable, Sendable {
 
 /// Somewhere to go to. Two that are equal are the same place.
 enum Place: Hashable, Sendable {
-    case orbits, explore, library, playlists, favorites, inbox, history, mix
+    case orbits, explore, library, playlists, favorites, inbox, mix
+    /// What was listened to, for these words.
+    case history(String = "")
     /// A folder of playlists, and one playlist.
     case folder(String), playlist(String)
     /// What waits from Apple Music, and one of those.
@@ -49,6 +51,8 @@ enum Place: Hashable, Sendable {
         case .history, .search: nil
         }
     }
+
+    var isHistory: Bool { if case .history = self { true } else { false } }
 
     enum Kind { case playlists, folder, playlist, imports, other }
     var kind: Kind { switch self { case .playlists: .playlists; case .folder: .folder; case .playlist: .playlist; case .imports: .imports; default: .other } }

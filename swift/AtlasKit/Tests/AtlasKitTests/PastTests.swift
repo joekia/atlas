@@ -99,6 +99,112 @@ import Testing
         #expect(yours.asks <= 7)
     }
 
+    // MARK: History
+
+    private func history(_ words: String = "", playing: [String] = []) async throws -> (AppModel, History) {
+        let app = try await signedIn(playing: playing)
+        app.library.go(.history(words))
+        try await until("the page") { app.library.here?.isDrawn == true }
+        guard case .history(let history)? = app.library.here?.content else { throw Because(why: "no history: \(app.library.said.words)") }
+        return (app, history)
+    }
+
+    private func answer(_ history: History, _ what: String = "the answer", _ isSo: () -> Bool) async throws { try await until(what) { history.page != nil && isSo() } }
+
+    @Test func allTimeComesFirst() async throws {
+        let (app, history) = try await history(), page = history.page!
+        #expect(app.library.here?.title == "History" && history.name.name == "All time" && history.name.days.hasPrefix("Since "))
+        #expect(page.listens == page.all && page.listens > 5000 && page.artists > 10 && page.top.songs.count == 50 && page.before == nil)
+        #expect(page.top.songs.contains { $0.id == nil } || page.top.artists.contains { $0.id == nil }, "some are not in the library")
+        #expect(page.calendar.days.count >= 365 && page.calendar.shades.count == 3 && page.hours.count == 24 && page.week.count == 7)
+        #expect(history.date == "" && !history.byHand)
+    }
+
+    @Test func keysWriteIntoTheField() async throws {
+        let (app, history) = try await history(), library = app.library
+        library.write("this year", in: history)
+        try await answer(history) { history.page!.read.first?.kind == "date" }
+        #expect(history.typed == "this year" && history.date == "this year" && library.here?.place == .history("this year"))
+        #expect(!history.byHand, "only what was typed is said to be read")
+        library.write("friday", "weekday", in: history)
+        try await answer(history) { history.page!.read.count == 2 }
+        #expect(history.typed == "this year friday")
+        // Another date goes in the place of the first, and the same weekday once more goes.
+        library.write("last 7 days", in: history)
+        try await answer(history) { history.date == "last 7 days" }
+        library.write("friday", "weekday", in: history)
+        try await answer(history) { history.page!.read.count == 1 }
+        #expect(history.typed == "last 7 days")
+        library.empty(history)
+        try await answer(history) { history.name.name == "All time" }
+    }
+
+    @Test func whatIsTypedIsRead() async throws {
+        let (app, history) = try await history(), library = app.library, all = history.page!.listens
+        history.typed = "mira last year at night"
+        library.typed(history)
+        try await answer(history) { history.page!.read.count == 2 }
+        #expect(history.byHand && history.page!.listens < all && history.name.name == "mira, Last year, At night")
+        #expect(history.page!.top.artists.first?.name == "Mira Vale")
+        // One that was meant as a name is looked for as words.
+        library.unread(history.page!.read[0], in: history)
+        try await answer(history) { history.page!.read.count == 1 }
+        #expect(history.typed == "mira \"last year\" at night" && history.page!.listens == 0)
+        // A late answer never takes the place of a newer one.
+        async let slow: Void = library.ask(history)
+        library.empty(history)
+        await slow
+        try await answer(history) { history.page!.listens == all }
+        #expect(history.words.isEmpty)
+    }
+
+    @Test func anotherYearLeavesWhatIsUnderIt() async throws {
+        let (app, history) = try await history(), turn = history.turn, year = history.page!.calendar.year
+        app.library.turn(history, to: year - 1)
+        try await answer(history) { history.page!.calendar.year == year - 1 }
+        #expect(history.turn == turn && history.page!.listens == history.page!.all && history.page!.calendar.today == nil)
+    }
+
+    @Test func sessionsComeAsOneGoesDown() async throws {
+        let (app, history) = try await history(), first = history.sessions
+        #expect(first.count == 12 && history.hasMore && first.allSatisfy { $0.found == $0.listens })
+        await app.library.more(history)
+        #expect(history.sessions.count == 24 && Set(history.sessions.map(\.at)).count == 24)
+    }
+
+    @Test func itPlaysAgain() async throws {
+        let (app, history) = try await history(), player = app.player
+        let songs = history.page!.top.songs.compactMap(\.id)
+        await app.library.playMost(history, from: songs[3])
+        try await until("the song") { player.song?.id == songs[3] }
+        #expect(player.lineup.songs.count == songs.count && player.lineup.from?.name == "Most played, all time")
+        let session = history.sessions.first { $0.songs.filter { $0.id != nil }.count > 2 }!
+        let nth = session.songs.lastIndex { $0.id != nil }!
+        await app.library.play(session, from: nth)
+        try await until("the session") { player.lineup.from?.name == session.name && player.song?.id == session.songs[nth].id }
+        #expect(QueuePlan.place(player.lineup.from) == .history(session.date))
+    }
+
+    @Test func comingBackItIsAsItWas() async throws {
+        let (app, history) = try await history("this year"), library = app.library
+        library.write("last year", in: history)
+        try await answer(history) { history.date == "last year" }
+        library.go(.library)
+        try await until("the library") { library.here?.place == .library && library.here?.isDrawn == true }
+        library.back()
+        guard case .history(let same)? = library.here?.content else { throw Because(why: "no history") }
+        #expect(same === history && history.typed == "last year")
+    }
+
+    @Test func daysHaveTheirNames() {
+        #expect(Days.typed(0, of: 2026) == "jan 1 2026" && Days.short(364, of: 2026) == "Dec 31" && Days.short(59, of: 2024) == "Feb 29" && Days.short(59, of: 2025) == "Mar 1")
+        let read = [PastPage.Read(kind: "date", label: "", lead: 5, from: 8, to: 12), PastPage.Read(kind: "time", label: "", lead: 13, from: 13, to: 21)]
+        #expect(History.words("mira in 2019 at night", without: read) == "mira  ")
+        #expect(History.words("mira in 2019 at night", read, with: "2020", "date") == "mira at night 2020")
+        #expect(History.words("mira in 2019 at night", read, with: "at night", "time") == "mira in 2019")
+        #expect(History.quoted("夜 2019", .init(kind: "date", label: "", lead: 2, from: 2, to: 6)) == "夜 \"2019\"")
+    }
+
     @Test func newListensComeInByThemselves() async throws {
         // Having Atlas look is a wish to it, and those are off until the app is tried as a player.
         bench.engine.report(true)

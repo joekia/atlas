@@ -213,22 +213,29 @@ private struct DropKey: View {
 /// Keys side by side, going on in the next line where there is no more room.
 struct Wrap: Layout {
     var gap = 8.0
+    /// Between the lines, where that is another.
+    var down: Double?
+    /// Those that are less high stand in the middle of their line.
+    var centres = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, spots = Self.spots(sizes, in: proposal.width ?? .infinity, gap: gap)
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, spots = Self.spots(sizes, in: proposal.width ?? .infinity, gap: gap, down: down)
         return CGSize(width: zip(spots, sizes).map { $0.x + $1.width }.max() ?? 0, height: zip(spots, sizes).map { $0.y + $1.height }.max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let spots = Self.spots(subviews.map { $0.sizeThatFits(.unspecified) }, in: bounds.width, gap: gap)
-        for (one, spot) in zip(subviews, spots) { one.place(at: CGPoint(x: bounds.minX + spot.x, y: bounds.minY + spot.y), proposal: .unspecified) }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, spots = Self.spots(sizes, in: bounds.width, gap: gap, down: down)
+        for (at, one) in subviews.enumerated() {
+            let high = centres ? zip(spots, sizes).filter { $0.0.y == spots[at].y }.map(\.1.height).max() ?? 0 : sizes[at].height
+            one.place(at: CGPoint(x: bounds.minX + spots[at].x, y: bounds.minY + spots[at].y + (high - sizes[at].height) / 2), proposal: .unspecified)
+        }
     }
 
-    static func spots(_ sizes: [CGSize], in wide: Double, gap: Double) -> [CGPoint] {
+    static func spots(_ sizes: [CGSize], in wide: Double, gap: Double, down: Double? = nil) -> [CGPoint] {
         var (x, y, high) = (0.0, 0.0, 0.0)
         return sizes.map { size in
             // Half a point is only what rounding took.
-            if x > 0, x + size.width > wide + 0.5 { (x, y, high) = (0, y + high + gap, 0) }
+            if x > 0, x + size.width > wide + 0.5 { (x, y, high) = (0, y + high + (down ?? gap), 0) }
             defer { (x, high) = (x + size.width + gap, max(high, size.height)) }
             return CGPoint(x: x, y: y)
         }

@@ -366,6 +366,43 @@ struct PictureTests {
         try await keep("yours-now", 1800)
     }
 
+    @Test func theHistory() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
+        app.library.shows = Shows.atFirst
+        UserDefaults.standard.removeObject(forKey: "past-view")
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        try await today.open()
+        func keep(_ name: String, _ after: Double = 1200) async throws {
+            try await Task.sleep(for: .milliseconds(after))
+            try stage.keep(name)
+            try beside.keep("\(name)-today")
+        }
+        func open(_ name: String, _ words: String) async throws {
+            app.library.go(.history(words))
+            try await today.does("go({ kind: 'history', words: '\(words)' })")
+            try await until(name) { app.library.here?.place == .history(words) && app.library.here?.isDrawn == true }
+            try await keep(name, 1600)
+        }
+        func down(_ name: String, _ far: Double) async throws {
+            app.library.here?.scroll.scrollTo(y: far)
+            try await today.does("scroller().scrollTop = \(far)")
+            try await keep(name)
+        }
+        try await open("history", "")
+        try await down("history-2", 1500)
+        try await down("history-3", 2300)
+        try await down("history-4", 3680)
+        UserDefaults.standard.set("days", forKey: "past-view")
+        try await today.does("document.querySelectorAll('.past-view')[1].click()")
+        try await down("history-days", 520)
+        UserDefaults.standard.removeObject(forKey: "past-view")
+        try await today.does("pastView = ''")
+        try await open("history-asked", "mira last year at night")
+        try await open("history-none", "nothing like this")
+    }
+
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

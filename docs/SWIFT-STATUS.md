@@ -15,8 +15,10 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Explore with the Daily mix, "Get a new one" and its rows of albums. With Talk a vibe on it, and its page. And "How are these two connected?": the two of the day, the chain between any two artists, another way, and picking others;
   - Favorites: the band of loved songs, the albums and the artists;
   - Playlists: folders, pins, a playlist's own page, new covers, pulling a song by its number, dragging a card onto a folder, the box that asks which playlist songs go to, your months, the songs that are not here yet with Get it, the Apple Music tab, and making or changing a smart playlist;
-  - Credits: who made the song that plays, beside it, and a page for each person with every song they are on.
-- **Next:** You and this song, then History. A tab or key whose page is not in yet says so.
+  - Credits: who made the song that plays, beside it, and a page for each person with every song they are on;
+  - You and this song: since when you know the song that plays, how often you came back, and what often comes after it;
+  - History: any names, dates and times in one field, the year of days, what was played most, and every session.
+- **Next:** the Inbox: Waiting and Arrived, then Wanted and Releases, the Soulseek search, and Fixes. A tab or key whose page is not in yet says so.
 
 ## The numbers
 
@@ -57,7 +59,9 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    6. On Explore, type a mood under Talk a vibe and press Enter. Then press one of the words it understood.
    7. Play a song and press the key with a person on the bar. Then press one of the names. Are the right people there?
 
-   It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import and making a playlist are refused and plays are not counted, so these are not faults. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
+   8. Play a song you know well and press the key with the bars on the bar. Then press the clock at the top right, and type an artist and "last summer". Do the numbers match your own ATLAS?
+
+   It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
 2. **Two things to install, for the iPhone.** Not needed until the Mac app is done, but they take a while. Both are free. Say yes and they are fetched together:
    - Apple's iPhone simulator, through Xcode (a download of several GB).
    - Rust for the iPhone and its simulator: `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
@@ -68,6 +72,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 Nothing in `engine/` was changed. To know:
 
 - `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
+- `history_look` has Atlas check for new listens and then fetches the list. While this version is only being tried, that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew either. A way to fetch without the check would solve that. Not urgent.
 - `engine/src/output.rs` has a sound device for the Mac and Windows only. The iPhone will need one.
 
 ## Decided along the way
@@ -85,7 +90,7 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 124 of 124 |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 141 of 141 |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
 | Pictures of each screen that is in, beside today's | the same to within about a point |

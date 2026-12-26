@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), later
     }
 
     /// A page of two artists that are drawn learns who they are.
@@ -64,6 +64,7 @@ final class OpenPage: Identifiable {
         case .vibe(let vibe): vibe.songs
         case .person(let page): page.songs
         case .chain(let chain): chain.songs
+        case .history(let history): history.songs
         case .search(let page): page.songs + (lines?.songs.map(\.song) ?? [])
         default: []
         }
@@ -391,6 +392,15 @@ final class LibraryModel {
             let chain = Chain(id, picks: picks)
             Task { await ask(chain) }
             return Made(title: Chain.name, content: .chain(chain))
+        case .history(let words):
+            Task { looksForListens() }
+            if case .history(let history)? = page.content {
+                Task { await ask(history) }
+                return nil
+            }
+            let history = History(words: words)
+            try await open(history)
+            return Made(title: "History", content: .history(history))
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
@@ -666,6 +676,8 @@ final class LibraryModel {
 
     /// The songs at the side that are not in the queue.
     @ObservationIgnored var besides: () -> [String] = { [] }
+    /// Has Atlas look for what was listened to since.
+    @ObservationIgnored var looksForListens: () -> Void = {}
     /// The connection is back.
     @ObservationIgnored var returned: () -> Void = {}
 

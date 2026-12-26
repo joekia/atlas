@@ -31,6 +31,8 @@ struct AlbumCard: View {
     let app: AppModel
     let album: Album
     var withArtist = true
+    /// A last line.
+    var under: String?
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
@@ -43,6 +45,7 @@ struct AlbumCard: View {
                 Text([withArtist ? album.artist : nil, album.year.map(String.init)].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "))
                     .small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)
                 FactsLine(kind: "album", facts: [("genres", facts["genres"] ?? ""), ("songs", facts["songs"] ?? ""), ("plays", facts["plays"] ?? "")], shows: library.shows).frame(minHeight: 0)
+                if let under { Text(under).type(.mono, 11, line: 16).foregroundStyle(palette.inkFaint) }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,19 +65,23 @@ struct ArtistCard: View {
     let app: AppModel
     let artist: Artist
     var letter = ""
+    /// A cover for who has no photo, and a line in the place of the number of releases.
+    var sleeve: String?, under: String?
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
     var body: some View {
+        // Without a page of their own there is nothing to press.
+        let isOutside = artist.id.isEmpty
         Button { app.library.go(.artist(artist.id)) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                PhotoView(app: app, photo: app.library.photos[artist.id], grows: hovered)
+                PhotoView(app: app, photo: app.library.photos[artist.id] ?? sleeve.map { Photo(cover: $0) }, grows: hovered)
                     .overlay(alignment: .topLeading) {
                         if !letter.isEmpty { Text(letter).font(Face.display.font(18)).frame(height: 18).padding(EdgeInsets(top: 5, leading: 7, bottom: 5, trailing: 7)).frame(minWidth: 26).foregroundStyle(palette.ink).background(palette.ground) }
                     }
                     .padding(.bottom, 9)
-                Text(name(artist.name)).underline(hovered).type(.display, 22, line: 23.1, tracking: 0.01).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4))
-                if let albums = artist.albums, albums > 0 { Text(plural(albums, "release", "releases")).data().foregroundStyle(palette.inkFaint).padding(.top, 4) }
+                Text(name(artist.name)).underline(hovered && !isOutside).type(.display, 22, line: 23.1, tracking: 0.01).textCase(.uppercase).foregroundStyle(isOutside ? palette.inkMuted : Color(0xf6f6f4)).frame(height: 23.1)
+                if let under { Text(under).data().foregroundStyle(palette.inkFaint).padding(.top, 4) } else if let albums = artist.albums, albums > 0 { Text(plural(albums, "release", "releases")).data().foregroundStyle(palette.inkFaint).padding(.top, 4) }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,7 +89,8 @@ struct ArtistCard: View {
         }
         .buttonStyle(Plain())
         .onHover { hovered = $0 }
-        .hand()
+        .hand(!isOutside)
+        .disabled(isOutside)
         .accessibilityElement(children: .combine)
     }
 }
