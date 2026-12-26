@@ -2,7 +2,7 @@
 # Makes the songs and covers of the pretend server (../../shared/examples/pretend.rs), once, into swift/build/songs.
 # They are made up here and hold nobody's music. They are all but silent: about 60 dB under full scale, so that a real
 # device can play them too while somebody is at the computer. The waveform is drawn against the loudest part, so it looks
-# as any other. Needs ffmpeg.
+# as any other. Needs ffmpeg, and cwebp for the pictures of artists.
 set -euo pipefail
 OUT="$(cd "$(dirname "$0")/.." && pwd)/build/songs"
 mkdir -p "$OUT"
@@ -32,4 +32,16 @@ cover c-1 0x1c2f6b 0xe0673a 0xf2c14e 0x2a9d8f radial 4 &
 cover c-2 0x3a0d2e 0xb3204d 0xf49ac1 0x140a1e linear 9 &
 cover c-3 0x0b3d2e 0x8ac926 0xf9f7e8 0x1982c4 circular 2 &
 wait
+# What stands behind an artist: a film that goes round, its first picture, a square photo of nobody, and a dark logo.
+if [ ! -s 00112233445566778804.webp ]; then
+  ffmpeg -v error -y -f lavfi -i "gradients=s=1600x900:n=5:c0=0x0b1c2f:c1=0x2b6777:c2=0xf2c14e:c3=0xc8553d:c4=0x1a0f1f:type=radial:seed=12:duration=8:speed=0.02:r=30" -vf "drawgrid=w=160:h=160:t=2:c=white@0.12" -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart 00112233445566778801.mp4
+  ffmpeg -v error -y -i 00112233445566778801.mp4 -frames:v 1 part-wide.png
+  glow() { echo "$1+$2*exp(-((X-560)*(X-560)+(Y-330)*(Y-330))/26000)+$3*exp(-((X-560)*(X-560)/90000+(Y-1000)*(Y-1000)/120000))"; }
+  ffmpeg -v error -y -f lavfi -i "color=black:s=1100x1100,format=rgb24,geq=r='$(glow 40 170 90)':g='$(glow 24 120 50)':b='$(glow 30 90 70)'" -frames:v 1 part-photo.png
+  ffmpeg -v error -y -f lavfi -i "color=black:s=900x240,format=rgba,geq=r=16:g=16:b=20:a='255*lt(abs(hypot(mod(X,180)-90,Y-120)-70),14)'" -frames:v 1 part-logo.png
+  cwebp -quiet -q 84 part-wide.png -o 00112233445566778802.webp
+  cwebp -quiet -q 84 part-photo.png -o 00112233445566778803.webp
+  cwebp -quiet -q 84 part-logo.png -o 00112233445566778804.webp
+  rm part-*.png
+fi
 ls -l

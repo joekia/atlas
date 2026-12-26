@@ -92,6 +92,8 @@ struct StoryView: View {
     let story: Story
     let about: String
     let page: OpenPage
+    /// An artist's stands over more colour, and is lighter.
+    var ink = Color(0xd2d1cd)
     @State private var isOpen = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -102,7 +104,7 @@ struct StoryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array((open ? story.told : Array(story.told.prefix(1))).enumerated()), id: \.offset) { at, part in
                     if at > 0 { Rectangle().fill(palette.line).frame(height: 1).padding(.vertical, 24) }
-                    StoryPart(part: part, isOpen: open)
+                    StoryPart(part: part, isOpen: open, ink: ink)
                 }
             }
             .textSelection(.enabled)
@@ -124,6 +126,7 @@ struct StoryView: View {
 private struct StoryPart: View {
     let part: Story.Part
     let isOpen: Bool
+    let ink: Color
     @State private var opened: Set<Int> = []
     @Environment(\.palette) private var palette
 
@@ -175,6 +178,6 @@ private struct StoryPart: View {
             case .italic(let words): all + Text(words).font(Face.sans.slanted(15)).foregroundStyle(palette.ink)
             }
         }
-        .type(.sans, 15, line: 24.3).foregroundStyle(Color(0xd2d1cd)).fixedSize(horizontal: false, vertical: true)
+        .type(.sans, 15, line: 24.3).foregroundStyle(ink).fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -9,10 +9,12 @@ struct SleeveLight: View {
     let of: [String]
     @Binding var tint: Color?
     @State private var shades: Colours.Shades?
+    @State private var lit = 0
 
     var body: some View {
         ZStack {
-            if let shades { Lights(shades: shades).transition(.opacity.animation(.easeOut(duration: 0.7))) }
+            // Other colours come over the old ones, which go once they are covered.
+            if let shades { Lights(shades: shades).id(lit).transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.7)), removal: .opacity.animation(.linear(duration: 0.1).delay(0.7)))) }
             LinearGradient(stops: [(0x9e, 0), (0x5e, 0.14), (0x40, 0.26), (0x40, 0.45), (0x80, 0.75), (0xb8, 1)].map { .init(color: Color(0x050505, Double($0.0) / 255), location: $0.1) }, startPoint: .top, endPoint: .bottom)
                 .opacity(shades == nil ? 0 : 1)
         }
@@ -20,7 +22,7 @@ struct SleeveLight: View {
         .accessibilityHidden(true)
         .task(id: of) {
             guard let found = await covers.shades(of), !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.7)) { shades = found }
+            withAnimation(.easeOut(duration: 0.7)) { (shades, lit) = (found, lit + 1) }
             tint = found.tint.map { Color(dots: $0) }
         }
     }
@@ -34,7 +36,7 @@ extension Covers {
     /// The colours of some covers. One that can't be had is left out.
     func shades(_ ids: [String]) async -> Colours.Shades? {
         var pictures: [CGImage] = []
-        for id in ids { if let path = Self.path(id), let picture = await picture(path) { pictures.append(picture) } }
+        for id in ids { if let path = id.hasPrefix("pick:") ? "/pick/\(id.dropFirst(5))" : Self.path(id), let picture = await picture(path) { pictures.append(picture) } }
         return pictures.isEmpty ? nil : await Self.shades(pictures)
     }
 
@@ -44,7 +46,7 @@ extension Covers {
     }
 
     /// Covers from all over the years: the first and the last, and some in between.
-    static func forLight(_ covers: [String?]) -> [String] {
+    nonisolated static func forLight(_ covers: [String?]) -> [String] {
         var all: [String] = []
         for case let cover? in covers where !cover.isEmpty && !all.contains(cover) { all.append(cover) }
         let count = min(8, all.count)

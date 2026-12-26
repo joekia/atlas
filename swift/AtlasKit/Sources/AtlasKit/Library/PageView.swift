@@ -31,7 +31,12 @@ private struct Opened: View {
             .coordinateSpace(.named("page"))
         }
         .scrollPosition($page.scroll)
-        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { page.scrolled = $1 }
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) {
+            page.scrolled = $1
+            // Only what stands behind an artist moves with it, and nothing is left of that further down.
+            let up = page.hasStage ? clamp(0, $1, window.height) : 0
+            if page.up != up { page.up = up }
+        }
         .scrollIndicators(.automatic)
         // The scroll bar has the gap beside the library to itself.
         .contentMargins(.trailing, 16, for: .scrollContent)
@@ -48,6 +53,7 @@ private struct Opened: View {
         case .songs(let songs, let next): SongsList(app: app, page: page, songs: songs, next: next)
         case .artists(let letters): ArtistsList(app: app, page: page, letters: letters)
         case .album(let album): AlbumView(app: app, page: page, album: album)
+        case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
         case .search(let found): FoundList(app: app, page: page, found: found)
         case .later, nil: EmptyView()
         }

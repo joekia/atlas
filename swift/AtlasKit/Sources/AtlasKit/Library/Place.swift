@@ -101,6 +101,8 @@ struct Album: Decodable, Hashable, Sendable, Identifiable {
     var seconds: Double?
     var cover: String?
     var loved: Bool?
+    /// How many songs are on it.
+    var songs: Int?
     var facts: Facts?
 }
 
@@ -167,6 +169,88 @@ struct Photo: Decodable, Hashable, Sendable {
     var path: String? { cover.flatMap { Covers.path($0) } ?? f.map { "/\(own == true ? "pick" : "look")/\($0)" } }
 }
 
+/// An artist and all their albums, which stand in groups by kind.
+struct ArtistPage: Decodable, Sendable {
+    enum Order: String, CaseIterable, Sendable {
+        case newest, oldest, name
+        var words: String { switch self { case .newest: "Newest first"; case .oldest: "Oldest first"; case .name: "A to Z" } }
+    }
+    /// The orders are places in the list of albums.
+    struct Group: Decodable, Sendable { var kind: String?; var label: String?; var at: [Int]; var newest: [Int]?; var oldest: [Int]?; var name: [Int]? }
+    struct Kind: Sendable { var label: String; var albums: [Album] }
+
+    var id: String
+    var name: String?
+    var loved: Bool?
+    var albums: [Album]
+    var groups: [Group]?
+
+    func kinds(_ order: Order) -> [Kind] {
+        (groups ?? []).map { group in
+            let places = switch order { case .newest: group.newest; case .oldest: group.oldest; case .name: group.name }
+            return Kind(label: group.label ?? "", albums: (places ?? group.at).filter(albums.indices.contains).map { albums[$0] })
+        }
+    }
+
+    /// "4 releases // 31 songs // 2 h 4 min // 1978–2019"
+    var facts: String {
+        let songs = albums.reduce(0) { $0 + ($1.songs ?? 0) }, seconds = albums.reduce(0) { $0 + ($1.seconds ?? 0) }, years = albums.compactMap(\.year).filter { $0 > 0 }
+        var all = [plural(albums.count, "release", "releases")]
+        if songs > 0 { all.append(plural(songs, "song", "songs")) }
+        if seconds > 0 { all.append(longClock(seconds)) }
+        if let first = years.min(), let last = years.max() { all.append(first == last ? "\(first)" : "\(first)–\(last)") }
+        return all.joined(separator: " // ")
+    }
+}
+
+/// What an artist's page is dressed in, with what was picked by hand over what Atlas found.
+struct Look: Decodable, Hashable, Sendable {
+    /// A picture, a video, a logo, or a cover in a picture's place.
+    struct Part: Decodable, Hashable, Sendable {
+        var f: String?
+        var w: Double?
+        var h: Double?
+        var kind: String?
+        var own: Bool?
+        var white: Bool?
+        var cover: String?
+        var path: String? { cover.flatMap { Covers.path($0, "1200") } ?? f.map { "/\(own == true ? "pick" : "look")/\($0)" } }
+    }
+    struct Light: Decodable, Hashable, Sendable { var cover: String?; var own: String? }
+    struct Theirs: Decodable, Hashable, Sendable { var video: Bool?; var still: Bool?; var logo: Bool? }
+
+    var video: Part?
+    var still: Part?
+    var logo: Part?
+    var font: Pick.Font?
+    var caps: Bool?
+    var light: Light?
+    var theirs: Theirs?
+    var pick: Pick?
+
+    /// The covers a page takes its colours from. A picture that was added by hand is one too.
+    func lights(_ albums: [Album]) -> [String] {
+        if let own = light?.own { return ["pick:\(own)"] }
+        if let cover = light?.cover { return [cover] }
+        return Covers.forLight(albums.map(\.cover))
+    }
+}
+
+/// What somebody picked for an artist's page. What is not there is as Atlas has it.
+struct Pick: Codable, Hashable, Sendable {
+    /// One that was added, or one the computer has.
+    struct Font: Codable, Hashable, Sendable { var f: String?; var face: String? }
+    struct File: Codable, Hashable, Sendable { var f: String; var w: Int; var h: Int; var white: Bool? }
+    var font: Font?
+    var caps: Bool?
+    var logo: String?
+    var own_logo: File?
+    var back: String?
+    var own_back: File?
+    var cover: String?
+    var isEmpty: Bool { self == Pick() }
+}
+
 /// What a search found in the lyrics.
 struct FoundLines: Decodable, Sendable {
     /// A piece of a line, and whether it is what was looked for.
@@ -212,6 +296,17 @@ struct Story: Decodable, Hashable, Sendable {
         /// Where the text is from. Wikipedia's may be shown by anyone who says so.
         var from: String { by == "Wikipedia" ? "From Wikipedia, “\(page ?? "")” // CC BY-SA 4.0" : "From \(by ?? "")" }
     }
+    /// Since when there is this artist, and where they are from.
+    struct Facts: Decodable, Hashable, Sendable {
+        var since: Json?
+        var group: Bool?
+        var from: String?
+        var words: String {
+            let since = switch since { case .text(let words)?: words; case .number(let year)?: String(Int(year)); default: "" }
+            return [since.isEmpty ? "" : "\(group == true ? "Formed" : "Born") \(since)", from ?? ""].filter { !$0.isEmpty }.joined(separator: " // ")
+        }
+    }
+    var facts: Facts?
     var parts: [Part]?
     var told: [Part] { (parts ?? []).filter { !($0.text ?? []).isEmpty } }
     /// A line or two is there whole, with nothing to press.

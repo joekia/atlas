@@ -15,6 +15,8 @@ struct SignKey: View {
     var rests: Color?
     /// A line that is always round it, and the ground of a main key where it is not the ink.
     var rim: Color?, ground: Color?
+    /// What lies under one that is not on.
+    var floor = Color.clear
     let press: () -> Void
 
     @Environment(\.palette) private var palette
@@ -24,9 +26,9 @@ struct SignKey: View {
     private var colour: Color {
         if main { return palette.inkInverse }
         if !can { return palette.inkFaint }
-        return on ? palette.ink : rests ?? palette.barMuted
+        return on ? palette.ink : rests ?? palette.barSign
     }
-    private var body_: Color { main ? (can ? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : .clear }
+    private var body_: Color { main ? (can ? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : floor }
     private var edge: Color { if let rim { return hovered && can ? palette.ink : rim }
         return on && !main ? ring : hovered && can ? palette.lineStrong : .clear }
 

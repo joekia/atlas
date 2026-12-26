@@ -96,7 +96,8 @@ fn row(one: &Song, loved: &BTreeSet<String>) -> Json {
 fn album_told(id: &str) -> Json {
     let (id, name, artist, artist_id, year) = *album(id);
     let of: Vec<&Song> = SONGS.iter().filter(|song| song.3 == id).collect();
-    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": year % 23, "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
+    let kinds: &[&str] = [&["Album"][..], &["EP"], &["Single"], &["Album", "Live"]][id.trim_start_matches("al-").parse::<usize>().unwrap_or(0) / 17 % 4];
+    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "releaseTypes": kinds, "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": year % 23, "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
 }
 
 /// Lines sung word by word, one every `every` ms from `from`. A line that starts with "2:" is the second singer's, and what
@@ -226,10 +227,28 @@ fn main() {
                 reply
             }
             // What there is to read about one album: Apple's few words, and an article with a part that opens.
-            "/atlas/api/stories" => Reply::json(r#"{"albums":{"al-1":"0123456789abcdef0123.json"},"artists":[{"name":"Mira Vale","albums":["al-1"],"f":"0123456789abcdef0123.json"}]}"#),
+            "/atlas/api/stories" => Reply::json(r#"{"albums":{"al-1":"0123456789abcdef0123.json"},"artists":[{"name":"Mira Vale","albums":["al-1"],"f":"0123456789abcdef0124.json"},{"name":"Dovetail","albums":["al-14"],"f":"0123456789abcdef0124.json"}]}"#),
             "/atlas/stories/0123456789abcdef0123.json" => Reply::json(&json!({"facts": {}, "parts": [
                 {"by": "Apple Music", "text": [{"p": ["Written over one winter in a boathouse with no heating, ", {"i": "Low Tide"}, " is the record on which Mira Vale stopped hiding behind the band. The songs are short, the rooms are small, and the water is never far. She played nearly everything herself, on borrowed instruments, with the windows open, and kept the gulls that came in with the takes. What was left out matters as much: there are no cymbals anywhere, and only two songs have a bass."]}]},
                 {"by": "Wikipedia", "page": "Low Tide (album)", "text": [{"p": [{"i": "Low Tide"}, " is the third album by Mira Vale."]}, {"h2": "Recording"}, {"p": ["It was recorded in eleven days."]}, {"h3": "Instruments"}, {"li": ["A harmonium"]}, {"li": ["A tape machine"]}, {"h2": "Reception"}, {"p": ["It was well received."]}]}]}).to_string()),
+            "/atlas/stories/0123456789abcdef0124.json" => Reply::json(&json!({"facts": {"since": "2009", "group": true, "from": "Harbour City"}, "parts": [
+                {"by": "Apple Music", "text": [{"p": ["They met on a night ferry and wrote their first songs in its car deck, where the walls sang back. Every record since has been made in a room with an echo of its own: a boathouse, a dry dock, a water tower."]}, {"p": ["On stage they play in the dark."]}]},
+            ]}).to_string()),
+            // What artists' pages are dressed in: one has it all, one a square photo, one a wide picture. The rest have nothing.
+            "/atlas/api/looks" => {
+                let of = |name: &str| ALBUMS.iter().filter(|album| album.2 == name).map(|album| album.0).collect::<Vec<_>>();
+                let film = json!({"f": "00112233445566778801.mp4", "w": 1600, "h": 900, "s": 8.0});
+                let part = |nth: u32, wide: u32, high: u32, kind: &str| json!({"f": format!("0011223344556677880{nth}.webp"), "w": wide, "h": high, "kind": kind});
+                Reply::json(&json!({"artists": [
+                    {"name": "Dovetail", "albums": of("Dovetail"), "video": film, "still": part(2, 1600, 900, "wide"), "logo": {"f": "00112233445566778804.webp", "w": 900, "h": 240, "white": true}},
+                    {"name": "Fathom", "albums": of("Fathom"), "still": part(3, 1100, 1100, "photo")},
+                    {"name": "Ivory Coastline", "albums": of("Ivory Coastline"), "still": part(2, 1600, 900, "wide")},
+                ]}).to_string())
+            }
+            path if path.starts_with("/atlas/looks/") => match files.get(path.trim_start_matches("/atlas/looks/")) {
+                Some(file) => Reply::file(call, if path.ends_with(".mp4") { "video/mp4" } else { "image/webp" }, file),
+                None => Reply::page(404, "application/json", br#"{"error":"not found"}"#),
+            },
             "/rest/getAlbum" if ALBUMS.iter().any(|album| album.0 == id) => {
                 let mut told = album_told(id);
                 told["song"] = SONGS.iter().filter(|song| song.3 == id).map(|one| song(one, &loved)).collect();

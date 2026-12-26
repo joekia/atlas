@@ -6,7 +6,7 @@ import SwiftUI
 final class OpenPage: Identifiable {
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), search(SearchPage), later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), later
     }
 
     let place: Place
@@ -15,6 +15,12 @@ final class OpenPage: Identifiable {
     var story: Story?
     /// What a search found in the lyrics. None until it is known.
     var lines: FoundLines?
+    /// What an artist's page is dressed in, and what the name is written in. None until it is known.
+    var look: Look?
+    var face = NameFace.own
+    var logo: CGImage?
+    /// How far the page is scrolled, for what lies behind an artist's and moves with it.
+    var up = 0.0
     /// The marks that came with what is on show, one for each part of a long list.
     @ObservationIgnored var marks: [String] = []
     /// The sentence that says that nothing is there.
@@ -28,6 +34,9 @@ final class OpenPage: Identifiable {
     var scroll = ScrollPosition(edge: .top)
 
     init(_ place: Place) { self.place = place }
+
+    /// Somebody to look at: a picture or a video behind an artist's name.
+    var hasStage: Bool { if case .artist = content { look?.still != nil || look?.video != nil } else { false } }
 
     /// Every song that is on it, for the marks of what is on this computer.
     var songs: [Song] {
@@ -46,6 +55,10 @@ final class OpenPage: Identifiable {
 final class LibraryModel {
     @ObservationIgnored let engine: Engine
     @ObservationIgnored let player: Player
+    @ObservationIgnored let covers: Covers
+    @ObservationIgnored let fonts: OwnFonts
+    /// Kept from one artist to the next.
+    var order = ArtistPage.Order.newest
     /// Called when somebody goes somewhere, so that what lies over the library makes room.
     @ObservationIgnored var leads: () -> Void = {}
 
@@ -73,8 +86,9 @@ final class LibraryModel {
     private(set) var loves: [String: Bool] = [:]
     private(set) var line = Line()
 
-    init(engine: Engine, player: Player) {
-        (self.engine, self.player) = (engine, player)
+    init(engine: Engine, player: Player, covers: Covers) {
+        (self.engine, self.player, self.covers) = (engine, player, covers)
+        fonts = OwnFonts(engine: engine)
         shows = UserDefaults.standard.stringArray(forKey: "shows").map(Set.init) ?? Shows.atFirst
         showsPhotos = UserDefaults.standard.object(forKey: "artist-photos") as? Bool ?? true
         player.follows.append { [weak self] player in
@@ -211,6 +225,27 @@ final class LibraryModel {
             let got: Marked<AlbumPage> = try await engine.ask("album", ["id": .text(id), "have": had])
             guard let told = got.page else { return nil }
             return Made(title: "Album", content: .album(told), story: await story?.within(.milliseconds(400)) ?? nil, empty: told.tracks.isEmpty ? "Navidrome lists no songs on this album." : "", marks: [got.mark])
+        case .artist(let id):
+            let got: Marked<ArtistPage> = try await engine.ask("artist", ["id": .text(id), "have": had])
+            guard let artist = got.page else { return nil }
+            let whose: Json = ["id": .text(artist.id), "name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })]
+            let looked = Later<Dressed>(), told = Later<Story?>()
+            Task {
+                let look = try? await engine.ask("artist_look", whose, as: Look?.self)
+                let dressed = await dressed(look ?? nil), late = looked.isLate
+                looked.is(dressed)
+                if late { wear(dressed, on: page) }
+            }
+            Task {
+                let story = try? await engine.ask("artist_story", ["name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: Story?.self)
+                let late = told.isLate
+                told.is(story ?? nil)
+                if late, let story { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = story } }
+            }
+            // Neither can keep the page waiting for long.
+            let until = ContinuousClock.now + .milliseconds(400)
+            if let dressed = await looked.within(until - .now) { wear(dressed, on: page) }
+            return Made(title: "Artist", content: .artist(artist), story: await told.within(until - .now) ?? nil, empty: artist.albums.isEmpty ? "Navidrome lists no albums for this artist." : "", marks: [got.mark])
         case .search(let words):
             // The lyrics are Atlas's to look through. They are asked for at the same time.
             let until = ContinuousClock.now + .milliseconds(400), early = have.isEmpty ? askLines(words, for: page) : nil
@@ -223,6 +258,57 @@ final class LibraryModel {
             return Made(content: .later, empty: "This page is not in this version yet.")
         }
     }
+
+    /// A look with all that has to be here before it is worn.
+    private struct Dressed { var look: Look?; var face: NameFace; var logo: CGImage? }
+
+    private func dressed(_ look: Look?) async -> Dressed {
+        let face = await fonts.face(of: look)
+        var logo: CGImage?
+        if let path = look?.logo?.path { logo = await covers.picture(path) }
+        return Dressed(look: look, face: face, logo: logo)
+    }
+
+    private func wear(_ dressed: Dressed, on page: OpenPage) { (page.look, page.face, page.logo) = (dressed.look, dressed.face, dressed.logo) }
+
+    enum How { case play, shuffle, last }
+
+    /// All the songs of an artist, in the order that is on show. They are asked for once a key is pressed: there can be a
+    /// thousand.
+    func play(_ artist: ArtistPage, _ how: How) {
+        guard let page = here, !page.asksMore else { return }
+        let albums = artist.kinds(order).flatMap(\.albums)
+        let from = Lineup.From(kind: "artist", id: artist.id, name: artist.name, cover: albums.first?.cover)
+        page.asksMore = true
+        say("Getting the songs of \(name(artist.name)).")
+        Task {
+            defer { page.asksMore = false }
+            do throws(Because) {
+                let songs = try await songs(of: albums)
+                if page === here { say("") }
+                guard !songs.isEmpty else { return }
+                switch how {
+                case .play: play(songs, at: 0, from: from)
+                case .last: add(songs, next: false)
+                case .shuffle: play(songs, at: Int.random(in: songs.indices), from: from) { [player] in _ = await player.ask("player_shuffle", ["on": true]) }
+                }
+            } catch { if page === here { say(error.why, wrong: true) } }
+        }
+    }
+
+    /// Album by album, a few asked for at a time.
+    private func songs(of albums: [Album]) async throws(Because) -> [Song] {
+        var songs: [Song] = []
+        for at in stride(from: 0, to: albums.count, by: 6) {
+            let asked = albums[at..<min(at + 6, albums.count)].map { album in Task { () -> Result<Marked<AlbumPage>, Because> in
+                do throws(Because) { return .success(try await engine.ask("album", ["id": .text(album.id), "have": nil])) } catch { return .failure(error) }
+            } }
+            for one in asked { songs += try await one.value.get().page?.songs ?? [] }
+        }
+        return songs
+    }
+
+    func love(artist id: String, _ told: Bool?) { love("artist", id, told) }
 
     /// Looks through the lyrics. When that takes longer than the rest can wait, it comes in behind it.
     private func askLines(_ words: String, for page: OpenPage) -> Later<FoundLines> {
@@ -321,12 +407,15 @@ final class LibraryModel {
     // MARK: Songs
 
     /// Lines these songs up in the queue's place and starts at one of them.
-    func play(_ songs: [Song], at: Int, from: Lineup.From? = nil) {
+    func play(_ songs: [Song], at: Int, from: Lineup.From? = nil, then: @escaping () async -> Void = {}) {
         Task {
-            guard !line.up else { return _ = await player.play(songs, at: at, from: from) }
+            guard !line.up else {
+                if await player.play(songs, at: at, from: from) { await then() }
+                return
+            }
             let wanted = songs[at].id, here = await savedSongs(songs)
             guard let at = here.firstIndex(where: { $0.id == wanted }) ?? (here.isEmpty ? nil : 0) else { return }
-            _ = await player.play(here, at: at, from: from)
+            if await player.play(here, at: at, from: from) { await then() }
         }
     }
 
@@ -364,11 +453,13 @@ final class LibraryModel {
         }
     }
 
-    func love(album id: String, _ told: Bool?) {
+    func love(album id: String, _ told: Bool?) { love("album", id, told) }
+
+    private func love(_ kind: String, _ id: String, _ told: Bool?) {
         let on = !isLoved(id, told)
         Task {
             do throws(Because) {
-                let _: Json = try await engine.ask("love_mark", ["kind": "album", "id": .text(id), "on": .yes(on)])
+                let _: Json = try await engine.ask("love_mark", ["kind": .text(kind), "id": .text(id), "on": .yes(on)])
                 loves[id] = on
             } catch { say(error.why, wrong: true) }
         }

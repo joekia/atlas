@@ -151,6 +151,7 @@ struct PictureTests {
         try await keep("album", .album("al-1"), "{ kind: 'album', id: 'al-1' }")
         try await keep("search", .search("harbour"), "{ kind: 'search', words: 'harbour' }")
         try await keep("search-lines", .search("the water"), "{ kind: 'search', words: 'the water' }")
+        for (name, id) in [("artist", "ar-10"), ("artist-film", "ar-13"), ("artist-photo", "ar-15"), ("artist-wide", "ar-17"), ("artist-foreign", "ar-1")] { try await keep(name, .artist(id), "{ kind: 'artist', id: '\(id)' }") }
         try await keep("search-sound", .search("yoru no"), "{ kind: 'search', words: 'yoru no' }")
     }
 

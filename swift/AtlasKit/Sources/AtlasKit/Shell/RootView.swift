@@ -41,6 +41,7 @@ struct SignedIn: View {
         ZStack {
             if app.nowIsOpen { Backdrop(app: app) }
             if let light = app.litBy { SleeveLight(covers: app.covers, of: light.covers, tint: Binding { app.tint } set: { app.tint = $0 }).id(light.id).transition(.identity) }
+            if let page = app.staged { ArtistStage(app: app, page: page).id(ObjectIdentifier(page)).transition(.identity) }
             VStack(spacing: 0) {
                 Header(app: app).frame(height: head)
                 HStack(alignment: .top, spacing: 0) {
@@ -100,6 +101,7 @@ struct SidePlace: View {
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
         .padding(EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
         .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)
+        .background(app.staged == nil ? .clear : Color(0x050505, 0xa8 / 255.0))
         .overlay { Rectangle().strokeBorder(palette.line) }
     }
 }

@@ -31,6 +31,8 @@ public final class Engine: Sendable {
     /// What changes by itself, in the order it was told. For one listener.
     public let told: AsyncStream<Told>
 
+    /// Where the files are that were fetched.
+    let cache: URL
     private let bridge: Bridge
     private let asks = DispatchQueue(label: "atlas.asks", qos: .userInitiated, attributes: .concurrent)
     /// The player's keys, one after the other: two turns of the dial must arrive in the order they were made. For that a
@@ -40,6 +42,7 @@ public final class Engine: Sendable {
     public init(_ setup: Setup, keychain: any Keychain) {
         let (told, tells) = AsyncStream<Told>.makeStream()
         self.told = told
+        cache = setup.cache
         let places = Places(settings: setup.settings.path(percentEncoded: false), cache: setup.cache.path(percentEncoded: false), client: "Atlas Swift", version: setup.version, silent: setup.silent)
         bridge = Bridge(places: places, keychain: keychain, listener: Ear(tells: tells))
     }

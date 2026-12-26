@@ -237,9 +237,10 @@ private struct NowCard: View {
         .frame(height: 84)
         .background {
             GeometryReader { room in
-                // Its edges fade, so the card is darker towards them.
+                // On black its edges fade, so the card is darker towards them. Over the light of a page it is even.
+                let more = app.isLit ? 1.6 : 1
                 Color.clear.overlay { CoverView(covers: app.covers, path: Covers.path(song.cover)).frame(width: room.size.width * 1.6, height: room.size.width * 1.6) }
-                    .frame(width: room.size.width, height: room.size.height)
+                    .frame(width: room.size.width * more, height: room.size.height * more)
                     .clipped()
                     .blur(radius: 22).saturation(1.7).colorMultiply(Color(white: 0.36))
                     .position(x: room.size.width / 2, y: room.size.height / 2)

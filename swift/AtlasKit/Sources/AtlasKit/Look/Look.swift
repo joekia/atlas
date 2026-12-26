@@ -36,6 +36,8 @@ struct Palette: Equatable, Sendable {
     /// The small words of the bar.
     var barMuted = Color(0xa5a9b1)
     let barInk = Color(0xf0f1f3)
+    /// Its signs, over colours too.
+    let barSign = Color(0xa5a9b1)
 
     /// Behind which the colours of a cover flow (`app/ui/artist.css`, line 18).
     static let dressed = {
@@ -135,6 +137,12 @@ extension View {
 }
 
 func clamp(_ least: Double, _ wanted: Double, _ most: Double) -> Double { max(least, min(wanted, most)) }
+
+/// "41 min", "2 h 5 min".
+func longClock(_ seconds: Double) -> String {
+    let minutes = Int((seconds / 60).rounded())
+    return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+}
 
 /// "3:41". Rounded down, and minutes never turn into hours.
 func clock(_ seconds: Double) -> String {

@@ -53,7 +53,7 @@ public final class AppModel {
         covers = Covers(engine: engine)
         wave = Wave(engine: engine)
         lyrics = LyricsModel(engine: engine)
-        library = LibraryModel(engine: engine, player: player)
+        library = LibraryModel(engine: engine, player: player, covers: covers)
         queue = QueueModel(player: player)
         queue.changed = { [weak library] in library?.markFiles() }
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
@@ -171,10 +171,19 @@ public final class AppModel {
 
     /// The cover whose light lies over the window, when it is an album's page that is on show.
     var litBy: (id: String, covers: [String])? {
-        guard !nowIsOpen, case .album(let album)? = library.here?.content else { return nil }
-        let covers = Covers.forLight([album.cover])
-        return covers.isEmpty ? nil : (album.id, covers)
+        guard !nowIsOpen, let page = library.here else { return nil }
+        switch page.content {
+        case .album(let album):
+            let covers = Covers.forLight([album.cover])
+            return covers.isEmpty ? nil : (album.id, covers)
+        case .artist(let artist):
+            let covers = page.look?.lights(artist.albums) ?? Covers.forLight(artist.albums.map(\.cover))
+            return covers.isEmpty ? nil : (artist.id, covers)
+        default: return nil
+        }
     }
+    /// The page with an artist to look at behind it, while it is on show.
+    var staged: OpenPage? { nowIsOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
     /// On colour the greys of the other pages can't be read, and the thin lines are lost.
     var isLit: Bool { wearsColours || litBy != nil }
     /// The colour of the light, for the main key of the page.

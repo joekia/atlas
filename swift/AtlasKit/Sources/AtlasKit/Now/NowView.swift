@@ -118,12 +118,13 @@ struct Lettering: View {
     let line: Double
     let tracking: Double
     let width: Double
+    var face = NameFace.own
 
     var body: some View {
-        let set = lines.flatMap { broken($0.uppercased()) }
+        let set = lines.flatMap { broken(face.caps ? $0.uppercased() : $0) }, font = Font(face.make(size))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(set.indices, id: \.self) { at in
-                Text(set[at]).font(Face.display.font(size)).tracking(tracking * size).fixedSize().frame(height: line * size)
+                Text(set[at]).font(font).tracking(tracking * size).fixedSize().frame(height: line * size)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -131,7 +132,7 @@ struct Lettering: View {
     }
 
     private func broken(_ text: String) -> [String] {
-        let set = NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): Face.display.ct(size), .init(kCTKernAttributeName as String): tracking * size])
+        let set = NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): face.make(size), .init(kCTKernAttributeName as String): tracking * size])
         let setter = CTTypesetterCreateWithAttributedString(set), whole = text as NSString
         var (lines, start): ([String], Int) = ([], 0)
         while start < whole.length {
