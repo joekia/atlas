@@ -436,8 +436,14 @@ fn device(chosen: Option<&str>) -> Result<(Box<dyn audio_probe::play::Output>, O
     audio_probe::output::open_chosen(chosen).map(|(device, note)| (Box::new(device) as Box<dyn audio_probe::play::Output>, note))
 }
 
-/// The engine has no sound for the iPhone yet, and none for the NAS.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+/// On an iPhone and an iPad iOS chooses the way out.
+#[cfg(target_os = "ios")]
+fn device(_chosen: Option<&str>) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
+    Ok((Box::new(audio_probe::phone::open()), None))
+}
+
+/// The engine has no sound for the NAS.
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
 fn device(_chosen: Option<&str>) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
     Err("this build has no sound output".to_string())
 }
@@ -446,6 +452,8 @@ fn device(_chosen: Option<&str>) -> Result<(Box<dyn audio_probe::play::Output>, 
 pub(crate) fn listed() -> Result<Vec<audio_probe::play::Listed>, String> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     return audio_probe::output::list();
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "ios")]
+    return audio_probe::phone::list();
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
     Err("this build has no sound output".to_string())
 }

@@ -70,6 +70,9 @@ public final class AppModel {
     @ObservationIgnored private var queueWasOpen = true
     @ObservationIgnored private var hears = false
     @ObservationIgnored private var controls: SystemControls?
+    #if os(iOS)
+    @ObservationIgnored private var sound: PhoneSound?
+    #endif
     @ObservationIgnored private var other: OtherPlayer?
     #if os(macOS)
     @ObservationIgnored private var keys: KeyWatch?
@@ -180,6 +183,8 @@ public final class AppModel {
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
         library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 ? "\($0)" : nil }
         keys = KeyWatch(app: self)
+        #else
+        sound = PhoneSound(player: player, watch: watch) { [record] in record.note($0) }
         #endif
         news.begins()
     }

@@ -23,14 +23,17 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - music videos: a key on the bar, on the cover of Now playing and in the queue's menu, and the row on an artist's page. A video grows out of the cover and goes back into it, the song waits, and it has its own line, volume, keys, whole screen and "Not this video";
   - Across the room: the whole screen becomes the cover or the artist's video, with words to read from the couch. By itself after a while, or with F;
   - the mini player: a small window over all others, in two forms, with the keys, the line and the pin;
-  - the Settings with the changelog, the search over them and every setting of Update 67, the Log, and the Roadmap;
+  - the Settings with the changelog, the search over them and every setting of Update 68, the Log, and the Roadmap;
   - the screen after an update, "What's new": by itself when nothing plays, and a line on the bar while a song does;
   - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
 - **Still open on the Mac:** the numbers with a library in the app. They need a quiet Mac with nobody at it.
 - **Checked by readers:** the mini player, Across the room, the Settings and the moving covers were read through for faults against today's app, and each find was checked a second time. Repaired, among others: the page jumped up by six points while the queue slid; Across the room could come right after a music video, and over What's new; typing in the Settings' field from the Log lost the keyboard after one letter; "Your months" could hide the monthly playlists; the Log said nothing of most failures.
 - **Step 4, the iPhone: begun.** The app runs in Apple's simulator (iPhone 18 Pro) with the pretend server. The same screens, folded: the six tabs stand at the foot, over them the song in one row, and Now playing has the whole screen. There the words, the queue, the credits and You and this song take the place of the cover, one at a time. Song rows have their keys in a menu at their end. Looked at in pictures: every tab, Albums' neighbours Songs and Artists, an album, an artist, a playlist, History, the Settings, a search and all five forms of Now playing. Tried by touch: a song's menu, Play next, opening and closing Now playing.
-- **Not on the iPhone yet:** sound (the engine knows only the Mac's and Windows' way out, so the trial plays to nothing), playing in the background, the lock screen, headphones pulled out, calls, a line that comes and goes. Not looked at there yet: the boxes that ask, making a smart playlist, the other Inbox tabs, music videos, Across the room, the map's keys by touch, the keyboard over a field. Keys that the Mac shows when pointed at still have to show on covers. Across the room does not come by itself there yet.
-- **Next:** sound on the iPhone, then what only it has.
+- **The iPhone has its sound.** Tried in the simulator at volume 0, with the pretend server: songs run into each other without a gap, 44.1 changes to 96 kHz, and the music plays on with another app in front. A pause of any length goes on from the same place; after ten seconds the device is let go to save battery. A call and pulled-out headphones were told to the app by hand, as the simulator has neither: the music stands for a call and goes on after it, and stays still when the headphones are pulled. A music video keeps to the same.
+- **Read for faults:** three readers went through the first version. The worst find: a music video would have stopped after ten seconds. It and the others that held up on a second look are repaired. Two were not proven and need a real iPhone (below).
+- **Only a real iPhone can show:** a real call, Bluetooth, a DAC on the cable and whether it is bit-perfect there, whether a video goes on after a call, and whether the music goes on when Next is pressed several times with the screen locked on a slow line. If iOS's sound service falls over, songs come back, but a music video has to be opened again.
+- **Not on the iPhone yet:** the lock screen (not looked at), less work while it is out of sight, a line that comes and goes. Not looked at there yet: the boxes that ask, making a smart playlist, the other Inbox tabs, how music videos look, Across the room, the map's keys by touch, the keyboard over a field. Keys that the Mac shows when pointed at still have to show on covers. Across the room does not come by itself there yet.
+- **Next:** the lock screen, playing in the background with less work, and a line that comes and goes.
 
 ## The numbers
 
@@ -90,23 +93,26 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    14. Press the mini player's key on the bar, at the right. Drag it to a corner, make it larger, and pin it. Hide ATLAS with Cmd+H: does it stay? Close the large window: does the music go on, and does "Back to ATLAS" bring it back?
 
    It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
-2. **Please connect the NAS share `documents` again.** It is gone since the Mac was restarted, so the last commits are on this Mac only. They are pushed once it is back.
-3. **Have a look at the iPhone's layout.** It is the one thing that can't look like today's app. The picture is `swift/build/pictures/iphone.png`. Two choices of mine to say yes or no to: the volume wheel is left out, as the iPhone has its own keys for that, and the mini player too, as there are no other windows to lie over.
-4. **To know: the Mac asked something** while I started the simulator on Dec 26, a little after 13:11. I could not see what, and pressed nothing.
-5. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
-6. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
-7. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+2. **Have a look at the iPhone's layout.** It is the one thing that can't look like today's app. The picture is `swift/build/pictures/iphone.png`. Two choices of mine to say yes or no to: the volume wheel is left out, as the iPhone has its own keys for that, and the mini player too, as there are no other windows to lie over. In its Settings four rows are left out, as they do nothing there: the tabs' two, the number on the icon and the GitHub key. "Plays through" only says what iOS plays to.
+3. **To know: the Mac asked something** while I started the simulator on Dec 26, a little after 13:11. I could not see what, and pressed nothing.
+4. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
+5. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
+6. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
 
 ## For the engine
 
-Nothing in `engine/` was changed. To know:
+**To pass on, two commits:** "The engine's sound for the iPhone" and, with it, "Today's app: its lock file in step".
+
+- New: `engine/src/phone.rs` (built for iOS only), `engine/src/rests.rs` with its tests, two lines in `lib.rs`, and four crates in `Cargo.toml` for iOS only. No version of any crate changed. Nothing that the Mac or Windows runs was touched.
+- `app/Cargo.lock` has to come along: `tools/package-mac.sh` builds with `--locked` and stops otherwise. Today's app compiles with it on this Mac. The Windows build was not tried.
+
+To know:
 
 - `engine/src/moving.rs`: when songs are skipped while Atlas is slow to say which covers move, an older question may be the last to set `newest`. The cover on show is then refused and comes 20 seconds later. Rare, and the same in today's app. A number taken at the start of `of()` and `anew()` would solve it.
 - Two small faults that today's app has too, repaired in this one: the heart on the mini player does not change during a music video, and closing the large window in full screen puts it away after 1.2 seconds even if it was asked back meanwhile (`windows_go`).
 
 - `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
 - `history_look` has Atlas check for new listens and then fetches the list. While this version is only being tried, that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew either. A way to fetch without the check would solve that. Not urgent.
-- `engine/src/output.rs` has a sound device for the Mac and Windows only. The iPhone will need one.
 
 ## Decided along the way
 
@@ -127,8 +133,8 @@ Nothing in `engine/` was changed. To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 237 in all, 3 of them new for the iPhone's layout. Since that layout: all but the picture tests were run in parts, and passed but for one. The Mac was locked, and a locked Mac draws no windows, so the picture tests say "nothing is drawn" and have to be run again. `BroughtTests.thePageScrollsWithThePointerOverTheMonth` fails while it is locked, with and without the new layout. Before that: The last full run went in three parts at once, while another program was compiling on this Mac: 229 passed, and 5 that wait for a video to begin waited in vain. Those two groups passed twice on their own right after (17 of 17). `MovingTests.songsThatAreSkippedThroughAskForNothing`, which had failed in two full runs, now runs without a window. The likely cause was the test itself: on a busy Mac the window says what is on show only after the test did, and that wipes the test's wish. This was read from the code and not seen. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again, on its own or on a busy Mac, and the cause is not known. The test now says what it saw |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 244 in all. The last full run, in three parts at once with the Mac unlocked: 243 of 243. The one for the iPhone's settings came after it and passes, with the other settings tests. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again and the cause is not known |
 | `cargo test` in `shared/` | 12 of 12 |
-| Engine's own tests on this Mac | all pass; the one that needs a real Navidrome was not run |
+| Engine's own tests on this Mac | all 985 pass; the one that needs a real Navidrome was not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |
 | Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. The same goes for music videos: only their still, their keys and their places could be compared. A made-up video of 150 MB takes about 220 MB of memory while it plays, and gives half of that back. What moving covers cost in power is not measured yet |

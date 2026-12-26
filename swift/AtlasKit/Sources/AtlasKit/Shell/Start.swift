@@ -1,6 +1,9 @@
 import Foundation
 import os
 import SwiftUI
+#if os(iOS)
+import AVFAudio
+#endif
 
 /// Where the app's things are, and how it starts. Its folders and its keychain go by its own identifier, never by those of
 /// today's app.
@@ -23,11 +26,12 @@ public enum Start {
     }
 
     #if DEBUG || ATLAS_TRIAL
-    /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the Mac's own). Its folder
+    /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the real one, and with "mute" in it at volume 0). Its folder
     /// is `ATLAS_TRY_FOLDER`, which whoever starts it takes away again, and its keychain is only in its memory. `ATLAS_TRY_SHOWS` says what is on show: "bar", "now", "alone" or "map".
     private static func trial(_ address: String, _ version: String) -> AppModel {
         let folder = ProcessInfo.processInfo.environment["ATLAS_TRY_FOLDER"].map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory.appending(path: "atlas-trial")
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
+        if ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == "mute" { WatchFilm.isSilent = true }
         let app = AppModel(engine: engine), shows = ProcessInfo.processInfo.environment["ATLAS_TRY_SHOWS"] ?? "now"
         if shows != "map" { LibraryModel.home = .library }
         Task {
@@ -35,10 +39,18 @@ public enum Start {
             guard await app.signIn(address: address, user: "trial", password: "trial") == nil else { return }
             var songs: [Song] = []
             for id in ProcessInfo.processInfo.environment["ATLAS_TRY_SONGS"]?.split(separator: ",").map(String.init) ?? ["s-1", "s-2", "s-5", "s-3"] { if let song: Song = try? await engine.ask("song", ["id": .text(id)]) { songs.append(song) } }
+            // Not a sound goes out, or nothing is played.
+            if ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == "mute" {
+                let quiet = await app.player.ask("player_press", ["what": "volume", "to": 0])
+                guard quiet, app.player.shown.volume.percent == 0 else { return app.record.note("trial: the volume is not at 0, so nothing is played") }
+            }
             _ = await app.player.play(songs, at: 0)
             if !["bar", "map"].contains(shows) { app.openNow() }
             if shows == "alone" { app.press(.lyrics) }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_SCREEN"] { Task { await walk(app, file) } }
+            #if os(iOS)
+            if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
+            #endif
             #if os(macOS)
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_WHOLE"] { await whole(app, file) }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
@@ -77,11 +89,33 @@ public enum Start {
             case "playlist": app.library.goTo(.playlist(of))
             case "history": app.library.goTo(.history())
             case "search": app.library.typed = of
+            #if os(iOS)
+            // What iOS tells of a call and of headphones, told by hand: the simulator has neither.
+            case "call": tellSession(AVAudioSession.interruptionNotification, [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+            case "free": tellSession(AVAudioSession.interruptionNotification, [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue, AVAudioSessionInterruptionOptionKey: of == "may" ? AVAudioSession.InterruptionOptions.shouldResume.rawValue : 0])
+            case "unplug": tellSession(AVAudioSession.routeChangeNotification, [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+            #endif
+            case "press": app.player.press(of)
+            case "video": Task { if of == "off" { await app.watch.close() } else if let song: Song = try? await app.player.engine.ask("song", ["id": .text(of)]) { await app.watch.open(song, from: nil) } }
             case "menu": if let song = app.player.song { app.library.addToPlaylist([song]) }
             case let tab: if let tab = Tab(rawValue: tab) { app.library.goTo(tab.place) }
             }
         }
     }
+
+    #if os(iOS)
+    private static func tellSession(_ name: Notification.Name, _ told: [String: UInt]) { NotificationCenter.default.post(name: name, object: nil, userInfo: told) }
+
+    /// Five times a second how the song stands, and under it the log.
+    private static func tell(_ app: AppModel, _ file: String) async {
+        var said: [String] = []
+        while !Task.isCancelled {
+            said.append(String(format: "%.1f %@ %.2f", Date.now.timeIntervalSince1970, app.player.shown.goes ? "goes" : "stands", app.player.at) + (app.watch.on == nil ? "" : String(format: ", video %@ %.2f", app.watch.film.goes ? "goes" : "stands", app.watch.film.at)))
+            try? (said + ["----"] + app.record.lines).joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+    #endif
 
     #if os(macOS)
     private static var frames: Frames?

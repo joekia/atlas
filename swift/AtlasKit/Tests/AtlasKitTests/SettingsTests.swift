@@ -48,6 +48,17 @@ struct SettingsTests {
             .joined(separator: "\n").replacing(#/\.\.\.\(ON_WINDOWS \? \[(?s:.*?)\] : \[\]\),/#, with: "")
     }
 
+    @Test func aPhoneHasOnlyWhatItCanDo() async throws {
+    let bench = Bench()
+        let app = AppModel(engine: bench.engine), all = app.everySetting, phone = all.fold(onPhone: true), pad = all.fold(onPhone: false)
+        func ids(_ parts: [SettingsPart]) -> Set<String> { Set(parts.flatMap(\.rows).map(\.id)) }
+        #expect(ids(all).subtracting(ids(phone)) == ["inbox-badge", "update-change", "tabs-look", "tabs-now"])
+        #expect(ids(all).subtracting(ids(pad)) == ["inbox-badge", "update-change"])
+        #expect(!phone.contains { $0.rows.isEmpty })
+        let out = phone.flatMap(\.rows).first { $0.id == "sound-out" }
+        if case .says = out?.kind {} else { Issue.record("There is a choice where iOS leaves none.") }
+    }
+
     /// The words are today's own: its files are read, not remembered.
     @Test func theWordsAreTodays() throws {
         for file in ["changes.js", "news.js"] {

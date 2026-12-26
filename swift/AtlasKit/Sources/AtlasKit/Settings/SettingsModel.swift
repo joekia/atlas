@@ -124,6 +124,8 @@ struct Setting: Identifiable {
         /// Any of these at once.
         case some([Choice], (String) -> Bool, (String, Bool) -> Void)
         case press(String, () -> Void)
+        /// It only says how it is.
+        case says
     }
     let id: String
     let name: String
@@ -158,6 +160,14 @@ struct SettingsPart: Identifiable {
 extension AppModel {
     /// Every setting, in today's order and words.
     var allSettings: [SettingsPart] {
+        #if os(iOS)
+        everySetting.fold(onPhone: UIDevice.current.userInterfaceIdiom == .phone)
+        #else
+        everySetting
+        #endif
+    }
+
+    var everySetting: [SettingsPart] {
         let queue = queue, settings = settings, lyrics = lyrics, library = library, room = room, player = player
         return [
             .init(name: "Playing", rows: [
@@ -223,4 +233,16 @@ extension AppModel {
 enum TabLook: String, CaseIterable, Sendable {
     case both, icons, names
     var words: String { switch self { case .both: "Icons and names"; case .icons: "Icons"; case .names: "Names" } }
+}
+
+extension [SettingsPart] {
+    /// As they are on an iPhone or an iPad. iOS chooses what the sound goes through, and an app there has no number in a Dock and
+    /// no updates of its own. An iPhone has no tabs at the top.
+    @MainActor func fold(onPhone: Bool) -> [SettingsPart] {
+        let gone: Set<String> = onPhone ? ["inbox-badge", "update-change", "tabs-look", "tabs-now"] : ["inbox-badge", "update-change"]
+        return compactMap { part in
+            let rows = part.rows.filter { !gone.contains($0.id) }.map { $0.id == "sound-out" ? Setting($0.id, $0.name, $0.what(), words: $0.words, .says, wrong: $0.wrong) : $0 }
+            return rows.isEmpty ? nil : SettingsPart(name: part.name, rows: rows)
+        }
+    }
 }

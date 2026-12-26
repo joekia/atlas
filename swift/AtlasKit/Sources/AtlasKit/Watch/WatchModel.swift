@@ -37,7 +37,8 @@ final class WatchModel {
         var row: [Clip]
         var at: Int
         /// Whether the music went, and with which one in the queue.
-        let music: Bool, serial: Int?
+        var music: Bool
+        let serial: Int?
         /// It is the video of the song that plays.
         var theirs: Bool
         /// It was said to be another song's, and there is no other one.
@@ -218,7 +219,8 @@ final class WatchModel {
         tells()
         // The music goes on, when it was going: where it was, or with what comes after the song that was seen.
         let line = player.lineup, serial = line.at.flatMap { line.serials.indices.contains($0) ? line.serials[$0] : nil }
-        if shown.music, serial != nil, serial == shown.serial, !player.shown.goes {
+        let isToGoOn = shown.music && serial != nil && serial == shown.serial && !player.shown.goes
+        if mayGoOn(isToGoOn), isToGoOn {
             if over, shown.theirs { Task { await player.ask("queue_ended") } } else { player.press("go") }
         }
         if whole { await window(false) }
@@ -317,7 +319,14 @@ final class WatchModel {
         wake()
     }
 
+    /// The music does not go on after the video, though it went before.
+    func musicStays() { on?.music = false }
+    /// Told when the video goes or stands, and asked when the music is to go on after it, or is not (`Breaks`).
+    @ObservationIgnored var changed: () -> Void = {}
+    @ObservationIgnored var mayGoOn: (Bool) -> Bool = { _ in true }
+
     private func filmTurned() {
+        changed()
         guard on != nil, !closing else { return }
         film.waits ? waits() : waitsNot()
         tendLight()
