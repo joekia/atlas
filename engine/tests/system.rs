@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use audio_probe::system::{Do, GRACE, Press, Shown, Tell, Watch, press, shown};
+use audio_probe::system::{GRACE, Press, Shown, Tell, Watch, shown};
 use serde_json::{Value, json};
 
 /// A queue of three songs with the one at `at` current.
@@ -122,40 +122,9 @@ fn the_controls_are_cleared_once_when_the_engine_has_had_no_song_for_a_while() {
 }
 
 #[test]
-fn while_the_engine_has_a_song_play_pause_and_a_jump_go_straight_to_it() {
-    for state in ["playing", "opening"] {
-        assert_eq!(press(Press::Pause, state), Do::Pause, "{state}");
-        assert_eq!(press(Press::Stop, state), Do::Pause, "{state}");
-        assert_eq!(press(Press::Toggle, state), Do::Pause, "{state}");
-        assert_eq!(press(Press::Play, state), Do::Nothing, "it plays already: {state}");
-        assert_eq!(press(Press::Jump(61.5), state), Do::Jump(61.5), "{state}");
-    }
-    assert_eq!(press(Press::Play, "paused"), Do::GoOn);
-    assert_eq!(press(Press::Toggle, "paused"), Do::GoOn);
-    assert_eq!(press(Press::Pause, "paused"), Do::Nothing, "it is paused already");
-    assert_eq!(press(Press::Stop, "paused"), Do::Nothing);
-    assert_eq!(press(Press::Jump(0.0), "paused"), Do::Jump(0.0));
-    // A place that is no place.
-    for place in [-1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(press(Press::Jump(place), "playing"), Do::Nothing);
-        assert_eq!(press(Press::Jump(place), "idle"), Do::Nothing);
-    }
-}
-
-#[test]
-fn next_and_previous_are_always_the_pages_and_so_is_every_press_when_the_engine_has_no_song() {
-    for state in ["playing", "paused", "opening", "idle", "ended", "stopped", "declined", "failed"] {
-        assert_eq!(press(Press::Next, state), Do::Page(json!({"press": "next"})), "{state}");
-        assert_eq!(press(Press::Previous, state), Do::Page(json!({"press": "previous"})), "{state}");
-        assert_eq!(press(Press::Shuffle(true), state), Do::Page(json!({"press": "shuffle", "on": true})), "{state}");
-        assert_eq!(press(Press::Shuffle(false), state), Do::Page(json!({"press": "shuffle", "on": false})), "{state}");
-        assert_eq!(press(Press::Repeat("all"), state), Do::Page(json!({"press": "repeat", "mode": "all"})), "{state}");
-    }
-    for state in ["idle", "ended", "stopped", "declined", "failed"] {
-        assert_eq!(press(Press::Play, state), Do::Page(json!({"press": "play"})), "{state}");
-        assert_eq!(press(Press::Pause, state), Do::Page(json!({"press": "pause"})), "{state}");
-        assert_eq!(press(Press::Stop, state), Do::Page(json!({"press": "pause"})), "{state}");
-        assert_eq!(press(Press::Toggle, state), Do::Page(json!({"press": "toggle"})), "{state}");
-        assert_eq!(press(Press::Jump(30.0), state), Do::Page(json!({"press": "jump", "seconds": 30.0})), "{state}");
-    }
+fn a_press_has_words_for_the_video_that_is_on_show_and_shuffle_stays_the_queues() {
+    let word = |press: Press| press.for_video().map(|words| words["press"].as_str().unwrap().to_string());
+    assert_eq!([Press::Play, Press::Pause, Press::Stop, Press::Toggle, Press::Next, Press::Previous].map(|press| word(press).unwrap()), ["play", "pause", "pause", "toggle", "next", "previous"]);
+    assert_eq!(Press::Jump(30.0).for_video(), Some(json!({"press": "jump", "seconds": 30.0})));
+    assert_eq!((word(Press::Shuffle(true)), word(Press::Repeat("all"))), (None, None));
 }

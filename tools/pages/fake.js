@@ -30,24 +30,100 @@
   const maker = (n) => ({ id: `p-${n}`, name: ["Kit Moran", "Jo Brandt", "Sam Oduya", "Ana Lenz-Hartmann", "Wren"][n % 5], photo: n % 2 ? null : `ph00000000000000${n}0.webp`, songs: 126 - n * 25 });
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
-  let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, then: "stay", from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, mix: null, cleared: 0 };
+  let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, mix: null, cleared: 0 };
   // The queue with its songs in another order, or some of them: the current one stays current.
   let regret = [];
   const lineUp = (order, more = {}) => {
     const now = queue.at === null ? null : queue.serials[queue.at];
     const at = order.findIndex(([, number]) => number === now);
-    return (queue = { ...queue, songs: order.map(([one]) => one), serials: order.map(([, number]) => number), at: at < 0 ? null : at, then: "stay", ...more });
+    return (queue = { ...queue, songs: order.map(([one]) => one), serials: order.map(([, number]) => number), at: at < 0 ? null : at, ...more });
   };
   const inOrder = () => queue.songs.map((one, at) => [one, queue.serials[at]]);
   // Another queue for a step: some songs of the library, some with marks of their own.
-  window.FAKE_QUEUE = (count, at, how = () => ({}), more = {}) => (queue = { ...queue, songs: many(count, (n) => ({ ...song(n), ...how(n) })), serials: many(count, (n) => n + 1000), at, then: "stay", cleared: 0, ...more });
+  let lines = 0;
+  window.FAKE_QUEUE = (count, at, how = () => ({}), more = {}) => ((lines += 1), queue = { ...queue, songs: many(count, (n) => ({ ...song(n), ...how(n) })), serials: many(count, (n) => n + 10000 * lines), at, cleared: 0, ...more });
   let auto = { on: true, strength: 70 };
   let room = { on: true, minutes: 3, shows: "both", choices: [1, 3, 5, 10] };
-  // What autoplay would tell the page after lining up two songs by itself.
-  window.FAKE_MORE_SONGS = () => ({ ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], serials: [...queue.serials, 40, 41], then: "stay" });
+  // Autoplay lines up two songs by itself, and the page is told.
+  window.FAKE_MORE_SONGS = () => {
+    queue = { ...queue, songs: [...queue.songs, ...many(2, (n) => ({ ...song(n + 40), auto: true }))], serials: [...queue.serials, 40, 41] };
+    window.FAKE_EMIT("player", answer());
+  };
   const asked = [];
   const kept = (what) => JSON.parse(sessionStorage.getItem(`fake-${what}`) || "{}");
   window.FAKE_KEEP = (what, how) => sessionStorage.setItem(`fake-${what}`, JSON.stringify(how));
+
+  // The player, as the Rust side tells of it (`Player::shown` in engine/src/player.rs). What it decides and what its words
+  // are is tested there. This one only goes, stands and jumps in the pretend queue, and otherwise shows what a step set
+  // with FAKE_PLAYER: any part of what is told. A step that loads the page again keeps some of it with FAKE_KEEP("player").
+  let news = 0;
+  let set = { goes: false, at: location.hash === "#offline" ? 25 : 0, by: null, play: 0, percent: 100, ...kept("player") };
+  const record = [`queue: ${queue.songs.length} songs brought back from the last run, at "${queue.songs[queue.at].title}"`];
+  const nowSerial = () => (queue.at === null ? null : queue.serials[queue.at]);
+  const shown = () => {
+    const now = queue.at === null ? null : queue.songs[queue.at], some = queue.songs.length > 0, { percent, ...how } = set;
+    const key = (sign, words, can, on) => ({ sign, words, can, ...(on === undefined ? {} : { on }) }), again = queue.repeat || "off";
+    return {
+      song: now, serial: nowSerial(), moves: how.goes, opening: false, settles: false, length: now?.seconds || 0, can_jump: Boolean(now && how.by), sound: now && how.by ? now.id : "",
+      signal: how.by === "engine" ? { format: "FLAC 24/44.1", mode: "Bit-perfect", tone: "exact", more: "FLAC 24/44.1 → Scarlett Solo 44.1 kHz" } : { format: now?.readout || "Audio", mode: "Source", tone: "", more: "Output details appear when playback starts." },
+      keys: {
+        play: how.goes ? key("pause", "Pause", some) : key("play", "Play", some), previous: key("previous", "Previous", Boolean(now)), next: key("next", "Next", some),
+        love: now?.loved ? key("loved", "Loved. Press to take it back", !window.FAKE_NO_LINE) : key("love", "Love", Boolean(now) && !window.FAKE_NO_LINE),
+        shuffle: key("shuffle", queue.shuffle ? "Shuffle is on" : "Shuffle is off", true, queue.shuffle === true),
+        repeat: key(again === "one" ? "repeatOne" : "repeat", { off: "Repeat is off", all: "Repeat is on for the whole queue", one: "Repeat is on for this one song" }[again], true, again !== "off"),
+      },
+      mix: now && queue.mix ? { words: queue.mix === "joined" ? "Next on the album: no mix" : "Goes into the next near its end", tempo: "", on: false } : null,
+      volume: { percent, words: percent ? `${(60 * Math.log10(percent / 100)).toFixed(1)} dB` : "Muted" },
+      says: { number: 0, words: "", wrong: false, stays: null }, other: null, engine: true, upto: record.length, ...how, turn: (news += 1),
+    };
+  };
+  // An answer, or news: how the player stands, and the queue. Another song than before begins at its start.
+  let wasSerial = nowSerial(), lineNumber = 1000;
+  const answer = () => {
+    if (nowSerial() !== wasSerial) set = { says: { number: (lineNumber += 1), words: "", wrong: false, stays: null }, goes: set.goes, by: set.by, percent: set.percent, engine: set.engine ?? true, at: 0, play: set.play + 1 };
+    if (nowSerial() !== wasSerial && nowSerial() !== null) record.push(`---- song: "${queue.songs[queue.at].title}" by ${queue.songs[queue.at].artist}, ${queue.songs[queue.at].readout}`);
+    wasSerial = nowSerial();
+    return { ...queue, player: shown() };
+  };
+  // Sets how the player stands, and with `line` how the queue does, and has the page take it at once.
+  window.FAKE_PLAYER = (how = {}, line = null) => {
+    if (line) queue = { ...queue, ...line };
+    const told = line ? answer() : {};
+    set = { ...set, ...how };
+    took({ ...told, player: shown() });
+  };
+  // The page has its own player play the current song, as when the engine does not play it. `on` says whether.
+  let others = 0;
+  window.FAKE_OTHER = (from = 0, on = true) => window.FAKE_PLAYER({ by: "other", goes: on, at: from, other: { number: (others += 1), song: queue.songs[queue.at].id, from, on, jumps: 0, to: 0 } });
+  const goes = (on) => {
+    const now = queue.at === null ? null : queue.songs[queue.at];
+    if (now) set = { ...set, goes: on, by: set.by || (on ? "engine" : null), play: set.by ? set.play : set.play + 1, ...(set.other ? { other: { ...set.other, on } } : {}) };
+  };
+  const jumps = (to) => {
+    set = { ...set, at: Math.max(0, to), ...(set.other ? { other: { ...set.other, jumps: set.other.jumps + 1, to } } : {}) };
+  };
+  const goTo = (at) => {
+    if (queue.songs[at]) queue = { ...queue, at };
+    goes(true);
+  };
+  const presses = {
+    play: () => goes(!set.goes), go: () => goes(true), stand: () => goes(false), next: () => goTo(queue.at + 1), previous: () => goTo(Math.max(0, queue.at - 1)),
+    repeat: () => (queue = { ...queue, repeat: { off: "all", all: "one", one: "off" }[queue.repeat] }), jump: jumps, step: (by) => jumps(set.at + by), volume: (percent) => (set = { ...set, percent }),
+  };
+
+  // Timed lines as `lyrics::shown` has them: with the gaps in which nobody sings, and with when each comes forward.
+  const rowsOf = (lines) => {
+    const rows = [];
+    let over = 0;
+    for (const line of lines) {
+      const end = Math.max(line.end, ...[...(line.words || []), ...(line.back || [])].map((piece) => piece.end));
+      if (line.at - over >= 5000) rows.push({ at: over, end: line.at, text: "", rest: true });
+      rows.push({ ...line, end, ...(line.voice === 2 ? { other: true } : {}), ...(line.back ? { spoken: `${line.text} (${line.back.map((piece) => piece.text).join("")})` } : {}) });
+      over = Math.max(over, line.end);
+    }
+    return rows.map((row, at) => ({ ...row, from: Math.min(row.at, Math.max(row.at - 220, at ? rows[at - 1].end : 0)) }));
+  };
+
   // The playlists, kept while the page is open.
   let turn = 0;
   let mixes = 0;
@@ -321,10 +397,14 @@
     video_shown: ({ on }) => void (window.ASKED_SHOWN ||= []).push(on),
     video_trouble: () => window.FAKE_TROUBLE || null,
     // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
-    moving_cover: ({ id }) => {
+    // `FAKE_MOVING_WAIT`: how long one takes to come, in ms. `FAKE_MOVING_BREAKS`: how many times it does not come.
+    moving_cover: async ({ id }) => {
       (window.ASKED_MOVING ||= []).push(id);
+      if (window.FAKE_MOVING_BREAKS > 0 && window.FAKE_MOVING_BREAKS--) throw "Atlas's answer could not be read.";
+      if (window.FAKE_MOVING_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_MOVING_WAIT));
       return (window.FAKE_MOVING || []).includes(id) ? `${id}.1-1.mp4` : null;
     },
+    moving_far: () => [12e6, 71e6],
     // The small ones, for everywhere else (`FAKE_SMALLS`).
     moving_albums: () => window.FAKE_SMALLS || [],
     moving_small: ({ id }) => {
@@ -391,10 +471,11 @@
     },
     // Nothing is added unless a step wants to see it there.
     queue_add: ({ songs, next }) => {
-      if (!window.FAKE_ADDS) return queue;
+      if (!window.FAKE_ADDS) return answer();
       const order = inOrder(), more = songs.map((one, nth) => [one, Math.max(0, ...queue.serials) + 1 + nth]);
       order.splice(next ? queue.at + 1 : order.length, 0, ...more);
-      return lineUp(order);
+      lineUp(order);
+      return answer();
     },
     fixes: async ({ have }) => {
       if (window.FAKE_NO_FIXES) throw window.FAKE_NO_FIXES;
@@ -569,8 +650,8 @@
     },
     love_song: ({ id, on }) => {
       if (window.FAKE_LOVE_FAILS) throw "Navidrome can't be reached right now.";
-      queue = { ...queue, songs: queue.songs.map((one) => (one.id === id ? { ...one, loved: on } : one)), then: "stay" };
-      return queue;
+      queue = { ...queue, songs: queue.songs.map((one) => (one.id === id ? { ...one, loved: on } : one)) };
+      return answer();
     },
     love_mark: ({ kind, id, on }) => ((hearts[`${kind} ${id}`] = on), { loved: on }),
     history: async (what) => {
@@ -654,10 +735,18 @@
     song: ({ id }) => song(Number(id.slice(2))),
     line: () => ({ up: !window.FAKE_NO_LINE && !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
     available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
-    queue: () => location.hash === "#offline" ? { ...queue, serial: 1, position: 25 } : queue,
-    engine_play: () => location.hash === "#opening"
-      ? new Promise(resolve => { window.FAKE_READY = resolve; })
-      : { then: "engine", play: 1 },
+    queue: () => answer(),
+    player_press: ({ what, to }) => (presses[what](to), answer()),
+    player_shuffle: ({ on }) => ((queue = { ...queue, shuffle: on ?? !queue.shuffle }), answer()),
+    player_switch: ({ engine }) => ((set = { ...set, engine, by: set.by && (engine ? "engine" : "other") }), answer()),
+    // What the page's own player says of itself is written down for the steps.
+    player_other: ({ said }) => {
+      (window.FAKE_SAID ||= []).push(said);
+      if (set.other && said.number === set.other.number) set = { ...set, at: said.at };
+      return { player: shown() };
+    },
+    player_lines: ({ since }) => ({ lines: record.slice(since), upto: record.length }),
+    love: () => answers.love_song({ id: queue.songs[queue.at].id, on: !queue.songs[queue.at].loved }),
     // Lyrics: timed for most songs, plain for the song numbered 3, none for the one numbered 4. Those numbered 60
     // and up are timed by the word: a word in two pieces, one that is held, a voice behind, a second singer, and
     // twenty seconds in which nobody sings.
@@ -665,12 +754,12 @@
       const n = Number(id.slice(2));
       const lines = ["Paper boats on the tide", "Hold on, hold on", "The harbour lights are low", "And nobody is home", "Carry me over", "Carry me home"];
       if (n === 4) {
-        return { timing: "none", lang: "", lines: [] };
+        return { timing: "none", lang: "", lines: [], says: "Navidrome has no lyrics for this song." };
       }
       if (n >= 60) {
         const put = (at, words, long = 400) => words.map((text, nth) => ({ at: at + nth * long, end: at + (nth + 1) * long, text }));
         const line = (at, words, more = {}) => ({ at, end: at + words.length * 400 + (more.held || 0), text: words.join("").trim(), words: put(at, words).map((one, nth) => (more.held && nth === words.length - 1 ? { ...one, end: one.end + more.held } : one)), ...more });
-        return { timing: "lines", lang: "en", lines: [
+        return { timing: "lines", lang: "en", says: "", lines: rowsOf([
           line(7000, ["Pa", "per ", "boats ", "on ", "the ", "tide"]),
           line(10000, ["Hold ", "on, ", "hold ", "on"], { held: 1800, back: put(11000, ["hold ", "on ", "to ", "me"], 300) }),
           line(14000, ["The ", "har", "bour ", "lights ", "are ", "low, ", "and ", "nobody ", "I ", "know ", "is ", "home"]),
@@ -680,11 +769,11 @@
           line(46000, ["수면 ", "위로"]),
           line(48000, ["夜", "の", "海", "を", "渡", "る", "紙", "の", "舟"]),
           ...many(12, (nth) => line(53000 + nth * 3000, ["And ", "another ", "line ", "after ", "that"])),
-        ] };
+        ]) };
       }
       return n === 3
-        ? { timing: "plain", lang: "en", lines: lines.map((text) => ({ at: null, end: null, text })) }
-        : { timing: "lines", lang: "en", lines: lines.map((text, at) => ({ at: at * 10000, end: at * 10000 + 9000, text })) };
+        ? { timing: "plain", lang: "en", says: "These lyrics have no times, so they do not follow the song.", lines: lines.map((text) => ({ at: null, end: null, text })) }
+        : { timing: "lines", lang: "en", says: "", lines: rowsOf(lines.map((text, at) => ({ at: at * 10000, end: at * 10000 + 9000, text }))) };
     },
     // A waveform: quiet for its first fifth, then loud, with a hole at three fifths. The song numbered 4
     // stops arriving at window.FAKE_WAVE (0 to 1 of it), and the one numbered 3 can't be measured.
@@ -710,29 +799,45 @@
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_out: () => ({ said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
-    queue_jump: ({ at }) => (queue = { ...queue, at, then: "play" }),
+    queue_jump: ({ at }) => (goTo(at), answer()),
+    queue_ended: () => (goTo(queue.at + 1), answer()),
+    // The song from a place in it: the current one jumps there, another one is lined up and played.
+    queue_hear: ({ song: one, seconds }) => {
+      if (queue.songs[queue.at]?.id !== one.id) {
+        lineUp([...inOrder().slice(0, queue.at + 1), [one, Math.max(0, ...queue.serials) + 1], ...inOrder().slice(queue.at + 1)]);
+        goTo(queue.at + 1);
+      }
+      answer();
+      goes(true);
+      set = { ...set, at: seconds };
+      return answer();
+    },
     queue_move: ({ at, to }) => {
       const order = inOrder();
       order.splice(to, 0, ...order.splice(at, 1));
-      return lineUp(order);
+      lineUp(order);
+      return answer();
     },
-    queue_remove: ({ at }) => lineUp(inOrder().filter((unused, nth) => nth !== at)),
+    queue_remove: ({ at }) => (lineUp(inOrder().filter((unused, nth) => nth !== at)), answer()),
     queue_clear_rest: () => {
       const order = inOrder(), first = (queue.at ?? -1) + 1;
       regret = order.splice(first);
-      return lineUp(order, { cleared: regret.length });
+      lineUp(order, { cleared: regret.length });
+      return answer();
     },
     queue_undo_clear: () => {
       const order = inOrder();
       order.splice((queue.at ?? -1) + 1, 0, ...regret);
-      return lineUp(order, { cleared: 0 });
+      lineUp(order, { cleared: 0 });
+      return answer();
     },
-    queue_sleep: ({ minutes }) => (queue = { ...queue, then: "stay", sleep: minutes === null ? null : minutes === 0 ? "song" : Math.floor(Date.now() / 1000) + minutes * 60 }),
-    queue_mix: ({ on }) => (queue = { ...queue, then: "stay", mix: on ? "next" : null }),
-    // The engine went on to the next song by itself, and the queue goes with it.
-    queue_follow: () => (queue = { ...queue, at: queue.at + 1, then: "stay" }),
-    // What a page that is loaded again finds: how the engine and the updates stand is kept over a reload.
-    engine_state: () => ({ state: "idle", upto: 0, lines: [], ...kept("engine") }),
+    queue_sleep: ({ minutes }) => ((queue = { ...queue, sleep: minutes === null ? null : minutes === 0 ? "song" : Math.floor(Date.now() / 1000) + minutes * 60 }), answer()),
+    queue_mix: ({ on }) => {
+      queue = { ...queue, mix: on ? "next" : null };
+      delete set.mix;
+      return answer();
+    },
+    // What a page that is loaded again finds: how the updates stand is kept over a reload, as the player is.
     update: () => ({ version: "0.3.0", state: "current", why: null, on_show: null, newest: { number: 16, title: "The waveform grows as the song arrives", made: "2026-12-21T20:15:00-05:00" }, looked: 3, ...kept("update") }),
     update_show: () => {
       const { sheets } = kept("update");
@@ -764,8 +869,8 @@
       invoke: async (name, args, options) => {
         asked.push([name, name.startsWith("rules_") ? JSON.parse(JSON.stringify(args)) : args]);
         if (!answers[name]) {
-          if (/^(queue_|engine_|love)/.test(name)) {
-            return queue;
+          if (/^queue_/.test(name)) {
+            return answer();
           }
           throw `The pretend Rust side has no "${name}".`;
         }

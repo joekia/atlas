@@ -153,11 +153,18 @@ struct Line {
     inside: usize,
     /// How many parts of songs are being fetched.
     sound: usize,
-    /// Who is waiting, the one who came last at the end.
-    waiting: Vec<u64>,
+    /// Who is waiting. The highest place goes first.
+    waiting: Vec<Place>,
     /// How many have ever come: the next one's number.
     came: u64,
 }
+
+/// A place in the line: whether it is a cover's, and its number.
+type Place = (bool, u64);
+
+/// The place of a file that comes in many parts, such as a moving cover. It is behind every cover, and before the files
+/// that began before it. All its parts have it, so that a file asked for later goes first from then on.
+pub struct Long(Place);
 
 /// A turn at a gate. Someone waiting goes when this is dropped.
 pub struct Pass<'a>(&'a Gate);
@@ -177,18 +184,36 @@ impl Gate {
 
     /// Waits for a turn to fetch a cover.
     pub fn enter(&self) -> Pass<'_> {
+        self.wait_at((true, self.number()))
+    }
+
+    /// Takes a place for a file that comes in many parts.
+    pub fn long(&self) -> Long {
+        Long((false, self.number()))
+    }
+
+    /// Waits for a turn to fetch a part of it.
+    pub fn enter_for(&self, file: &Long) -> Pass<'_> {
+        self.wait_at(file.0)
+    }
+
+    fn number(&self) -> u64 {
         let mut line = self.line();
         line.came += 1;
-        let mine = line.came;
+        line.came
+    }
+
+    fn wait_at(&self, mine: Place) -> Pass<'_> {
+        let mut line = self.line();
         line.waiting.push(mine);
         loop {
             let room = if line.sound > 0 { 1 } else { self.at_once };
-            if line.inside < room && line.waiting.last() == Some(&mine) {
+            if line.inside < room && line.waiting.iter().max() == Some(&mine) {
                 break;
             }
             line = self.turn.wait(line).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
-        line.waiting.pop();
+        line.waiting.retain(|one| *one != mine);
         line.inside += 1;
         drop(line);
         // There may be room for the one who came before this one, too.
@@ -303,12 +328,16 @@ struct Ahead {
     content_type: Option<String>,
     /// Where the player last asked for something that was not here: the fetch goes on from there.
     wanted: u64,
+    /// Where a player last asked for anything of it.
+    at: u64,
     /// When it was last asked for, by the shelf's clock.
     asked: u64,
     /// True while a fetch of it is running.
     filling: bool,
-    /// How many players are waiting for a part of it.
+    /// How many players are waiting for a part of it, and how many of them are readers of the engine, which stop
+    /// waiting as soon as they are not wanted any more.
     waiting: usize,
+    readers: usize,
     /// Why the last try at fetching failed, while it is being tried again.
     trouble: Option<String>,
     /// What to answer, once fetching it has failed in a way that trying again does not mend.
@@ -319,7 +348,7 @@ struct Ahead {
 
 impl Ahead {
     fn new(number: u64) -> Ahead {
-        Ahead { number, held: None, content_type: None, wanted: 0, asked: 0, filling: false, waiting: 0, trouble: None, failed: None, plain: false }
+        Ahead { number, held: None, content_type: None, wanted: 0, at: 0, asked: 0, filling: false, waiting: 0, readers: 0, trouble: None, failed: None, plain: false }
     }
 
     /// True when no more of it will be fetched: all of it is here, it is not kept, or it failed.
@@ -530,6 +559,17 @@ impl Desk {
         shelf.disk.as_ref().and_then(|disk| disk.total(&kept::key(&name))).map(|total| (total, total))
     }
 
+    /// True when nothing more of a song has to come for it to be played on to its end from where it is. What was jumped
+    /// over may be missing.
+    pub fn rest_here(&self, server: &Server, id: &str) -> bool {
+        let name = song_name(server, id);
+        let shelf = self.shelf();
+        match shelf.songs.get(&name) {
+            Some(song) => song.held.as_ref().is_some_and(|held| held.rest(song.at)),
+            None => shelf.disk.as_ref().is_some_and(|disk| disk.has(&kept::key(&name))),
+        }
+    }
+
     /// A song to read beside whoever plays it, as far as it has arrived and on as it arrives: see
     /// `reader::Follower`. `total` is how long its file is (`song_here`).
     pub fn follow(self: &Arc<Desk>, server: &Server, id: &str, total: u64, stop: impl Fn(bool) -> bool + Send + 'static) -> Follower {
@@ -678,6 +718,10 @@ impl Desk {
         });
         song.asked = on_shelf.clock;
         song.waiting += 1;
+        song.readers += usize::from(stop.is_some());
+        if let Wanted::Span(from, _) = asked {
+            song.at = from;
+        }
         let number = song.number;
         if !song.filling && !song.settled() {
             song.filling = true;
@@ -726,6 +770,7 @@ impl Desk {
         };
         if let Some(song) = shelf.songs.get_mut(&name).filter(|song| song.number == number) {
             song.waiting = song.waiting.saturating_sub(1);
+            song.readers = song.readers.saturating_sub(usize::from(stop.is_some()));
         }
         drop(shelf);
         if let Some(sent) = answer.as_ref().filter(|sent| sent.status >= 400) {
@@ -980,10 +1025,11 @@ fn passes(why: &SubsonicError) -> bool {
     matches!(why, SubsonicError::Unreachable(_) | SubsonicError::Http(500..=599))
 }
 
-/// True when a song may be fetched ahead now: it is the one asked for last, or it is the one that plays
-/// after that one and that one needs no more fetching.
+/// True when a song may be fetched ahead now: it is the one asked for last, a reader waits for a part of it, or it is
+/// the one that plays after the one asked for last and that one needs no more fetching. Two songs are read at once
+/// while it is worked out how the one goes over into the other: neither may leave the other's reader waiting.
 fn may_fill(shelf: &Shelf, name: &str) -> bool {
-    if shelf.current.as_deref() == Some(name) {
+    if shelf.current.as_deref() == Some(name) || shelf.songs.get(name).is_some_and(|song| song.readers > 0) {
         return true;
     }
     shelf.next.as_ref().is_some_and(|(next, _)| next == name) && shelf.current.as_ref().is_some_and(|current| settled(shelf, current))

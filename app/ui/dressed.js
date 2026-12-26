@@ -38,7 +38,7 @@ function moveOnce(node, frames, duration, easing) {
 // They are the cover itself. It lies over itself four times, each layer turning at its own pace, two of them on rounds
 // across the window; then all of it is wound up like a whirl and made soft. So every colour of the cover is there, in
 // the share it has on it, and no shape of it is left. It is worked out on a grid of this many dots, thirty times a
-// second. There is nothing sharp in it, so the graphics chip draws every dot of the screen out of those (`flowGlass`).
+// second. There is nothing sharp in it, so the graphics chip draws the whole window out of those (`flowGlass`).
 // Stretching the picture itself shows its dots (Joey, Dec 22: "The background is very low quality").
 //
 // That Apple Music makes its own this way, from the picture and not from a few colours picked out of it, is described
@@ -128,7 +128,7 @@ function flowColour(dot) {
   return labDots(...flow.parts.map((part) => part[dot] * dim)).map((lit) => SCREEN[Math.round(1024 * Math.min(1, Math.max(0, lit)))]);
 }
 
-// What draws the grid, at every dot of the screen. Between the dots of the grid it goes by the sixteen around each
+// What draws the grid, at every point of the window. Between the dots of the grid it goes by the sixteen around each
 // place, so that there is no corner in it anywhere. A screen has 256 steps of brightness and the dark has few of them,
 // which would show as rings: so each dot is lighter or darker by less than one step, by chance.
 const GLASS = `#version 300 es
@@ -188,7 +188,9 @@ function flowGlass() {
   chip.texStorage2D(chip.TEXTURE_2D, 1, chip.RGBA16F, FLOW_WIDE, FLOW_HIGH);
   const size = chip.getUniformLocation(program, "size"), dots = new Float32Array(FLOW_WIDE * FLOW_HIGH * 4);
   return () => {
-    const [wide, high] = [innerWidth, innerHeight].map((side) => Math.round(side * Math.min(2, devicePixelRatio || 1)));
+    // One dot a point, also on a screen that has four there: nothing in it is sharp, and it looks the same (compared on
+    // Dec 25, 2026: no dot differs by more than its grain). On a whole large screen four times as many are a lot of work.
+    const [wide, high] = [innerWidth, innerHeight];
     if (canvas.width !== wide || canvas.height !== high) Object.assign(canvas, { width: wide, height: high });
     flow.parts.forEach((part, at) => part.forEach((much, dot) => (dots[dot * 4 + at] = much)));
     chip.viewport(0, 0, wide, high);

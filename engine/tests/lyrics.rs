@@ -167,3 +167,45 @@ fn navidrome_is_asked_for_the_words_with_their_times() {
     assert_eq!(lyrics::page(&server, "s-2").unwrap()["timing"], "none");
     assert!(lyrics::page(&server, "s-9").is_err());
 }
+
+#[test]
+fn the_rows_say_when_each_comes_forward_and_where_nobody_sings() {
+    let line = |at: i64, end: i64, text: &str| json!({"at": at, "end": end, "text": text});
+    let mut sung = line(9000, 10_000, "Hold on");
+    sung["words"] = json!([{"at": 9000, "end": 9500, "text": "Hold "}, {"at": 9500, "end": 10_400, "text": "on"}]);
+    sung["back"] = json!([{"at": 9800, "end": 10_200, "text": "hold "}, {"at": 10_200, "end": 11_000, "text": "on"}]);
+    let mut second = line(12_000, 13_000, "Carry me");
+    second["voice"] = json!(2);
+    let read = json!({"timing": "lines", "lang": "en", "lines": [line(7000, 8900, "Paper boats"), sung, second, line(18_000, 19_000, "Home"), line(18_500, 18_900, "Home")]});
+    let told = lyrics::shown(&read);
+    let rows = told["lines"].as_array().unwrap();
+    let when: Vec<_> = rows.iter().map(|row| (row["from"].as_i64().unwrap(), row["at"].as_i64().unwrap(), row["end"].as_i64().unwrap(), row["rest"] == true)).collect();
+    assert_eq!(
+        when,
+        [
+            // Nobody sings for seven seconds.
+            (0, 0, 7000, true),
+            // What follows a gap waits for its end, and what follows a line for the line's.
+            (7000, 7000, 8900, false),
+            (8900, 9000, 11_000, false),
+            (11_780, 12_000, 13_000, false),
+            // Here it is exactly five.
+            (13_000, 13_000, 18_000, true),
+            (18_000, 18_000, 19_000, false),
+            // One that begins while the other is still sung comes forward when it begins.
+            (18_500, 18_500, 18_900, false),
+        ]
+    );
+    assert_eq!((rows[2]["spoken"].clone(), rows[1].get("spoken")), (json!("Hold on (hold on)"), None));
+    assert_eq!((rows[3]["other"].clone(), rows[2].get("other")), (json!(true), None));
+    assert_eq!((told["says"].clone(), told["lang"].clone()), (json!(""), json!("en")));
+}
+
+#[test]
+fn what_there_is_to_say_of_the_words_comes_with_them() {
+    let says = |read: Value| lyrics::shown(&read)["says"].as_str().unwrap().to_string();
+    assert_eq!(says(json!({"timing": "none", "lang": "", "lines": []})), "Navidrome has no lyrics for this song.");
+    let plain = json!({"timing": "plain", "lang": "", "lines": [{"at": null, "end": null, "text": "One"}]});
+    assert_eq!(lyrics::shown(&plain)["lines"], plain["lines"]);
+    assert_eq!(says(plain), "These lyrics have no times, so they do not follow the song.");
+}

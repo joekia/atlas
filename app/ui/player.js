@@ -120,10 +120,6 @@ function paintVolume(value) {
   const input = byId("volume");
   input.parentElement.style.setProperty("--angle", (-135 + 2.7 * value) + "deg");
   input.setAttribute("aria-valuetext", value + "%");
-  // play::decibels uses cubic gain. The fallback media element is linear.
-  const power = loaded ? 20 : 60;
-  const level = value ? (power * Math.log10(value / 100)).toFixed(1) + " dB" : "Muted";
-  byId("volume-value").textContent = level;
 }
 
 function connectPlayer() {

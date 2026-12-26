@@ -375,6 +375,32 @@ fn at_a_gate_the_one_who_came_last_goes_first() {
     });
 }
 
+/// A file that comes in many parts keeps no cover waiting for longer than one part. Of two such files, the one asked for
+/// last goes first, with all of its parts.
+#[test]
+fn at_a_gate_a_long_file_is_behind_every_cover_and_before_the_long_ones_from_before_it() {
+    in_good_time("covers and two long files at a gate for one", || {
+        let gate = media::Gate::new(1);
+        let order = std::sync::Mutex::new(Vec::new());
+        let held = gate.enter();
+        let (old, new) = (gate.long(), gate.long());
+        std::thread::scope(|scope| {
+            for (waiting, (name, file)) in [("cover 1", None), ("new", Some(&new)), ("old", Some(&old)), ("cover 2", None)].into_iter().enumerate() {
+                let (gate, order) = (&gate, &order);
+                scope.spawn(move || {
+                    let _pass = file.map_or_else(|| gate.enter(), |file| gate.enter_for(file));
+                    order.lock().unwrap().push(name);
+                });
+                while gate.waiting() <= waiting {
+                    std::thread::yield_now();
+                }
+            }
+            drop(held);
+        });
+        assert_eq!(*order.lock().unwrap(), ["cover 2", "cover 1", "new", "old"]);
+    });
+}
+
 /// Every cover on its way takes a share of the line from the song. While a part of a song is being fetched,
 /// covers go one at a time.
 #[test]
