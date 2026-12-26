@@ -748,6 +748,9 @@ function back() {
   if (here.stale) {
     here.stale = false;
     refresh();
+  } else if (here.saved && lineUp) {
+    // It is still the copy from this computer: Navidrome had not answered when it was left.
+    refresh(true);
   }
 }
 
@@ -853,10 +856,14 @@ async function refresh(quiet = false) {
       said("library-said", String(why), true);
     }
     note(`page: asked again for ${place.kind}, and it failed: ${why}`);
+    // The map on show is an old one, and nobody has been told: it is asked for once more in a while.
+    if (place.saved) setTimeout(() => here === place && shown && place.saved && lineUp && refresh(true), 30000);
   } finally {
     if (again === place) {
       again = null;
     }
+    // It was left and is back on show, and the answer that came meanwhile was let go.
+    if (mine !== asked && here === place && shown && place.saved && lineUp) refresh(true);
   }
 }
 

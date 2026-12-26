@@ -65,13 +65,17 @@ async function orbitPlace(place, have) {
   }));
   // Something is new, and a map is on show. Most often a song was played, and nothing has to be drawn anew.
   // Else the new map takes the old one's place, with the camera where it is, once no hand is on it.
+  // An answer for a map that has been left meanwhile is let go: `refresh` asks again when the map is back.
+  if (have && here !== place) return null;
   const old = have && view.querySelector("atlas-orbits");
   if (old) {
     if (old.takes(tracks)) {
       place.marks = [got.mark];
+      place.saved = false;
       return null;
     }
     while (old.isConnected && old.busy) await new Promise((done) => setTimeout(done, 200));
+    if (here !== place || !old.isConnected) return null;
   }
   const map = document.createElement("atlas-orbits");
   map.prepare(OrbitMap.mapModel(tracks), place);
@@ -377,7 +381,7 @@ class LibraryOrbits extends HTMLElement {
   // Is the opening on, or a hand at work here: does the camera move, is a song held, does a click wait for a second?
   get busy() {
     const f = this.frame;
-    return Boolean(this.opens || f.dragging || f.gliding || f.hand.held >= 0 || f.hand.maybe >= 0 || f.pending() >= 0);
+    return Boolean(this.opens || f.dragging || f.gliding || f.hand.down || f.hand.held >= 0 || f.hand.maybe >= 0 || f.pending() >= 0);
   }
 
   // Off the page the map keeps its camera and nothing else. The look's layers go back to orbit-map.js, which

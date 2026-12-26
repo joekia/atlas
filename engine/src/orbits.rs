@@ -16,6 +16,8 @@ use crate::subsonic::{Server, Song, SongOrder, Songs};
 /// so a few large asks are less work for it than many small ones. (Ten asks of 500, one after the other, took
 /// half a minute on Dec 25, 2026, while the NAS was busy.)
 const BATCH: usize = 2000;
+/// How many asks Navidrome has from the map at a time, however large the library is.
+const AT_ONCE: usize = 4;
 const CHANGED: &str = "The library changed while Orbits was loading. Refresh to try again.";
 /// The map's name among the saved pages.
 const SAVED: &str = "orbits/v1";
@@ -51,8 +53,8 @@ pub fn answer(pages: &Snapshots, server: &Server, have: Option<&str>, saved: boo
     Ok(answer)
 }
 
-/// Read every song, and in how many asks. The first ask says how many there are, and the rest are asked for side
-/// by side. A partial fetch must not replace a complete offline map.
+/// Read every song, and in how many asks. The first ask says how many there are, and the rest are asked for a
+/// few at a time. A partial fetch must not replace a complete offline map.
 fn library(server: &Server) -> Result<(Vec<Song>, usize), String> {
     let ask = |from| server.songs(SongOrder::ByTitle, BATCH, from).map_err(in_words);
     let mut parts: Vec<Songs> = vec![ask(0)?];
@@ -63,11 +65,13 @@ fn library(server: &Server) -> Result<(Vec<Song>, usize), String> {
             if from < BATCH {
                 return Err(CHANGED.into());
             }
-            let rest = thread::scope(|asks| {
-                let asked: Vec<_> = (from..total).step_by(BATCH).map(|from| asks.spawn(move || ask(from))).collect();
-                asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(CHANGED.into()))).collect::<Result<Vec<_>, _>>()
-            })?;
-            parts.extend(rest);
+            let rest: Vec<usize> = (from..total).step_by(BATCH).collect();
+            for some in rest.chunks(AT_ONCE) {
+                parts.extend(thread::scope(|asks| {
+                    let asked: Vec<_> = some.iter().map(|&from| asks.spawn(move || ask(from))).collect();
+                    asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(CHANGED.into()))).collect::<Result<Vec<_>, _>>()
+                })?);
+            }
         }
         Some(_) => {}
         // Navidrome did not say how many: one after the other, until a part is not full.
