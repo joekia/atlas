@@ -69,6 +69,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_english.py",
+      "dest": "scripts/atlas_english.py",
+      "container": "atlas"
+    },
+    {
       "src": "server/atlas_repair.py",
       "dest": "scripts/atlas_repair.py",
       "container": "atlas"
