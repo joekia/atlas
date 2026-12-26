@@ -3,7 +3,7 @@
 
     python3 tools/check-news.py
 """
-import json, os, shutil, subprocess, sys, tempfile
+import importlib.util, json, os, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 TMP = tempfile.mkdtemp(prefix="check-news-")
@@ -83,7 +83,29 @@ try:
     of("one that says nothing", changes(drop(1, new=[])), "says nothing of what is in it")
     of("the oldest first", changes(drop(1), drop(2)), "The newest goes first")
     of("an open one under a newer one", changes(drop(2, date="2027-01-01"), drop(1)), "has no day, and a newer one stands on it")
+    of("two with one number", changes(drop(2, date="2027-01-01"), drop(2, date="2027-01-01")), "Two have the same number")
     of("not plain JSON", "const CHANGES = [oops];\n", "plain JSON")
+
+    # What tools/publish.py writes has to pass too, however much of it was waiting.
+    write("news.js", news(entry(2), entry(1, date="2027-01-01")))
+    spec = importlib.util.spec_from_file_location("publish", os.path.join(ROOT, "tools/publish.py"))
+    publish = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(publish)
+    out, still, top = drop(1, date="2026-12-25"), drop(2, date="2027-01-01", name="An idea", new=["Its line."], release=1), drop(3, name="Later", new=[], better=["It says \u201cé\u201d."])
+    idea = {"release": 2, "name": "Another", "line": "Another line.", "fixed": ["Small."]}
+    day = {"version": "0.4.0", "date": "2027-01-02"}
+    for what, waiting, news_too, wanted in (
+        ("one that waits", [top], None, {**top, "update": 2, **day}),
+        ("two that wait: the release leads", [top, still], None, {**still, **day, "better": top["better"]}),
+        ("a release and two that wait", [top, drop(2, date="2027-01-01")], idea, {"update": 2, **day, "name": "Another", "new": ["Another line.", "A line."], "better": ["Small.", *top["better"]], "release": 2}),
+        ("a release alone", [], idea, {"update": 2, **day, "name": "Another", "new": ["Another line."], "better": ["Small."], "release": 2}),
+    ):
+        for older in ([out], []):
+            words = publish.entered(changes(*waiting, *older), 2, "0.4.0", "2027-01-02", news_too)
+            of(f"what publish.py makes of {what}{'' if older else ', the first ever'}", words)
+            if publish.read_changes(words) != [wanted, *older] or publish.entered(words, 2, "0.4.0", "2027-01-02", news_too) != words:
+                bad += 1
+                print(f"BAD  it is not what it was to be: {words}")
 finally:
     shutil.rmtree(TMP)
 print("check-news: all good" if not bad else f"check-news: {bad} wrong")
