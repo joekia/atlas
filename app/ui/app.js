@@ -430,6 +430,12 @@ async function playSongs(songs, at, from = null) {
   return change(tauri.core.invoke("queue_play", { songs, at, from }));
 }
 
+// Plays this song from a moment in it, in seconds. What was lined up stays.
+function hearSong(song, seconds) {
+  playsAsked += 1;
+  return change(tauri.core.invoke("queue_hear", { song, seconds }));
+}
+
 // Called by the library. Adds songs right after the current one (`next`), or at the end.
 function addSongs(songs, next) {
   return change(tauri.core.invoke("queue_add", { songs, next }));
