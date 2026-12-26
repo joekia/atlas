@@ -9,7 +9,8 @@
 Every update is a drop with an entry in the changelog, app/ui/changes.js, which Settings shows at its top (Joey, Dec 25,
 2026: "GOING FORWARD, ALL UPDATES WILL BE PRESENTED LIKE A DROP, WITH A CHANGELOG IN SETTINGS."). What is done is gathered
 in one open entry on top, with "date": null. When it is to go out, --ready fills that in, it is committed, and this
-sends it. Nothing is sent without it, and the entry's name is what the app says after the update.
+sends it. Entries under it that are not out yet either go into it: what goes out together is one drop. Nothing is sent without it,
+and the entry's name is what the app says after the update.
 
 GitHub's main must hold the same commit first: what the app shows is what is on GitHub. tools/mirror.py sees to
 that, and this has it do a pass before anything else. The update goes on a branch of its own, `updates`: update.json, signed, and each page file under the name of what is in it. The app
@@ -30,7 +31,7 @@ turn once the switch in that file is off. It ends with 3 when no new app came, a
 The key is ~/.config/atlas-desktop-client/update-key.pem. It is nowhere else. Without it no installed app takes
 another update, and a new one has to be installed by hand (tools/package-mac.sh).
 """
-import argparse, contextlib, fcntl, hashlib, importlib.util, io, json, os, plistlib, re, subprocess, sys, tempfile, time, zipfile
+import argparse, contextlib, fcntl, hashlib, importlib.util, io, itertools, json, os, plistlib, re, subprocess, sys, tempfile, time, zipfile
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HOME = os.path.expanduser("~")
@@ -142,25 +143,28 @@ def read_changes(words):
 
 
 def entered(words, number, version, day, news=None):
-    """changes.js with its newest entry made ready to go out: this number, version and day. `news` is a release's own entry
-    in news.js: it goes into the drop that is being gathered, or makes one."""
+    """changes.js with its newest entry made ready to go out: this number, version and day. Every entry that is not out yet
+    goes into that one, since they go out together. `news` is a release's own entry in news.js. A release leads: the drop has
+    its name, and its lines come first."""
     changes = read_changes(words)
-    # One with a day that did not go out is still open.
-    is_open = bool(changes) and (changes[0]["date"] is None or changes[0]["update"] >= number)
-    if not is_open and not news:
+    # One with a day that did not go out is still waiting.
+    waiting = list(itertools.takewhile(lambda one: one["date"] is None or one["update"] >= number, changes))
+    left = len(waiting)
+    if news and all(one.get("release") != news["release"] for one in waiting):
+        waiting.insert(0, {"name": news["name"], "new": [news["line"]], "better": news["fixed"], "release": news["release"]})
+    if not waiting:
         raise ValueError("its newest entry is out already. Write one on top for what goes out now")
-    entry = changes[0] if is_open else {"name": news["name"], "new": [news["line"]], "better": news["fixed"]}
-    if news and is_open and entry.get("release") != news["release"]:
-        entry = {**entry, "new": [f"{news['name']}: {news['line']}", *entry["new"]], "better": [*entry["better"], *news["fixed"]]}
-    entry = {**entry, "update": number, "version": version, "date": day, **({"release": news["release"]} if news else {})}
+    waiting.sort(key=lambda one: "release" not in one)
+    entry = {**waiting[0], "update": number, "version": version, "date": day, **{part: [line for one in waiting for line in one[part]] for part in ("new", "better")}}
     said = lambda part: json.dumps(entry[part], ensure_ascii=False)
     lines = lambda part: "[" + ",".join(f"\n      {json.dumps(line, ensure_ascii=False)}" for line in entry[part]) + ("\n    ]" if entry[part] else "]")
     told = f"{{\n    \"update\": {number}, \"version\": {said('version')}, \"date\": {said('date')}, \"name\": {said('name')},\n    \"new\": {lines('new')},\n    \"better\": {lines('better')}"
     told += f",\n    \"release\": {entry['release']}\n  }}" if "release" in entry else "\n  }"
-    top = re.search(r"^const CHANGES = \[\s*", words, re.M).end()
-    rest = top + json.JSONDecoder().raw_decode(words[top:])[1] if is_open else top
-    done = words[:top] + told + ("" if is_open or not changes else ",\n  ") + words[rest:]
-    if read_changes(done) != [entry, *changes[1 if is_open else 0:]]:
+    top = rest = re.search(r"^const CHANGES = \[\s*", words, re.M).end()
+    for _ in range(left):       # past each entry that went into it
+        rest = json.JSONDecoder().raw_decode(words, re.compile(r"[\s,]*").match(words, rest).end())[1]
+    done = words[:top] + told + ("" if left or not changes else ",\n  ") + words[rest:]
+    if read_changes(done) != [entry, *changes[left:]]:
         raise ValueError("its newest entry could not be written")
     return done
 
@@ -176,10 +180,10 @@ def entry_of(commit):
     return changes[0]
 
 
-def has_entry(commit, number, before):
+def has_entry(commit, update, before):
     """Stops unless the changelog says what goes out now. An update whose app comes after it keeps its entry."""
-    entry, version = entry_of(commit), version_of(commit)
-    sent = before["number"] if before and before["commit"] == commit[:7] else None
+    entry, version, number = entry_of(commit), version_of(commit), update["number"]
+    sent = before["number"] if before and all(before[part] == update[part] for part in ("native", "pages")) else None
     if entry["update"] not in (number, sent) or not entry.get("date") or entry.get("version") != version:
         day = entry.get("date") or "no day"
         stop(f"the changelog is not ready. Its newest entry is update {entry['update']}, version {entry.get('version')}, {day}, and what goes out now is update {number}, version {version}. "
@@ -210,13 +214,18 @@ def is_release(commit, number):
         stop(f"release {number} has no date in app/ui/news.js. tools/release.py writes it on its day")
 
 
-def is_out(update, number):
-    """Whether an update has this release in it and the app that goes with it."""
+def has_release(update, number):
+    """Whether an update has the pages of this release in it."""
     try:
-        newest = newest_release(update["commit"]) if update and update["mac"] else None
+        newest = newest_release(update["commit"])
     except ValueError:
         return False
     return bool(newest and newest.get("date") and newest["release"] >= number)
+
+
+def is_out(update, number):
+    """Whether an update has this release in it and the app that goes with it."""
+    return bool(update and update["mac"] and has_release(update, number))
 
 
 def sign(words, commit):
@@ -355,7 +364,7 @@ def turn(commit, release, last, switch=None, whole_only=False):
     update, envelope, pages = make(commit, title, before, mac)
     same = before and all(before[part] == update[part] for part in ("native", "pages", "mac"))
     if not same:
-        has_entry(commit, update["number"], before)
+        has_entry(commit, update, before)
         if whole_only and not mac:
             return before, False
         # What the last update named stays for one more: an app may be fetching it at this moment.
