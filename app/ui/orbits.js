@@ -527,8 +527,9 @@ class LibraryOrbits extends HTMLElement {
     const line = `map: ${move} drew ${n} pictures in ${seconds.toFixed(1)} s (${Math.round(n / seconds)} a second, the slowest took ${(p.slowest / 1000).toFixed(2)} s); ` +
       `${Math.round(p.grains / n).toLocaleString("en-US")} grain points a picture, the page's own work ${(p.own / n).toFixed(1)} ms a picture; ` +
       `${this.state.mode === "rings" ? "Rings" : "Genres"}, ${f.W} by ${f.H} at ${f.dpr}`;
-    // (written once the camera has stood still for a moment: another move may follow this one at once)
-    const write = () => { if (this.pace) setTimeout(write, 700); else note(line); };
+    // (written once the camera has stood still for a moment: another move may follow this one at once, and
+    // it has begun as soon as the camera is told where to go, before its first picture)
+    const write = () => { if (this.pace || f.gliding || f.dragging) setTimeout(write, 700); else note(line); };
     setTimeout(write, 700);
   }
 }
