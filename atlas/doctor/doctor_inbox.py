@@ -41,7 +41,7 @@ import time
 import traceback
 import unicodedata
 
-INBOX_VERSION = "2.15.0"
+INBOX_VERSION = "2.16.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -1269,6 +1269,10 @@ def restore_batch(bid):
     m = meta_of(path)
     if batch_id(path).startswith("i:"):
         return restore_inbox_batch(path, m)
+    if m.get("origin") == "repair":           # the file that a repair took out: the same as its Undo
+        msg = D().repair.restore(path)
+        if msg:
+            return msg
     return restore_library_batch(path, m)
 
 

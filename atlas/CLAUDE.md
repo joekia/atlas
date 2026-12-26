@@ -431,6 +431,16 @@ the normal way from then on.
   players: Navidrome's lyrics, Navidrome's ids, the second of the line. Without `by=nd` it is the page's own search in
   beets' lyrics, which stays as it is. The index is made ahead and looked over beside a search, never before one; keep a
   search under 100 ms (12 ms on Dec 25, 2026 with 3,407 songs). `tests/test_words.py`.
+- **Repairing one song (0.6.70, Doctor 2.24.0, repair1; Joey, Dec 25: "You can do yes to adding the draft for the fixes"):**
+  one file from Soulseek takes the place of a song that breaks off, from the desktop app's Fixes. `server/atlas_repair.py`
+  (`GET`/`POST api/repair`) searches and asks for the one file, `doctor/doctor_repair.py` takes it out of the intake by its
+  exact size before the Inbox can have it, checks it, and swaps (`repair_put`, `repair_undo`, `repair_away`). Search, get and
+  put are Joey's presses, never a test's. Navidrome tells a song by its tags, so the new file gets all of the old one's and
+  only the same kind of file is offered (FLAC for FLAC); `tests/navidrome/repair.sh` proves with a real Navidrome that
+  hearts, plays and playlists stay, also after Undo: run it after any change there. The old file is in the trash (origin
+  `repair`), and Restore there is the same as Undo. `ends` in `api/state` says whether a short song breaks off or dies away.
+  How alike two files sound (`same`) was measured on this library; measure again before changing `SAME` or `OTHER`.
+  `tests/test_repair_api.py`. docs/history/repair1-NOTES.md.
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
   the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and

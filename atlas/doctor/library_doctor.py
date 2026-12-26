@@ -41,6 +41,7 @@ import doctor_inbox as inbox  # noqa: E402
 import doctor_lyrics as live  # noqa: E402
 import doctor_playlists as ndlists  # noqa: E402
 import doctor_plays as ndplays  # noqa: E402
+import doctor_repair as repair  # noqa: E402
 
 AUDIO = {".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff",
          ".alac", ".wv", ".ape", ".dsf", ".dff", ".wma"}
@@ -495,7 +496,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.23.0"
+DOCTOR_VERSION = "2.24.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -2336,7 +2337,8 @@ API_REFUSED = ("Error", "Unknown action", "Refused", "That path isn't", "That al
                "That's not", "Navidrome login isn't", "Couldn't", "Can't find", "MusicBrainz lookup failed",
                "This album has no MusicBrainz ID", "Tick at least one problem", "A check is already running",
                "That folder isn't", "That trash batch isn't", "That import isn't", "Nothing to trash",
-               "Nothing was ready", "That doesn't look", "That folder is already", "That file isn't")
+               "Nothing was ready", "That doesn't look", "That folder is already", "That file isn't",
+               "That song isn't", "Nothing to undo", "The old file isn't")
 
 
 def same_site(headers):
@@ -3301,6 +3303,8 @@ def api_item(r, iid, files=None):
         st = files.get(rel(i["path"]))
         if st:
             out["check"], out["detail"] = st[3], st[4]
+            if st[3] == "short":
+                repair.tell(out, st, round(i["length"], 1))
     return out
 
 
@@ -3606,6 +3610,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif op == "artist_english":
                     msg, after = artist_english(f.get("name"), f.get("mbid"), f.get("english"))
                     extra = {"artist": after} if after else {}
+                elif op == "repair_put":           # the new file of one song in place of the old one (doctor_repair.py)
+                    msg, undo = repair.put(int(f.get("song") or 0))
+                elif op == "repair_undo":
+                    msg = repair.undo(int(f.get("song") or 0))
+                elif op == "repair_away":
+                    msg = repair.away(int(f.get("song") or 0))
                 elif op == "inbox_trash_file":     # one file out of an Inbox folder; Undo restores its trash batch
                     msg, bid = inbox.trash_file_action(f)
                     undo = {"op": "bin_restore", "id": bid} if bid else None
@@ -3704,6 +3714,7 @@ if __name__ == "__main__":
     threading.Thread(target=health_worker, daemon=True).start()
     intake.start()
     inbox.start()
+    repair.start()
     ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"), nd_tracks, nd_move,
                   nd_pictured, nd_picture)
     ndplays.start(ND_URL, ND_USER, ND_PASS, nd_on, ND_PLAYS_WANT, os.path.join(DATA_DIR, "nd-plays.json"))

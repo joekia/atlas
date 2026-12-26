@@ -35,7 +35,7 @@ HOLD = os.environ.get("DOCTOR_QUARANTINE", "/music/quarantine")
 SETTLE = int(os.environ.get("DOCTOR_INTAKE_SETTLE", "90"))
 SLSKD_DONE = os.environ.get("DOCTOR_SLSKD_DONE", "/music/slskd/complete")
 STUCK_AFTER = 30 * 60   # slskd moves each file in as it finishes, so a folder changed more recently may still be filling
-INTAKE_VERSION = "2.5"
+INTAKE_VERSION = "2.6"
 POLL = 20
 KEEP_PASSED = 150
 LOSSLESS_TYPES = {"FLAC", "WAVE", "AIFF", "WAVPACK", "MONKEYSAUDIO", "TRUEAUDIO", "DSF", "DSDIFF"}
@@ -388,12 +388,18 @@ def merge_move(src, dest):
 
 def tick():
     data()
+    try:
+        D().repair.claim()                # a file that is to repair one song is no download for the Inbox
+    except Exception:
+        traceback.print_exc()
     if os.path.isdir(INTAKE):
         now = time.time()
         for e in sorted(os.listdir(INTAKE)):
             if e.startswith("."):
                 continue
             path = os.path.join(INTAKE, e)
+            if not os.path.exists(path):
+                continue
             changed = newest_change(path)
             if now - changed < SETTLE:
                 continue
