@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "readings1",
+  "release": "lyricfind1",
   "installed": "2026-12-25",
   "versions": {
-    "atlas_server": "0.6.68",
+    "atlas_server": "0.6.69",
     "atlas_app": "0.6.70",
     "doctor": "2.23.0",
     "inbox": "2.15.0",
     "intake": "2.5"
   },
   "files": {
-    "scripts/atlas.py": "887b644f6d48aac0582e23afca7d420b649925e9bd70984f6e826bf57f34be0d",
+    "scripts/atlas.py": "cb2487a31ccbfad79237a8f41e874d60b18b9f6ad4eedb5111ade2a6be671b45",
     "scripts/library_doctor.py": "867f9991931667b60261dabe6703e568bce0ebf2798287286ca3020432a0a996",
     "scripts/doctor_inbox.py": "42f9706ad2a87a15a5290f1040a07ba1b2b44794cd6d45c0d80073257cda772f",
     "scripts/doctor_intake.py": "bf90567181ab0f4ad07b3245f7e38150f971e32b6cad5c936d47d6aaa526bdff",
@@ -33,7 +33,8 @@
     "scripts/atlas_vibe.py": "5b99478d93205e726bd1873843f4df67d7c30dc4f7e775c724de2522af6f2f03",
     "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e",
     "scripts/atlas_readings.py": "2bbe62638741047606925d13aa341ca90495bddf2e5fb529470eb90eddf60164",
-    "scripts/atlas_readings.dat": "dc5f2971ab8c22247384ebc709e904a3bcb9c369c9f1cb800f7489d7fcd83969"
+    "scripts/atlas_readings.dat": "dc5f2971ab8c22247384ebc709e904a3bcb9c369c9f1cb800f7489d7fcd83969",
+    "scripts/atlas_words.py": "76d544dacb587fe170637faaa40f29a1afa4ef3a47fd6c652bfdddf9207cdcac"
   },
   "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
   "history": [
@@ -970,6 +971,14 @@
       "commit": "f34e55b2e9dfd60e70df3216f12b1f207823556e",
       "sha256": "8c2a7c700ab107ae9fd9988198f9ea4ebfb5988136760b607f1e74b27417bc6b",
       "note": "How lyrics in another script sound, in our letters"
+    },
+    {
+      "release": "lyricfind1",
+      "action": "installed",
+      "date": "2026-12-25",
+      "commit": "46dadc3e441d1fede761c857ee51036f68602a2a",
+      "sha256": "bc309031f59e4a266ea27e88b44d827d3c6498ea8f65d31ed051e5a02d456c7e",
+      "note": "Finding a song by a line of its words, for the players: GET api/lyrics/search?by=nd (Atlas 0.6.69)"
     }
   ]
 }
