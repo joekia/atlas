@@ -6,21 +6,26 @@ the song too. Navidrome keeps the words that are in the files with their times, 
 
   words   What is sung, as it is written. Capitals, accents, apostrophes and punctuation don't count. In Japanese, Chinese
           and Korean spaces don't count either, and neither does hiragana or katakana.
-  english What it says in English, once that is made (atlas_english). Only with &english=1: a player has to
-          show why a song was found, and update 66 of the desktop app doesn't know this kind. Such a find has the line as "english".
+  english What it says in English, once that is made (atlas_english). Only with &english=1, and in a list of its own
+          (englist1): "love" is sung in 1,100 songs, so among those, 40 at most, nobody would ever see one.
   sound   How it sounds in our letters (atlas_readings): "machibouke" finds 待ちぼうけ. Spaces and long vowels don't
           count, so toukyou, tokyo and tōkyō are one. A find starts where a word starts, or every song would have "tan".
 
 The order: the phrase as whole words, the phrase as somebody is still typing it, the phrase within a word, the phrase by
-its sound or in the English that was made for it, and then songs that have all the words near each other but not in a row. Within each, songs whose words have
+its sound, and then songs that have all the words near each other but not in a row. Within each, songs whose words have
 times come first: a file can have a page of a novel for its lyrics.
+With &english=1 a song is still in one list only: the phrase as it is sung, the phrase in its English (as whole words or as
+somebody is still typing it), its sound, the words near each other as sung, and last the words near each other in its
+English, for a translation rarely has somebody's exact words in a row.
 
 Everything is worked out ahead. The index is made when Atlas starts and looked over again when somebody searches and it is
 over a minute old: then only songs that Navidrome changed are read again, beside the search and not before it. The
 readings take a tenth of a second a song, so they are kept in lyric-sounds.json, by what was read and by which dictionary.
 
 Answer: {"q", "total", "results": [{"id": Navidrome's, "title", "artist", "album", "line", "prev", "next", "at": seconds
-or null, "how": "words" | "sound" | "english", "sound": the line in our letters or null}]}, 40 at most.
+or null, "how": "words" | "sound", "sound": the line in our letters or null}]}, 40 at most.
+With &english=1 also "english": {"total", "results"}, 40 at most, each the same with "how": "english" and "english": the line
+in English. It is there and empty when nothing was found, and for a search in Japanese, Chinese or Korean signs.
 
 Tests: tests/test_words.py.
 """
@@ -273,7 +278,7 @@ class Words:
             threading.Thread(target=self.start, daemon=True).start()
         if self.songs is None:
             return 503, {"error": "Atlas is still reading the lyrics. Try again in a moment."}
-        hits = []
+        hits, theirs = [], []                          # theirs: found in the English that was made for a song
         if signs:
             want = want.replace(" ", "")
             kana = heard(atlas_readings.romaji(atlas_readings.katakana(want)), "ja") if all(map(atlas_readings.is_kana, want)) else ""
@@ -295,6 +300,13 @@ class Words:
                     tier, at = whole(s.norm, want, at)
                     hits.append((tier, -s.norm.count(want), s, "words", at))
                     continue
+                if english and s.english_norm:
+                    at = s.english_norm.find(want)
+                    if at >= 0:
+                        tier, at = whole(s.english_norm, want, at)
+                        if tier < 2:
+                            theirs.append((tier, -s.english_norm.count(want), s, "english", at))
+                            continue
                 if s.heard:
                     if s.of not in by_sound:
                         by_sound[s.of] = heard(asked, s.of)
@@ -303,19 +315,22 @@ class Words:
                     if at >= 0:
                         hits.append((3, -s.heard.count(sound), s, "sound", at))
                         continue
-                if english and s.english_norm:
-                    at = s.english_norm.find(want)
-                    if at >= 0:
-                        tier, at = whole(s.english_norm, want, at)
-                        if tier < 2:
-                            hits.append((3, -s.english_norm.count(want), s, "english", at))
-                            continue
                 if len(words) > 1:
                     at = near(s.norm, words)
                     if at >= 0:
                         hits.append((4, 0, s, "words", at))
-        hits.sort(key=lambda h: (h[0], h[2].plain, max(h[1], -5), h[2].artist.casefold(), h[2].title.casefold(), h[2].id))
-        return 200, {"q": asked, "total": len(hits), "results": [told(s, how, at, signs) for _, _, s, how, at in hits[:MOST]]}
+                        continue
+                    at = near(s.english_norm, words) if english and s.english_norm else -1
+                    if at >= 0:
+                        theirs.append((4, 0, s, "english", at))
+        found = best(hits, signs)
+        return 200, dict({"q": asked}, **found, english=best(theirs, signs)) if english else dict({"q": asked}, **found)
+
+
+def best(hits, signs):
+    """What a player gets of the finds: how many, and the first ones."""
+    hits.sort(key=lambda h: (h[0], h[2].plain, max(h[1], -5), h[2].artist.casefold(), h[2].title.casefold(), h[2].id))
+    return {"total": len(hits), "results": [told(s, how, at, signs) for _, _, s, how, at in hits[:MOST]]}
 
 
 def sounding(s, sound):

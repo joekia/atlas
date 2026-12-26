@@ -175,10 +175,46 @@ check("no line of a song is in the log", not any(x and x in s for s in said for 
 r = wait(MIX)
 check("half and half: only the foreign lines", [bool(x) for x in r["lines"]] == [False, False, True, False, True, False, True], r)
 A.tell_the_search()
-check("English finds only for a player that asks for them", atlas.WORDS.search("in english det regnar")[1]["total"] == 0)
+check("English finds only for a player that asks for them", atlas.WORDS.search("in english det regnar")[1] == {"q": "in english det regnar", "total": 0, "results": []})
 b = atlas.WORDS.search("in english det regnar", True)[1]
-check("the search finds the English too: the line, its second, and the English", b["total"] == 2 and (b["results"][0]["how"], b["results"][0]["line"], b["results"][0]["at"], b["results"][0]["english"]) == ("english", SV[1], 1.0, "In English: " + SV[1]), b)
-check("  after what is really sung, and no line of an English one", [x["how"] for x in atlas.WORDS.search("jag är", True)[1]["results"]] == ["words", "words"] and "english" not in atlas.WORDS.search("jag är", True)[1]["results"][0])
+e = b["english"]
+check("the search finds the English too, in a list of its own: the line, its second, and the English",
+      (b["total"], b["results"], e["total"], len(e["results"])) == (0, [], 2, 2) and [e["results"][0][k] for k in ("how", "line", "at", "english")] == ["english", SV[1], 1.0, "In English: " + SV[1]], b)
+NONE = {"total": 0, "results": []}
+b = atlas.WORDS.search("jag är", True)[1]
+check("  what is really sung stays among the words, and is in one list only", [x["how"] for x in b["results"]] == ["words", "words"] and "english" not in b["results"][0] and b["english"] == NONE, b)
+b = atlas.WORDS.search("regnar bil", True)[1]
+check("  also when its words are only near each other", b["total"] == 2 and b["english"] == NONE, b)
+b = atlas.WORDS.search("regnar in bil", True)[1]
+check("the words near each other in the English, in any order", b["total"] == 0 and [(x["how"], x["line"]) for x in b["english"]["results"]] == [("english", SV[1])] * 2, b)
+check("in Japanese signs, or with nothing found, the list is there and empty", all(atlas.WORDS.search(q, True)[1]["english"] == NONE for q in ("青い海", "xyzzy", "xyzzy plugh")))
+
+
+def made_up(id_, lines, english=None, timed=True):
+    one = atlas.atlas_words.Song(id_, None, id_, "Somebody", "Album", lines, [float(n) if timed else None for n in range(len(lines))])
+    if english:
+        one.in_english(english)
+    return one
+
+
+KEPT = atlas.WORDS.songs
+few = [made_up("near", ["a1", "a2"], ["my poor old heart", None]), made_up("start", ["b1"], ["it is my poor hearts"]), made_up("page", ["c1"], ["my poor heart"], timed=False),
+       made_up("whole", ["d1"], ["oh my poor heart"]), made_up("within", ["e1"], ["tommy poor heart"]), made_up("both", ["my poor heart"], ["my poor heart"])]
+heard = made_up("heard", ["f1"], ["my poor heart"])
+heard.reads("ru", [["my", "poor", "heart"]])
+near_sung = made_up("near sung", ["my heart is poor"], ["my poor heart"])
+atlas.WORDS.songs = {s.id: s for s in few + [heard, near_sung]}
+b = atlas.WORDS.search("my poor heart", True)[1]
+check("the English: whole words, then the start of a word, then near; within each, the ones with times first",
+      [x["id"] for x in b["english"]["results"]] == ["heard", "near sung", "whole", "page", "start", "near"], [x["id"] for x in b["english"]["results"]])
+check("  the phrase in the English goes before its sound and before words that are only near", [x["id"] for x in b["results"]] == ["both"] and b["total"] + b["english"]["total"] == 7, b["total"])
+b = atlas.WORDS.search("my poor heart")[1]
+check("  and without &english=1 those are found as before", [(x["id"], x["how"]) for x in b["results"]] == [("both", "words"), ("heard", "sound"), ("near sung", "words")] and "english" not in b, b)
+atlas.WORDS.songs = {s.id: s for s in [made_up("sung%02d" % n, ["what love is"]) for n in range(45)] + [made_up("told%02d" % n, ["g1"], ["what love is"]) for n in range(42)]}
+b = atlas.WORDS.search("love", True)[1]
+check("a word that is sung everywhere doesn't push the English out: 40 of each, all of them counted",
+      (b["total"], len(b["results"]), b["english"]["total"], len(b["english"]["results"])) == (45, 40, 42, 40), (b["total"], b["english"]["total"]))
+atlas.WORDS.songs = KEPT
 con.execute("update media_file set updated_at = '2', lyrics = ? where id = 'ja'", (json.dumps([{"synced": False, "line": [{"value": x} for x in JA[2:]]}]),))
 con.commit()
 atlas.WORDS.look()
@@ -203,8 +239,8 @@ c = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=20)
 told = []
 for more in ("", "&english=1"):
     c.request("GET", "/atlas/api/lyrics/search?by=nd&q=in%20english%20vi" + more)
-    told.append(json.loads(c.getresponse().read())["total"])
-check("  the search too, with and without &english=1", told == [0, 2], told)
+    told.append(json.loads(c.getresponse().read()))
+check("  the search too, with and without &english=1", [b["total"] for b in told] == [0, 0] and "english" not in told[0] and [x["id"] for x in told[1]["english"]["results"]] == ["sv", "sv2", "mix"], told)      # mix: "vi" is the start of its "vida"
 httpd.shutdown()
 model.stop()
 con.close()
