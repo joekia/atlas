@@ -1,0 +1,98 @@
+import AtlasBridge
+import Foundation
+
+/// Why something did not work: a sentence to show.
+public struct Because: Error, Equatable, CustomStringConvertible {
+    public let why: String
+    public var description: String { why }
+}
+
+/// What changed by itself on the Rust side.
+public enum Told: Sendable {
+    case player(News)
+    case autoplayFailed(String)
+}
+
+/// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
+/// its own kind and never on the main one. Answers are read there too: the main thread gets values, not JSON.
+public final class Engine: Sendable {
+    public struct Setup: Sendable {
+        public var settings: URL
+        public var cache: URL
+        public var version: String
+        /// Every song goes to a device that makes no sound.
+        public var silent: Bool
+
+        public init(settings: URL, cache: URL, version: String, silent: Bool = false) {
+            (self.settings, self.cache, self.version, self.silent) = (settings, cache, version, silent)
+        }
+    }
+
+    /// What changes by itself, in the order it was told. For one listener.
+    public let told: AsyncStream<Told>
+
+    private let bridge: Bridge
+    private let asks = DispatchQueue(label: "atlas.asks", qos: .userInitiated, attributes: .concurrent)
+    /// The player's keys, one after the other: two turns of the dial must arrive in the order they were made.
+    private let presses = DispatchQueue(label: "atlas.presses", qos: .userInteractive)
+
+    public init(_ setup: Setup, keychain: any Keychain) {
+        let (told, tells) = AsyncStream<Told>.makeStream()
+        self.told = told
+        let places = Places(settings: setup.settings.path(percentEncoded: false), cache: setup.cache.path(percentEncoded: false), client: "Atlas Swift", version: setup.version, silent: setup.silent)
+        bridge = Bridge(places: places, keychain: keychain, listener: Ear(tells: tells))
+    }
+
+    /// Asks by name, as the pages of today's app do. The names are in `shared/src/commands.rs`.
+    public func ask<Answer: Decodable & Sendable>(_ what: String, _ with: Json = [:], as: Answer.Type = Answer.self) async throws(Because) -> Answer {
+        try await on(what == "player_press" ? presses : asks) { [bridge] in
+            let answer = try bridge.ask(what: what, with: JSONEncoder().encode(with))
+            return try JSONDecoder().decode(Answer.self, from: answer)
+        }
+    }
+
+    /// A picture, or a part of a song or a video, by its path: "/cover/al-1/400".
+    public func media(_ path: String, range: String? = nil) async throws(Because) -> Media {
+        try await on(asks) { [bridge] in
+            let answer = bridge.media(path: path, range: range)
+            guard answer.status == 200 || answer.status == 206 else { throw Because(why: String(decoding: answer.body, as: UTF8.self)) }
+            return answer
+        }
+    }
+
+    /// Whether plays, hearts and changes to playlists go out. Off until it is switched on.
+    public func report(_ on: Bool) { bridge.report(on: on) }
+
+    /// Writes the queue down. For the last moment before the app goes, so it waits.
+    public func save() { try? bridge.save() }
+
+    private func on<Answer: Sendable>(_ queue: DispatchQueue, _ what: @escaping @Sendable () throws -> Answer) async throws(Because) -> Answer {
+        let answer: Result<Answer, Because> = await withCheckedContinuation { goesOn in
+            queue.async {
+                goesOn.resume(returning: Result { try what() }.mapError { why in
+                    switch why {
+                    case let why as Because: why
+                    case Refusal.Because(let why): Because(why: why)
+                    default: Because(why: "The answer could not be read: \(why).")
+                    }
+                })
+            }
+        }
+        return try answer.get()
+    }
+}
+
+/// Hears the engine, on the engine's own threads.
+private final class Ear: Listener {
+    let tells: AsyncStream<Told>.Continuation
+    init(tells: AsyncStream<Told>.Continuation) { self.tells = tells }
+    deinit { tells.finish() }
+
+    func hears(name: String, news: Data) {
+        switch name {
+        case "player": if let news = try? JSONDecoder().decode(News.self, from: news) { tells.yield(.player(news)) }
+        case "autoplay-failed": if let why = try? JSONDecoder().decode(String.self, from: news) { tells.yield(.autoplayFailed(why)) }
+        default: break
+        }
+    }
+}

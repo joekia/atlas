@@ -1,0 +1,54 @@
+import AtlasBridge
+import Foundation
+import os
+@testable import AtlasKit
+
+/// The pretend server (`shared/examples/pretend.rs`), for as long as a test holds it. It stops when its input closes.
+final class Server: @unchecked Sendable {
+    let address: String
+    private let process = Process()
+    private let input = Pipe()
+
+    init() throws {
+        let swift = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let output = Pipe()
+        process.executableURL = swift.deletingLastPathComponent().appending(path: "shared/target/release/examples/pretend")
+        process.arguments = [swift.appending(path: "build/songs").path()]
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+        address = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    deinit {
+        try? input.fileHandleForWriting.close()
+        process.waitUntilExit()
+    }
+}
+
+/// A keychain that is not the Mac's.
+final class PretendKeychain: Keychain {
+    let kept = OSAllocatedUnfairLock(initialState: [String: String]())
+    func peek(account: String) throws -> String? { kept.withLock { $0[account] } }
+    func read(account: String) throws -> String? { kept.withLock { $0[account] } }
+    func write(account: String, secret: String) throws { kept.withLock { $0[account] = secret } }
+    func remove(account: String) throws { kept.withLock { $0[account] = nil } }
+}
+
+/// One app, with folders of its own that go when it does.
+final class Bench: Sendable {
+    let folder: URL
+    let keychain = PretendKeychain()
+    let engine: Engine
+
+    init() {
+        folder = FileManager.default.temporaryDirectory.appending(path: "atlas-swift-test-\(UUID().uuidString)")
+        engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: "test", silent: true), keychain: keychain)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    func signIn(_ server: Server) async throws -> Session {
+        try await engine.ask("sign_in", ["address": .text(server.address), "user": "joey", "password": "sesame-7"])
+    }
+}

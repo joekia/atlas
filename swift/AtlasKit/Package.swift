@@ -14,7 +14,7 @@ let package = Package(
             dependencies: ["AtlasEngine"],
             // UniFFI writes this one, and not yet for Swift 6.
             swiftSettings: [.swiftLanguageMode(.v5)],
-            linkerSettings: [.linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox"), .linkedFramework("AudioUnit", .when(platforms: [.macOS])), .linkedFramework("IOKit", .when(platforms: [.macOS]))]
+            linkerSettings: [.linkedFramework("CoreGraphics"), .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox"), .linkedFramework("AudioUnit", .when(platforms: [.macOS])), .linkedFramework("IOKit", .when(platforms: [.macOS]))]
         ),
         .target(name: "AtlasKit", dependencies: ["AtlasBridge"], resources: [.copy("Resources/Fonts")]),
         .testTarget(name: "AtlasKitTests", dependencies: ["AtlasKit"]),
