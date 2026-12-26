@@ -7,38 +7,28 @@
 // Read after inbox.js.
 "use strict";
 
-// How many of the missing songs are named at first. A press shows the rest.
-const FIX_NAMES = 4;
+// How many of the missing songs are named at first, and how many copies of a song. A press shows the rest.
+const FIX_NAMES = 4, FIX_COPIES = 4;
 
-// Plays a song from somewhere in it. It goes into the queue as the next one and is gone to, so what was lined up stays.
-async function playFrom(song, seconds) {
-  if (current() && current().id === song.id) {
-    if (isGoing()) return jumpTo(seconds);
-    resumeAt = seconds;
-    playSong(current());
-    return drawBar();
-  }
-  if (current()) took(await tauri.core.invoke("queue_add", { songs: [song], next: true }));
-  const answer = await (current() ? tauri.core.invoke("queue_jump", { at: queue.at + 1 }) : tauri.core.invoke("queue_play", { songs: [song], at: 0, from: null }));
-  // The queue moves to it, and the player is told here where to start.
-  took({ ...answer, then: "stay" });
-  resumeAt = seconds;
-  playSong(current());
-  drawBar();
-}
-
-// A song something is wrong with: where in it, on a line as long as the song, and a key to hear the spot.
-function fixSong(album, song, wrong) {
-  const row = el("div", "fix-song"), words = el("div", "fix-song-words"), line = el("p", "small", song.words);
-  const hear = album && song.from !== null && trayIcon("play", `Hear where it ${song.ends ? "ends" : "skips"} · ${song.title}`, async () => {
+// The key to hear a song of an album from a moment in it, or the new file (`file`) that may take its place.
+function fixHear(words, album, song, from, wrong, file = null) {
+  const hear = trayIcon("play", words, async () => {
     hear.disabled = true;
     try {
-      await playFrom(await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title } }), song.from);
+      const found = await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title, ...(file && { new: file }) } });
+      took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
     } catch (why) {
       wrong(String(why));
     }
     hear.disabled = false;
   });
+  return hear;
+}
+
+// A song something is wrong with: where in it, on a line as long as the song, and a key to hear the spot.
+function fixSong(album, song, wrong) {
+  const row = el("div", "fix-song"), words = el("div", "fix-song-words"), line = el("p", "small", song.words);
+  const hear = album && song.from !== null && fixHear(`Hear where it ${song.ends ? "ends" : "skips"} · ${song.title}`, album, song, song.from, wrong);
   words.append(el("p", "fix-song-title", song.title || "No title"), line);
   line.hidden = !song.words;
   row.append(el("span", "ma-data", song.track || ""), words, hear || el("span"));
@@ -50,6 +40,62 @@ function fixSong(album, song, wrong) {
     row.append(bar);
   }
   return row;
+}
+
+// What can be done about one song by itself, and how far that is: search, get, hear both, put it in (engine/src/repair.rs).
+// It is drawn by itself: while a file comes, nothing else on the card does.
+function fixRepair(album, song, keyFor, wrong) {
+  const box = el("div", "fix-repair");
+  let drawn = "", all = false;
+  const copyRow = (copy) => {
+    const row = el("div", "fix-found"), words = el("div", "fix-song-words");
+    words.title = `${copy.title}\n${copy.words}`;
+    words.append(el("p", "fix-song-title", copy.title), el("p", "ma-data", copy.words));
+    row.append(el("span", "fix-time", copy.time), words, ...copy.keys.map((key) => keyFor(key, "", `${song.title}, ${copy.title}, ${copy.words}`)));
+    return row;
+  };
+  const hearRow = (one, now) => {
+    const row = el("div", "fix-both"), bar = el("span", "fix-bar is-end");
+    bar.style.setProperty("--spot", one.far);
+    row.append(el("span", "ma-data", one.name), bar, el("span", "ma-data", one.time));
+    if (album) row.append(fixHear(`Hear ${one.new ? "the new one" : "yours"} from the same moment · ${song.title}`, album, now, one.from, wrong, one.new));
+    return row;
+  };
+  const draw = (now) => {
+    const { state, words, note, far, copies, hear, keys } = now.repair, parts = [], foot = el("div", "tray-keys");
+    box.dataset.state = state;
+    if (words) parts.push(el("p", "small", words));
+    if (far !== null) {
+      const bar = el("span", "fix-bar is-end is-have");
+      bar.style.setProperty("--spot", far);
+      parts.push(bar);
+    }
+    const first = all ? copies : copies.slice(0, FIX_COPIES);
+    if (first.length) {
+      const list = el("div", "fix-founds");
+      list.append(...first.map(copyRow));
+      parts.push(list);
+    }
+    if (first.length < copies.length) {
+      const more = press("link", () => {
+        all = true;
+        draw(now);
+      });
+      more.textContent = `and ${copies.length - first.length} more`;
+      parts.push(more);
+    }
+    parts.push(...hear.map((one) => hearRow(one, now)));
+    if (note) parts.push(el("p", "small", note));
+    foot.append(...keys.map((key) => keyFor(key, "", song.title)));
+    if (keys.length) parts.push(foot);
+    box.replaceChildren(...parts);
+  };
+  box.tell = (now) => {
+    const what = JSON.stringify(now.repair);
+    if (what !== drawn) draw(now);
+    drawn = what;
+  };
+  return box;
 }
 
 // The names of what is missing, the first few of them at first.
@@ -81,8 +127,8 @@ function fixHave(wrong) {
   return all;
 }
 
-// One thing that is wrong with an album.
-function fixWrong(one, wrong, keyFor, said) {
+// One thing that is wrong with an album. What repairs its songs goes into `repairs`, by the song.
+function fixWrong(one, wrong, keyFor, said, repairs) {
   const part = el("section", "fix-wrong"), head = el("div", "fix-wrong-head"), keys = el("div", "tray-keys");
   part.dataset.kind = wrong.kind;
   head.append(el("p", "tray-state ma-label", wrong.words));
@@ -94,7 +140,15 @@ function fixWrong(one, wrong, keyFor, said) {
   if (wrong.names && wrong.names.length) part.append(fixNames(wrong.names));
   if (wrong.songs && wrong.songs.length) {
     const songs = el("div", "fix-songs");
-    songs.append(...wrong.songs.map((song) => fixSong(one.album, song, said)));
+    for (const song of wrong.songs) {
+      const row = fixSong(one.album, song, said);
+      if (song.repair) {
+        const steps = fixRepair(one.album, song, keyFor, said);
+        row.append(steps);
+        repairs.set(song.id, steps);
+      }
+      songs.append(row);
+    }
     part.append(songs);
   }
   keys.append(...wrong.keys.map((key) => keyFor(key, "", one.title)));
@@ -125,13 +179,16 @@ function fixItem(name, draw, presses) {
     return made;
   };
   let drawn = "";
+  item.repairs = new Map();
   item.tell = ({ went, gone, ...one }) => {
-    const now = JSON.stringify(one);
+    const now = JSON.stringify(one, (name, value) => (name === "repair" ? Boolean(value) : value));
     item.one = one;
     if (drawn !== now) {
       drawn = now;
+      item.repairs.clear();
       draw(item, body, one, keyFor, say);
     }
+    if (item.repairs.size) for (const song of one.wrongs.flatMap((wrong) => wrong.songs || [])) item.repairs.get(song.id)?.tell(song);
     item.classList.toggle("is-gone", Boolean(gone));
     body.inert = Boolean(gone);
     undo.hidden = !(went && went.undo);
@@ -156,7 +213,7 @@ function fixAlbum(item, body, one, keyFor, say) {
   if (one.wanted) words.append(el("p", "tray-state ma-label", "A clean copy is on your wishlist"));
   head.append(cover, words);
   keys.append(...one.keys.map((key) => keyFor(key, "", one.title)));
-  body.replaceChildren(head, ...one.wrongs.map((wrong) => fixWrong(one, wrong, keyFor, (why) => say(why, true))), keys);
+  body.replaceChildren(head, ...one.wrongs.map((wrong) => fixWrong(one, wrong, keyFor, (why) => say(why, true), item.repairs)), keys);
   item.classList.toggle("is-wanted", one.wanted);
   if (item.lit !== one.cover) {
     item.lit = one.cover;

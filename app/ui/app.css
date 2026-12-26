@@ -70,7 +70,6 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .switch:checked { background: var(--ink); border-color: var(--ink); }
 .switch:checked::before { background: #0a0a0a; transform: translateX(18px); }
 .switch:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
-.frame > .switch-row { align-self: stretch; max-width: 420px; }
 @media (prefers-reduced-motion: no-preference) {
   .switch { transition: background .16s ease-out, border-color .16s ease-out; }
   .switch::before { transition: transform .16s cubic-bezier(.3, 0, .1, 1), background .16s ease-out; }
@@ -85,7 +84,6 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .side, .queue, .log { overscroll-behavior: none; }
 .side > * { flex: none; }
 /* The settings take the library's place, in boxes one under the other. */
-#settings .log { max-height: 420px; }
 .side > :empty { display: none; }
 /* A narrow window: the queue goes under the library, and the two scroll together in one box. */
 @media (max-width: 900px) {
@@ -244,10 +242,7 @@ body:has(#now:not([hidden])) .top { background: transparent; }
 @media (max-width: 900px) {
   .library.now { height: calc(100vh - var(--deck) - 100px); box-sizing: border-box; }
 }
-/* The output devices, one line each. */
-.sound-devices { display: flex; flex-direction: column; gap: var(--space-2); }
 
-.sound-devices .device { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
 /* Keys that are signs, not words. In the bar because six worded keys do not fit beside the song at the window's first
    size. Each says what it is to a screen reader and when the pointer rests on it. A key that is on has a
    line round it. A key that can't be pressed is faint. */

@@ -31,27 +31,21 @@ function drawTabs() {
     if (tabLook === "icons") tab.title = tab.querySelector(".tab-name").textContent;
     else tab.removeAttribute("title");
   }
-  for (const key of byId("tabs-look").children) {
-    key.classList.toggle("is-on", key.dataset.look === tabLook);
-    key.setAttribute("aria-pressed", String(key.dataset.look === tabLook));
-  }
 }
 
-byId("tabs-look").append(...TAB_LOOKS.map(([look, words]) => {
-  const key = press("ma-btn", () => {
-    tabLook = look;
-    keepChoice("tabs", look);
-    drawTabs();
-  });
-  key.dataset.look = look;
-  key.textContent = words;
-  return key;
-}));
-byId("tabs-look").after(switchRow("Hide on Now playing", tabsLeave, (on) => {
+function setTabLook(look) {
+  tabLook = look;
+  keepChoice("tabs", look);
+  drawTabs();
+  drawSettings();
+}
+
+function setTabsLeave(on) {
   tabsLeave = on;
   keepChoice("tabs-now", on ? "leave" : "stay");
   topRests();
-}, "Point at the top of the window to bring them back."));
+}
+
 drawTabs();
 
 // ---- Out of sight on Now playing

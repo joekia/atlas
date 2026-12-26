@@ -1,0 +1,11 @@
+/* What a search finds in the lyrics (lines.js): the line under the song, with what was looked for underlined. */
+.found-lines { display: flex; flex-direction: column; gap: var(--space-3); }
+.found-lines:empty { display: none; }
+.found-lines > .ma-btn { align-self: flex-start; }
+.view > .link { align-self: flex-start; }
+.track.has-line { row-gap: 2px; }
+.found-line { grid-column: 2 / -1; display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: var(--space-2); align-items: baseline; padding-bottom: 4px; }
+.found-words { grid-column: 2; font-size: 14px; line-height: 20px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.found-line:not(:has(.found-at)) > .found-words { grid-column: 1 / -1; }
+.found-sound { font-size: 13px; }
+.found-words mark { background: none; color: var(--ink); border-bottom: 1px solid var(--ink); }

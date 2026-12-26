@@ -247,11 +247,12 @@ dependencies = [
 
 [[package]]
 name = "atlas-desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "audio-probe",
  "block2",
  "keyring",
+ "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-media-player",

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use md5::{Digest, Md5};
 use serde_json::Value;
 
+use crate::repair;
 use crate::source::hex;
 use crate::still::{self, Seen};
 
@@ -543,6 +544,9 @@ impl Server {
     /// Tells Navidrome that a song is playing now. Nothing is counted: Navidrome shows it as playing, and
     /// passes that on to ListenBrainz when the user has that set up.
     pub fn now_playing(&self, id: &str) -> Result<(), SubsonicError> {
+        if repair::is_a_guest(id) {
+            return Ok(());
+        }
         self.call_json("scrobble", &[("id", id), ("submission", "false")]).map(|_| ())
     }
 
@@ -550,13 +554,27 @@ impl Server {
     /// Navidrome counts one play each time this is called, and passes the listen on to ListenBrainz when the
     /// user has that set up. It does not look for the same listen sent twice: call it once for each.
     pub fn listened(&self, id: &str, since_ms: u64) -> Result<(), SubsonicError> {
+        if repair::is_a_guest(id) {
+            return Ok(());
+        }
         let since = since_ms.to_string();
         self.call_json("scrobble", &[("id", id), ("submission", "true"), ("time", &since)]).map(|_| ())
     }
 
+    /// Asks for a song's file as it is on the server, or for a part of it. One that waits to go into the library is not
+    /// Navidrome's yet (`repair`).
+    fn file(&self, id: &str, part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+        let Some(place) = repair::place_of(id) else { return self.call("stream", &[("id", id), ("format", "raw")], part) };
+        let mut request = self.agent.get(format!("{}{place}", self.base));
+        if let Some((from, to)) = part {
+            request = request.header("Range", format!("bytes={from}-{to}"));
+        }
+        self.response(request.call(), part)
+    }
+
     /// Starts streaming a song's file as it is on the server: `format=raw` asks for no transcoding.
     pub fn stream(&self, id: &str) -> Result<Stream, SubsonicError> {
-        let mut response = self.call("stream", &[("id", id), ("format", "raw")], None)?;
+        let mut response = self.file(id, None)?;
         let content_type = not_a_refusal(&mut response, "it sent no audio")?;
         let length = header(&response, "content-length").and_then(|value| value.parse().ok());
         Ok(Stream { reader: Box::new(response.into_body().into_reader()), content_type, length })
@@ -570,7 +588,7 @@ impl Server {
         if to < from || to - from >= MAX_PART_BYTES {
             return Err(SubsonicError::Setup("that is not a part of a song that can be asked for in one go".into()));
         }
-        let mut response = self.call("stream", &[("id", id), ("format", "raw")], Some((from, to)))?;
+        let mut response = self.file(id, Some((from, to)))?;
         let content_type = not_a_refusal(&mut response, "it sent no audio")?;
         let wanted = to - from + 1;
         let (total, expected) = if response.status().as_u16() == 206 {

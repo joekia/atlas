@@ -274,8 +274,10 @@ function createOrbitFrame(top,model,v,look) {
      when it stops), whether it is over the map, and for how many seconds it has not moved (`still`).
      `held` is the song it holds and `pulled` whether that song has been moved. `maybe` is the song under a
      press that has not yet lasted long enough to be a hold, `since` when its button went down (seconds, on
-     the clock of `env.now`), and `wait` how far it has come, 0 to 1. */
-  const hand={x:-9999,y:-9999,vx:0,vy:0,in:false,down:false,held:-1,pulled:false,still:9,maybe:-1,wait:0,since:0};
+     the clock of `env.now`), and `wait` how far it has come, 0 to 1.
+     `near`: it rests on the songs or close to them, not beside them. `loose`: it lies there and means nothing,
+     so the map moves on under it, until it moves again (see `lets`). `rest`: for how long it has lain so. */
+  const hand={x:-9999,y:-9999,vx:0,vy:0,in:false,down:false,held:-1,pulled:false,still:9,maybe:-1,wait:0,since:0,near:false,loose:false,rest:0};
   // How far the music's drift stands still because a song is under the hand (0 to 1). See advance.
   let calm=0;
   // `busy`: the look still moves something. `intro`: how far the opening is, 0 to 1 (1: over, or there is none).
@@ -283,9 +285,9 @@ function createOrbitFrame(top,model,v,look) {
   /* What the look reads of the place it runs in. `now` is the clock in seconds, set by the page before each
      picture. `playing`: music is on. `nogl`: the graphics chip took a WebGL context away, so none is asked for. */
   const env={now:0,playing:false,nogl:false};
-  const frame={model,v,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
+  const frame={model,v,eye,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
     update,size:fitAll,advance,draw,hover:-1,dragging:false,
-    arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},
+    arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},get landing(){return landing;},
     // False when nothing moves any more: the page asks for no further picture then.
     get active(){
       return !still && (busy || intro<1 || settling || gliding || v.motion || hand.maybe>=0 || swapT<Math.max(RET,swapDur) ||
@@ -298,6 +300,9 @@ function createOrbitFrame(top,model,v,look) {
     get mE(){return easeIO(clamp01(morph));},get oE(){return oE;},
     get RG(){return RG;},get RS(){return RSe;},get centre(){return {sky:[cxG,cyG],disc:[cxA,cyA]};},
     get tilt(){return {sin:sA,cos:cA,focal:FA};},get turn(){return {cos:cr,sin:sr,ct,st,focal:FG,sysRot};},
+    // The disc as the home camera shows it in this window, wherever the camera is now: its middle, its radius,
+    // its focal length and its tilt. (The grain counts by it how much the window holds at home: orbit-grain.js.)
+    get home(){return discAs(camera({...homeCamera('rings'),mode:'rings'},W,H),0);},
     start,end,startIntro,skipIntro,endIntro,ink,ringPoint:ringAt,ringPath,crowd,under,followed,
     // What the page has measured: where its own words and keys lie. The look lays its frame out by that.
     setRoom(room){ frame.room=room; look.room(frame,room); },
@@ -328,12 +333,45 @@ function createOrbitFrame(top,model,v,look) {
     return {zoom:Math.log(eye.zoom/v.zoom),x:eye.panX-at.x,y:eye.panY-at.y,
       turn:turn-lap*Math.round(turn/lap),sky:eye.sky-skyTo(),disc:eye.disc-discTo()};
   }
-  const atRest=left=>parts.every(k=>Math.abs(left[k])<1e-4 && Math.abs(speed[k])<2e-3);
+  /* The camera is at rest when what is left of its way would move no point of the window by more than NEAR
+     page dots, and its speed would carry no point further than that in a tenth of a second. It is then put
+     where it was going (`arrive`), and that last step cannot be seen. `lever` says by how many page dots each
+     part of the camera moves the point of the window that it moves the most: the zoom by that point's distance
+     from the point that is held in its place, a pan by the window's width or height, a turn or a tilt by how
+     far a point of the map can be from the map's middle and still be in the window (the rings turn by half
+     of the camera's turn). The parts are added up: a camera that is sent home zooms, pans and turns at once,
+     and with each part measured alone its last step moved a song by 0.7 of a dot. Until Dec 25, 2026 the
+     measure was the same small number for every part, whatever the window and the zoom: about a tenth of a
+     dot at home, and the glide went on for pictures in which nothing could be seen to move.
+     One thing the measure leaves out. A turn's and a tilt's lever is taken as two and a half of the window's
+     diagonals at the most. From close by, with the rim of the disc in the window, the map's middle is further
+     away than that: worked out for zoom 12 in a window of 1512 by 982, a turn's last step can be 0.7 of a
+     dot there, not a third.
+     `landing`: the camera still glides, and has no more than LAND page dots left by the same measure. The look
+     may begin then with what it does when the camera has come to rest (the grain fills in again). */
+  const NEAR=1/3, LAND=3, lever={zoom:0,x:0,y:0,turn:0,sky:0,disc:0};
+  let landing=false;
+  const atRest=left=>within(left,NEAR);
+  function within(left,dots) {
+    const x=held?held.x:W/2, y=held?held.y:H/2;
+    const arm=Math.min(1.6*Math.max(1.3*RG,RS),2.5*Math.hypot(W,H));
+    lever.zoom=Math.hypot(Math.max(x,W-x),Math.max(y,H-y));
+    lever.x=W;
+    lever.y=H;
+    lever.turn=v.mode==='rings'?arm/2:arm;
+    lever.sky=lever.disc=arm;
+    let way=0, coast=0;
+    for (const k of parts) {
+      way+=Math.abs(left[k])*lever[k];
+      coast+=Math.abs(speed[k])*lever[k]*.1;
+    }
+    return way<dots && coast<dots;
+  }
   // Puts the camera where it was going, at once.
   function arrive() {
     Object.assign(eye,{zoom:v.zoom,panX:v.panX,panY:v.panY,rotation:v.rotation,sky:skyTo(),disc:discTo()});
     for (const k of parts) speed[k]=0;
-    gliding=false;
+    gliding=landing=false;
     soft=SOFT;
     held=null;
   }
@@ -344,6 +382,7 @@ function createOrbitFrame(top,model,v,look) {
       left[k]+=speed[k]*h;
     }
     if (atRest(left)) { arrive(); return; }
+    landing=within(left,LAND);
     eye.zoom=v.zoom*Math.exp(left.zoom);
     const at=pinned(eye.zoom);
     eye.panX=at.x+left.x;
@@ -351,6 +390,12 @@ function createOrbitFrame(top,model,v,look) {
     eye.rotation=v.rotation+left.turn;
     eye.sky=skyTo()+left.sky;
     eye.disc=discTo()+left.disc;
+  }
+  // The disc as a camera shows it: how it is tilted (`lean`: how far from its home tilt) and how large it is.
+  // In order by year it stands steeper and is drawn smaller.
+  function discAs(cam,lean) {
+    const sin=Math.sin(clamp(Math.asin(lerp(.4,.68,oE))+lean,.09,Math.PI/2));
+    return {sin,cos:Math.sqrt(1-sin*sin),RS:cam.RS*lerp(1,cam.portrait ? .72 : .9,oE),focal:cam.RS*2.6,disc:[cam.cxA,cam.cyA]};
   }
   function place() {
     const cam=frame.cam=camera(eye,W,H);
@@ -517,11 +562,16 @@ function createOrbitFrame(top,model,v,look) {
   function update(w,h,ratio,hold) {
     const first=W===undefined;
     still=hold;
+    if (still) hand.loose=false;
     W=w;
     H=h;
     dpr=ratio;
     if (first || still) arrive();
-    else gliding=!atRest(toGo());
+    else {
+      const left=toGo();
+      gliding=!atRest(left);
+      landing=gliding && within(left,LAND);
+    }
     place();
     if (v.tag!==star) setStar(v.tag);
     if (still) {
@@ -551,6 +601,22 @@ function createOrbitFrame(top,model,v,look) {
     star=i;
   }
 
+  /* Does the map move on under a pointer that rests on it? In full screen the map is everywhere, and there is
+     no place beside it to put the pointer. So beside the songs it holds nothing, and among them, on no song,
+     only for LIES seconds. Beside: no song within BESIDE page dots, and more the closer the camera is, as the
+     songs stand further apart then. Back among them is a little closer than that, so that a hand on the rim
+     does not make the map stop and go. Once loose it stays so until it moves: the songs that drift by under it
+     are not pointed at, or the first of them would stop the map again. */
+  const BESIDE=44, LIES=4;
+  function lets(dt) {
+    if (!v.motion || frame.hover>=0 || hand.down || hand.held>=0 || gliding || intro<1) { hand.rest=0; return; }
+    const wide=BESIDE*clamp(eye.zoom,1,4);
+    hand.near=pickSong(frame,hand.x,hand.y,hand.near ? wide : wide*.75)>=0;
+    hand.rest+=dt;
+    // (the followed song is not in `hover`, and is a song under the pointer all the same)
+    hand.loose=!hand.near || (hand.rest>=LIES && pickSong(frame,hand.x,hand.y,look.pick)<0);
+  }
+
   function advance(dt) {
     if (still) return;
     // The opening keeps its length on a computer that draws slowly: it goes by the true time, up to a quarter second.
@@ -564,9 +630,10 @@ function createOrbitFrame(top,model,v,look) {
       if (hand.wait>=1) { hand.held=hand.maybe; hand.maybe=-1; frame.dragging=false; }
     }
     // The songs drift while music plays. They hold still while one of them is under the hand, is held or waits
-    // to be held, and whenever the pointer rests on the map, so that a song can be pressed: the drift slows
+    // to be held, and when the pointer rests among them, so that a song can be pressed: the drift slows
     // down in a fifth of a second and comes back in half a second.
-    const hold=frame.hover>=0 || hand.held>=0 || hand.maybe>=0 || (hand.in && hand.still>.12);
+    if (hand.in && !hand.loose && hand.still>.12) lets(dt);
+    const hold=frame.hover>=0 || hand.held>=0 || hand.maybe>=0 || (hand.in && hand.still>.12 && !hand.loose);
     calm+=((hold?1:0)-calm)*(1-Math.exp(-dt*(hold?14:5)));
     if (calm<.002) calm=0; else if (calm>.998) calm=1;
     // (look.drift: the look can hold the drift too, while its glass lies on the map)
@@ -754,10 +821,7 @@ function createOrbitFrame(top,model,v,look) {
   function draw() {
     const c = ctx;
     oE = easeIO(clamp01(order));
-    const pitch=Math.asin(lerp(.4,.68,oE))+eye.disc;
-    sA=Math.sin(clamp(pitch,.09,Math.PI/2));
-    cA=Math.sqrt(1-sA*sA);
-    RSe=RS*lerp(1,frame.cam.portrait ? .72 : .9,oE);
+    ({sin:sA,cos:cA,RS:RSe}=discAs(frame.cam,eye.disc));
     const rot=.6+time*.045+eye.rotation;
     const sp = star;
     cr = Math.cos(rot); sr = Math.sin(rot);
@@ -795,7 +859,7 @@ function createOrbitFrame(top,model,v,look) {
 
     busy=still ? false : Boolean(look.field(frame));
     // The song under the pointer. None while the camera glides: a name would stay behind while its dot moves on.
-    if (hand.in && !frame.dragging && hand.held<0 && intro>=1) {
+    if (hand.in && !hand.loose && !frame.dragging && hand.held<0 && intro>=1) {
       const i=pickSong(frame,hand.x,hand.y,look.pick);
       const now=!gliding && i!==v.tag ? i : -1;
       if (now!==frame.hover) { frame.hover=now; frame.onHover?.(now); }
@@ -927,6 +991,7 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
       hand.vy+=((pos.y-hand.y)/dt-hand.vy)*.5;
     }
     hand.x=pos.x; hand.y=pos.y; hand.in=true; hand.still=0;
+    hand.loose=false; hand.rest=0;
   }
   function leave() {
     hand.in=false;
@@ -985,6 +1050,8 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const dx=pos.x-prev.x,dy=pos.y-prev.y;
     if (!drag && Math.hypot(dx,dy)<4) return;
     drag=true;
+    // (a finger on a screen is not followed as a pointer is, but while it drags the map it is a hand that moves)
+    hand.still=0;
     freeSong();
     hand.maybe=-1; hand.wait=0;
     if (hand.held<0) frame.dragging=true;
@@ -1063,6 +1130,8 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const delta=event.deltaY*(event.deltaMode===1?18:event.deltaMode===2?canvas.clientHeight:1);
     const {by,push}=scroll(-delta*(event.ctrlKey ? .009 : .0016),event.timeStamp);
     if (!by) return;
+    // (a hand that zooms is at the map, though the pointer does not move)
+    hand.loose=false; hand.rest=0;
     frame.zoomBy(by,x,y,push);
     redraw();
   },{passive:false});

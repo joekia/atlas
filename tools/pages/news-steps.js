@@ -3,13 +3,19 @@
 "use strict";
 module.exports = async ({ part, open, whole, is, shot }) => {
   const WIDE = { width: 1280, height: 720 };
-  const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
+  const PLAYING = { goes: true, by: "engine", play: 4, at: 61, percent: 80 };
   let page;
   const wait = (long) => page.waitForTimeout(long);
   const see = (what, given) => page.evaluate(what, given);
   const isOpen = () => see(() => newsIsOpen());
   const until = (what, of, timeout = 9000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
   const opened = () => page.waitForFunction(() => newsIsOpen(), null, { timeout: 6000 }).then(() => wait(1000));
+  // The key of a release in the changelog, brought on show: an earlier update is closed at first.
+  const fromSettings = () => see(() => {
+    openDrops(true);
+    const row = document.querySelector("#drops [data-release]").closest("details");
+    Object.assign(row, { hidden: false, open: true });
+  });
   const asks = (name) => see((what) => window.FAKE_ASKED.filter(([one]) => one === what).length, name);
   const onShow = () => see(() => `${document.querySelector(".news-thing.is-on h2").textContent}, ${byId("news-which").textContent.split("  //  ").slice(1).join(", ")}`);
   const names = () => page.locator(".news-name").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ")).join(", "));
@@ -69,7 +75,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("an arrow does not close it", await isOpen());
   await page.keyboard.press("Space");
   await wait(300);
-  is("Space plays, and it stays open", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await asks("engine_play")) === 1);
+  is("Space plays, and it stays open", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await asks("player_press")) === 1);
   await page.locator(".news-keys button").focus();
   await page.keyboard.press("Space");
   await wait(300);
@@ -77,7 +83,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#play");
   await wait(300);
   is("the bar's own Play works", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
-  const sounds = () => see(() => window.FAKE_ASKED.filter(([name]) => /^(engine_(?!state)|queue_)/.test(name)).length);
+  const sounds = () => see(() => window.FAKE_ASKED.filter(([name]) => /^(player_(?!lines)|queue_)/.test(name)).length);
   const heard = await sounds();
   await page.click(".news-keys button");
   is("Done closes it, and what is under it can be pressed at once", !(await isOpen()) && await under());
@@ -88,22 +94,22 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.locator("#view .card").first().waitFor({ timeout: 5000 });
   is("closing it did nothing to the song", (await sounds()) === heard);
   await page.click("#go-settings");
-  is("Settings has the list of releases", (await page.locator("#news-list").innerText()).replace(/\s+/g, " ") === "Release 1 You and this song Dec 25, 2026");
-  await page.locator("#news-kept").scrollIntoViewIfNeeded();
+  await fromSettings();
+  is("the changelog has a key to the release that has a screen", await see(() => document.querySelectorAll("#drops [data-release]").length === 1 && document.querySelector("#drops [data-release]").closest("details").querySelector(".drop-name").textContent === "You and this song"));
   await shot(page, "news-settings");
-  await page.focus("#news-again");
+  await page.focus(".drop-lines [data-release]");
   await page.keyboard.press("Enter");
   await opened();
-  is("What's new opens it again, over a song too", (await onShow()).startsWith("You and this song"));
+  is("it opens the release again, over a song too", (await onShow()).startsWith("You and this song"));
   await page.keyboard.press("Escape");
-  is("Escape closes only it, and the keyboard is where it was", !(await isOpen()) && await page.locator("#settings").isVisible() && await see(() => document.activeElement === byId("news-again")));
+  is("Escape closes only it, and the keyboard is where it was", !(await isOpen()) && await page.locator("#settings").isVisible() && await see(() => document.activeElement === document.querySelector("#drops [data-release]")));
   await wait(700);
-  await page.click(".news-row");
+  await page.click(".drop-lines [data-release]");
   await opened();
   await page.click("#news-shut");
   is("a press in the list opens it, and the cross closes it", !(await isOpen()));
   await wait(700);
-  await page.click(".news-row");
+  await page.click(".drop-lines [data-release]");
   await opened();
   await page.click(".news-words button");
   await wait(700);
@@ -111,7 +117,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // What the bar brings up is under it, and so is the search.
   for (const [how, press, does] of [["the album on the bar", () => page.click("#bar-album"), () => here.kind === "album"], ["the cover on the bar", () => page.click("#open-now"), () => nowIsOpen()], ["Command and K", () => page.keyboard.press("Meta+k"), () => document.activeElement === searchBox]]) {
     await page.click("#go-settings");
-    await page.click(".news-row");
+    await fromSettings();
+    await page.click(".drop-lines [data-release]");
     await opened();
     await press();
     await wait(200);
@@ -178,9 +185,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // A release goes in while a song plays, then something small, then ATLAS is opened again.
   page = await open(WIDE);
   await wait(1500);
-  is("without a release Settings has no What's new", await see(() => byId("news-kept").hidden && !byId("bar-news").matches(".is-on")));
+  is("without a release the changelog has none to show", await see(() => !document.querySelector("#drops [data-release]") && !byId("bar-news").matches(".is-on")));
   await page.click("#go-explore");
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
   page.releases = 1;
   await update();
   await wait(1500);
@@ -188,10 +195,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("and a square is on the Settings key", await see(() => byId("go-settings").classList.contains("has-news") && /something new/.test(byId("go-settings").getAttribute("aria-label"))));
   await shot(page, "news-while-a-song-plays");
   is("it is not counted as seen", (await kept()) === "0");
-  is("the song was not touched", (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0 && (await asks("engine_pause")) === 0);
+  is("the song was not touched", (await asks("player_press")) === 0);
   await wait(8500);
   is("the line goes, the square stays", !(await page.locator("#bar-news").isVisible()) && await see(() => byId("go-settings").classList.contains("has-news")));
-  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
+  await see((how) => window.FAKE_KEEP("player", how), { ...PLAYING, goes: false });
   await wait(2500);
   is("a pause does not bring it up", !(await isOpen()));
   await update();
@@ -219,7 +226,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   if (part("news-comes")) {
   page = await open(WIDE);
   await page.click("#go-explore");
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
   page.releases = 1;
   await update();
   await page.locator("#bar-news").waitFor({ state: "visible", timeout: 5000 });
@@ -227,11 +234,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await opened();
   is("the key on the bar opens it, and the line and the square go", (await onShow()).startsWith("You and this song") && await see(() => !byId("bar-news").classList.contains("is-on") && !byId("go-settings").classList.contains("has-news")) && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
   await page.keyboard.press("Escape");
-  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
-  await see(() => (engineState = "paused"));
+  await see((how) => window.FAKE_KEEP("player", how), { ...PLAYING, goes: false });
+  await see(() => window.FAKE_PLAYER({ goes: false }));
   // An older one from the list, while the newest is still to be seen.
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
-  await see(() => (engineState = "paused"));
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
+  await see(() => window.FAKE_PLAYER({ goes: false }));
   page.releases = 2;
   await update();
   await page.locator("#bar-news").waitFor({ state: "visible", timeout: 5000 });
@@ -239,8 +246,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await opened();
   is("an older one opened from the list leaves the square for the newest", (await onShow()).startsWith("You and this song") && (await kept()) === "1" && await see(() => byId("go-settings").classList.contains("has-news")));
   await page.keyboard.press("Escape");
-  await see((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, state: "paused" });
-  await see(() => (engineState = "paused"));
+  await see((how) => window.FAKE_KEEP("player", how), { ...PLAYING, goes: false });
+  await see(() => window.FAKE_PLAYER({ goes: false }));
   page.releases = 3;
   await update();
   await opened();
@@ -273,7 +280,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await wait(2000);
   await page.click("#go-settings");
-  await page.click(".news-row");
+  await fromSettings();
+  await page.click(".drop-lines [data-release]");
   await opened();
   is("without covers it opens all the same, and soon after a press", (await isOpen()) && await see(() => document.querySelectorAll(".news-drawing .cover.is-missing").length === 1) && !(await outside()));
   is("with less motion it fades, and nothing moves", await see(() => getComputedStyle(byId("news")).transitionDuration === "0.6s" && getComputedStyle(document.querySelector(".news-words")).transform === "none" && getComputedStyle(document.querySelector(".news-words")).transitionDuration === "0s"));
@@ -313,19 +321,18 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   } });
   await wait(500);
   await see(() => (newsSeen = 1));
-  await page.click("#go-settings");
-  await page.click(".news-row >> nth=1");
+  await see(() => openNews(newsFor(NEWS[1])));
   await opened();
   is("one that was missed is shown by itself when none before it was", (await onShow()).startsWith("On this day") && (await names()) === "" && (await see(() => newsSeen)) === 2);
   await page.keyboard.press("Escape");
   await see(() => (newsSeen = 1));
   await wait(700);
-  await page.click(".news-row >> nth=0");
+  await see(() => openNews(newsFor(NEWS[0])));
   await opened();
   is("the newest pressed in the list has the older one behind it, and both are seen", (await names()) === "3 Playlists with a memory, 2 On this day" && (await see(() => newsSeen)) === 3);
   await page.keyboard.press("Escape");
   await wait(700);
-  await page.click(".news-row >> nth=0");
+  await see(() => openNews(newsFor(NEWS[0])));
   await opened();
   is("once it was seen it is shown by itself", (await names()) === "");
   await page.close();
@@ -360,7 +367,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE);
   await wait(800);
   await page.keyboard.press("h");
-  await see((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await see((how) => window.FAKE_KEEP("player", how), PLAYING);
   page.releases = 1;
   await update();
   await wait(2500);
@@ -431,7 +438,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     } });
     await wait(500);
     await page.click("#go-settings");
-    await page.click(".news-row");
+    await fromSettings();
+    await page.click(".drop-lines [data-release]");
     await does();
     await wait(4000);
     is(`one that comes late does not open over ${what}`, !(await isOpen()) && await see(still));
@@ -496,16 +504,17 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }
   // Pressed for, it does not wait until somebody is back for good.
   await page.click("#go-settings");
-  await page.click("#news-again");
+  await fromSettings();
+  await page.click(".drop-lines [data-release]");
   await opened();
-  is("a press on What's new opens it also right after the picture", (await isOpen()) && await see(() => roomIsNear()));
+  is("a press in the changelog opens it also right after the picture", (await isOpen()) && await see(() => roomIsNear()));
   await page.keyboard.press("Escape");
   await wait(700);
   await page.click("#room-now");
   is("the key in Settings shows the picture once the release is closed", await roomHere() && !(await isOpen()));
   await page.keyboard.press("Escape");
   is("and comes back to Settings, with the keyboard on that key", await roomGone() && await free() && await see(() => !byId("settings").hidden && document.activeElement === byId("room-now")));
-  await page.click("#news-again");
+  await page.click(".drop-lines [data-release]");
   await opened();
   await page.keyboard.press("Meta+,");
   await wait(700);
@@ -619,10 +628,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const { left, top, width, height } = node.getBoundingClientRect();
     return [left, top, width, height].map(Math.round).join(" ");
   });
+  const left = (one) => page.locator(one).evaluate((node) => node.getBoundingClientRect().left);
   for (const [width, height] of [[2560, 1440], [1440, 900], [1280, 720], [960, 640], [900, 600]]) {
     page = await open({ width, height }, "", false, { releases: 3, before: () => localStorage.setItem("news-seen", "0") });
     await opened();
-    is(`at ${width} by ${height} its header stands on the page's own`, (await place(".news-top .wordmark")) === (await place(".top .wordmark")) && (await place(".news-top")) === (await place(".top")) && (await place("#news-shut")) === (await place("#go-settings")));
+    is(`at ${width} by ${height} its header stands on the page's own`, Math.abs(await left(".news-top .wordmark") - await left("#back")) < 1 && (await place(".news-top")) === (await place(".top")) && (await place("#news-shut")) === (await place("#go-settings")));
     await page.close();
   }
   }
@@ -712,7 +722,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await see(() => openSettings("Roadmap"));
       is("on the Roadmap a release that is in has left the list, and the next one is first", await until(() => {
         const left = [...document.querySelectorAll(".road.is-ideas .road-number")].map((one) => Number(one.textContent)), here = NEWS.map((one) => one.release);
-        return document.querySelector(".road-later") && left.length + here.length === 18 && !left.some((one) => here.includes(one)) && (!left.length || left[0] === Math.max(...here) + 1);
+        return document.querySelector(".road-later") && left.length + here.length === STEPS.length && !left.some((one) => here.includes(one)) && (!left.length || left[0] === Math.max(...here) + 1);
       }));
     }
     await page.close();

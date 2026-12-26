@@ -18,7 +18,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("offline startup leaves sign-in and shows the connection notice", await shown(page, "no-line") && !(await shown(page, "sign-in")) && !(await shown(page, "starting")));
   is("the saved queue is ready without starting playback", (await page.locator("#title").innerText()) === "Undertow" && (await page.locator("#play").getAttribute("aria-label")) === "Play");
   is("online requests wait for a connection", await page.locator("#search").isDisabled() &&
-    await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "search", "love_check"].includes(name))));
+    await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "search"].includes(name))));
+  // The marks come with a picture of the page, and here the map's first one takes seconds.
+  await page.locator("#queue-box .on-disk").first().waitFor({ timeout: 9000 }).catch(() => {});
   is("the saved position, cover and audio availability are shown offline",
     (await page.locator("#time-at").innerText()) === "0:25" && (await page.locator("#queue-box .on-disk").count()) === 2 &&
     /c-1\/400$/.test(await page.locator("#cover").getAttribute("src")));
@@ -36,9 +38,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "offline-start");
   await page.click("#play");
   await now300(page);
-  is("only Play starts the engine at the saved position", await page.evaluate(() => {
-    const plays = window.FAKE_ASKED.filter(([name]) => name === "engine_play");
-    return plays.length === 1 && plays[0][1].from === 25;
+  is("only a press on Play starts it, and it goes on from the saved position", await page.evaluate(() => {
+    const presses = window.FAKE_ASKED.filter(([name]) => name === "player_press");
+    return presses.length === 1 && presses[0][1].what === "play" && isGoing() && byId("time-at").textContent === "0:25";
   }));
   await page.evaluate(() => { location.hash = "#connected"; });
   await page.waitForFunction(() => document.getElementById("no-line").hidden, null, { timeout: 10000 });
@@ -58,72 +60,191 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));
   await page.close();
 
-  // Hold the engine's reply so the slider is used before any audio is ready.
-  page = await open(WIDE, "#opening");
+  // The player. What its keys do is decided and tested in the engine (engine/tests/player.rs). Here it is asked for what is
+  // pressed, and what it tells is shown.
+  page = await open(WIDE);
+  const pressed = (what) => page.evaluate((what) => window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what === what).map(([, { to }]) => to), what);
   await page.click("#play");
+  await now300(page);
+  is("Play is asked for, and shows Pause once it goes", (await pressed("play")).length === 1 && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
   await page.click("#seek");
-  is("a click halfway along the scale seeks while the engine is opening", await page.evaluate(() => {
-    const jumps = window.FAKE_ASKED.filter(([name]) => name === "engine_jump");
-    return jumps.length === 1 && Math.abs(jumps[0][1].seconds - 108.5) <= 2;
+  const [half] = await pressed("jump");
+  is("a click halfway along the scale jumps there", Math.abs(half - 108.5) <= 2 && (await pressed("jump")).length === 1);
+  is("a jump shows at once, and news from before it does not take it back", await page.evaluate(async () => {
+    const at = () => byId("time-at").textContent, asked = jumpTo(72), seen = [at()];
+    window.FAKE_PLAYER({ at: 10 });
+    seen.push(at());
+    await asked;
+    seen.push(at());
+    await seekBy(5);
+    return seen.join() === "1:12,1:12,1:12" && at() === "1:17";
   }));
-  await page.evaluate(() => {
-    jumpTo(72);
-    seekBy(5);
-    window.FAKE_READY({ then: "engine", play: 1 });
-  });
-  await page.waitForFunction(() => enginePlay === 1, null, { timeout: 5000 });
-  is("the newest jump survives the engine's reply", (await page.locator("#time-at").innerText()) === "1:17" &&
-    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "engine_jump").pop()[1].seconds === 77));
-  is("rapid skips use the selected song's duration and keep its seek bar live", await page.evaluate(() => {
-    engineLength = 217;
-    lastAsked = performance.now();
-    took({ ...queue, at: 2, then: "play" });
-    seek.value = "95";
-    seek.dispatchEvent(new Event("input"));
-    seek.dispatchEvent(new Event("change"));
-    seekBy(5);
-    return !seek.disabled && seek.max === "254" && byId("time-at").textContent === "1:40";
+  is("news that comes late is left out, and a queue that comes late is not", await page.evaluate(async () => {
+    const ask = (name, given) => window.__TAURI__.core.invoke(name, given);
+    const old = await ask("player_press", { what: "stand" }), line = await ask("queue_jump", { at: 3 }), { player } = await ask("player_press", { what: "jump", to: 7 });
+    took({ player });
+    took(line);
+    took(old);
+    return current().id === "s-3" && isGoing() && byId("time-at").textContent === "0:07" && byId("title").textContent === "Carousel";
   }));
-  await page.waitForFunction(() => window.FAKE_ASKED.some(([name, data]) => name === "engine_play" && data.id === "s-2"), null, { timeout: 5000 });
-  is("a seek made before loading goes with the new play", await page.evaluate(() =>
-    window.FAKE_ASKED.filter(([name]) => name === "engine_play").pop()[1].from === 100));
+  is("a song that waits for another one to follow has its name and its time, and no cover is fetched for it", await page.evaluate(() => {
+    const src = () => cover.getAttribute("src").split("/").at(-2), before = src();
+    window.FAKE_PLAYER({ goes: true, opening: true, settles: true, moves: false, can_jump: true }, { at: 2 });
+    const while_ = [src(), byId("title").textContent, byId("time-all").textContent, seek.disabled].join();
+    window.FAKE_PLAYER({ settles: false, opening: false, moves: true });
+    return before === "c-3" && while_ === "c-3,Half Light,4:14,false" && src() === "c-2";
+  }));
+  is("a line of the player's stands on the bar, once, and one for a moment goes by itself", await page.evaluate(async () => {
+    const line = () => byId("bar-said").textContent, seen = [];
+    window.FAKE_PLAYER({ says: { number: 1, words: "For a moment", wrong: false, stays: 300 } });
+    seen.push(line());
+    await new Promise((done) => setTimeout(done, 1200));
+    window.FAKE_PLAYER({ at: 9 });
+    seen.push(line());
+    window.FAKE_PLAYER({ says: { number: 2, words: "For good", wrong: true, stays: null } });
+    seen.push(line(), byId("bar-said").classList.contains("is-wrong"));
+    window.FAKE_PLAYER({ says: { number: 3, words: "", wrong: false, stays: null } });
+    seen.push(line());
+    return seen.join("|") === "For a moment||For good|true|";
+  }));
+  is("what a page wrote there itself goes with the next song", await page.evaluate(async () => {
+    said("bar-said", "This song's video isn't on the NAS any more.", true);
+    window.FAKE_PLAYER({ at: 10 });
+    const before = byId("bar-said").textContent;
+    await window.__TAURI__.core.invoke("queue_jump", { at: 1 }).then(took);
+    const after = byId("bar-said").textContent;
+    await window.__TAURI__.core.invoke("queue_jump", { at: 2 }).then(took);
+    return before.startsWith("This song's video") && after === "";
+  }));
+  is("in the record a song's own line comes before what the page notes of it", await page.waitForFunction(() => {
+    const at = (what) => noted.findLastIndex((line) => line.includes(what));
+    return at("---- song") > 0 && at("---- song") < at("cover: ");
+  }, null, { timeout: 5000 }).then(() => true, () => false));
+
+  // The page's own player, for the songs the engine does not play. Its sound is stood in for: nothing is fetched here.
   await page.evaluate(() => {
-    lastAsked = performance.now();
-    took({ ...queue, at: 3, then: "play" });
-    jumpTo(70);
-    took({ ...queue, at: 4, then: "play" });
+    const how = (name, value) => Object.defineProperty(player, name, { value, writable: true, configurable: true });
+    for (const [name, value] of Object.entries({ src: "", currentTime: 0, readyState: 0, paused: true, ended: false, duration: NaN, error: null })) how(name, value);
+    window.LOADS = 0;
+    player.load = () => { window.LOADS += 1; };
+    player.play = () => { player.paused = false; return Promise.resolve(); };
+    player.pause = () => { player.paused = true; };
+    window.HAPPENS = (name, how = {}) => { Object.assign(player, how); player.dispatchEvent(new Event(name)); };
+    window.FAKE_SAID = [];
+    window.FAKE_OTHER(70);
   });
-  await page.waitForFunction(() => window.FAKE_ASKED.some(([name, data]) => name === "engine_play" && data.id === "s-4"), null, { timeout: 5000 });
-  is("skipping a song discards its pending seek", await page.evaluate(() => {
-    const plays = window.FAKE_ASKED.filter(([name]) => name === "engine_play");
-    return plays.length === 3 && plays[2][1].from === 0;
+  is("it is given the song, and starts", await page.evaluate(() => player.src.endsWith("/song/s-2") && !player.paused && window.LOADS === 1 && byId("time-at").textContent === "1:10"));
+  is("a jump made before it knows the song goes with the start", await page.evaluate(async () => {
+    await jumpTo(97);
+    const before = player.currentTime;
+    window.HAPPENS("loadedmetadata", { readyState: 1, duration: 254.4 });
+    const { at, stands, length } = window.FAKE_SAID.at(-1);
+    return before === 0 && player.currentTime === 97 && at === 97 && stands === "waits" && length === 254.4;
+  }));
+  is("one after that is a jump in it", await page.evaluate(async () => {
+    await jumpTo(20);
+    window.HAPPENS("seeked");
+    return player.currentTime === 20 && window.LOADS === 1 && window.FAKE_SAID.at(-1).stands === "jumped" && window.FAKE_SAID.at(-1).at === 20;
+  }));
+  is("it says when sound comes out, and when it waits for more", await page.evaluate(() => {
+    window.HAPPENS("playing", { readyState: 4 });
+    const plays = window.FAKE_SAID.at(-1).stands;
+    window.HAPPENS("waiting", { readyState: 2 });
+    return `${plays} ${window.FAKE_SAID.at(-1).stands}` === "plays waits";
+  }));
+  is("Pause pauses it, and that is not told back as somebody else's", await page.evaluate(async () => {
+    await pressPlay();
+    const held = player.paused, told = window.FAKE_SAID.length;
+    window.HAPPENS("pause");
+    await pressPlay();
+    return held && !player.paused && window.FAKE_SAID.length === told;
+  }));
+  is("a pause of somebody else's is told", await page.evaluate(() => {
+    window.HAPPENS("pause", { paused: true });
+    return window.FAKE_SAID.at(-1).stands === "paused";
+  }));
+  is("the same song once more is not fetched again", await page.evaluate(() => {
+    window.FAKE_OTHER(0);
+    return window.LOADS === 1 && player.currentTime === 0 && !player.paused;
+  }));
+  is("its end is told, and nothing of a pause with it", await page.evaluate(() => {
+    const told = window.FAKE_SAID.length;
+    window.HAPPENS("pause", { paused: true, ended: true });
+    window.HAPPENS("ended");
+    return window.FAKE_SAID.slice(told).map((one) => one.stands).join() === "ended";
+  }));
+  is("a song it can't play is told with why", await page.evaluate(() => {
+    window.HAPPENS("error", { error: { code: 4, message: "" } });
+    const { stands, why } = window.FAKE_SAID.at(-1);
+    return stands === "failed" && why === "this kind of file or address is not supported";
+  }));
+  is("and it lets go of the song when the engine has the next one", await page.evaluate(() => {
+    window.FAKE_PLAYER({ by: "engine", other: null });
+    const told = window.FAKE_SAID.length;
+    window.HAPPENS("error");
+    return web.number === 0 && player.paused && window.FAKE_SAID.length === told;
   }));
   await page.close();
+  }
 
-  page = await open(WIDE, "#opening");
-  await page.click("#play");
-  await page.evaluate(() => {
-    // Supply metadata by hand, without fetching audio from the fake library.
-    Object.defineProperties(player, { src: { writable: true }, currentTime: { value: 0, writable: true } });
-    player.load = () => {};
-    player.play = () => Promise.resolve();
-    jumpTo(70);
-    window.FAKE_READY({ then: "web", play: 1, said: "Use the fallback player" });
-  });
-  await page.waitForFunction(() => loaded === "s-1", null, { timeout: 5000 });
-  is("fallback playback inherits an early seek and honours a later one before metadata", await page.evaluate(() => {
-    const first = playingAt();
-    jumpTo(97);
-    player.dispatchEvent(new Event("loadedmetadata"));
-    return first === 70 && player.currentTime === 97;
-  }));
-  is("that the web player plays is said in few words, which go by themselves", (await page.locator("#bar-said").innerText()) === "The web player plays this one. Why is in Settings, under What happened." &&
-    await page.waitForFunction(() => byId("bar-said").textContent === "", null, { timeout: 4500 }).then(() => true, () => false));
-  is("and not again with the next song, until the engine has played one", await page.evaluate(() => {
-    const said = () => { saidByWeb(); return byId("bar-said").textContent !== ""; };
-    const [again, first] = [said(), ((webIsTold = false), said())];
-    return !again && first && !said();
-  }));
+  // The map opens from what this computer has of it, and Navidrome is asked behind it. (Joey, Dec 25: "It took 35
+  // seconds to load": it stood empty until Navidrome had told of every song.)
+  if (part("map-saved")) {
+  const map = () => page.locator("atlas-orbits");
+  const told = () => page.waitForFunction(() => window.FAKE_TELL, null, { timeout: 20000 });
+  const tell = (why) => page.evaluate((why) => window.FAKE_TELL(why), why);
+  const record = (words) => page.waitForFunction((words) => byId("log").textContent.includes(words), words, { timeout: 20000 }).then(() => true, () => false);
+  page = await open(WIDE, "#map-saved");
+  await map().waitFor({ timeout: 20000 }).catch(() => {});
+  await told();
+  is("the map is on show before Navidrome has answered", await map().evaluate((m) => m.frame.model.songs.length === 4348, null, { timeout: 5000 }).catch(() => false));
+  is("and nothing says that something is still on its way", (await page.locator("#library-said").innerText()) === "");
+  const plays = await map().evaluate((m) => { window.FAKE_MAP = m; m.frame.zoomBy(.5); m.paint(); return m.frame.model.songs[m.state.tag].plays; });
+  await tell();
+  is("songs were played since: the map that is on show takes their plays over and is not drawn anew", await page.waitForFunction((plays) => {
+    const m = document.querySelector("atlas-orbits");
+    return m === window.FAKE_MAP && m.frame.model.songs[m.state.tag].plays === plays + 1000 && m.callout.textContent.includes((plays + 1000) + " plays");
+  }, plays, { timeout: 20000 }).then(() => true, () => false));
+  is("the record says which part of it took how long", await record("map: the songs came in 1830 ms, in 3 parts, and what Atlas knows of them in 40 ms"));
+  await page.close();
+
+  page = await open(WIDE, "#map-saved-new");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  await map().evaluate((m) => { window.FAKE_MAP = m; m.frame.zoomBy(.5); m.paint(); m.frame.dragging = true; m.canvas.focus(); });
+  await tell();
+  await record("in 3 parts");
+  await now300(page);
+  is("songs came since: the new map waits while a hand is on the old one", await map().evaluate((m) => m === window.FAKE_MAP));
+  await map().evaluate((m) => { m.frame.dragging = false; });
+  is("then it takes the old one's place, with the camera where it was and the keyboard on it", await page.waitForFunction(() => {
+    const m = document.querySelector("atlas-orbits");
+    return m !== window.FAKE_MAP && m.frame.model.songs.length === 4348 && Math.abs(m.state.zoom - window.FAKE_MAP.state.zoom) < 1e-9 && m.state.zoom > 1.5 && document.activeElement === m.canvas;
+  }, null, { timeout: 8000 }).then(() => true, () => false));
+  await page.close();
+
+  page = await open(WIDE, "#map-saved");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  await tell("Navidrome did not answer.");
+  is("a failure behind a saved map is in the record, and the map stays with nothing said", (await record("asked again for orbits, and it failed: Navidrome did not answer.")) &&
+    (await map().count()) === 1 && (await page.locator("#library-said").innerText()) === "");
+  await page.close();
+
+  // The map is left for another place while Navidrome is still asked, and Back brings it back.
+  page = await open(WIDE, "#map-saved-new");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  const first = await page.evaluateHandle(() => window.FAKE_TELL);
+  await page.evaluate(async () => { window.FAKE_CAMERA = here.camera; await go({ kind: "album", id: "al-1" }); });
+  await tell();
+  await record("in 3 parts");
+  is("an answer that comes while another page is on show leaves the map's camera alone", await page.evaluate(() => trail.at(-1).place.camera === window.FAKE_CAMERA));
+  await page.evaluate(() => back());
+  await page.waitForFunction((first) => window.FAKE_TELL !== first, first, { timeout: 20000 }).catch(() => {});
+  await tell();
+  is("back on the map, it is asked for again, and the songs that came since are there", await page.waitForFunction(() =>
+    document.querySelector("atlas-orbits")?.frame.model.songs.length === 4348, null, { timeout: 20000 }).then(() => true, () => false));
   await page.close();
   }
 
@@ -259,17 +380,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.dblclick(clear.x, clear.y);
   is("and another brings it back", (await inSight()) === rest.length);
   await page.keyboard.press("h");
+  // (at the start the map was asked for twice: what this computer has of it, and the real one)
+  await page.evaluate(() => { window.FAKE_MAP_ASKS = window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length; });
   await page.evaluate(() => go({ kind: "songs", order: "title" }));
   await page.locator("#view .track").first().waitFor({ timeout: 5000 });
   is("leaving the map brings the header and the player back", await shown(page, "top") && await shown(page, "bar"));
   await page.click("#back");
   is("Back restores the same filtered map without another request", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await whole(page, "albums");
   await page.locator("#view .card").first().waitFor({ timeout: 5000 });
   await page.click("#go-orbits");
   is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await sky.locator("select").selectOption("-1");
   await page.keyboard.press("Escape");
   await sky.getByRole("button", { name: "Rings", exact: true }).click();
@@ -575,6 +698,159 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }, far);
   await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
   await rests();
+  // The NAS draws slower than any Mac, and the map takes that for a slow computer: its guard takes grain away,
+  // and it writes down how slowly it drew. So where a check is about what the map does with the time between
+  // two pictures, the page's clock is in the hand (`FAKE_HAND`), and a picture comes when the check says so.
+  // The line about a slow move is written 0.7 s after the move, by a timer: that timer is in the hand too.
+  const handy = () => page.evaluate(() => {
+    window.FAKE_HAND = () => {
+      const m = document.querySelector("atlas-orbits"), timer = window.setTimeout, waits = [], hand = { at: performance.now(), timer: (...all) => timer(...all) };
+      performance.now = () => hand.at;
+      window.setTimeout = (does, ms, ...rest) => ms === 700 ? waits.push(does) : timer(does, ms, ...rest);
+      hand.lines = () => byId("log").textContent.split("\n").filter((line) => line.includes("  map: "));
+      // the moment after a move at which its line is written, or is put off once more
+      hand.later = () => { for (const does of waits.splice(0)) does(); };
+      hand.wheel = (by) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: by, clientX: 450, clientY: 300, cancelable: true }));
+      // one picture, `apart` ms after the one before; and the pictures of a move until the map rests
+      hand.picture = (apart) => { cancelAnimationFrame(m.next); hand.at += apart; m.tick(); };
+      hand.run = (apart) => { let pictures = 0; for (; m.next && pictures < 900; pictures += 1) hand.picture(apart); return pictures; };
+      // the true clock and timer again, once the true clock has caught up with the hand's
+      hand.back = async () => {
+        window.setTimeout = timer;
+        while (Performance.prototype.now.call(performance) < hand.at) await new Promise((done) => timer(done, 50));
+        delete performance.now;
+      };
+      return hand;
+    };
+  });
+  await handy();
+  // From close by the grain is drawn again, further round its orbits, so that the ground stays full. Each of
+  // those times is as much work as all the grain at home. So it is drawn as often as puts no more points into
+  // the window than the window holds at home, wherever the camera is, and the last time only a share of it.
+  // The graphics chip itself counts here: the grain's own shader is linked a second time, so that it gives
+  // the points' places back and draws nothing, and every call that draws grain goes through it as well.
+  // (Joey, Dec 25: "It's very laggy on zoom ins". The copies came all at once, and twice home's points were in
+  // the window. Then they came by a curve over the zoom that was fitted to one library with the disc tilted as
+  // at home: with the disc laid flat, or with these songs, a third more than at home.)
+  await page.evaluate(() => {
+    const m = document.querySelector("atlas-orbits"), f = m.frame, chip = m.querySelectorAll("canvas.under")[1].getContext("webgl2"), draws = chip.drawArraysInstanced;
+    const room = chip.createBuffer();
+    let twin = null, names = [], sent = 0, inside = 0;
+    const counted = function (kind, first, count, times) {
+      const own = chip.getParameter(chip.CURRENT_PROGRAM), points = count * times;
+      if (!twin) {
+        twin = chip.createProgram();
+        for (const part of chip.getAttachedShaders(own)) {
+          const copy = chip.createShader(chip.getShaderParameter(part, chip.SHADER_TYPE));
+          chip.shaderSource(copy, chip.getShaderSource(part)); chip.compileShader(copy); chip.attachShader(twin, copy);
+        }
+        chip.transformFeedbackVaryings(twin, ["gl_Position"], chip.SEPARATE_ATTRIBS);
+        chip.linkProgram(twin);
+        names = Array.from({ length: chip.getProgramParameter(own, chip.ACTIVE_UNIFORMS) }, (_, k) => chip.getActiveUniform(own, k).name);
+      }
+      if (points) {
+        // (the twin gets the numbers the grain's own shader has for this very call)
+        const values = names.map((name) => chip.getUniform(own, chip.getUniformLocation(own, name)));
+        chip.useProgram(twin);
+        names.forEach((name, k) => { const to = chip.getUniformLocation(twin, name); if (to) { if (typeof values[k] === "number") chip.uniform1i(to, values[k]); else chip.uniform4fv(to, values[k]); } });
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, room);
+        chip.bufferData(chip.TRANSFORM_FEEDBACK_BUFFER, points * 16, chip.STREAM_READ);
+        chip.bindBufferBase(chip.TRANSFORM_FEEDBACK_BUFFER, 0, room);
+        chip.enable(chip.RASTERIZER_DISCARD);
+        chip.beginTransformFeedback(chip.POINTS);
+        draws.call(chip, kind, first, count, times);
+        chip.endTransformFeedback();
+        chip.disable(chip.RASTERIZER_DISCARD);
+        chip.bindBufferBase(chip.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+        const places = new Float32Array(points * 4);
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, room);
+        chip.getBufferSubData(chip.TRANSFORM_FEEDBACK_BUFFER, 0, places);
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, null);
+        // (a point that is not shown is put outside the window by the shader; the rest are in it when all three numbers are)
+        for (let k = 0; k < places.length; k += 4) if (Math.abs(places[k]) <= 1 && Math.abs(places[k + 1]) <= 1 && Math.abs(places[k + 2]) <= 1) inside += 1;
+        chip.useProgram(own);
+        sent += points;
+      }
+      return draws.call(this, kind, first, count, times);
+    };
+    // One picture with the camera zoomed in about a place of the window, as the wheel does it (`tilt`: the disc
+    // laid that flat first): how many points the grain was made of, and how many of them were in the window.
+    window.FAKE_GRAIN = (zoom, x = .5, y = .5, tilt = null) => {
+      const home = OrbitMap.homeCamera(m.state.mode, m.state.ordered);
+      // (another camera first: a picture that is the same as the one before draws no grain)
+      f.go({ ...home, zoom: 1.31 }); f.arrive(); m.paint();
+      f.go({ ...home, tilt: tilt ?? home.tilt }); f.arrive();
+      if (zoom !== 1) { f.zoomBy(Math.log(zoom), f.W * x, f.H * y); f.arrive(); }
+      sent = inside = 0;
+      chip.drawArraysInstanced = counted;
+      m.paint();
+      delete chip.drawArraysInstanced;
+      return { sent, inside };
+    };
+    window.FAKE_GRAIN.home = () => { f.go(OrbitMap.homeCamera(m.state.mode, m.state.ordered)); f.arrive(); m.paint(); };
+  });
+  // The cameras: the window's middle at six zooms, the disc's rim and a place beside the middle, and the disc
+  // laid as flat as it goes (Math.PI / 30, see `turnCamera`), which brings far more of it into the window.
+  const CAMERAS = [[1], [1.05], [1.5], [2], [3], [6], [2, .78, .6], [3, .3, .35], [2.1, .5, .5, Math.PI / 30], [2.75, .5, .5, Math.PI / 30], [3.5, .4, .6, Math.PI / 30]];
+  // (the clock stands still while they are drawn: picture after picture with nothing between is no slow computer)
+  const count = (cameras) => page.evaluate(async (cameras) => {
+    const hand = window.FAKE_HAND(), got = cameras.map((one) => window.FAKE_GRAIN(...one));
+    window.FAKE_GRAIN.home();
+    await hand.back();
+    return got;
+  }, cameras);
+  const grains = await count(CAMERAS);
+  is("from close by the grain puts no more points into the window than it holds at home, wherever the camera is and however the disc is tilted",
+    grains[0].sent === 200000 && grains[0].inside > 150000 && grains.every((one) => one.inside <= grains[0].inside * 1.05));
+  is("and the window stays full: just past home hardly a point more is drawn, at zoom 2 the window holds nine tenths of home's, and from close by all the copies are drawn",
+    grains[1].sent < grains[0].sent * 1.02 && grains[3].inside > grains[0].inside * .9 && grains[3].sent > grains[0].sent * 1.3 && grains[5].sent === grains[0].sent * 4);
+  await rests();
+  // The map says how fast it drew, where Joey can read it and copy it: after a move of the camera that was slow,
+  // one line in What happened, at the foot of Settings. The clock is turned by hand, a picture at a time: 16 ms
+  // from one picture to the next is a quick zoom, 40 ms a slow one.
+  const clocked = await home().evaluate(async (m) => {
+    const { lines, later, wheel, run, picture, back } = window.FAKE_HAND(), had = lines().length;
+    const zoom = (apart) => {
+      wheel(-150);
+      const pictures = run(apart);
+      later();
+      return { pictures, rests: !m.next && !m.frame.active, said: lines().slice(had) };
+    };
+    const quick = zoom(16);
+    // A slow move, and before its line is written the next move begins: the wheel has turned, the camera has
+    // been told where to go, and the picture that shows it move has not come yet.
+    m.frame.go(OrbitMap.homeCamera("rings")); m.frame.arrive(); m.paint();
+    wheel(-400);
+    picture(40);
+    const first = m.frame.zoom.toFixed(1);
+    run(40);
+    wheel(-150);
+    cancelAnimationFrame(m.next);
+    later();
+    const early = lines().slice(had);
+    run(16);
+    later();
+    const slow = { first, to: m.frame.zoom.toFixed(1), rests: !m.next && !m.frame.active, early, said: lines().slice(had) };
+    const again = zoom(40);
+    await back();
+    m.frame.go(OrbitMap.homeCamera("rings")); m.frame.arrive(); m.paint();
+    return { quick, slow, again };
+  });
+  const LINE = /^ *[\d.]+  map: (.+) drew (\d+) pictures in [\d.]+ s \((\d+) a second, the slowest took ([\d.]+) s\); [\d,]+ grain points a picture, the page's own work [\d.]+ ms a picture; Rings, \d+ by \d+ at [\d.]+$/;
+  const told = clocked.slow.said.map((line) => line.match(LINE) || []);
+  is("a quick move of the camera writes nothing into What happened", clocked.quick.rests && clocked.quick.pictures > 20 && clocked.quick.said.length === 0);
+  is("a slow one writes one line there, of numbers only: what the move was, how fast its pictures came and how much grain they had", clocked.slow.rests && told.length === 1 &&
+    told[0][3] === "25" && told[0][4] === "0.04");
+  is("the line says where the camera stood when the move began, not where its first picture had brought it", clocked.slow.first !== "1.0" && told.length === 1 && told[0][1].startsWith("a zoom in from 1.0 to "));
+  is("and it is not written while the next move has begun and has no picture yet, but after that move", clocked.slow.early.length === 0 && clocked.slow.said.length === 1);
+  is("and not another within ten seconds", clocked.again.rests && clocked.again.said.length === 1);
+  await rests();
+  await home().evaluate((m) => m.shapes.y());
+  await rests();
+  const byYear = await count([[1], [1.5], [2], [3.8, .7, .12], [2.4, .5, .5, .2]]);
+  is("and in order by year too", byYear.every((one) => one.inside <= byYear[0].inside * 1.05) && byYear[2].inside > byYear[0].inside * .9);
+  await home().evaluate((m) => m.shapes.y());
+  await rests();
   const worn = await home().evaluate(async (m) => {
     const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;
     const hue = (red, green, blue) => { const [, a, b] = oklab(red, green, blue); return { turn: Math.atan2(b, a), much: Math.hypot(a, b) }; };
@@ -614,6 +890,63 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.waitForFunction(() => isGoing(), null, { timeout: 5000 });
   const going = await pictures(1500);
   is("while a song plays the map drifts", going.asked > 5 && going.drawn > 5 && going.drift > 0 && going.seen);
+  {
+  // A pointer that rests holds the map only where the songs are. In full screen there is no place beside the map to put it.
+  // A place on the map: `near` and `far` are how close the nearest song may be and must be, in page dots.
+  const restingPlace = (near, far, top = 0) => home().evaluate((m, [near, far, top]) => {
+    const f = m.frame, box = m.canvas.getBoundingClientRect();
+    for (let y = top || 90; y < (top ? top + 1 : 780); y += 6) for (let x = 60; x < box.width - 60; x += 6) {
+      if (document.elementFromPoint(x + box.left, y + box.top) !== m.canvas) continue;
+      let nearest = 1e9;
+      for (let i = 0; i < f.N; i += 1) if (f.pa[i] >= .08) nearest = Math.min(nearest, Math.hypot(f.px[i] - x, f.py[i] - y));
+      if (nearest >= near && nearest <= far) return [x + box.left, y + box.top];
+    }
+    return null;
+  }, [near, far, top]);
+  const handNow = () => home().evaluate((m) => ({ in: m.frame.hand.in, near: m.frame.hand.near, loose: m.frame.hand.loose, hover: m.frame.hover, glass: Boolean(m.frame.look.set), rest: m.frame.hand.rest }));
+  const loosens = (most) => page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hand.loose, null, { timeout: most }).then(() => true, () => false);
+  const restOn = async ([x, y]) => { await page.mouse.move(x - 9, y); await page.mouse.move(x, y, { steps: 3 }); };
+  await restOn(await restingPlace(80, 1e9));
+  const beside = await loosens(8000), besideRuns = await pictures(1200);
+  is("a pointer that rests on the map beside the songs does not hold it", beside && besideRuns.drift > .3 && (await handNow()).in);
+  await page.mouse.move(700, 30);
+  await now300(page);
+  is("nor does one on the top row", !(await handNow()).in && (await pictures(800)).drift > .2);
+  await page.keyboard.press("h");
+  await restOn(await restingPlace(60, 1e9, 40));
+  const alone = await loosens(8000), aloneRuns = await pictures(1200);
+  is("nor does one at the top of the map alone, as in full screen", alone && aloneRuns.drift > .3 && (await handNow()).in);
+  await page.keyboard.press("h");
+  const between = await restingPlace(13, 28);
+  await restOn(between);
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hand.rest > .6, null, { timeout: 8000 }).catch(() => {});
+  const early = await pictures(500), first = await handNow();
+  const holds = first.near && !first.loose && first.hover < 0 && !first.glass && early.drift < .05;
+  is(`among the songs it holds the map, so that a song can be pressed${holds ? "" : ` ${JSON.stringify([between, early, first])}`}`, holds);
+  const later = await loosens(25000);
+  await now300(page);
+  is("on no song it lets go after some seconds", later && (await pictures(1200)).drift > .3);
+  // (a song that drifts by under it: the hand is put on one, without a move)
+  const passing = await home().evaluate(async (m) => {
+    const f = m.frame, from = f.time, i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > 300 && x < 1100 && f.py[i] > 300 && f.py[i] < 700);
+    let pointed = false;
+    const until = performance.now() + 1200;
+    while (performance.now() < until) { f.hand.x = f.px[i]; f.hand.y = f.py[i]; await new Promise(requestAnimationFrame); pointed ||= f.hover >= 0 || Boolean(f.look.set); }
+    return { pointed, drift: f.time - from };
+  });
+  is("and a song that drifts by under it does not stop the map again", !passing.pointed && passing.drift > .3);
+  const [onX, onY] = await home().evaluate((m) => {
+    const f = m.frame, i = f.px.findIndex((x, i) => i !== m.state.tag && f.pa[i] > .5 && x > 300 && x < 1100 && f.py[i] > 300 && f.py[i] < 700 && document.elementFromPoint(x, f.py[i]) === m.canvas);
+    return [f.px[i], f.py[i]];
+  });
+  await page.mouse.move(onX, onY);
+  await page.waitForFunction(() => document.querySelector("atlas-orbits").frame.hover >= 0, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(5500);
+  const onSong = await handNow();
+  const held = !onSong.loose && (onSong.hover >= 0 || onSong.glass) && (await pictures(700)).drift < .05;
+  is(`a pointer that moves takes hold again, and on a song it holds the map for as long as it is there${held ? "" : ` ${JSON.stringify(onSong)}`}`, held);
+  await page.mouse.move(700, 870);
+  }
   // Whatever lies over the map, nothing of the map is drawn under it, and the music plays on. (A video holds
   // the music itself: there it is the page's word that counts, that the map cannot be seen.)
   for (const [what, comes, goes] of [
@@ -905,6 +1238,120 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12);
   await page.close();
 
+  // What was put right on Dec 25 after the first answer to "It's very laggy on zoom ins", on a page of its own:
+  // the guard is left with less grain here, and the clock stays in the hand to the end.
+  page = await open({ width: 900, height: 600 });
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  // While the camera moves the grain is drawn thinner. A hand that has dragged the map and holds it still, with
+  // the button down, is a camera at rest: the grain fills in under it, and then the map rests. (The right
+  // button pushes the map aside wherever it is pressed: it never takes up a song.)
+  await page.mouse.move(380, 330);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(470, 350, { steps: 6 });
+  const heldStill = { rests: await rests(), ...await home().evaluate((m) => ({ drags: m.frame.dragging, grains: m.frame.look.grains })) };
+  await page.mouse.up({ button: "right" });
+  await rests();
+  is("a hand that holds the map still with the button down has all the grain under it, and the map rests", heldStill.rests && heldStill.drags &&
+    heldStill.grains > 0 && heldStill.grains >= await home().evaluate((m) => m.frame.look.grains));
+  // (the pages anew: the guard has counted nothing yet, whatever this NAS made of the pictures so far)
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  await handy();
+  await page.evaluate(() => { window.FAKE_NOW = window.FAKE_HAND(); });
+  // The guard takes grain away when pictures come slowly. Music keeps the map drawing here, and the pictures
+  // are turned by hand. On a screen that shows 30 pictures a second, three late pictures are not a slow
+  // computer: nothing is taken. With pictures 50 ms apart the guard takes one step, and that step is in the
+  // picture at once (between zoom 1 and 3 it was three seconds late); and it takes the next step only when
+  // the first is drawn and has not been enough (it took two where one would do).
+  const guarded = await home().evaluate((m) => {
+    const f = m.frame, hand = window.FAKE_NOW;
+    const pictures = (count, apart) => { for (let k = 0; k < count; k += 1) hand.picture(apart); return f.look.grains; };
+    m.state.motion = f.env.playing = true;
+    m.paint();
+    // (seven seconds of pictures first: the guard counts nothing for four seconds from when the map is put on
+    // the page, nor in the first two seconds of pictures after that)
+    pictures(420, 1000 / 60);
+    const before = pictures(30, 1000 / 30);
+    pictures(3, 150);
+    const steady = pictures(40, 1000 / 30);
+    f.go({ ...OrbitMap.homeCamera("rings"), zoom: 1.5 }); f.arrive(); m.paint();
+    const close = pictures(40, 1000 / 60);
+    const soon = pictures(34, 50);
+    f.go(OrbitMap.homeCamera("rings")); f.arrive(); m.paint();
+    const home = pictures(40, 1000 / 60);
+    const once = pictures(38, 50);
+    m.state.motion = f.env.playing = false;
+    m.paint();
+    hand.run(1000 / 60);
+    return { before, steady, close, soon, home, once };
+  });
+  is("on a screen that shows 30 pictures a second, three late pictures take no grain away", guarded.before === 200000 && guarded.steady === 200000 || console.log(JSON.stringify(guarded)));
+  is("a step of the guard is in the picture at once: from close by the copies are gone a second and a half after the pictures became slow", guarded.close > 200000 && guarded.soon === 200000 || console.log(JSON.stringify(guarded)));
+  is("and it does not take a second step before the first is drawn: a quarter of the grain goes, not more", guarded.home === 200000 && guarded.once === 150000 || console.log(JSON.stringify(guarded)));
+  // The end of a glide. A camera that is sent home from close by zooms, pans and turns at once. Its last step,
+  // when it is put where it was going, is not seen: no song's place in the window moves by more than two
+  // fifths of a page dot in it. (With each part of the camera measured alone it was half a dot and more.)
+  const landed = await home().evaluate((m) => {
+    const f = m.frame, hand = window.FAKE_NOW;
+    f.go({ ...OrbitMap.homeCamera("rings"), zoom: 5.9, panX: .8, panY: -.3, rotation: 1.1 }); f.arrive(); m.paint();
+    m.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true, cancelable: true }));
+    const x = Float32Array.from(f.hx), y = Float32Array.from(f.hy);
+    let last = -1, pictures = 0;
+    for (; m.next && pictures < 900; pictures += 1) {
+      const glided = f.gliding;
+      hand.picture(1000 / 60);
+      let most = 0;
+      for (let i = 0; i < f.N; i += 1) if (f.hx[i] >= 0 && f.hx[i] <= f.W && f.hy[i] >= 0 && f.hy[i] <= f.H) most = Math.max(most, Math.hypot(f.hx[i] - x[i], f.hy[i] - y[i]));
+      x.set(f.hx); y.set(f.hy);
+      if (glided && !f.gliding) last = most;
+    }
+    return { last, pictures, home: f.zoom === 1 && !f.gliding, rests: !m.next && !f.active };
+  });
+  is("the last step of a camera that is sent home from close by moves no song by more than two fifths of a page dot", landed.home && landed.rests && landed.last >= 0 && landed.last < .4);
+  // The line in What happened, further. A wheel that pushes against the end of the zoom moves the camera
+  // nowhere: that is a move, not a turn. A minute in which the browser stood still without a word (the
+  // computer slept) is not a picture that took a minute. And the two seconds after the map has come onto
+  // the page count as loading, whether an opening played or not: here the map is taken off the page and
+  // put back, as Back does it.
+  const said = await home().evaluate(async (m) => {
+    const hand = window.FAKE_NOW, { lines, later, wheel, run, picture } = hand, f = m.frame, had = lines().length;
+    const to = (camera) => { f.go({ ...OrbitMap.homeCamera("rings"), ...camera }); f.arrive(); m.paint(); };
+    const move = (by, apart, gap = 0) => {
+      wheel(by);
+      for (let k = 0; k < 5 && m.next; k += 1) picture(apart);
+      if (gap) picture(gap);
+      const pictures = run(apart);
+      later();
+      return { pictures, zoom: f.zoom.toFixed(1), rests: !m.next && !f.active, said: lines().slice(had) };
+    };
+    hand.at += 11000;
+    to({ zoom: 12 });
+    const pushed = move(-300, 25);
+    hand.at += 11000;
+    to({});
+    const slept = move(-400, 40, 60000);
+    hand.at += 11000;
+    to({});
+    const place = m.parentNode, next = m.nextSibling;
+    m.remove();
+    place.insertBefore(m, next);
+    await new Promise((done) => hand.timer(done, 300));
+    const fresh = move(-400, 40);
+    hand.at += 11000;
+    to({});
+    const then = move(-400, 40);
+    to({});
+    return { pushed, slept, fresh, then };
+  });
+  const LINES = said.then.said.map((line) => line.match(LINE) || []);
+  is("a wheel that pushes against the end of the zoom is called a move, not a turn", said.pushed.rests && said.pushed.zoom === "12.0" && said.pushed.said.length === 1 && LINES[0][1] === "a move at zoom 12.0");
+  is("a minute in which the browser stood still is not written as a picture that took a minute", said.slept.rests && said.slept.said.length === 2 && LINES[1][4] === "0.04");
+  is("a slow move in the two seconds after the map has come onto the page writes no line, and one after that does", said.fresh.rests && said.fresh.said.length === 2 &&
+    said.then.rests && said.then.said.length === 3 && LINES[2][1].startsWith("a zoom in from 1.0 to "));
+  await page.close();
+
   // The opening: once for each start of the app. For the page checks the pretend Rust side says that it has been
   // shown, except at this address.
   page = await open({ width: 1440, height: 900 }, "#map-opening");
@@ -1008,7 +1455,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE, "#offline-map");
   await page.locator("atlas-orbits canvas:not(.under)").waitFor({ timeout: 5000 });
   is("a saved map opens offline with the queue paused and no online lookups", await shown(page, "no-line") &&
-    await page.evaluate(() => !window.FAKE_ASKED.some(([n]) => ["song_keys", "engine_play", "explore"].includes(n))));
+    await page.evaluate(() => !window.FAKE_ASKED.some(([n]) => ["song_keys", "player_press", "explore"].includes(n))));
   await page.close();
 
   page = await open(WIDE, "#large-map");
@@ -1057,7 +1504,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("vertical drag has no effect on the dial", (await dial.inputValue()) === "100");
   await page.mouse.move(x - 120, y - 80);
   is("horizontal travel changes the volume and tells the engine", (await dial.inputValue()) === "50" &&
-    await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "engine_volume").pop()[1].percent === 50));
+    await page.evaluate(() => window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what === "volume").pop()[1].to === 50));
   is("half volume reports the engine gain", (await page.locator("#volume-value").textContent()) === "-18.1 dB");
   await page.keyboard.down("Shift");
   await page.mouse.move(x - 60, y);
@@ -1082,15 +1529,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#toggle-queue");
   await page.click("#open-now");
   await page.locator("#words .is-now").waitFor({ timeout: 5000 });
-  await page.evaluate(() => {
-    engineSong = current().id;
-    engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
-    engineExact = false;
-    engineLength = 217;
-    engineAt = 90;
-    drawBar();
-    drawTime();
-  });
+  const LOSSY = { format: "MP3 44.1 kHz", mode: "Not bit-perfect", tone: "", more: "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec." };
+  await page.evaluate((signal) => window.FAKE_PLAYER({ by: "engine", at: 90, length: 217, signal }), LOSSY);
   await page.waitForFunction(() => wave.seconds === null && performance.now() - wave.since > 400, null, { timeout: 5000 });
   // How tall what is drawn is, and how bright, at a place between 0 and 1 of the song.
   const drawn = (place) => page.evaluate((place) => {
@@ -1104,7 +1544,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the player draws the waveform the engine measured", places[0].tall < 0.25 && places[1].tall > 0.65 && places[2].tall < 0.1 && places[3].tall > 0.65);
   is("what was heard is brighter than what is to come", places[1].bright > 220 && places[3].bright < 170);
   await shot(page, "waveform");
-  await page.evaluate(() => { engineLength = 188; took({ ...queue, at: 4, then: "stay" }); });
+  await page.evaluate(() => window.FAKE_PLAYER({ length: 188 }, { at: 4 }));
   await now300(page);
   is("a song that has not arrived has a plain line and is asked about again", (await drawn(0.8)).tall < 0.1 &&
     await page.waitForFunction(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-4").length >= 2, null, { timeout: 5000 }).then(() => true));
@@ -1119,17 +1559,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await grown(1);
   const all4 = await Promise.all([0.1, 0.35, 0.45, 0.8].map(drawn));
   is("all of it is drawn in the end, and what was there stays where it was", all4[3].tall > 0.65 && Math.abs(all4[0].tall - partly[0].tall) < 0.1 && Math.abs(all4[1].tall - partly[1].tall) < 0.1);
-  await page.evaluate(() => { took({ ...queue, at: 3, then: "stay" }); });
+  await page.evaluate(() => window.FAKE_PLAYER({}, { at: 3 }));
   await page.waitForTimeout(900);
   is("a song that can't be measured keeps the plain line and is asked about once", (await drawn(0.8)).tall < 0.1 &&
     await page.evaluate(() => window.FAKE_ASKED.filter(([n, data]) => n === "waveform" && data.id === "s-3").length === 1));
-  await page.evaluate(() => {
-    took({ ...queue, at: 1, then: "stay" });
-    engineLength = 217;
-    engineSong = current().id;
-    engineShort = "MP3 44.1 kHz → Scarlett Solo 44.1 kHz. Not bit-perfect: MP3 is a lossy codec.";
-    drawBar();
-  });
+  await page.evaluate((signal) => window.FAKE_PLAYER({ length: 217, signal }, { at: 1 }), LOSSY);
   await page.click("#signal-path summary");
   is("a lossy signal names the codec and explains the verdict", (await page.locator("#mode").textContent()) === "Not bit-perfect" &&
     (await page.locator("#engine-readout").innerText()).includes("MP3 is a lossy codec"));
@@ -1208,7 +1642,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // Clearing asks nothing, as there is a way back.
     await page.click("#queue-clear");
     await page.waitForTimeout(400);
-    is("the bin clears what comes after the song, which stays", (await names()) === "" && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow" && (await page.locator("#queue-cleared").innerText()).startsWith("2 songs cleared.") && await page.locator("#queue-clear").isDisabled() && !(await asks("engine_stop")).length);
+    is("the bin clears what comes after the song, which stays", (await names()) === "" && (await page.locator("#queue-now .queue-title").innerText()) === "Undertow" && (await page.locator("#queue-cleared").innerText()).startsWith("2 songs cleared.") && await page.locator("#queue-clear").isDisabled());
     await shot(page, "queue-cleared");
     await page.click("#queue-undo");
     await page.waitForTimeout(400);
@@ -1226,7 +1660,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.getByRole("menuitem", { name: "After this song" }).click();
     await page.waitForTimeout(200);
     is("or after this song", /^Stops after this song/.test(await foot()) && JSON.stringify((await asks("queue_sleep")).map(({ minutes }) => minutes)) === "[30,null,0]");
-    await page.evaluate(() => took({ ...queue, at: 2, sleep: null, then: "stop" }));
+    await page.evaluate(() => window.FAKE_PLAYER({ goes: false, by: null }, { at: 2, sleep: null }));
     await page.waitForTimeout(300);
     is("when it is up the next song waits, on the bar and on the card", (await page.locator("#title").innerText()) === "Half Light" && /\/cover\/c-2\/400$/.test(await page.locator("#cover").getAttribute("src")) && (await page.locator("#queue-now .queue-title").innerText()) === "Half Light" && (await names()) === "4 Carousel" && (await page.locator("#play").getAttribute("aria-label")) === "Play");
 
@@ -1243,11 +1677,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await lineUp(12, 0, { 2: "added", 4: "added", 6: "added", 8: "added" }, { shuffle: true });
     is("songs that are all mixed up have one", (await heads()) === "next, all mixed 11");
     await lineUp(3000, 0, {});
-    is("of a very long queue the first hundred are drawn", (await page.locator("#queue .queue-row").count()) === 100 && (await page.locator("#queue .queue-rest").innerText()) === "and 2899 more songs");
+    is("of a very long queue the first hundred are drawn", (await page.locator("#queue .queue-row:not(.is-gone)").count()) === 100 && (await page.locator("#queue .queue-rest").innerText()) === "and 2899 more songs");
     await page.evaluate(() => (byId("queue").scrollTop = byId("queue").scrollHeight));
     await page.waitForFunction(() => document.querySelectorAll("#queue .queue-row").length === 200, null, { timeout: 5000 });
     const stood = await page.evaluate(() => { byId("queue").scrollTop = 1500; const box = byId("queue").getBoundingClientRect().top; const one = [...document.querySelectorAll("#queue .queue-row")].find((row) => row.getBoundingClientRect().top >= box); return [one.dataset.song, one.getBoundingClientRect().top]; });
-    await page.evaluate(() => took({ ...queue, at: 1, then: "stay" }));
+    await page.evaluate(() => window.FAKE_PLAYER({}, { at: 1 }));
     await page.waitForTimeout(400);
     is("more come when the end is near, and the next song leaves what is being looked at where it is", await page.evaluate(([id, top]) => Math.abs(document.querySelector(`#queue [data-song="${id}"]`).getBoundingClientRect().top - top) < 2, stood));
     await lineUp(3, 2, {});
@@ -1290,7 +1724,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const autoSet = () => page.evaluate(() => (window.FAKE_ASKED.filter(([name]) => name === "autoplay_set").pop() || [])[1]);
   const autoSaid = () => page.locator("#autoplay-said").innerText();
   is("autoplay starts on, with its slider at 70", (await page.locator("#autoplay.is-on").isVisible()) && (await page.locator("#autoplay-fit").inputValue()) === "70" && /fit the last ones \(close,/.test(await autoSaid()));
-  await page.evaluate(() => window.FAKE_EMIT("queue-more", window.FAKE_MORE_SONGS()));
+  await page.evaluate(() => window.FAKE_MORE_SONGS());
   is("songs that autoplay lined up stand under a heading of their own", (await page.locator("#queue .queue-row").count()) === 5 && (await page.locator("#queue .queue-row.is-auto").count()) === 2 && /^autoplay\s+Songs that fit the last ones\s+2$/i.test(await page.locator("#queue .queue-part.is-auto").innerText()) && (await page.locator("#queue-count").innerText()) === "7");
   await shot(page, "autoplay");
   const slide = (value, events) => page.locator("#autoplay-fit").evaluate((fit, [to, names]) => ((fit.value = to), names.forEach((name) => fit.dispatchEvent(new Event(name, { bubbles: true })))), [value, events]);
@@ -1309,48 +1743,28 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // Songs that mix into each other: the key beside autoplay's, and what comes of it under the song that plays.
   {
     const line = () => page.evaluate(() => (byId("queue-mixes").hidden ? "" : byId("queue-mixes").innerText.trim().replace(/\s+/g, " ")));
-    const told = (mix, more = {}) => page.evaluate(async ([mix, more]) => {
-      [engineSong, enginePlay, engineState] = [current().id, 1, "playing"];
-      window.FAKE_KEEP("engine", { state: "playing", play: 1, song: engineSong, follows: null, at: 200, length: 217, short: "FLAC 16/44.1 → Scarlett Solo 44.1 kHz", exact: true, mix, ...more });
-      await engineLines();
-    }, [mix, more]);
+    const told = (mix, signal = { format: "FLAC 16/44.1", mode: "Bit-perfect", tone: "exact", more: "" }) => page.evaluate(([mix, signal]) => window.FAKE_PLAYER({ by: "engine", goes: true, at: 200, mix, signal }), [mix, signal]);
     is("songs do not mix until that is switched on", (await page.locator("#queue-mix").getAttribute("aria-pressed")) === "false" && (await line()) === "");
     await page.click("#queue-mix");
     is("the key switches it on, and the queue says what comes of it", (await page.locator("#queue-mix.is-on[aria-pressed=true]").count()) === 1 && (await line()) === "Goes into the next near its end" && / Both look for songs that mix first\.$/.test(await autoSaid()));
-    const next = await page.evaluate(() => queue.songs[queue.at + 1].id);
-    await told({ next, kind: "beat", from: 123.6, to: 126.2, beats: 32, at: 201, on: false });
+    await told({ words: "Mixes in on the beat", tempo: "124 → 126 BPM", on: false });
     is("once the engine knows how, the line says so, with the tempos", (await line()) === "Mixes in on the beat 124 → 126 BPM" && (await page.locator("#mode").textContent()) === "Bit-perfect");
     await shot(page, "mix");
-    await told({ next, kind: "beat", from: 123.6, to: 126.2, beats: 32, at: 201, on: true }, { exact: false });
+    await told({ words: "Mixing", tempo: "124 → 126 BPM", on: true }, { format: "FLAC 16/44.1", mode: "Mixing", tone: "lab", more: "" });
     is("while it mixes the player says so, in the colour of what changes the sound", (await line()) === "Mixing 124 → 126 BPM" && (await page.locator("#mode").textContent()) === "Mixing" &&
       await page.evaluate(() => getComputedStyle(byId("mode")).color === "rgb(168, 184, 110)" && getComputedStyle(byId("queue-mixes-said")).color === "rgb(168, 184, 110)"));
     await shot(page, "mixing");
-    await told({ next, kind: "flow", at: 201, on: false });
+    await told({ words: "Comes in as this rings out", tempo: "", on: false });
     is("every line of it stands on one line", await page.evaluate(() => {
       const box = byId("queue-mixes"), says = byId("queue-mixes-said"), was = says.textContent, tall = box.offsetHeight;
       const all = ["Next on the album: no mix", "Goes into the next near its end", "Comes in as this rings out", "The web player does not mix songs", "Another sample rate next: no mix"].every((words) => ((says.textContent = words), box.offsetHeight === tall));
       says.textContent = was;
       return all && tall < 24;
     }));
-    is("a song that rings out has the next one come in", (await line()) === "Comes in as this rings out");
-    await told({ next, kind: "none", on: false });
-    is("two that nothing suits play as they are, and it says so", (await line()) === "No mix suits the next one");
-    const others = [];
-    for (const kind of ["breath", "rate", "late"]) await told({ next, kind, on: false }), others.push(await line());
-    is("and so it does of a next one that starts at once, has another rate, or came too late for a mix", others.join() === "Starts right after this one,Another sample rate next: no mix,No time left for a mix");
-    await told({ next: "s-99", kind: "flow", at: 201, on: false });
-    is("a mix with a song that is not the next any more is not told", (await line()) === "Goes into the next near its end");
-    await told(null);
-    await page.evaluate(() => took({ ...queue, mix: "joined", then: "stay" }));
-    is("two songs in a row on an album are left as they are", (await line()) === "Next on the album: no mix");
     is("nothing of it hangs over the column", await page.evaluate(() => byId("queue-box").scrollWidth <= byId("queue-box").clientWidth && byId("queue-clear").getBoundingClientRect().right <= byId("queue-box").getBoundingClientRect().right - 10));
     await page.click("#queue-mix");
     is("and off again", (await page.locator("#queue-mix.is-on").count()) === 0 && (await line()) === "" && JSON.stringify(await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_mix").map(([, data]) => data.on))) === "[true,false]");
-    await page.evaluate(() => {
-      [engineSong, enginePlay, engineState, engineShort, engineExact, engineMix] = ["", 0, "idle", "", false, null];
-      sessionStorage.removeItem("fake-engine");
-      drawBar();
-    });
+    await page.evaluate(() => window.FAKE_PLAYER({ by: null, goes: false, at: 0, mix: null, signal: { format: "FLAC 24/44.1", mode: "Source", tone: "", more: "" } }));
   }
   // Now playing, with the lyrics: the cover on the bar opens it.
   const nowLines = () => page.locator("#words .word-line");
@@ -1402,7 +1816,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the line being sung stands a third of the way down", await page.evaluate(() => { document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()); const box = byId("words").getBoundingClientRect(), row = sungRows[sungHead].node.getBoundingClientRect(); return Math.abs(row.top - box.top - box.height * 0.3) < 3; }));
   await sungTo(20500);
   is("the second singer stands at the other side", await page.evaluate(() => getComputedStyle(document.querySelector("#words .is-now")).textAlign === "right"));
-  is("a writing with no spaces can still be broken into lines", (await sungTo(49000)).startsWith("夜1.0 の1.0 海0.5") && (await page.locator("#words .is-now .word").count()) === 9);
+  is("a writing with no spaces can still be broken into lines", (await sungTo(49000)).startsWith("夜1.0 の1.0 海0.5") && (await page.locator("#words .is-now > .word").count()) === 9);
   is("jumping back takes the light off again", (await sungTo(48080)).startsWith("夜0.2 の0.0 海0.0"));
   await page.locator("#words").dispatchEvent("wheel", { deltaY: 40 });
   is("scrolled by hand, every line is clear to read, and the song does not pull the list away", await page.evaluate(() => {
@@ -1415,59 +1829,60 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("Follow goes to the line being sung", await page.evaluate(() => !byId("words").classList.contains("is-read") && Math.abs(sungRows[sungHead].node.offsetTop - byId("words").scrollTop - byId("words").clientHeight * 0.3) < 2));
   // While the sound goes, a clock of the page's own runs between two answers of the engine.
   const run = await page.evaluate(async () => {
-    const seen = [], began = performance.now(), was = [showSung, engineSong, engineState, enginePlay];
+    const seen = [], began = performance.now(), was = [showSung, { ...playing }];
     showSung = (ms) => seen.push([performance.now() - began, ms - LIGHT_EARLY]);
-    [engineSong, engineState, enginePlay, engineAt] = ["s-61", "playing", 0, 10];
-    const beat = setInterval(() => { engineAt = 10 + (performance.now() - began) / 1000; drawTime(); }, 250);
+    Object.assign(playing, { sound: "s-61", moves: true, settles: false, at: 10 });
+    const beat = setInterval(() => { playing.at = 10 + (performance.now() - began) / 1000; drawTime(); }, 250);
     drawTime();
     await new Promise((done) => setTimeout(done, 1500));
     clearInterval(beat);
-    engineState = "paused";
+    playing.moves = false;
     await new Promise((done) => setTimeout(done, 100));
     const count = seen.length;
     await new Promise((done) => setTimeout(done, 200));
     const still = seen.length === count;
-    [showSung, engineSong, engineState, enginePlay] = was;
+    [showSung, playing] = was;
     return { count, still, back: seen.some((one, at) => at && one[1] < seen[at - 1][1]), off: Math.max(...seen.map(([at, ms]) => Math.abs(ms - 10000 - at))) };
   });
   is(`the light goes evenly with the sound, never back, and rests while it is paused (${run.count} frames, ${Math.round(run.off)} ms off${run.back ? ", went back" : ""}${run.still ? "" : ", did not rest"})`, run.count > 15 && run.still && !run.back && run.off < 120);
   // The lines do not flicker (Joey, Dec 22). An answer of the engine's that comes late takes no line back.
   const late = await page.evaluate(async () => {
-    const heads = [], began = performance.now(), was = [showSung, engineSong, engineState, enginePlay], real = showSung;
+    const heads = [], began = performance.now(), was = [showSung, { ...playing }], real = showSung;
     lightJumps();
     showSung = (ms) => { real(ms); heads.push(sungHead); };
-    [engineSong, engineState, enginePlay, engineAt] = ["s-61", "playing", 0, 13];
+    Object.assign(playing, { sound: "s-61", moves: true, settles: false, at: 13 });
     let nth = 0;
-    const beat = setInterval(() => { nth += 1; engineAt = 13 + (performance.now() - began) / 1000 - (nth % 2 ? 0 : 0.6); drawTime(); }, 250);
+    const beat = setInterval(() => { nth += 1; playing.at = 13 + (performance.now() - began) / 1000 - (nth % 2 ? 0 : 0.6); drawTime(); }, 250);
     drawTime();
     await new Promise((done) => setTimeout(done, 1900));
     clearInterval(beat);
-    [showSung, engineSong, engineState, enginePlay] = was;
+    [showSung, playing] = was;
     return { from: heads[0], to: heads.at(-1), back: heads.some((one, at) => at && one < heads[at - 1]) };
   });
   is(`a late answer of the engine's takes no line back (${JSON.stringify(late)})`, late.to === late.from + 1 && !late.back);
-  // The engine is at the next song already, and the queue is not: the words stay as they are until the next ones come.
+  // The sound is another song's than the one on show: the words stay as they are.
   is("the last song's words do not jump to their start while the next song comes", await page.evaluate(async () => {
-    const was = [engineSong, engineState, enginePlay], box = byId("words"), stood = sungHead;
-    [engineSong, engineState, enginePlay, engineAt] = ["s-62", "opening", 0, 0];
+    const was = { ...playing }, box = byId("words"), stood = sungHead;
+    Object.assign(playing, { sound: "s-62", moves: false, at: 0 });
     drawTime();
     stepSung();
     await new Promise((done) => setTimeout(done, 80));
     const stands = sungHead;
-    [engineSong, engineState, enginePlay] = was;
+    playing = was;
     // Not to the pixel: a busy WebKit puts a list back by itself after a line has moved it (seen in 5 of 16 runs, without
     // a word being lit anew). The start is at 0.
     return stood > 1 && stands === stood && box.scrollTop > 100;
   }));
   is("a song that is pressed has its words at their start, not where the last song was", await page.evaluate(async () => {
-    const was = [engineSong, engineState, enginePlay], heads = [], real = showSung;
+    const { songs, serials, at } = queue, heads = [], real = showSung;
     wordsOf.set("s-63", wordsOf.get("s-61"));
-    [engineSong, engineState, enginePlay, engineAt] = ["s-61", "playing", 0, 20];
+    Object.assign(playing, { sound: "s-61", moves: true, at: 20 });
     showSung = (ms) => { real(ms); heads.push(sungHead); };
-    nowSong({ id: "s-63", title: "Paper Boats", artist: "The Quiet Hours" });
+    window.FAKE_PLAYER({ by: "engine", opening: true, moves: false }, { songs: [{ id: "s-63", title: "Paper Boats", artist: "The Quiet Hours" }], serials: [963], at: 0 });
     await new Promise((done) => setTimeout(done, 80));
     showSung = real;
-    [engineSong, engineState, enginePlay] = was;
+    window.FAKE_PLAYER({ by: null, goes: false }, { songs, serials, at });
+    nowSong({ id: "s-61", title: "Paper Boats", artist: "The Quiet Hours" });
     return heads.length > 0 && heads.every((one) => one === 0);
   }));
   // The pointer rests on the words while the lines go by under it.
@@ -1482,8 +1897,56 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a finger that only rests on the mouse does not stop them", !(await shown(page, "now-follow")));
   await sungTo(11500);
   is("the glow of a word that is held has no box around it", await page.evaluate(() => { const word = document.querySelector("#words .is-now .is-held.is-sounding"); return getComputedStyle(word).textShadow !== "none" && getComputedStyle(word.querySelector(".word-piece"), "::after").textShadow === "none"; }));
+  // Two of its lines are in another script, and have how they sound under them.
+  const until = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
+  const soundSeen = () => page.evaluate(() => { const one = document.querySelector("#words .is-now .word-sound"); return Boolean(one) && one.checkVisibility({ opacityProperty: true }); });
+  const headAt = () => page.evaluate(() => { const box = byId("words"); return Math.round(document.querySelector("#words .is-now").getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * 0.3); });
+  is("how a line in another script sounds lights up with it", (await sungTo(50200)) === "夜1.0 の1.0 海1.0 を1.0 渡1.0 る0.5 紙0.0 の0.0 舟0.0 yoru1.0 no1.0 umi1.0 o1.0 wataru0.8 kami0.0 no0.0 fune0.0");
+  is("it stands under it, smaller, and is not read out twice", await page.evaluate(() => {
+    const line = document.querySelector("#words .is-now"), [word, sound] = [line.querySelector(".word"), line.querySelector(".word-sound")];
+    return sound.getBoundingClientRect().top >= word.getBoundingClientRect().bottom - 2 && parseFloat(getComputedStyle(sound).fontSize) < parseFloat(getComputedStyle(word).fontSize) * 0.7 && line.getAttribute("aria-label") === "夜の海を渡る紙の舟" && document.querySelectorAll("#words .word-sound").length === 2;
+  }));
+  await page.waitForTimeout(900);
+  await shot(page, "now-sounds");
+  is("a key takes it away, for the next time too, and the line stays where it is", (await headAt()) === 0 && await (async () => {
+    await page.click("#now-sound");
+    return until(() => byId("words").classList.contains("no-sounds") && localStorage.getItem("now-sound") === "off" && byId("now-sound").getAttribute("aria-pressed") === "false");
+  })() && !(await soundSeen()) && (await headAt()) === 0);
+  await page.waitForTimeout(500);
+  await shot(page, "now-sounds-off");
+  await page.click("#now-sound");
+  is("and brings it back", await until(() => localStorage.getItem("now-sound") === "on" && byId("now-sound").getAttribute("aria-pressed") === "true" && !document.querySelector("#words").getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().iterations !== Infinity)) && (await soundSeen()) && (await headAt()) === 0);
+  await page.evaluate(() => {
+    wordsOf.set("s-70", { timing: "plain", lang: "", says: "These lyrics have no times, so they do not follow the song.", sound: true, lines: [{ at: null, end: null, text: "夜の海", sound: "yoru no umi" }, { at: null, end: null, text: "Paper boats" }] });
+    nowSong({ id: "s-70", title: "A Song", artist: "Ines Duarte" });
+  });
+  await now300(page);
+  is("words with no times have it too", await page.evaluate(() => { const [first, second] = document.querySelectorAll("#words p.word-line"); return first.innerText.replace(/\s*\n\s*/, "|") === "夜の海|yoru no umi" && !second.querySelector(".word-sound") && !byId("now-sound").hidden; }));
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
+  is("a song in our letters has no key for it", !(await shown(page, "now-sound")));
+  // One in another language can have what it means under its lines, too.
+  await page.evaluate(() => {
+    const line = (n, text, sound, english) => ({ from: n * 4000, at: n * 4000, end: n * 4000 + 3800, text, sound, english });
+    wordsOf.set("s-71", { timing: "lines", lang: "", says: "", sound: true, english: true, english_by: "machine", lines: [line(0, "夜の海を渡る紙の舟", "yoru no umi o wataru kami no fune", "A paper boat that crosses the sea at night"), line(1, "Paper boats"), line(2, "君はもういない", "kimi wa mou inai", "You are not here any more")] });
+    nowSong({ id: "s-71", title: "A Song", artist: "Ines Duarte" });
+  });
+  await now300(page);
+  is("what a line means stands under how it sounds, and is marked as a machine's", await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll("#words .word-line"), under = first.querySelector(".word-english");
+    return under.textContent === "A paper boat that crosses the sea at night" && under.getBoundingClientRect().top >= first.querySelector(".word-sound").getBoundingClientRect().bottom - 1 && !second.querySelector(".word-english") && first.getAttribute("aria-label") === "夜の海を渡る紙の舟";
+  }) && await shown(page, "now-machine") && /made by a machine/.test(await page.getAttribute("#now-english", "title")));
+  await page.waitForTimeout(700);
+  await shot(page, "now-english");
+  await page.click("#now-english");
+  is("its own key takes it away, with the mark, and leaves how it sounds", await until(() => byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds") && byId("now-machine").hidden && localStorage.getItem("now-english") === "off" && getComputedStyle(document.querySelector("#words .word-english")).display === "none"));
+  await page.click("#now-english");
+  is("and brings it back", await until(() => localStorage.getItem("now-english") === "on" && !byId("now-machine").hidden && getComputedStyle(document.querySelector("#words .word-english")).display !== "none"));
+  await page.evaluate(() => { wordsOf.get("s-71").english_by = "theirs"; drawNow(); });
+  is("one that came with the lyrics has no such mark", !(await shown(page, "now-machine")) && await shown(page, "now-english"));
+  await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
+  await now300(page);
+  is("and a song in English has no key for it", !(await shown(page, "now-english")) && !(await shown(page, "now-machine")));
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
   await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
   await now300(page);
@@ -1527,7 +1990,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.locator("#library").evaluate((box) => (box.scrollTop = 700));
   await page.click("#go-settings");
   is("the settings take the library's place", (await shown(page, "settings")) && !(await shown(page, "library")));
-  is("the settings hold the devices and the record", (await page.locator("#sound-devices .device").count()) === 2 && (await page.locator("#log").innerText()).includes("sound out"));
+  is("the settings hold the devices", (await page.locator("#sound-out option").allTextContents()).length === 3 && (await page.locator("#set-sound-out").innerText()).includes("Scarlett"));
   await shot(page, "settings");
   await page.keyboard.press("Escape");
   is("Esc goes back to the library where it was", (await shown(page, "library")) && (await page.locator("#library").evaluate((box) => box.scrollTop)) === 700);
@@ -2197,7 +2660,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await now300(page);
   is("Shuffle plays them and turns shuffle on", await page.evaluate(() => {
     const names = window.FAKE_ASKED.map(([name]) => name);
-    return names.filter((name) => name === "queue_play").length === 2 && window.FAKE_ASKED[names.lastIndexOf("queue_shuffle")][1].on === true;
+    return names.filter((name) => name === "queue_play").length === 2 && window.FAKE_ASKED[names.lastIndexOf("player_shuffle")][1].on === true;
   }));
   await page.getByRole("button", { name: "Play Last · Tall Houses", exact: true }).click();
   await now300(page);
@@ -2286,7 +2749,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.keyboard.press("ArrowUp");
   is("the arrows go round in it", (await page.evaluate(() => document.activeElement.innerText.trim())) === "Move to folder");
   await page.keyboard.press("Space");
-  is("Space presses a row, and leaves the music alone", await page.locator("#ask").getByText("Move Late night to").isVisible() && (await page.evaluate(() => window.FAKE_ASKED.filter(([one]) => /^(engine_pause|engine_resume|queue_play|engine_play)$/.test(one)).length)) === 0);
+  is("Space presses a row, and leaves the music alone", await page.locator("#ask").getByText("Move Late night to").isVisible() && (await page.evaluate(() => window.FAKE_ASKED.filter(([one]) => /^(player_press|queue_play)$/.test(one)).length)) === 0);
   await page.keyboard.press("Escape");
   await now();
   await pencil.click();
@@ -2701,8 +3164,64 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => nowSong({ ...queue.songs[1], id: "s-61", album_id: "al-3" }));
     await page.waitForTimeout(600);
     is("with less motion asked for, nothing moves", await page.evaluate(() => { drawBar(); return !document.querySelector(".moving") && window.ASKED_MOVING.at(-1) === "al-9"; }));
+    is("and the record says why", await until(() => noted.filter((line) => line.includes("this computer asks for less motion")).length === 1));
     await page.emulateMedia({ reducedMotion: null });
-    await page.evaluate(() => { isGoing = window.WAS_GOING; window.FAKE_MOVING = null; nowSong(current()); closeNow(); drawBar(); });
+
+    // One that takes long to come: the small one moves until then.
+    await page.evaluate(() => { Object.assign(window, { FAKE_SMALLS: ["al-1"], FAKE_MOVING_WAIT: 6500 }); nowSong({ ...queue.songs[1], id: "s-62", album_id: "al-1" }); drawBar(); });
+    is("a large one that takes long has the small one move in its place", await moves("#now-album") && await page.evaluate(() => { window.MARKED = document.querySelector(".moving"); return window.MARKED.src.includes("/moving/small/al-1.") && !window.MARKED.paused; }));
+    is("and the record says how far it is", await until(() => noted.some((line) => line.includes("moving cover: after 5 s 12 of 71 MB are here."))));
+    is("the large one takes over where the small one has come to", await until(() => {
+      const [small, large] = document.querySelectorAll("#now-album > .moving");
+      if (!large) return false;
+      const off = Math.abs(large.currentTime - small.currentTime), long = large.duration;
+      // (a busy NAS is late by more than a picture or two)
+      return small === window.MARKED && large.src.endsWith("/moving/al-1.1-1.mp4") && !large.paused && Math.min(off, long - off) < 0.4;
+    }));
+    is("and is the only one then", await moves("#now-album") && await page.evaluate(() => !window.MARKED.isConnected && !window.MARKED.getAttribute("src") && !document.querySelector(".moving").src.includes("small") && noted.some((line) => /moving cover: all of it is here after \d+ s\./.test(line))));
+
+    // One that does not come.
+    await page.evaluate(() => {
+      Object.assign(window, { FAKE_MOVING: ["al-1", "al-3"], FAKE_SMALLS: ["al-3"], FAKE_MOVING_WAIT: 0, FAKE_MOVING_BREAKS: 2 });
+      moving.again = 1200;
+      nowSong({ ...queue.songs[1], id: "s-63", album_id: "al-3" });
+      drawBar();
+    });
+    is("a large one that could not be fetched has the small one stand in", await until(() => { const it = document.querySelector(".moving"); return it && it.src.includes("/moving/small/al-3.") && !it.paused && noted.filter((line) => line.includes("moving cover: Atlas's answer could not be read.")).length === 1; }));
+    is("and is asked for again until it comes", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.endsWith("/moving/al-3.1-1.mp4") && !moving.comes && moving.picture === all[0]; }));
+
+    // One that is here and does not move: its time stands still.
+    await page.evaluate(() => {
+      const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+      Object.defineProperty(HTMLMediaElement.prototype, "currentTime", { configurable: true, set: real.set, get() { return this.src.includes("/moving/al-9.") ? 0.5 : real.get.call(this); } });
+      window.REAL_TIME = real;
+      window.FAKE_MOVING.push("al-9");
+      window.FAKE_SMALLS.push("al-9");
+      window.FAKE_MOVING_WAIT = 700;
+      nowSong({ ...queue.songs[1], id: "s-65", album_id: "al-9" });
+      drawBar();
+    });
+    is("a large one that stands still makes way for the small one again", await page.waitForFunction(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.includes("/moving/small/al-9.") && !all[0].paused && moving.picture === all[0] && noted.some((line) => line.includes("The small one goes on.")); }, null, { timeout: 12000 }).then(() => true, () => false));
+    await page.evaluate(() => { Object.defineProperty(HTMLMediaElement.prototype, "currentTime", window.REAL_TIME); window.FAKE_MOVING_WAIT = 0; });
+
+    // One that was damaged on this computer.
+    await page.evaluate(() => { window.FAKE_MOVING.push("al-6", "al-7"); window.FAKE_SMALLS.push("al-6", "al-7"); nowSong({ ...queue.songs[1], id: "s-67", album_id: "al-6" }); drawBar(); });
+    is("a large one that can't be played is fetched anew, and moves", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.endsWith("/moving/al-6.1-1.mp4?anew") && !all[0].paused && window.ASKED_ANEW.at(-1) === "al-6.1-1.mp4" && noted.some((line) => line.endsWith("moving cover: al-6.1-1.mp4 is fetched anew.")); }));
+    await page.evaluate(() => { nowSong({ ...queue.songs[1], id: "s-68", album_id: "al-7" }); drawBar(); });
+    is("when the new copy is no better, the small one moves in its place", await until(() => { const all = document.querySelectorAll(".moving"); return all.length === 1 && all[0].src.includes("/moving/small/al-7.") && !all[0].paused && !moving.comes && window.ASKED_ANEW.at(-1) === "al-7.1-1.mp4"; }));
+
+    // One the system does not let go.
+    await page.evaluate(() => {
+      window.REAL_PLAY = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("The request is not allowed.", "NotAllowedError"));
+      window.FAKE_MOVING.push("al-8");
+      nowSong({ ...queue.songs[1], id: "s-64", album_id: "al-8" });
+      drawBar();
+    });
+    is("one that the system refuses stands still, and the record says why", await until(() => { const it = document.querySelector(".moving"); return it && it.src.includes("al-8") && it.paused && noted.filter((line) => line.includes("moving cover: the system refused to play it. NotAllowedError: The request is not allowed.")).length === 1; }));
+    await page.evaluate(() => { clearTimeout(refused.timer); HTMLMediaElement.prototype.play = window.REAL_PLAY; });
+    is("it is asked again with the next key", (await page.keyboard.press("Shift"), await until(() => !document.querySelector(".moving").paused && !refused.timer)));
+    await page.evaluate(() => { isGoing = window.WAS_GOING; window.FAKE_MOVING = window.FAKE_SMALLS = null; nowSong(current()); closeNow(); drawBar(); });
     is("and all of it is put away", await until(() => !document.querySelector(".moving")));
   }
 
@@ -2723,7 +3242,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await until(() => document.querySelectorAll("#view video.cover").length === 2);
     await page.locator("#view video.cover").first().locator("xpath=..").click({ position: { x: 60, y: 60 } });
     is("a press on a moving cover opens the album", await until(() => here.kind === "album"));
-    await page.evaluate(() => { showCover({ ...queue.songs[1], id: "s-71", cover: "c-71", album_id: "al-3" }); });
+    await page.evaluate(() => { showCover({ ...queue.songs[1], id: "s-71", cover: "c-71", album_id: "al-3" }, true); });
     is("the cover on the player bar moves too", await until(() => { const it = document.querySelector("#open-now > video.cover"); return it && !it.paused; }));
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.evaluate(() => tendSoon());
@@ -2822,6 +3341,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./imports-steps.js")({ part, open, whole, is, shot });
   await require("./library-steps.js")({ part, open, whole, is, shot });
   await require("./wishes-steps.js")({ part, open, whole, is, shot });
+  await require("./repair-steps.js")({ part, open, is, shot });
+  await require("./lines-steps.js")({ part, open, whole, is, shot });
 
   // Across the room: the picture for the whole screen.
   if (part("room")) {
@@ -2832,7 +3353,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // The queue goes to a song by its number. Music plays the whole time.
     const plays = (n, more = {}) => page.evaluate(([n, more]) => {
       window.FAKE_QUEUE(3, 0, (at) => (at ? {} : { id: `s-${n}`, title: `Song ${n}`, ...more }));
-      return tauri.core.invoke("queue").then((told) => took({ ...told, serial: n }));
+      return tauri.core.invoke("queue").then(took);
     }, [n, more]);
     await page.evaluate(() => (window.isGoing = () => true));
     await whole(page, "albums");
@@ -2928,6 +3449,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     });
     is("a scene is gone from sight before the next one is put in, also when it is asked for twice", swapped > 450 && swapped < 5000 && await here());
 
+    is("the record says how smoothly it went", await until(() => noted.filter((line) => /across the room: \d+ pictures a second, the longest took \d+ ms\. \d+ x \d+ at 1/.test(line)).length === 1, null, 15000));
     await page.mouse.move(340, 330);
     is("a move of the mouse brings the page back where it was", await gone() && await page.evaluate(() => roomIsNear()) && await page.evaluate((before) => here.kind === "albums" && scroller().scrollTop === before && window.ROOM_WHOLE.join() === "false,true,false" && byId("words").closest("#words-box") !== null && byId("room-film").childElementCount === 0, before));
     await page.evaluate(() => (window.FAKE_ROOM = "stay", window.ROOM_WHOLE = []));
@@ -2964,15 +3486,54 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.click("#open-now");
     await page.locator("#now-album > .moving").waitFor({ timeout: 5000 });
     is("Now playing has a key for it", await page.locator("#now-room").isVisible());
+    const asked = await page.evaluate(() => { window.MARKED = document.querySelector(".moving"); return window.ASKED_MOVING.length; });
     await page.click("#now-room");
     is("the cover that moves does so in the picture, and nothing plays behind it", await here() && await until(() => {
       const all = [...document.querySelectorAll("video")].filter((one) => !one.paused);
       return all.length === 1 && all[0].closest("#room-cover") && flow.canvas.parentElement === byId("room");
     }));
+    is("it is the same video, and is not read anew", await page.evaluate((asked) => document.querySelector("#room-cover > .moving") === window.MARKED && window.ASKED_MOVING.length === asked, asked));
     await page.waitForTimeout(2700);
     await page.mouse.move(700, 500);
     is("and all of it is back on Now playing after", await gone() && await until(() => nowIsOpen() && document.querySelector("#now-album > .moving") && flow.canvas.parentElement === byId("now") && flow.canvas.classList.contains("is-lit") && byId("now-words").parentElement === byId("now") && byId("now-title").textContent.trim() === "Song 63"));
     await page.click("#open-now");
+
+    // What is drawn while something lies over the map: nothing of the map.
+    {
+      const drawn = (over) => page.evaluate(async (over) => {
+        const kinds = [WebGL2RenderingContext, WebGLRenderingContext, CanvasRenderingContext2D].map((kind) => kind.prototype);
+        const all = new Map(), put = [];
+        for (const kind of kinds) {
+          for (const what of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "clear", "clearRect", "fillRect", "drawImage", "fill", "stroke", "putImageData"]) {
+            const real = kind[what];
+            if (typeof real !== "function") continue;
+            put.push(() => (kind[what] = real));
+            kind[what] = function (...given) {
+              all.set(this.canvas, (all.get(this.canvas) || 0) + 1);
+              return real.apply(this, given);
+            };
+          }
+        }
+        await roomPause(1500);
+        for (const back of put) back();
+        return { map: [...all.keys()].filter((canvas) => canvas.isConnected && canvas !== flow.canvas && canvas.closest("atlas-orbits")).length, flow: all.has(flow.canvas), others: [...all.keys()].filter((canvas) => canvas !== flow.canvas).map((canvas) => canvas.id || canvas.className || "one off the page"), over };
+      }, over);
+      const quiet = ({ map, flow, others }) => map === 0 && flow && !others.length;
+      await page.evaluate(() => go({ kind: "orbits" }));
+      await until(() => document.querySelector("atlas-orbits")?.visible);
+      const open = await drawn("nothing");
+      await page.keyboard.press("f");
+      await here();
+      const under = await drawn("the picture");
+      await page.keyboard.press("Escape");
+      await gone();
+      await page.click("#open-now");
+      await page.waitForTimeout(700);
+      const now = await drawn("Now playing");
+      await page.click("#open-now");
+      console.log(`     drawn: ${JSON.stringify([open, under, now])}`);
+      is("nothing of the map is drawn under the picture for the whole screen, or under Now playing", open.map > 0 && quiet(under) && quiet(now));
+    }
 
     // The artist's video.
     await page.evaluate(() => (window.FAKE_LOOK = { video: { f: "film.mp4", w: 192, h: 108, s: 1 }, logo: { f: "logo.webp", w: 600, h: 200 } }));
@@ -3035,18 +3596,18 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
     // The settings.
     await page.click("#go-settings");
-    const set = page.locator("#settings .frame", { has: page.locator("#room-minutes") });
-    is("Settings has when it comes and what it shows", (await set.locator(".switch").isChecked()) && (await set.locator(".is-on").allTextContents()).join() === "3 min,Covers and artists");
-    await set.getByRole("button", { name: "10 min" }).click();
-    await set.locator("button", { hasText: /^Covers$/ }).click();
-    await set.locator(".switch").click();
+    const chosen = () => page.evaluate(() => ["room-minutes", "room-shows"].map((id) => byId(id).selectedOptions[0].textContent).join());
+    is("Settings has when it comes and what it shows", (await page.locator("#room-comes").isChecked()) && (await chosen()) === "3 minutes,Covers and artists");
+    await page.selectOption("#room-minutes", "10");
+    await page.selectOption("#room-shows", "covers");
+    await page.click("#room-comes");
     is("each is kept, and with the switch off no minutes are to choose", await until(() => {
       const { on, minutes, shows } = roomOn.set;
-      return !on && minutes === 10 && shows === "covers" && [...byId("room-minutes").children].every((key) => key.disabled);
-    }) && (await set.locator(".is-on").allTextContents()).join() === "10 min,Covers");
-    await set.scrollIntoViewIfNeeded();
+      return !on && minutes === 10 && shows === "covers" && byId("room-minutes").disabled;
+    }) && (await chosen()) === "10 minutes,Covers");
+    await page.locator("#room-now").scrollIntoViewIfNeeded();
     await shot(page, "room-settings");
-    await set.getByRole("button", { name: "Show it now" }).click();
+    await page.click("#room-now");
     is("and it can be seen from there", await here());
     await page.keyboard.press("Escape");
     is("which comes back to the settings", await gone() && await shown(page, "settings"));
@@ -3502,7 +4063,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
           if (which) wrong.push(`${name}: ${which}`);
         }
         await page.click("#go-settings");
-        for (const name of ["Settings", "Roadmap"]) {
+        for (const name of ["Settings", "Log", "Roadmap"]) {
           await page.locator("#settings-tabs button", { hasText: name }).click();
           await page.waitForTimeout(250);
           const which = await under();
@@ -3557,8 +4118,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
         return queue.songs.length;
       });
       await card("Slow Signal").getByTitle("Hear where it ends · Half Light").click();
-      is("a song is heard from a little before the place, and what was lined up stays", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "engine_play" && given.id === "s-ill" && given.from === 179)) &&
-        await page.evaluate((songs) => queue.songs.length === songs + 1 && current().id === "s-ill" && !window.FAKE_ASKED.some(([name]) => name === "queue_play"), songs) && same(await asked("fixes_song"), [{ song: { album: "al-2", disc: 1, track: 3, title: "Half Light" } }]));
+      is("a song is heard from a little before the place, and what was lined up stays", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "queue_hear" && given.song.id === "s-ill" && given.seconds === 179)) &&
+        await page.evaluate((songs) => queue.songs.length === songs + 1 && current().id === "s-ill" && isGoing() && playingAt() === 179 && !window.FAKE_ASKED.some(([name]) => name === "queue_play"), songs) && same(await asked("fixes_song"), [{ song: { album: "al-2", disc: 1, track: 3, title: "Half Light" } }]));
       await card("Slow Signal").getByTitle("Hear where it ends · Half Light").click();
       is("a second press goes back there, and lines up nothing more", await until(() => window.FAKE_ASKED.filter(([name]) => name === "fixes_song").length === 2) && await page.evaluate((songs) => queue.songs.length === songs + 1, songs));
       await card("Paper Lanterns").getByTitle("Hear where it skips · Undertow").click();
@@ -3643,7 +4204,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   if (part("videos")) {
     const page = await open(WIDE);
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 6000 }).then(() => true, () => false);
-    await page.evaluate(() => { window.GOING = true; isGoing = () => window.GOING; pressPlay = () => { window.GOING = !window.GOING; (window.PRESSED ||= []).push(window.GOING); drawBar(); }; });
+    await page.evaluate(() => pressPlay());
     is("a song without a video has no key for one", await page.evaluate(() => byId("watch-key").hidden && byId("now-watch").hidden));
     const heart = async () => (await page.locator("#love").boundingBox()).x;
     const at = await heart();
@@ -3667,7 +4228,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     });
     await page.click("#now-watch");
     is("it grows out of the cover", await until(() => window.LEFTS.length > 1 && window.LEFTS.at(-1) === 0) && await page.evaluate(() => window.LEFTS[0] > 300 && window.LEFTS.every((one, at) => !at || one <= window.LEFTS[at - 1])));
-    is("the video plays, and the song stands still", await until(() => !watchFilm.paused && watchFilm.currentTime > 0.3 && watchFilm.classList.contains("is-lit")) && await page.evaluate(() => window.GOING === false && !watchFilm.muted));
+    is("the video plays, and the song stands still", await until(() => !watchFilm.paused && watchFilm.currentTime > 0.3 && watchFilm.classList.contains("is-lit")) && await page.evaluate(() => !isGoing() && !watchFilm.muted));
     is("the media keys are the video's then, and the page under it can't be reached", await until(() => window.ASKED_SHOWN.join() === "true" && byId("page").inert && byId("bar").inert && document.body.classList.contains("is-watching")));
     await page.waitForTimeout(600);
     await shot(page, "video");
@@ -3679,7 +4240,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.mouse.move(520, 310);
     is("and come back with the mouse", await until(() => !watchBox.classList.contains("is-resting")));
     await page.keyboard.press("Space");
-    is("Space holds the video, not the song", await until(() => watchFilm.paused && byId("watch-play").dataset.sign === "play") && await page.evaluate(() => window.GOING === false && window.PRESSED.length === 1));
+    is("Space holds the video, not the song", await until(() => watchFilm.paused && byId("watch-play").dataset.sign === "play") && await page.evaluate(() => !isGoing() && window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what !== "volume").map(([, { what }]) => what).join() === "play,stand"));
     await page.waitForTimeout(2900);
     is("held, its keys stay", await page.evaluate(() => !watchBox.classList.contains("is-resting")));
     await page.evaluate(() => systemPress({ press: "toggle" }));
@@ -3696,7 +4257,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.keyboard.press("Escape");
     is("Escape leaves the whole screen first", await until(() => !watch.whole && !watch.turning && byId("room-veil").hidden) && await page.evaluate(() => watchIsOpen()));
     await page.keyboard.press("Escape");
-    is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen()) && await page.evaluate(() => window.GOING && window.ASKED_SHOWN.join() === "true,false" && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
+    is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => window.ASKED_SHOWN.join() === "true,false" && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
     await page.click("#now-watch");
     is("opened again, it goes on where it was left", await until(() => watchFilm.readyState > 1 && watchFilm.currentTime >= 6));
 
@@ -3721,9 +4282,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("seen to its end it closes, and the queue goes on with the next song", await until((ended) => watchBox.hidden && window.FAKE_ASKED.filter(([name]) => name === "queue_ended").length === ended + 1, ended));
 
     // An artist's, in a row.
-    await page.evaluate(() => { closeNow(); window.GOING = false; window.FAKE_OTHER_VIDEO = false; go({ kind: "artist", id: "ar-1" }); });
+    await page.evaluate(() => { closeNow(); setPlaying(false); window.FAKE_OTHER_VIDEO = false; go({ kind: "artist", id: "ar-1" }); });
     // Its end in the moment the screen goes dark.
-    await page.evaluate(() => (window.GOING = false));
+    await page.evaluate(() => setPlaying(false));
     await page.click("#watch-key");
     await until(() => watchFilm.currentTime > 0.1 && document.body.classList.contains("is-watching"));
     await page.evaluate(() => { wholeWatch(); closeWatch(true); });
@@ -3748,7 +4309,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => (watchFilm.currentTime = watchFilm.duration - 0.3));
     is("and at its end by itself", await until(() => watchFilm.src.includes("/video/4444") && watchFilm.currentTime > 0.1 && byId("watch-next").disabled));
     await page.evaluate(() => (watchFilm.currentTime = watchFilm.duration - 0.3));
-    is("after the last it closes into that one's picture, and music that did not play stays quiet", await until(() => watchBox.hidden) && await page.evaluate(() => !window.GOING));
+    is("after the last it closes into that one's picture, and music that did not play stays quiet", await until(() => watchBox.hidden) && await page.evaluate(() => !isGoing()));
 
     // One that can't be had.
     await page.evaluate(() => { window.FAKE_TROUBLE = "Atlas doesn't have this video any more."; openWatch(queue.songs[1], { from: cover }); });
@@ -3758,6 +4319,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => (window.FAKE_TROUBLE = ""));
     await page.locator("#watch-says-keys button", { hasText: "Close" }).click();
     is("and can be closed", await until(() => watchBox.hidden));
+    // The queue went on to a song without one.
+    await page.evaluate(() => window.FAKE_PLAYER({ goes: false }, { at: 1 }));
+    await page.evaluate(() => { window.FAKE_VIDEOS = [1]; whoHasVideos(); });
+    await until(() => !byId("watch-key").hidden);
     await page.evaluate(() => { window.FAKE_VIDEOS = []; whoHasVideos(); });
     is("a video that is gone takes its key with it", await until(() => byId("watch-key").hidden));
     // The smallest window, with less motion asked for.
@@ -3779,9 +4344,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the Roadmap is a tab in the Settings", await page.evaluate(() => byId("settings-all").hidden && !byId("settings-roadmap").hidden && byId("go-settings").classList.contains("is-on") && !document.querySelector(".road-head h2")));
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === "The next 18 ideas" && await page.evaluate(() => {
+  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === await page.evaluate(() => `The next ${STEPS.length} ideas`) && await page.evaluate(() => {
     const all = [...document.querySelectorAll(".road.is-ideas .road-step")];
-    return all.length === 18 && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
+    return all.length === STEPS.length && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
       all.filter((one) => one.querySelector(".ma-label")?.textContent === "Next up").length === 1 && all[0].querySelector(".ma-label");
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
@@ -3842,7 +4407,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       }
       if (look === "icons") is("with only signs a tab still says its name", await page.evaluate(() => byId("go-library").title === "Library" && byId("go-library").innerText.trim() === "Library" && document.querySelector("#go-library .tab-name").offsetWidth <= 1));
       if (look === "names") is("with only names there is no sign", await page.evaluate(() => document.querySelector("#go-library svg").getBoundingClientRect().width === 0 && !byId("go-library").title));
-      is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.look === look, look));
+      is(`"${words}" is kept for the next time`, await page.evaluate((look) => localStorage.getItem("tabs") === look && document.querySelector("#tabs-look .is-on").dataset.value === look, look));
     }
     if (tight.length) console.log(`     too tight: ${tight.join("; ")}`);
     is("they fit in every window, whatever they show", !tight.length);
@@ -3876,7 +4441,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("back in the library they are there", !(await away()));
     await page.click("#go-settings");
     await shot(page, "settings-switch");
-    await page.locator("#settings").getByText("Hide on Now playing").click();
+    await page.locator("#settings").getByText("Hide the tabs", { exact: true }).click();
     await page.click("#open-now");
     await page.mouse.move(600, 500);
     await page.waitForTimeout(1800);
@@ -3972,7 +4537,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       // The row of tabs is out of sight here until it is pointed at.
       await page.mouse.move(640, 4);
       await page.click("#go-settings");
-      await page.locator("#settings").getByText("The artist's logo").click();
+      await page.locator("#settings").getByText("The artist's logo", { exact: true }).click();
       await page.click("#open-now");
       await page.mouse.move(640, 500);
     };
@@ -4263,7 +4828,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE);
   await page.click("#go-settings");
   await now300(page);
-  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && /Version 0\.3\.0 · update 16, Dec 2[12]/.test(await page.locator("#update-version").innerText()));
+  is("the settings say that the app is up to date, and with what", /Up to date/.test(await page.locator("#update-said").innerText()) && await page.evaluate(() => {
+    const [drop] = CHANGES;
+    return document.querySelector(".drop-figure").textContent === String(drop.update) && document.querySelector(".drop-title").textContent === drop.name && document.querySelector(".drop-number").textContent.includes(`Version ${drop.version}`) && document.querySelectorAll("#drop-words li").length === drop.new.length + drop.better.length;
+  }));
+  await page.click("#drop-open");
+  is("the key to look again is in what the line opens to", await shown(page, "update-check"));
   await tellUpdate({ state: "key", newest: null });
   is("without a key they ask for one", await shown(page, "update-form") && !(await shown(page, "update-check")));
   await shot(page, "updates-key");
@@ -4295,8 +4865,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
   // Anything more loads the page again, with the song playing and everything where it was.
   page = await open(WIDE);
-  const PLAYING = { state: "playing", play: 4, song: "s-1", follows: null, at: 61, length: 217, short: "FLAC 24/44.1", exact: true, volume: 80 };
-  await page.evaluate((how) => window.FAKE_KEEP("engine", how), { ...PLAYING, play: 1 });
+  const PLAYING = { goes: true, by: "engine", play: 4, at: 61, percent: 80 };
   await page.click("#play");
   await page.locator('atlas-orbits [data-does="Genres"]').click();
   await page.locator("atlas-orbits canvas:not(.under)").focus();
@@ -4319,12 +4888,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await tellUpdate({ state: "pages", newest: NEWEST });
   await page.waitForTimeout(2300);
   is("nothing changes while the search box has the keyboard", (await asks("update_show")) === 0);
-  await page.evaluate((how) => window.FAKE_KEEP("engine", how), PLAYING);
+  await page.evaluate((how) => window.FAKE_KEEP("player", how), PLAYING);
   await page.evaluate(() => document.activeElement.blur());
   await page.waitForFunction(() => !window.SAME_PAGE && document.querySelector("#view .track") && window.FAKE_ASKED.some(([name]) => name === "queue"), null, { timeout: 8000 });
   await now300(page);
   is("after an update the same album is on show", (await page.locator("#view h2, #view .display-m").first().innerText()) === album);
-  is("the song was never stopped or started", (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0);
+  is("the song was never stopped or started", (await asks("player_press")) === 0);
   is("the bar has the song, its time, its volume and Pause",
     (await page.locator("#play").getAttribute("aria-label")) === "Pause" && (await page.locator("#time-at").innerText()) === "1:01" &&
     (await page.locator("#volume").inputValue()) === "80" && (await page.locator("#title").innerText()) === "Undertow");
@@ -4341,15 +4910,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.waitForTimeout(1500);
   is("the new page says that it works", (await asks("update_alive")) === 1);
 
-  // The engine went on to the next song in the moment no page was there. An error comes up on the new page.
+  // An error comes up on the new page.
   await page.click("#go-settings");
-  await page.addInitScript((how) => sessionStorage.setItem("fake-engine", how), JSON.stringify({ ...PLAYING, play: 5, song: "s-2", follows: 4, at: 1 }));
   await page.evaluate(() => (window.SAME_PAGE = true));
   await page.addInitScript(() => window.addEventListener("load", () => window.dispatchEvent(new ErrorEvent("error", { message: "TypeError: made up" }))));
   await tellUpdate({ state: "pages", newest: NEWEST });
-  await page.waitForFunction(() => !window.SAME_PAGE && window.FAKE_ASKED.some(([name]) => name === "queue_follow"), null, { timeout: 8000 });
+  await page.waitForFunction(() => !window.SAME_PAGE && window.FAKE_ASKED.some(([name]) => name === "queue"), null, { timeout: 8000 });
   await now300(page);
-  is("a song that followed meanwhile moves the queue on", (await asks("queue_follow")) === 1 && (await asks("engine_stop")) === 0 && (await asks("engine_play")) === 0 && (await page.locator("#title").innerText()) === "Half Light");
   is("the settings are open again", await shown(page, "settings"));
   await page.waitForTimeout(2300);
   is("a page with an error on it does not say that it works", (await asks("update_alive")) === 0);
@@ -4357,7 +4924,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
   // The pages before this one had tabs that are not there any more: the Roadmap was on show, and the Wishlist before it.
   page = await open(WIDE, "", false, { before: () => {
-    if (!sessionStorage.getItem("was-there")) sessionStorage.setItem("atlas-place", JSON.stringify({ here: { kind: "roadmap" }, scroll: 300, trail: [{ place: { kind: "wishlist" }, title: "Wishlist", scroll: 0 }], settings: false, now: false, search: "", looks: [], byEngine: false, noted: [] }));
+    if (!sessionStorage.getItem("was-there")) sessionStorage.setItem("atlas-place", JSON.stringify({ here: { kind: "roadmap" }, scroll: 300, trail: [{ place: { kind: "wishlist" }, title: "Wishlist", scroll: 0 }], settings: false, now: false, search: "", looks: [], lines: 0, noted: [] }));
     sessionStorage.setItem("was-there", "1");
   } });
   is("a page that was on the Roadmap comes back on it, in the Settings", await page.waitForFunction(() => !byId("settings").hidden && !byId("settings-roadmap").hidden && here.kind === "library" && shown, null, { timeout: 5000 }).then(() => true, () => false));
@@ -4373,6 +4940,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.close();
   }
 
+  await require("./settings-steps.js")({ part, open, is, shot });
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
+  await require("./row-steps.js")({ part, open, whole, is, shot });
 };

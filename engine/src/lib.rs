@@ -38,6 +38,10 @@ pub mod inbox;
 /// What Library Doctor found wrong in the library, and what can be done about it.
 #[cfg(feature = "navidrome")]
 pub mod fixes;
+#[cfg(feature = "navidrome")]
+pub mod repair;
+#[cfg(feature = "navidrome")]
+pub mod lines;
 /// A photo for everyone on the Artists tab.
 #[cfg(feature = "navidrome")]
 pub mod photos;
@@ -56,6 +60,11 @@ pub mod offline;
 /// A song's lyrics, as a page shows them. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod lyrics;
+/// How lyrics in another script sound, in our letters. Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+mod sounds;
+#[cfg(feature = "navidrome")]
+mod english;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;
@@ -119,6 +128,15 @@ pub mod still;
 /// The Navidrome client. See the `navidrome` feature in Cargo.toml for the one case where it is left out.
 #[cfg(feature = "navidrome")]
 pub mod subsonic;
+/// What the player bar says. Needs the JSON library.
+#[cfg(feature = "navidrome")]
+pub mod bar;
+/// The player: which song plays, who plays it, and what each key does.
+#[cfg(feature = "navidrome")]
+pub mod player;
+/// What carries out what the player decides: the engine, the queue and Navidrome, joined.
+#[cfg(feature = "navidrome")]
+pub mod playing;
 /// The rule for the system's own media controls: what they are told and what their presses do.
 #[cfg(feature = "navidrome")]
 pub mod system;
@@ -145,6 +163,8 @@ pub mod room;
 /// The mini player: its forms, and where it stands on the screens.
 #[cfg(feature = "navidrome")]
 pub mod mini;
+/// The top of the window: where the Mac's buttons stand in ATLAS's own row.
+pub mod window;
 /// Who is at the computer, and what keeps its screen on.
 pub mod awake;
 #[cfg(feature = "navidrome")]

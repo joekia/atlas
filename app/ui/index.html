@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="vibe.css">
   <link rel="stylesheet" href="artists.css">
   <link rel="stylesheet" href="shelves.css">
+  <link rel="stylesheet" href="lines.css">
   <link rel="stylesheet" href="roadmap.css">
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
@@ -36,6 +37,7 @@
   <link rel="stylesheet" href="fixes.css">
   <link rel="stylesheet" href="room.css">
   <link rel="stylesheet" href="watch.css">
+  <link rel="stylesheet" href="settings.css">
   <script src="updates.js"></script>
 </head>
 <body class="ma-root">
@@ -73,7 +75,6 @@
     <header class="top" id="top" hidden>
       <div class="identity">
         <button class="ma-icon" id="back" type="button" disabled aria-label="Back" title="Back"></button>
-        <p class="wordmark">ATLAS</p>
       </div>
       <div class="no-line" id="no-line" role="status" hidden>
         <p class="ma-label is-wrong">No connection</p>
@@ -88,7 +89,7 @@
         <button type="button" id="go-inbox">Inbox</button>
       </nav>
       <form class="line search" id="search-form" role="search">
-        <input class="field" id="search" type="text" maxlength="100" placeholder="Search" aria-keyshortcuts="Meta+k Control+k" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums and songs">
+        <input class="field" id="search" type="text" maxlength="100" placeholder="Search" aria-keyshortcuts="Meta+k Control+k" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search artists, albums, songs and lyrics">
         <button class="ma-icon" id="search-go" type="submit" aria-label="Search" title="Search"></button>
       </form>
       <button class="ma-icon" id="go-history" type="button" aria-label="History" title="History"></button>
@@ -106,62 +107,46 @@
       <div class="view" id="view"></div>
     </section>
 
-    <section class="library" id="settings" hidden>
-      <div class="past-views wish-tabs list-tabs" id="settings-tabs" role="group" aria-label="Settings"></div>
+    <section class="library settings" id="settings" hidden>
+      <div class="past-views wish-tabs list-tabs" id="settings-tabs" role="group" aria-label="Settings">
+        <input class="field" id="settings-search" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </div>
       <div class="view" id="settings-roadmap" hidden></div>
+      <div class="settings-log" id="settings-log" hidden>
+        <div class="line">
+          <p class="small">What ATLAS did since it was opened, the newest at the end. When something goes wrong, the reason is in here.</p>
+          <button class="ma-btn" id="log-copy" type="button">Copy it all</button>
+        </div>
+        <pre class="log ma-data" id="log"></pre>
+      </div>
       <div class="settings-all" id="settings-all">
-      <section class="frame">
-        <p class="ma-label">Sound out</p>
-        <p class="small" id="sound-said"></p>
-        <div class="sound-devices" id="sound-devices"></div>
-        <button class="ma-btn" id="sound-ask" type="button">Ask again</button>
-        <p class="small" id="sound-by-said">The engine plays supported files. Check the signal path on the player for bit-perfect output. A song it can't play goes to the web view.</p>
-        <button class="ma-btn" id="sound-by" type="button">Play through the web view</button>
-      </section>
-      <section class="frame">
-        <p class="ma-label">Tabs at the top</p>
-        <div class="line" id="tabs-look" role="group" aria-label="What the tabs at the top show"></div>
-      </section>
-      <section class="frame">
-        <p class="ma-label">Now playing</p>
-        <div id="now-wears"></div>
-      </section>
-      <section class="frame">
-        <p class="ma-label">Across the room</p>
-        <p class="small">Leave ATLAS alone while music plays, and the whole screen becomes a picture: the cover or the artist, with the words large enough to read from the couch. Move the mouse and you are back.</p>
-        <div id="room-comes"></div>
-        <div class="line" id="room-minutes" role="group" aria-label="After how long"></div>
-        <div class="line" id="room-shows" role="group" aria-label="What it shows"></div>
-        <p class="small">It stays away while the sleep timer runs. On a battery the screen still goes off when it always does.</p>
-        <button class="ma-btn" id="room-now" type="button">Show it now</button>
-      </section>
-      <section class="frame">
-        <p class="ma-label">Updates</p>
-        <p class="small" id="update-said" role="status"></p>
+        <section class="drops" id="drops" aria-label="Changelog">
+          <div class="drop-now">
+            <button class="drop-open" id="drop-open" type="button" aria-expanded="false" aria-controls="drops-whole"></button>
+            <div class="drop-stands">
+              <p class="small" id="update-said" role="status"></p>
+              <button class="ma-btn" id="update-restart" type="button" hidden>Restart now</button>
+              <p class="small is-wrong" id="update-last"></p>
+            </div>
+          </div>
+          <div class="drops-whole" id="drops-whole" hidden>
+            <div class="drop-words" id="drop-words"><button class="ma-btn" id="update-check" type="button" hidden>Check now</button></div>
+            <div class="drops-before" id="drops-before"></div>
+            <button class="ma-btn" id="drops-all" type="button"></button>
+          </div>
+        </section>
+        <p class="body" id="settings-none" hidden></p>
+        <div class="settings-body">
+          <nav class="settings-index" id="settings-index" aria-label="Parts of the settings"></nav>
+          <div class="settings-groups" id="settings-groups"></div>
+        </div>
         <form class="stack" id="update-form" hidden>
-          <label class="ma-label" for="update-key">GitHub key</label>
           <div class="line">
-            <input class="field" id="update-key" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <input class="field" id="update-key" type="password" placeholder="github_pat_…" aria-label="GitHub key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
             <button class="ma-btn" id="update-save" type="submit">Save</button>
           </div>
-          <p class="small">It is kept in this computer's keychain and nowhere else. Save with nothing in the box to remove it.</p>
+          <p class="small">Save with nothing in the box to remove it.</p>
         </form>
-        <div class="line">
-          <button class="ma-btn" id="update-restart" type="button" hidden>Restart now</button>
-          <button class="ma-btn" id="update-check" type="button" hidden>Check now</button>
-          <button class="ma-btn" id="update-change" type="button" hidden>Change the key</button>
-        </div>
-        <p class="small is-wrong" id="update-last"></p>
-        <p class="small" id="update-version"></p>
-        <div class="news-kept" id="news-kept" hidden>
-          <button class="ma-btn" id="news-again" type="button">What's new</button>
-          <div class="news-list" id="news-list"></div>
-        </div>
-      </section>
-      <section class="frame">
-        <p class="ma-label">What happened</p>
-        <pre class="log ma-data" id="log"></pre>
-      </section>
       </div>
     </section>
 
@@ -180,6 +165,9 @@
         <div class="line">
           <p class="ma-label">Lyrics</p>
           <button class="ma-btn" id="now-follow" type="button" hidden>Follow</button>
+          <button class="ma-icon" id="now-sound" type="button" hidden></button>
+          <span class="ma-data now-machine" id="now-machine" hidden>By a machine</span>
+          <button class="ma-icon" id="now-english" type="button" hidden></button>
           <button class="ma-icon" id="now-look" type="button" hidden></button>
           <button class="ma-icon" id="now-room" type="button"></button>
         </div>
@@ -401,6 +389,7 @@
   <script src="yours.js"></script>
   <script src="roadmap.js"></script>
   <script src="news.js"></script>
+  <script src="changes.js"></script>
   <script src="news-drawings.js"></script>
   <script src="news-screen.js"></script>
   <script src="people.js"></script>
@@ -409,8 +398,11 @@
   <script src="absent.js"></script>
   <script src="imports.js"></script>
   <script src="queue.js"></script>
+  <script src="settings.js"></script>
+  <script src="lines.js"></script>
   <script src="library.js"></script>
   <script src="tabs.js"></script>
+  <script src="window-row.js"></script>
   <script src="inbox.js"></script>
   <script src="fixes.js"></script>
   <script src="inbox-page.js"></script>

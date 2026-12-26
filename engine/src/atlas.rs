@@ -11,8 +11,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -158,50 +158,96 @@ pub(crate) enum Got {
     Nothing,
 }
 
-/// How much of a file is asked for at a time: 512 KB.
+/// How much of a file is asked for first: 512 KB. After that, as much as comes in a quarter of a second, and 8 MB at the
+/// most: so a song that wants the line has it that soon, and a fast line isn't kept waiting.
 const STEP: u64 = 512 * 1024;
+const LARGEST: u64 = 8 * 1024 * 1024;
+const BEAT: Duration = Duration::from_millis(250);
 
-/// Fetches a file of Atlas's to this place, a part at a time, each part taking its turn at the desk's gate, so that a
-/// song goes first. When it comes to nothing, nothing is left there. It ends early once `wanted` says no.
-pub(crate) fn bring(server: &Server, desk: &Desk, path: &str, have: Option<&str>, to: &Path, most: u64, wanted: &dyn Fn() -> bool) -> Result<Got, String> {
-    let came = (|| {
-        let on_disk = |why: std::io::Error| format!("The file could not be kept: {why}.");
-        let (mut file, mut here, mut whole) = (None, 0, None);
-        while whole.as_ref().is_none_or(|(total, _)| here < *total) {
-            if !wanted() {
-                return Err("Another one was asked for before all of it was here.".to_string());
-            }
-            let part = {
-                let _turn = desk.gate().enter();
-                part(server, path, have.filter(|_| here == 0), here, here + STEP - 1)?
-            };
-            let (bytes, total, mark) = match part {
-                Part::Of(bytes, total, mark) => (bytes, total, mark),
-                Part::Same => return Ok(Got::Same),
-                Part::Nothing if here == 0 => return Ok(Got::Nothing),
-                Part::Nothing => return Err("The file went away part way.".to_string()),
-            };
-            let as_before = whole.get_or_insert_with(|| (total, mark.clone())) == &(total, mark);
-            if total > most || bytes.is_empty() || !as_before {
-                return Err("Atlas sent something else than the file.".to_string());
-            }
-            if file.is_none() {
-                file = Some(fs::File::create(to).map_err(on_disk)?);
-            }
-            file.as_mut().map_or(Ok(()), |file| file.write_all(&bytes)).map_err(on_disk)?;
-            here += bytes.len() as u64;
-        }
-        let (total, mark) = whole.unwrap_or_default();
-        if total != here {
-            return Err("The file came with too much in it.".to_string());
-        }
-        file.map_or(Ok(()), |file| file.sync_all()).map_err(on_disk)?;
-        Ok(Got::New(mark))
-    })();
+/// How much to ask for next, when so many bytes took this long.
+fn next_step(bytes: u64, took: Duration) -> u64 {
+    let fits = bytes as f64 * BEAT.as_secs_f64() / took.as_secs_f64().max(0.001);
+    (fits as u64).min(bytes * 4).clamp(STEP, LARGEST)
+}
+
+/// A file of Atlas's to be fetched.
+pub(crate) struct File<'a> {
+    pub path: &'a str,
+    /// The most it may weigh.
+    pub most: u64,
+    /// The mark of the one that is here.
+    pub have: Option<&'a str>,
+    /// The mark of the one that a part is here of. It goes on from there.
+    pub begun: Option<&'a str>,
+    /// Where it is put as it comes, by its mark.
+    pub to: &'a dyn Fn(&str) -> Result<PathBuf, String>,
+    /// Whether somebody waits for it. It ends early once nobody does.
+    pub wanted: &'a dyn Fn() -> bool,
+    /// Told after each part how much of it is here, and how much there is.
+    pub far: &'a dyn Fn(u64, u64),
+}
+
+/// Fetches a file of Atlas's to this place. When it comes to nothing, nothing is left there.
+pub(crate) fn bring(server: &Server, desk: &Desk, path: &str, to: &Path, most: u64) -> Result<Got, String> {
+    let came = fetch(server, desk, &File { path, most, have: None, begun: None, to: &|_| Ok(to.to_path_buf()), wanted: &|| true, far: &|_, _| () });
     if came.is_err() {
         let _ = fs::remove_file(to);
     }
     came
+}
+
+/// Fetches a file of Atlas's a part at a time, over one line, each part taking its turn at the desk's gate, so that songs
+/// and covers go first. What came of it stays when it ends early, to go on from, unless it was no such file.
+pub(crate) fn fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, String> {
+    let on_disk = |why: std::io::Error| format!("The file could not be kept: {why}.");
+    let (agent, place) = (subsonic::agent(server.address(), Duration::from_secs(30)), desk.gate().long());
+    let mut mark = file.begun.unwrap_or_default().to_string();
+    let mut here = file.begun.and_then(|mark| fs::metadata((file.to)(mark).ok()?).ok()).map_or(0, |about| about.len());
+    let (mut out, mut whole, mut step) = (None, None, STEP);
+    while whole.is_none_or(|total| here < total) {
+        if !(file.wanted)() {
+            return Err("Another one was asked for before all of it was here.".to_string());
+        }
+        let (part, took) = {
+            let _turn = desk.gate().enter_for(&place);
+            let asked = Instant::now();
+            (part(&agent, server, file.path, file.have.filter(|_| here == 0), here, here + step - 1)?, asked.elapsed())
+        };
+        let (bytes, total, its) = match part {
+            Part::Of(bytes, total, its) => (bytes, total, its),
+            Part::Same => return Ok(Got::Same),
+            Part::Nothing if here == 0 => return Ok(Got::Nothing),
+            Part::Nothing => return Err("The file went away part way.".to_string()),
+            Part::Past => (Vec::new(), 0, String::new()),
+        };
+        // What was here is the beginning of another file, or all of one: it starts over.
+        if whole.is_none() && here > 0 && (its != mark || bytes.is_empty()) {
+            let _ = fs::remove_file((file.to)(&mark)?);
+            here = 0;
+            continue;
+        }
+        if total > file.most || bytes.is_empty() || whole.is_some_and(|all| (all, &mark) != (total, &its)) || here + bytes.len() as u64 > total {
+            if out.is_some() {
+                let _ = fs::remove_file((file.to)(&mark)?);
+            }
+            return Err("Atlas sent something else than the file.".to_string());
+        }
+        if out.is_none() {
+            let to = (file.to)(&its)?;
+            out = Some(if here == 0 { fs::File::create(to) } else { fs::File::options().append(true).open(to) }.map_err(on_disk)?);
+        }
+        out.as_mut().map_or(Ok(()), |out| out.write_all(&bytes)).map_err(on_disk)?;
+        here += bytes.len() as u64;
+        (whole, mark, step) = (Some(total), its, next_step(bytes.len() as u64, took));
+        (file.far)(here, total);
+    }
+    out.as_ref().map_or(Ok(()), |out| out.sync_all()).map_err(on_disk)?;
+    // Two apps that are open at once, as while an update takes over, may both have written to it.
+    if out.and_then(|out| out.metadata().ok()).is_some_and(|about| about.len() != here) {
+        let _ = fs::remove_file((file.to)(&mark)?);
+        return Err("Something else wrote to the file while it came.".to_string());
+    }
+    Ok(Got::New(mark))
 }
 
 enum Part {
@@ -209,6 +255,8 @@ enum Part {
     Of(Vec<u8>, u64, String),
     Same,
     Nothing,
+    /// The file ends before it.
+    Past,
 }
 
 /// A file of Atlas's from one place on, to be read as it comes, with how long all of it is. None when Atlas has no such
@@ -226,8 +274,7 @@ pub(crate) fn from_on(agent: &ureq::Agent, server: &Server, path: &str, from: u6
 }
 
 /// The bytes of a file from one place to another, both included, when that is another file than `have`.
-fn part(server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> Result<Part, String> {
-    let agent = subsonic::agent(server.address(), Duration::from_secs(30));
+fn part(agent: &ureq::Agent, server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> Result<Part, String> {
     let mut asked = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-{to}"));
     if let Some(mark) = have {
         asked = asked.header("If-None-Match", format!("\"{mark}\""));
@@ -237,13 +284,15 @@ fn part(server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> 
         206 => {}
         304 => return Ok(Part::Same),
         404 => return Ok(Part::Nothing),
+        416 => return Ok(Part::Past),
         status => return Err(refused(status, &Value::Null)),
     }
     let said = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
     let (range, mark) = (said("Content-Range"), said("ETag").trim_matches('"').to_string());
     let total = range.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
     let total = total.ok_or("Atlas sent another part than the one asked for.")?;
-    let bytes = response.body_mut().with_config().limit(to - from + 1).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
+    // (one more than there can be, so that the end is read too: only then is the line free for the next part)
+    let bytes = response.body_mut().with_config().limit(to - from + 2).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
     Ok(Part::Of(bytes, total, mark))
 }
 

@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Publishes the newest commit as an update for the installed app. Runs on the NAS, which holds the key.
 
+    tools/publish.py --ready          writes the next number, the version and today into the newest entry of the changelog
     tools/publish.py --try            makes and signs it in a folder, and sends nothing
     tools/publish.py                  makes it and sends it to GitHub: the app has it seconds later
-    tools/publish.py --title "..."    says what changed, where the commit's own first line would not do
-    tools/publish.py --release 3      a release: its line is "Release 3: <name>", from the newest entry of app/ui/news.js
+    tools/publish.py --release 3      a release: sends nothing unless release 3 is the newest in app/ui/news.js
+
+Every update is a drop with an entry in the changelog, app/ui/changes.js, which Settings shows at its top (Joey, Dec 25,
+2026: "GOING FORWARD, ALL UPDATES WILL BE PRESENTED LIKE A DROP, WITH A CHANGELOG IN SETTINGS."). What is done is gathered
+in one open entry on top, with "date": null. When it is to go out, --ready fills that in, it is committed, and this
+sends it. Nothing is sent without it, and the entry's name is what the app says after the update.
 
 GitHub's main must hold the same commit first: what the app shows is what is on GitHub. tools/mirror.py sees to
 that, and this has it do a pass before anything else. The update goes on a branch of its own, `updates`: update.json, signed, and each page file under the name of what is in it. The app
@@ -13,7 +18,7 @@ checks all of it (engine/src/updates.rs).
 When the Rust side has changed, a new app has to be built first, and the pages that go with it wait for it. Joey builds
 it on the Mac (Dec 22, 2026: "go back to building local until we start spacing out development"), with the line this
 prints. With --github, GitHub's Mac is asked for it instead (tools/github/mac-app.yml): this then waits for it, checks
-it and publishes it too. GitHub drops a build that waits too long for a Mac, and says nothing. With --again it is asked
+it and sends it with the pages, as one update with one number. Nothing is sent before. GitHub drops a build that waits too long for a Mac, and says nothing. With --again it is asked
 once more for the same commit.
 
 One publisher at a time: each turn of making and sending holds a lock, the waiting for GitHub's Mac does not. A session
@@ -25,7 +30,7 @@ turn once the switch in that file is off. It ends with 3 when no new app came, a
 The key is ~/.config/atlas-desktop-client/update-key.pem. It is nowhere else. Without it no installed app takes
 another update, and a new one has to be installed by hand (tools/package-mac.sh).
 """
-import argparse, contextlib, fcntl, hashlib, importlib.util, io, json, os, plistlib, subprocess, sys, tempfile, time, zipfile
+import argparse, contextlib, fcntl, hashlib, importlib.util, io, json, os, plistlib, re, subprocess, sys, tempfile, time, zipfile
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HOME = os.path.expanduser("~")
@@ -38,6 +43,7 @@ EVERY, LONGEST = 30, 90 * 60        # seconds: how often it looks for the new ap
 LIMIT = 300                         # seconds for one command. A dead connection would hang for hours, with the lock held
 LEFT_BEHIND = 600                   # seconds: a git that is at work is done long before its lock file is this old
 NO_MAC, SWITCHED_OFF = 3, 4
+FIRST = object()                    # what a run saw at its turn before, when it had none
 WAITING = "publish: the Rust side has changed. Waiting for GitHub to build the new app"
 
 spec = importlib.util.spec_from_file_location("native_id", os.path.join(ROOT, "tools/native-id.py"))
@@ -108,18 +114,80 @@ def sum_of(held):
     return hashlib.sha256(held).hexdigest()
 
 
-def read_news(words):
-    """The releases in app/ui/news.js, newest first: lines of comment, then a list in plain JSON."""
+def read_list(words, name):
+    """What a file of the pages holds that is lines of comment, then a list in plain JSON under this name."""
     lines = words.split("\n")
     while lines and (not lines[0].strip() or lines[0].startswith("//")):
         lines.pop(0)
     told = "\n".join(lines).strip()
-    if not (told.startswith("const NEWS = ") and told.endswith(";")):
-        raise ValueError("it is not comments, then const NEWS = [...];")
-    releases = json.loads(told.removeprefix("const NEWS = ")[:-1])
+    if not (told.startswith(f"const {name} = ") and told.endswith(";")):
+        raise ValueError(f"it is not comments, then const {name} = [...];")
+    return json.loads(told.removeprefix(f"const {name} = ")[:-1])
+
+
+def read_news(words):
+    """The releases in app/ui/news.js, newest first."""
+    releases = read_list(words, "NEWS")
     if not isinstance(releases, list) or not all(isinstance(one, dict) and type(one.get("release")) is int and one.get("name") for one in releases):
         raise ValueError("it is not a list of releases, each with its number and its name")
     return releases
+
+
+def read_changes(words):
+    """The changelog, app/ui/changes.js, newest first. tools/check-pages.py looks closer."""
+    changes = read_list(words, "CHANGES")
+    if not isinstance(changes, list) or not all(isinstance(one, dict) and type(one.get("update")) is int and one.get("name") and one.get("new", []) + one.get("better", []) for one in changes):
+        raise ValueError("it is not a list of updates, each with its number, its name and what is in it")
+    return changes
+
+
+def entered(words, number, version, day, news=None):
+    """changes.js with its newest entry made ready to go out: this number, version and day. `news` is a release's own entry
+    in news.js: it goes into the drop that is being gathered, or makes one."""
+    changes = read_changes(words)
+    # One with a day that did not go out is still open.
+    is_open = bool(changes) and (changes[0]["date"] is None or changes[0]["update"] >= number)
+    if not is_open and not news:
+        raise ValueError("its newest entry is out already. Write one on top for what goes out now")
+    entry = changes[0] if is_open else {"name": news["name"], "new": [news["line"]], "better": news["fixed"]}
+    if news and is_open and entry.get("release") != news["release"]:
+        entry = {**entry, "new": [f"{news['name']}: {news['line']}", *entry["new"]], "better": [*entry["better"], *news["fixed"]]}
+    entry = {**entry, "update": number, "version": version, "date": day, **({"release": news["release"]} if news else {})}
+    said = lambda part: json.dumps(entry[part], ensure_ascii=False)
+    lines = lambda part: "[" + ",".join(f"\n      {json.dumps(line, ensure_ascii=False)}" for line in entry[part]) + ("\n    ]" if entry[part] else "]")
+    told = f"{{\n    \"update\": {number}, \"version\": {said('version')}, \"date\": {said('date')}, \"name\": {said('name')},\n    \"new\": {lines('new')},\n    \"better\": {lines('better')}"
+    told += f",\n    \"release\": {entry['release']}\n  }}" if "release" in entry else "\n  }"
+    top = re.search(r"^const CHANGES = \[\s*", words, re.M).end()
+    rest = top + json.JSONDecoder().raw_decode(words[top:])[1] if is_open else top
+    done = words[:top] + told + ("" if is_open or not changes else ",\n  ") + words[rest:]
+    if read_changes(done) != [entry, *changes[1 if is_open else 0:]]:
+        raise ValueError("its newest entry could not be written")
+    return done
+
+
+def entry_of(commit):
+    """The newest entry of a commit's changelog."""
+    try:
+        changes = read_changes(here("show", f"{commit}:app/ui/changes.js").decode())
+    except ValueError as why:
+        stop(f"app/ui/changes.js cannot be read: {why}")
+    if not changes:
+        stop("app/ui/changes.js has no update in it")
+    return changes[0]
+
+
+def has_entry(commit, number, before):
+    """Stops unless the changelog says what goes out now. An update whose app comes after it keeps its entry."""
+    entry, version = entry_of(commit), version_of(commit)
+    sent = before["number"] if before and before["commit"] == commit[:7] else None
+    if entry["update"] not in (number, sent) or not entry.get("date") or entry.get("version") != version:
+        day = entry.get("date") or "no day"
+        stop(f"the changelog is not ready. Its newest entry is update {entry['update']}, version {entry.get('version')}, {day}, and what goes out now is update {number}, version {version}. "
+             "Write what is in it on top of app/ui/changes.js, run tools/publish.py --ready and commit that. Nothing was sent")
+
+
+def version_of(commit):
+    return json.loads(here("show", f"{commit}:app/tauri.conf.json"))["version"]
 
 
 def newest_release(commit):
@@ -128,7 +196,8 @@ def newest_release(commit):
     return next(iter(read_news(held.decode())), None) if held else None
 
 
-def release_title(commit, number):
+def is_release(commit, number):
+    """Stops unless this release is the newest one there, and has its day."""
     try:
         newest = newest_release(commit)
     except ValueError as why:
@@ -139,7 +208,6 @@ def release_title(commit, number):
         stop(f"the newest entry in app/ui/news.js is release {newest['release']}, not release {number}")
     if not newest.get("date"):
         stop(f"release {number} has no date in app/ui/news.js. tools/release.py writes it on its day")
-    return f"Release {number}: {newest['name']}"
 
 
 def is_out(update, number):
@@ -166,6 +234,23 @@ def sign(words, commit):
         run("openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER", "-inkey", public, "-in", said, "-sigfile", signed)
         with open(signed, "rb") as file:
             return file.read().hex()
+
+
+def open_feed():
+    """The copy of the branch `updates` that everything is sent from."""
+    if not os.path.isdir(os.path.join(FEED, ".git")):
+        run("git", "init", "-q", "-b", "updates", FEED)
+        feed("remote", "add", "origin", copy("remote", "get-url", "origin").decode().strip())
+    feed("config", "core.sshCommand", copy("config", "core.sshCommand").decode().strip())
+
+
+def next_number():
+    """The number the next update gets. Called with the lock held."""
+    open_feed()
+    if not feed("ls-remote", "origin", "refs/heads/updates"):
+        return 1
+    feed("fetch", "-q", "origin", "+refs/heads/updates:refs/remotes/origin/updates")
+    return last_update()["number"] + 1
 
 
 def last_update():
@@ -196,7 +281,7 @@ def built(name, commit, there):
             stop(f"{path} holds a link")
         info = plistlib.loads(pack.read("ATLAS.app/Contents/Info.plist"))
         program = pack.read("ATLAS.app/Contents/MacOS/ATLAS")
-    version = json.loads(here("show", f"{commit}:app/tauri.conf.json"))["version"]
+    version = version_of(commit)
     if (info["CFBundleIdentifier"], info["CFBundleShortVersionString"]) != ("local.atlas.desktop", version):
         stop(f"{path} is {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']}, not version {version} of this app")
     # A 64-bit program for Apple's chips, with this Rust side's name in it.
@@ -237,10 +322,7 @@ def get_ready(commit):
         stop("GitHub's main does not hold this commit. See tools/mirror.py --state.")
     if copy("show", "origin/main:.github/workflows/mac-app.yml", fails=True) != here("show", f"{commit}:tools/github/mac-app.yml"):
         stop("GitHub's .github/workflows/mac-app.yml is not the one in tools/github. Put it there first.")
-    if not os.path.isdir(os.path.join(FEED, ".git")):
-        run("git", "init", "-q", "-b", "updates", FEED)
-        feed("remote", "add", "origin", copy("remote", "get-url", "origin").decode().strip())
-    feed("config", "core.sshCommand", copy("config", "core.sshCommand").decode().strip())
+    open_feed()
 
 
 def still_on(switch):
@@ -251,9 +333,9 @@ def still_on(switch):
                 stop("the switch of tools/release.py is off", SWITCHED_OFF)
 
 
-def turn(commit, title, release, last, switch=None):
-    """Sends the update if GitHub does not have it yet. `last`: the newest one at this run's turn before, None at the
-    first. Returns the newest one now, and whether the app that goes with it is there too."""
+def turn(commit, release, last, switch=None, whole_only=False):
+    """Sends the update if GitHub does not have it yet. `last`: the newest one at this run's turn before, or FIRST.
+    `whole_only`: nothing without the app that goes with it. Returns the newest one now, and whether that app is there."""
     there = dict(reversed(line.split("\t")) for line in feed("ls-remote", "origin", "refs/heads/updates", "refs/heads/mac-build").decode().splitlines())
     exists = "refs/heads/updates" in there
     if exists:
@@ -264,14 +346,18 @@ def turn(commit, title, release, last, switch=None):
         print(f"publish: release {release} is out, with update {before['number']}: {before['title']}", flush=True)
         return before, True
     # This waited, and somebody else published. Their pages are newer than these.
-    if last and before != last and (not before or before["commit"] != commit[:7]):
+    if last is not FIRST and before != last and (not before or before["commit"] != commit[:7]):
         what = f"update {before['number']}, {before['title']}" if before else "the branch updates is gone"
         stop(f"somebody else was there meanwhile: {what}. Nothing older goes over it")
     mac = built(native.native_id(commit), commit, there.get("refs/heads/mac-build"))
     still_on(switch)
+    title = entry_of(commit)["name"]
     update, envelope, pages = make(commit, title, before, mac)
     same = before and all(before[part] == update[part] for part in ("native", "pages", "mac"))
     if not same:
+        has_entry(commit, update["number"], before)
+        if whole_only and not mac:
+            return before, False
         # What the last update named stays for one more: an app may be fetching it at this moment.
         put(FEED, envelope, pages, set(before["pages"].values()) if before else set())
         feed("add", "-A")
@@ -281,7 +367,7 @@ def turn(commit, title, release, last, switch=None):
         if feed("show", "origin/updates:update.json") != envelope:
             stop("GitHub does not hold what was sent")
         print(f"publish: update {update['number']} is out: {title}", flush=True)
-    elif not last:
+    elif last is FIRST:
         print("publish: nothing has changed since the last update", flush=True)
     return before if same else update, bool(mac)
 
@@ -304,9 +390,8 @@ def ask_for_app(again):
 def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("--try", dest="only_try", metavar="FOLDER", nargs="?", const=os.path.join(HOME, ".cache/atlas-desktop-client/feed-try"))
-    words = asked.add_mutually_exclusive_group()
-    words.add_argument("--title")
-    words.add_argument("--release", type=int, metavar="N", help="a release: its title comes from app/ui/news.js")
+    asked.add_argument("--ready", action="store_true", help="write the next number, the version and today into the newest entry of app/ui/changes.js")
+    asked.add_argument("--release", type=int, metavar="N", help="a release: the newest one in app/ui/news.js has to be this one")
     asked.add_argument("--github", action="store_true", help="have GitHub's Mac build the app, and wait for it")
     asked.add_argument("--again", action="store_true", help="with --github: ask once more for a commit it was asked for before")
     asked.add_argument("--commit", help="send nothing unless this is still the newest commit")
@@ -320,12 +405,29 @@ def main():
         if asked.commit and commit != asked.commit:
             stop(f"the newest commit is {commit[:7]} by now, and not {asked.commit[:7]}. Nothing was sent")
         if asked.release is not None:
-            return commit, release_title(commit, asked.release)
-        return commit, asked.title or here("log", "-1", "--format=%s", "--", "app", "engine/src").decode().strip()
+            is_release(commit, asked.release)
+        return commit
+
+    if asked.ready:
+        with alone():
+            number = next_number()
+        with open(os.path.join(ROOT, "app/tauri.conf.json")) as file:
+            version = json.load(file)["version"]
+        changes = os.path.join(ROOT, "app/ui/changes.js")
+        with open(changes, encoding="utf-8") as file:
+            words = file.read()
+        try:
+            words = entered(words, number, version, time.strftime("%Y-%m-%d"))
+        except ValueError as why:
+            stop(f"app/ui/changes.js: {why}")
+        with open(changes, "w", encoding="utf-8") as file:
+            file.write(words)
+        print(f"publish: the changelog is ready for update {number}, version {version}: {read_changes(words)[0]['name']}. Commit app/ui/changes.js, then publish")
+        return
 
     if asked.only_try:
-        commit, title = newest_commit()
-        update, envelope, pages = make(commit, title, None, None)
+        commit = newest_commit()
+        update, envelope, pages = make(commit, entry_of(commit)["name"], None, None)
         put(asked.only_try, envelope, pages, set())
         with open(os.path.join(asked.only_try, "key.pub"), "wb") as file:
             file.write(here("show", f"{commit}:app/update-key.pub"))
@@ -334,9 +436,9 @@ def main():
 
     with alone():
         # Read under the lock: what was the newest commit before a wait for it may not be any more.
-        commit, title = newest_commit()
+        commit = newest_commit()
         get_ready(commit)
-        last, whole = turn(commit, title, asked.release, None, asked.switch)
+        last, whole = turn(commit, asked.release, FIRST, asked.switch, asked.github)
         if not whole and asked.github:
             ask_for_app(asked.again)
     if whole:
@@ -349,7 +451,7 @@ def main():
     for _ in range(LONGEST // EVERY):
         time.sleep(EVERY)
         with alone():
-            last, whole = turn(commit, title, asked.release, last, asked.switch)
+            last, whole = turn(commit, asked.release, last, asked.switch, True)
         if whole:
             return
     stop("90 minutes, and no new app. See the Actions tab on GitHub. Run this again once it is built", NO_MAC)

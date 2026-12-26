@@ -45,9 +45,10 @@ impl Drop for Folder {
     }
 }
 
-/// A video of so many bytes.
+/// A video of so many bytes: the three boxes that every one has.
 fn video(of: usize) -> Vec<u8> {
-    [&[0, 0, 0, 24][..], b"ftyp", &noise(of - 8, 7)].concat()
+    let a_box = |name: &[u8], of: usize| [&(of as u32).to_be_bytes()[..], name, &noise(of - 8, 7)].concat();
+    [a_box(b"ftyp", 24), a_box(b"moov", 40), a_box(b"mdat", of - 64)].concat()
 }
 
 fn row(key: &str, navidrome: &str, moves: u8) -> Value {
@@ -107,8 +108,10 @@ fn an_album_s_moving_cover_is_fetched_once_and_answered_from_the_disk() {
     for album in ["al-2", "al-3", "al-77", ""] {
         assert_eq!(moving.of(&server, &desk, album).unwrap(), None, "{album}");
     }
-    assert_eq!(asked(&atlas), ["/atlas/api/lib", "/atlas/live/a437.mp4", "/atlas/live/a437.mp4", "/atlas/live/a437.mp4"]);
+    let parts = asked(&atlas);
+    assert!(parts[0] == "/atlas/api/lib" && (2..=3).contains(&parts[1..].len()) && parts[1..].iter().all(|path| path == "/atlas/live/a437.mp4"), "{parts:?}");
     assert_eq!(atlas.calls()[1].header("range"), Some("bytes=0-524287"), "a part at a time, so a song goes first");
+    assert!(atlas.calls()[2].header("range").unwrap().starts_with("bytes=524288-"), "and the next one goes on from there");
     let calls = format!("{:?}", atlas.calls());
     assert!(!calls.contains("joey-test") && !calls.contains("zebra-7"), "Atlas is sent no sign-in");
     let answer = moving.answer(&format!("/moving/{name}"), None);
@@ -124,15 +127,48 @@ fn a_kept_one_is_compared_once_and_a_new_one_takes_its_place() {
     let atlas = atlas(&has);
     let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
     folder.opened().of(&server, &desk, "al-1").unwrap();
+    let before = atlas.calls().len();
     // Opened again: Atlas says it is still the one.
     let moving = folder.opened();
     moving.of(&server, &desk, "al-1").unwrap();
     assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.67a1-1f.mp4");
-    assert_eq!(atlas.calls().len(), 6, "the list and the comparing, each once more");
-    assert_eq!(atlas.calls()[5].header("if-none-match"), Some("\"67a1-1f\""));
+    assert_eq!(atlas.calls().len(), before + 2, "the list and the comparing, each once more");
+    assert_eq!(atlas.calls()[before + 1].header("if-none-match"), Some("\"67a1-1f\""));
     has.lock().unwrap().copy = Some((video(9000), "70b2-2c"));
     assert_eq!(folder.opened().of(&server, &desk, "al-1").unwrap().unwrap(), "a437.70b2-2c.mp4");
     assert_eq!(folder.holds(), ["a437.70b2-2c.mp4", "albums.json", "small"]);
+}
+
+#[test]
+fn a_kept_one_that_was_damaged_is_fetched_again_once() {
+    let has = has();
+    let atlas = atlas(&has);
+    let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
+    let name = folder.opened().of(&server, &desk, "al-1").unwrap().unwrap();
+    let (file, whole) = (folder.0.join(&name), video(1_300_000));
+    // Something was added at its end, or its end is missing: that is seen when the app is opened the next time.
+    for damaged in [[&whole[..], &whole[..700_000]].concat(), whole[..900_000].to_vec(), b"not a video".to_vec()] {
+        std::fs::write(&file, damaged).unwrap();
+        let moving = folder.opened();
+        assert_eq!(moving.of(&server, &desk, "al-1").unwrap().as_ref(), Some(&name));
+        assert!(std::fs::read(&file).unwrap() == whole);
+    }
+    // It is as long as it should be, and only the page finds out.
+    let mut damaged = whole.clone();
+    damaged[600_000..700_000].fill(0);
+    std::fs::write(&file, damaged).unwrap();
+    let moving = folder.opened();
+    let before = asked(&atlas).len();
+    assert_eq!(moving.of(&server, &desk, "al-1").unwrap().as_ref(), Some(&name));
+    assert_eq!(asked(&atlas).len(), before + 2, "the list, and whether it is still the same");
+    assert_eq!(moving.anew(&server, &desk, &name).unwrap().as_ref(), Some(&name));
+    assert!(std::fs::read(&file).unwrap() == whole);
+    // Once: what comes a second time is no better. And only what is a moving cover.
+    let before = asked(&atlas).len();
+    for file in [name.as_str(), "albums.json", "../a437.1-1.mp4", ""] {
+        assert_eq!(moving.anew(&server, &desk, file).unwrap(), None, "{file}");
+    }
+    assert_eq!((asked(&atlas).len(), folder.holds()), (before, vec![name, "albums.json".to_string(), "small".to_string()]));
 }
 
 #[test]
@@ -202,42 +238,116 @@ fn a_video_that_is_not_made_yet_is_asked_for_again_and_what_is_no_video_is_not_k
     assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.2-2.mp4");
 }
 
-#[test]
-fn one_nobody_waits_for_any_more_is_let_go_and_the_next_one_comes() {
-    // The first part of a437 is answered only once another album was asked for.
+/// An Atlas with open lines and two albums, al-1 (a437) and al-5 (a5). The part of a437 from byte `at` on is answered only
+/// once `go` is 1. It says in `started` that it was asked for it.
+fn with_a_wait(at: u64, bytes: usize) -> (FakeNavidrome, Arc<AtomicU64>, Arc<AtomicU64>) {
     let (started, go) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
-    let (says, waits) = (started.clone(), go.clone());
-    let atlas = FakeNavidrome::start(move |call: &Call| match call.path.as_str() {
+    let (says, waits, video) = (started.clone(), go.clone(), video(bytes));
+    let atlas = FakeNavidrome::start_with_open_lines(move |call: &Call| match call.path.as_str() {
         "/atlas/api/lib" => Reply::json(&json!({"albums": [row("a437", "al-1", 1), row("a5", "al-5", 1)]}).to_string()),
         path => {
-            if path.ends_with("a437.mp4") {
+            if path.ends_with("a437.mp4") && call.range().is_some_and(|(from, _)| from == at) {
                 says.fetch_add(1, Ordering::SeqCst);
-                while waits.load(Ordering::SeqCst) == 0 {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
+                until(|| waits.load(Ordering::SeqCst) == 1);
             }
-            let mut reply = Reply::file(call, "video/mp4", &video(1_300_000));
+            let mut reply = Reply::file(call, "video/mp4", &video);
             reply.more.push(("ETag", "\"1-1\"".to_string()));
             reply
         }
     });
+    (atlas, started, go)
+}
+
+fn until(is: impl Fn() -> bool) {
+    for _ in 0..4000 {
+        if is() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("still waiting after 20 seconds");
+}
+
+fn ranges(atlas: &FakeNavidrome, path: &str) -> Vec<(u64, Option<u64>)> {
+    atlas.calls().iter().filter(|call| call.path == path).filter_map(Call::range).collect()
+}
+
+#[test]
+fn a_large_one_comes_over_one_line_in_parts_that_grow_with_it() {
+    let (atlas, _, go) = with_a_wait(0, 20_000_000);
+    go.store(1, Ordering::SeqCst);
+    let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
+    folder.opened().of(&server, &desk, "al-1").unwrap().unwrap();
+    let parts = ranges(&atlas, "/atlas/live/a437.mp4");
+    let long: Vec<u64> = parts.iter().map(|(from, to)| to.unwrap() + 1 - from).collect();
+    assert_eq!(long[0], 512 * 1024);
+    assert!(parts.windows(2).all(|two| two[1].0 == two[0].1.unwrap() + 1), "each goes on where the one before ended: {parts:?}");
+    assert!(long.iter().all(|long| (512 * 1024..=8 * 1024 * 1024).contains(long)) && parts.len() < 20, "{long:?}");
+    assert_eq!(atlas.lines(), 2, "one line for the list, one for all of the video");
+    assert_eq!(std::fs::read(folder.0.join("a437.1-1.mp4")).unwrap(), video(20_000_000));
+}
+
+#[test]
+fn one_nobody_waits_for_any_more_stops_and_goes_on_from_there_later() {
+    let (atlas, started, go) = with_a_wait(512 * 1024, 6_000_000);
     let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
     let moving = folder.opened();
+    assert_eq!(moving.far(), None);
     std::thread::scope(|all| {
         let first = all.spawn(|| moving.of(&server, &desk, "al-1"));
-        while started.load(Ordering::SeqCst) == 0 {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        let second = all.spawn(|| moving.of(&server, &desk, "al-5"));
-        std::thread::sleep(std::time::Duration::from_millis(80));
+        until(|| started.load(Ordering::SeqCst) == 1);
+        assert_eq!(moving.far(), Some((512 * 1024, 6_000_000)), "so far it is");
+        // The next one does not wait for it, though it hangs.
+        assert_eq!(moving.of(&server, &desk, "al-5").unwrap().unwrap(), "a5.1-1.mp4");
+        assert_eq!(moving.far(), None, "the last one is here");
         go.store(1, Ordering::SeqCst);
         assert_eq!(first.join().unwrap().unwrap_err(), "Another one was asked for before all of it was here.");
-        assert_eq!(second.join().unwrap().unwrap().unwrap(), "a5.1-1.mp4");
     });
-    assert_eq!(started.load(Ordering::SeqCst), 1, "no more of it was asked for");
-    assert_eq!(folder.holds(), ["a5.1-1.mp4", "albums.json", "small"]);
-    // It is there for the asking later.
-    assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.1-1.mp4");
+    let before = ranges(&atlas, "/atlas/live/a437.mp4");
+    assert_eq!((before.len(), folder.holds()), (2, ["a437.1-1.part", "a5.1-1.mp4", "albums.json", "small"].map(str::to_string).to_vec()));
+    // The app is opened again, and somebody wants it.
+    assert_eq!(folder.opened().of(&server, &desk, "al-1").unwrap().unwrap(), "a437.1-1.mp4");
+    assert!(ranges(&atlas, "/atlas/live/a437.mp4")[before.len()..].iter().all(|(from, _)| *from > 512 * 1024), "nothing of it is asked for twice");
+    assert_eq!(std::fs::read(folder.0.join("a437.1-1.mp4")).unwrap(), video(6_000_000));
+    assert_eq!(folder.holds(), ["a437.1-1.mp4", "a5.1-1.mp4", "albums.json", "small"]);
+}
+
+#[test]
+fn what_has_begun_is_gone_on_with_only_while_it_is_the_same_video() {
+    let has = has();
+    let atlas = atlas(&has);
+    let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
+    let begun = folder.0.join("a437.67a1-1f.part");
+    let moving = folder.opened();
+    let get = |moving: &Moving| {
+        let before = ranges(&atlas, "/atlas/live/a437.mp4").len();
+        let name = moving.of(&server, &desk, "al-1").unwrap().unwrap();
+        assert_eq!(std::fs::read(folder.0.join(&name)).unwrap(), has.lock().unwrap().copy.clone().unwrap().0, "{name}");
+        assert_eq!(folder.holds(), [name.as_str(), "albums.json", "small"]);
+        std::fs::remove_file(folder.0.join(&name)).unwrap();
+        ranges(&atlas, "/atlas/live/a437.mp4")[before..].iter().map(|(from, _)| *from).collect::<Vec<_>>()
+    };
+    // The beginning of it, from the day before.
+    std::fs::write(&begun, &video(1_300_000)[..900_000]).unwrap();
+    assert_eq!(get(&moving), [900_000]);
+    // All of it was here, but it had not got its name.
+    std::fs::write(&begun, video(1_300_000)).unwrap();
+    assert_eq!(get(&folder.opened())[..2], [1_300_000, 0]);
+    // Atlas has another one now.
+    std::fs::write(&begun, &video(1_300_000)[..900_000]).unwrap();
+    has.lock().unwrap().copy = Some((video(1_000_000), "70b2-2c"));
+    assert_eq!(get(&folder.opened())[..2], [900_000, 0]);
+    // The line breaks: what came stays.
+    std::fs::write(folder.0.join("a437.70b2-2c.part"), &video(1_000_000)[..900_000]).unwrap();
+    let moving = folder.opened();
+    moving.albums(&server).unwrap();
+    has.lock().unwrap().down = Some(502);
+    assert_eq!(moving.of(&server, &desk, "al-1").unwrap_err(), "Atlas answered with HTTP 502.");
+    assert_eq!(folder.holds(), ["a437.70b2-2c.part", "albums.json", "small"]);
+    // Its album is gone, and so is what has begun of it.
+    *has.lock().unwrap() = Has { albums: vec![row("a5", "al-5", 1)], copy: None, down: None };
+    folder.opened().albums(&server).unwrap();
+    assert_eq!(folder.holds(), ["albums.json", "small"]);
 }
 
 #[test]
@@ -263,6 +373,10 @@ fn when_the_room_is_full_the_one_shown_the_longest_ago_goes() {
     tight.with_room(folder.0.clone(), 10);
     tight.of(&server, &desk, "al-4").unwrap().unwrap();
     assert_eq!(folder.holds(), ["a4.1-1.mp4", "albums.json", "small"], "the one that is on show stays, whatever it weighs");
+    std::fs::write(folder.0.join("a3.1-1.part"), b"what has begun of another").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    tight.of(&server, &desk, "al-1").unwrap().unwrap();
+    assert_eq!(folder.holds(), ["a1.1-1.mp4", "albums.json", "small"], "what has begun takes room as well");
 }
 
 #[test]
@@ -272,7 +386,7 @@ fn a_page_reads_nothing_but_moving_covers() {
     std::fs::write(folder.0.join("albums.json"), b"{}").unwrap();
     std::fs::write(folder.0.join("a1.mp4"), b"x").unwrap();
     assert!(moving::is_moving("/moving/a.b.mp4") && !moving::is_moving("/look/a.webp"));
-    for name in ["albums.json", "a1.mp4", "a.b.webp", "coming.part", "", "../a.b.mp4", "a.b.mp4/..", "%2e%2e.b.mp4", "a.b.c.mp4", "a.b.mp4"] {
+    for name in ["albums.json", "a1.mp4", "a.b.webp", "coming.part", "a.b.part", "", "../a.b.mp4", "a.b.mp4/..", "%2e%2e.b.mp4", "a.b.c.mp4", "a.b.mp4"] {
         assert_eq!(moving.answer(&format!("/moving/{name}"), None).status, 404, "{name}");
     }
 }

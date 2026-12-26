@@ -22,7 +22,10 @@ if [ "${1:-}" = --chromium ]; then
   shift
 fi
 mkdir -p "$CACHE/npm" "$PICTURES"
-run() { sudo -n docker run --rm --init --label "atlas=$HERE" -u "$(id -u):$(id -g)" -e HOME=/tmp "$@"; }
+. "$HERE/tools/nas-gently.sh"
+run() { gently --label "atlas=$HERE" -u "$(id -u):$(id -g)" -e HOME=/tmp "$@"; }
 [ -d "$CACHE/npm/node_modules/playwright-core" ] || run -v "$CACHE/npm":/npm -w /npm "$IMAGE" npm install --silent --no-audit --no-fund "playwright-core@$VERSION"
+# One part or two, and not the map's: a small check.
+case "$#:$*" in 0:* | *map* | *--patient*) ;; 1:* | 2:*) SMALL=yes ;; esac
 run --network none -e NODE_PATH=/npm/node_modules -e ATLAS_BROWSER="$BROWSER" -v "$CACHE/npm":/npm:ro -v "$PICTURES":/out -v "$HERE":/work:ro "$IMAGE" node /work/tools/pages/show.js "$@"
 echo "pictures: $PICTURES"

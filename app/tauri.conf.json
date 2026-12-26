@@ -1,6 +1,6 @@
 {
   "productName": "Atlas",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "local.atlas.desktop",
   "build": {
     "frontendDist": "./ui"
@@ -12,9 +12,11 @@
         "label": "main",
         "title": "Atlas",
         "width": 1280,
-        "height": 800,
+        "height": 828,
         "minWidth": 900,
         "minHeight": 600,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
         "backgroundColor": "#050505",
         "backgroundThrottling": "disabled",
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling"

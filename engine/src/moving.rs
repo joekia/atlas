@@ -5,19 +5,22 @@
 //!
 //! They come from Atlas and never from Navidrome, which has them as moving pictures that can't be held still
 //! (`still`). A page is given `media://localhost/moving/<file>`, or `/moving/small/<file>`, and only once all of the
-//! file is here. The files are fetched a part at a time, so a song goes first, and a large one that nobody waits for any
-//! more is let go.
+//! file is here. The files are fetched a part at a time, so a song goes first. A large one that nobody waits for any more
+//! stops where it is, and goes on from there the next time.
+//!
+//! A file that was damaged on this computer would stand still for good, since Atlas still has the same one: so each is
+//! looked over once whenever the app is opened, and one that a page can't play is fetched anew (`anew`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 
-use crate::atlas::{self, Got};
+use crate::atlas::{self, File, Got};
 use crate::looks;
 use crate::media::{Answer, Desk};
 use crate::shelf::{self, held};
@@ -47,8 +50,12 @@ pub struct Moving {
     dir: OnceLock<PathBuf>,
     /// The list, whose it is (the server's address), and when it came.
     list: Mutex<Option<(String, Instant, Arc<Albums>)>>,
+    /// The files that were fetched anew since the app was opened, because a page could not play them.
+    renewed: Mutex<BTreeSet<String>>,
     /// The album whose large one was asked for last.
     newest: Mutex<String>,
+    /// How far the last large one is that was fetched: its album, how much of it is here, and how much there is.
+    far: Mutex<(String, u64, u64)>,
     large: Size,
     small: Size,
     /// The room there is, when it is not `ROOM`.
@@ -60,14 +67,39 @@ pub struct Moving {
 struct Size {
     /// The albums whose video was compared with Atlas's since the app was opened.
     current: Mutex<BTreeSet<String>>,
-    /// One is fetched at a time.
-    turn: Mutex<()>,
+    /// The albums whose video is looked for or fetched now. One that hangs keeps no other waiting.
+    busy: Mutex<BTreeSet<String>>,
+    free: Condvar,
+}
+
+/// An album's turn among the videos of one size, until this is dropped.
+struct Turn<'a>(&'a Size, &'a str);
+
+impl Size {
+    fn turn<'a>(&'a self, key: &'a str) -> Turn<'a> {
+        let mut busy = held(&self.busy);
+        while !busy.insert(key.to_string()) {
+            busy = self.free.wait(busy).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        Turn(self, key)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        held(&self.0.busy).remove(self.1);
+        self.0.free.notify_all();
+    }
 }
 
 impl Moving {
     /// Keeps what is fetched in this folder. Without one, no cover moves.
     pub fn open(&self, dir: PathBuf) {
         let _ = fs::create_dir_all(dir.join(SMALL));
+        // Where one was put as it came until Dec 25, 2026.
+        for old in [dir.join("coming.part"), dir.join(SMALL).join("coming.part")] {
+            let _ = fs::remove_file(old);
+        }
         let _ = self.dir.set(dir);
     }
 
@@ -85,10 +117,41 @@ impl Moving {
         self.fetched(server, desk, &key, false)
     }
 
-    /// The same, small: `small/<file>`. All that are asked for come, one after the other.
+    /// How much of the large one that was asked for last is here, and how much there is, while it comes. For the record.
+    pub fn far(&self) -> Option<(u64, u64)> {
+        let newest = held(&self.newest).clone();
+        let far = held(&self.far);
+        (far.0 == newest && far.1 < far.2).then_some((far.1, far.2))
+    }
+
+    /// The same, small: `small/<file>`. All that are asked for come, the last one first.
     pub fn small(&self, server: &Server, desk: &Desk, album: &str) -> Result<Option<String>, String> {
         let Some(key) = self.list(server)?.get(album).cloned() else { return Ok(None) };
         Ok(self.fetched(server, desk, &key, true)?.map(|name| format!("{SMALL}/{name}")))
+    }
+
+    /// Lets go of a file that a page could not play, and fetches it again: the file, or none when that was done already
+    /// since the app was opened. Then it is not the copy.
+    pub fn anew(&self, server: &Server, desk: &Desk, file: &str) -> Result<Option<String>, String> {
+        let (small, name) = file.strip_prefix("small/").map_or((false, file), |name| (true, name));
+        let Some(key) = key_of(name).filter(|_| is_a_file(name)) else { return Ok(None) };
+        let dir = self.folder(small).ok_or("There is no folder to keep moving covers in.")?;
+        if !server.line().up {
+            return Err("It is fetched anew when Navidrome can be reached.".to_string());
+        }
+        if !held(&self.renewed).insert(file.to_string()) {
+            return Ok(None);
+        }
+        let size = if small { &self.small } else { &self.large };
+        {
+            let _mine = size.turn(key);
+            held(&size.current).remove(key);
+            let _ = fs::remove_file(dir.join(name));
+        }
+        if !small {
+            *held(&self.newest) = key.to_string();
+        }
+        Ok(self.fetched(server, desk, key, small)?.map(|name| if small { format!("{SMALL}/{name}") } else { name }))
     }
 
     /// The albums whose covers move: Navidrome's ids.
@@ -104,22 +167,42 @@ impl Moving {
     fn fetched(&self, server: &Server, desk: &Desk, key: &str, small: bool) -> Result<Option<String>, String> {
         let dir = self.folder(small).ok_or("There is no folder to keep moving covers in.")?;
         let size = if small { &self.small } else { &self.large };
-        let key = key.to_string();
-        let _mine = held(&size.turn);
-        let kept = self.kept(small).into_iter().find(|name| key_of(name) == Some(&key));
-        if let Some(name) = kept.as_ref().filter(|_| !server.line().up || held(&size.current).contains(&key)) {
+        let _mine = size.turn(key);
+        let known = held(&size.current).contains(key);
+        // One that is not whole is as good as none.
+        let kept = self.kept(small).into_iter().find(|name| key_of(name) == Some(key)).filter(|name| {
+            let whole = known || is_a_video(&dir.join(name));
+            if !whole {
+                let _ = fs::remove_file(dir.join(name));
+            }
+            whole
+        });
+        if let Some(name) = kept.as_ref().filter(|_| known || !server.line().up) {
             shown(&dir.join(name));
             return Ok(kept);
         }
-        let part = dir.join("coming.part");
-        let wanted = || small || *held(&self.newest) == key;
-        let name = match atlas::bring(server, desk, &format!("/live/{key}.mp4{}", if small { "?s=1" } else { "" }), kept.as_deref().and_then(tag_of), &part, MOST, &wanted) {
+        let no_video = || "Atlas sent something else than a moving cover.".to_string();
+        let begun = self.begun(small).into_iter().find(|name| key_of(name) == Some(key));
+        let came = atlas::fetch(server, desk, &File {
+            path: &format!("/live/{key}.mp4{}", if small { "?s=1" } else { "" }),
+            most: MOST,
+            have: kept.as_deref().and_then(tag_of),
+            begun: begun.as_deref().and_then(tag_of),
+            to: &|tag| is_plain(tag).then(|| dir.join(format!("{key}.{tag}.part"))).ok_or_else(no_video),
+            wanted: &|| small || *held(&self.newest) == key,
+            far: &|here, total| {
+                if !small {
+                    *held(&self.far) = (key.to_string(), here, total);
+                }
+            },
+        });
+        let name = match came {
             Ok(Got::Same) => kept,
             Ok(Got::New(tag)) => {
-                let name = format!("{key}.{tag}.mp4");
-                if !is_a_file(&name) || !is_a_video(&part) {
+                let (part, name) = (dir.join(format!("{key}.{tag}.part")), format!("{key}.{tag}.mp4"));
+                if !is_a_video(&part) {
                     let _ = fs::remove_file(&part);
-                    return Err("Atlas sent something else than a moving cover.".to_string());
+                    return Err(no_video());
                 }
                 fs::rename(&part, dir.join(&name)).map_err(|why| format!("The moving cover could not be kept: {why}."))?;
                 if let Some(old) = kept.filter(|old| *old != name) {
@@ -136,7 +219,7 @@ impl Moving {
         if let Some(name) = &name {
             shown(&dir.join(name));
         }
-        held(&size.current).insert(key);
+        held(&size.current).insert(key.to_string());
         Ok(name)
     }
 
@@ -148,10 +231,11 @@ impl Moving {
         kept.unwrap_or_else(|| looks::refused(404, "There is no such moving cover."))
     }
 
-    /// Lets go of the ones that were shown the longest ago until the others fit. The one just fetched stays.
+    /// Lets go of the ones that were shown the longest ago until the others fit, and of what has only begun as well. The
+    /// one just fetched stays.
     fn make_room(&self, new: &str, small: bool) {
         let Some(dir) = self.folder(small) else { return };
-        let mut files: Vec<_> = self.kept(small).into_iter().filter_map(|name| fs::metadata(dir.join(&name)).ok().map(|about| (name == new, about.modified().ok(), about.len(), name))).collect();
+        let mut files: Vec<_> = self.kept(small).into_iter().chain(self.begun(small)).filter_map(|name| fs::metadata(dir.join(&name)).ok().map(|about| (name == new, about.modified().ok(), about.len(), name))).collect();
         files.sort_by(|one, other| (other.0, other.1).cmp(&(one.0, one.1)));
         let mut taken = 0;
         for (is_new, _, size, name) in files {
@@ -163,8 +247,17 @@ impl Moving {
     }
 
     fn kept(&self, small: bool) -> Vec<String> {
+        self.files(small, "mp4")
+    }
+
+    /// The ones of which a part is here.
+    fn begun(&self, small: bool) -> Vec<String> {
+        self.files(small, "part")
+    }
+
+    fn files(&self, small: bool, end: &str) -> Vec<String> {
         let files = self.folder(small).and_then(|dir| fs::read_dir(dir).ok());
-        files.into_iter().flatten().flatten().filter_map(|file| file.file_name().into_string().ok()).filter(|name| is_a_file(name)).collect()
+        files.into_iter().flatten().flatten().filter_map(|file| file.file_name().into_string().ok()).filter(|name| parts_of(name).is_some_and(|(.., its)| its == end)).collect()
     }
 
     /// Who has one: from Atlas, or as it was kept when Atlas can't be asked.
@@ -183,7 +276,7 @@ impl Moving {
                 let _ = shelf::put(&file, json!({"from": server.address(), "albums": list}).to_string().as_bytes());
                 // An empty list says nothing: Atlas may only just have started.
                 for small in [false, true].into_iter().filter(|_| !list.is_empty()) {
-                    for name in self.kept(small).iter().filter(|name| !list.values().any(|key| key_of(name) == Some(key))) {
+                    for name in self.kept(small).iter().chain(&self.begun(small)).filter(|name| !list.values().any(|key| key_of(name) == Some(key))) {
                         let _ = fs::remove_file(self.folder(small).unwrap_or_default().join(name));
                     }
                 }
@@ -212,20 +305,24 @@ fn who(library: &Value) -> Option<Albums> {
     Some(moves.filter_map(|row| Some((text(row, NAVIDROME)?, text(row, KEY).filter(|key| is_plain(key))?))).collect())
 }
 
-/// A file is called by Atlas's key of the album and Atlas's mark of the picture: "a437.67a1f0c2-1fe0a4.mp4".
-/// Nothing else is ever written, read or deleted.
+/// A file is called by Atlas's key of the album and Atlas's mark of the picture: "a437.67a1f0c2-1fe0a4.mp4", and with
+/// "part" at its end while it comes. Nothing else is ever written, read or deleted.
 fn is_a_file(name: &str) -> bool {
-    key_of(name).is_some() && tag_of(name).is_some()
+    parts_of(name).is_some_and(|(.., end)| end == "mp4")
+}
+
+fn parts_of(name: &str) -> Option<(&str, &str, &str)> {
+    let (key, rest) = name.split_once('.')?;
+    let (tag, end) = rest.split_once('.')?;
+    (is_plain(key) && is_plain(tag)).then_some((key, tag, end))
 }
 
 fn key_of(name: &str) -> Option<&str> {
-    name.split('.').next().filter(|key| is_plain(key))
+    parts_of(name).map(|(key, ..)| key)
 }
 
 fn tag_of(name: &str) -> Option<&str> {
-    let mut parts = name.split('.').skip(1);
-    let tag = parts.next().filter(|tag| is_plain(tag))?;
-    (parts.next() == Some("mp4") && parts.next().is_none()).then_some(tag)
+    parts_of(name).map(|(_, tag, _)| tag)
 }
 
 /// Marks a file as shown now.
@@ -235,10 +332,39 @@ pub(crate) fn shown(path: &Path) {
     }
 }
 
-/// An MP4 says what it is in its first box.
+/// True for a whole MP4. It is a row of boxes, each with its length and its name: the first says what the file is, one
+/// tells of the pictures and one has them, and the last ends where the file does.
 fn is_a_video(path: &Path) -> bool {
-    let mut first = [0; 8];
-    fs::File::open(path).and_then(|mut file| file.read_exact(&mut first)).is_ok() && first[4..] == *b"ftyp"
+    boxes(path).is_ok_and(|names| names.first().is_some_and(|name| name == b"ftyp") && [b"moov", b"mdat"].iter().all(|name| names.contains(name)))
+}
+
+/// The names of a file's boxes, when they fill it to its last byte.
+fn boxes(path: &Path) -> std::io::Result<Vec<[u8; 4]>> {
+    let mut file = fs::File::open(path)?;
+    let (total, mut at, mut names) = (file.metadata()?.len(), 0, Vec::new());
+    while at < total {
+        file.seek(SeekFrom::Start(at))?;
+        let (mut long, mut name) = ([0; 4], [0; 4]);
+        file.read_exact(&mut long)?;
+        file.read_exact(&mut name)?;
+        let long = match u32::from_be_bytes(long) {
+            // It goes to the end of the file.
+            0 => total - at,
+            // Its length did not fit.
+            1 => {
+                let mut long = [0; 8];
+                file.read_exact(&mut long)?;
+                u64::from_be_bytes(long)
+            }
+            long => u64::from(long),
+        };
+        if long < 8 || long > total - at || names.len() > 1000 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        names.push(name);
+        at += long;
+    }
+    Ok(names)
 }
 
 fn is_plain(part: &str) -> bool {

@@ -19,6 +19,8 @@ const ROOM_ASKS = 4000, ROOM_NUDGE = 6, ROOM_GRACE = 2600;
 // How long a scene takes to leave, what a new one waits for the words and the look of a song, how long one stands before
 // it is turned round within a song, and how long a video may take before the cover stands in for it, in ms.
 const ROOM_LEAVES = 550, ROOM_WAITS = 1500, ROOM_STANDS = 6 * 60e3, ROOM_FILM = 9000;
+// How long after it came it is looked at how smoothly it goes, and for how long, in ms.
+const ROOM_SETTLES = 8000, ROOM_COUNTS = 5000;
 const ROOM_SHOWS = [["both", "Covers and artists"], ["covers", "Covers"], ["artists", "Artists' videos"]];
 
 // `wanted` is whether it is to be on show, `running` the way there, and `wake` cuts a slow fade short. `touched` is when
@@ -76,7 +78,8 @@ async function showRoom() {
       focus, wide: innerWidth, high: innerHeight, song: nowFor && nowFor.id, following,
       scrolls: [...byId("page").querySelectorAll("*")].filter((one) => one !== wordsBox && (one.scrollTop || one.scrollLeft)).map((one) => [one, one.scrollTop, one.scrollLeft]),
       words: wordsBox.scrollTop,
-      films: [...byId("page").querySelectorAll("video")].filter((one) => !one.still && !one.paused),
+      // (the covers that move see to themselves, see moving.js)
+      films: [...byId("page").querySelectorAll("video:not(.moving)")].filter((one) => !one.still && !one.paused),
     };
     if (focus && focus !== document.body) focus.blur();
     for (const film of roomOn.was.films) film.pause();
@@ -97,6 +100,22 @@ async function showRoom() {
   }
   await roomDark(0, roomOn.wanted ? 1500 : 300);
   roomLit();
+  if (roomIsOpen()) sayHowSmooth(roomOn.was);
+}
+
+// The record says how smoothly it goes, once each time it comes: how many pictures a second there are, and the longest
+// that one took.
+async function sayHowSmooth(was) {
+  await roomPause(ROOM_SETTLES);
+  const began = performance.now(), here = () => roomIsOpen() && roomOn.was === was && !document.hidden;
+  let many = 0, longest = 0, last = began;
+  while (here() && last - began < ROOM_COUNTS) {
+    const now = await new Promise((done) => requestAnimationFrame(() => done(performance.now())));
+    [many, longest, last] = [many + 1, Math.max(longest, now - last), now];
+  }
+  if (!here()) return;
+  const has = [byId("room").classList.contains("has-words") && "words", roomOn.kind === "artist" ? "a video" : moving.picture && `a cover that moves (${moving.picture.videoWidth})`].filter(Boolean);
+  note(`across the room: ${Math.round((many * 1000) / (last - began))} pictures a second, the longest took ${Math.round(longest)} ms. ${innerWidth} x ${innerHeight} at ${devicePixelRatio}${has.length ? `, with ${has.join(" and ")}` : ""}.`);
 }
 
 async function hideRoom() {
@@ -378,26 +397,13 @@ function roomFilmAway() {
 
 // ---- The settings, and the keys that call it
 
-function drawRoomSet() {
-  const { set } = roomOn;
-  for (const key of byId("room-minutes").children) {
-    key.classList.toggle("is-on", key.value === String(set.minutes));
-    key.setAttribute("aria-pressed", String(key.value === String(set.minutes)));
-    key.disabled = !set.on;
-  }
-  for (const key of byId("room-shows").children) {
-    key.classList.toggle("is-on", key.value === set.shows);
-    key.setAttribute("aria-pressed", String(key.value === set.shows));
-  }
-}
-
 async function setRoom(change) {
   try {
     roomOn.set = await tauri.core.invoke("room_set", { on: roomOn.set.on, minutes: roomOn.set.minutes, shows: roomOn.set.shows, ...change });
   } catch (why) {
     note(`across the room: the setting could not be kept. ${why}`);
   }
-  drawRoomSet();
+  drawSettings();
 }
 
 async function openRoomSet() {
@@ -407,21 +413,11 @@ async function openRoomSet() {
     note(`across the room: ${why}`);
     return;
   }
-  const choice = (value, words, change) => {
-    const key = press("ma-btn", () => setRoom(change));
-    key.value = value;
-    key.textContent = words;
-    return key;
-  };
-  byId("room-comes").replaceWith(switchRow("Comes by itself", roomOn.set.on, (on) => setRoom({ on })));
-  byId("room-minutes").replaceChildren(...roomOn.set.choices.map((minutes) => choice(String(minutes), `${minutes} min`, { minutes })));
-  byId("room-shows").replaceChildren(...ROOM_SHOWS.map(([shows, words]) => choice(shows, words, { shows })));
-  drawRoomSet();
+  drawSettings();
 }
 
 buttonIcon(byId("now-room"), "screen", "Across the room: the whole screen (F)");
 byId("now-room").addEventListener("click", () => wantRoom(true, true));
-byId("room-now").addEventListener("click", () => wantRoom(true, true));
-openRoomSet();
+document.addEventListener("DOMContentLoaded", openRoomSet);
 // Pages that were loaded again while it was on show find the window as large as the screen.
 roomWhole(false);

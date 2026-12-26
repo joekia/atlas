@@ -179,27 +179,9 @@ function nowCard(song) {
 
 // ---- How it goes over into the next song
 
-// What there is to say of it, and the tempos when it goes by the beat. Null when there is nothing to say.
-function mixSays() {
-  const song = current();
-  if (!song || !queue.mix) return null;
-  const mix = engineSong === song.id ? engineMix : null;
-  const tempo = () => {
-    const [from, to] = [mix.from, mix.to].map(Math.round);
-    return mix.kind !== "beat" ? "" : from === to ? `${to} BPM` : `${from} → ${to} BPM`;
-  };
-  if (mix && mix.on) return ["Mixing", tempo()];
-  if (queue.mix === "none") return null;
-  if (queue.mix === "joined") return ["Next on the album: no mix", ""];
-  if (loaded) return ["The web player does not mix songs", ""];
-  const next = queue.songs[queue.at + 1] || queue.songs[0];
-  if (!mix || mix.next !== next.id) return ["Goes into the next near its end", ""];
-  const how = { beat: "Mixes in on the beat", flow: "Comes in as this rings out", breath: "Starts right after this one", rate: "Another sample rate next: no mix", late: "No time left for a mix" };
-  return [how[mix.kind] || "No mix suits the next one", tempo()];
-}
-
+// What there is to say of it is the Rust side's (`mixes` in engine/src/bar.rs).
 function drawMix() {
-  const on = Boolean(queue.mix), key = byId("queue-mix"), line = byId("queue-mixes"), says = mixSays();
+  const on = Boolean(queue.mix), key = byId("queue-mix"), line = byId("queue-mixes"), says = playing.mix;
   sign("queue-mix", "mix", on ? "Songs mix into each other. Bit-perfect up to the mix and after it" : "Mix songs into each other");
   if ((key.getAttribute("aria-pressed") === "true") !== on) {
     key.setAttribute("aria-pressed", String(on));
@@ -208,8 +190,8 @@ function drawMix() {
     drawAutoplay();
   }
   line.hidden = !says;
-  line.classList.toggle("is-mixing", Boolean(says) && says[0] === "Mixing");
-  if (says) [byId("queue-mixes-said").textContent, byId("queue-mixes-tempo").textContent] = says;
+  line.classList.toggle("is-mixing", Boolean(says) && says.on);
+  if (says) [byId("queue-mixes-said").textContent, byId("queue-mixes-tempo").textContent] = [says.words, says.tempo];
 }
 
 // ---- All of it
