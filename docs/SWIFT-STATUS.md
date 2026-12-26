@@ -46,24 +46,26 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## The numbers
 
-**With a large library in both** (about 5,000 made-up songs, 640 albums), every screen built, today's app at Update 68. Dec 26 from 16:03, on battery, one app at a time, four rounds of 20 seconds, nobody at the Mac:
+**With a large library in both** (about 5,000 made-up songs, 640 albums), every screen built, today's app at Update 68. Dec 26, on battery, one app at a time, 20 seconds each, nobody at the Mac. Mine three rounds from 16:50, after a repair; today's four rounds from 16:03, and its library screen again in between mine:
 
 | Median (lowest to highest) | ATLAS Swift | Today's app |
 |---|---|---|
-| Processor, Now playing | 11.2% (11.1-11.5) | 47.7% (47.3-48.2) |
-| Processor, the words alone | 8.9% (8.8-8.9) | 46.5% (46.4-46.7) |
-| Processor, the library | 8.5% (8.2-9.1), after a repair 7.6% | 7.6% (7.4-7.7) |
-| Processor energy, Now playing | 18 mW (17-20) | 204 mW (203-205) |
-| Processor energy, the library | 8 mW (7-9) | 8 mW (7-8) |
-| Graphics chip, Now playing | 3.1% (3.0-3.3) | 5.0% (4.9-5.1) |
-| Times a second it wakes the processor, Now playing | 104 | 402 |
-| Memory, Now playing | 234 MB | 494 MB |
-| Memory, the library | 222 MB | 320 MB |
-| The whole Mac, the words alone: two rounds of 100 s | 6.0 W (5.6-6.4) | 6.9 W (6.9-7.0) |
+| Processor, Now playing | 7.8% (7.6-8.3) | 47.7% (47.3-48.2) |
+| Processor, the words alone | 7.4% (7.2-7.4) | 46.5% (46.4-46.7) |
+| Processor, the library | 3.8% (3.6-3.8) | 7.6% (7.5-7.9) |
+| Processor energy, Now playing | 13 mW (13-14) | 204 mW (203-205) |
+| Processor energy, the library | 4 mW (4-4) | 9 mW (8-9) |
+| Graphics chip, Now playing | 2.5% (1.7-2.7) | 5.0% (4.9-5.1) |
+| Times a second it wakes the processor, Now playing | 91 | 402 |
+| Memory, Now playing | 227 MB | 494 MB |
+| Memory, the library | 173 MB | 316 MB |
+| The whole Mac, the words alone: two rounds of 100 s, before the repair | 6.0 W (5.6-6.4) | 6.9 W (6.9-7.0) |
 
 With neither app open the Mac drew 5.2 W (4.9-5.5).
 
-- **Now playing and the words are still far lighter. The library screen is not:** there the two are level, and both cost next to nothing. In the first, rough round mine used 2.3% there. What came since is the queue panel, which was laid out anew with every step of the song; now once a second. The rest is SwiftUI's own work each time the waveform moves by a dot. The repaired version was measured in two rounds only (7.5 and 7.6%; Now playing 10.3 and 10.6%).
+- **What the first round found, and what was repaired:** with every screen built, mine took 8.5% on the library screen, more than today's app, and 11.2% on Now playing. Parts were switched off one by one. The waveform's mark, the clock and the line on the queue's card each read the song's place while they were drawn, and any one of them had SwiftUI go through the whole window for every step of the song. Now the marks and the words are moved beside SwiftUI (`SongSteps.swift`), and the clock is looked at once a second. The look is the same.
+- **For whoever adds a screen:** no view's body may read `Player.at`. `Player.second` is there for whole seconds, `SongSteps` for all that moves.
+- **How evenly the pictures come** was not measured again after the repair.
 - **The map** costs the same in both, as before: 98% against 97% of a processor, 2.75 against 2.73 W, and more memory in mine, 700 against 573 MB. One of my two rounds did not count, as the window was covered.
 - Two simulators were open, and held the sound output without playing. That was so for both apps.
 - Both apps show the library here. Today's app opens on the map, and the tool for measuring did not know that at first; those runs were thrown away. The map stands still behind Now playing, so the older numbers below hold.
@@ -166,7 +168,7 @@ To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 245 in all. The 19 that compare pictures passed, and the two that show the bar and the queue once more after the last change. The 226 others passed too, with Across the room and the videos run by themselves. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again and the cause is not known. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 249 in all. The 19 that compare pictures passed, and the two that show the bar and the queue once more after the last change. The 230 others passed too, with Across the room and the videos run by themselves. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again and the cause is not known. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all 985 pass; the one that needs a real Navidrome was not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |
