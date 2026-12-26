@@ -448,7 +448,7 @@ the normal way from then on.
   in llama.cpp, no network, 8 GB at most, in memory only while there is something to do. They meet in `atlas/english/`:
   `want.json`, `made/<key>.json`, `progress.json`. It works only while Atlas touches `go`, which is while nothing plays; a fresh
   `hold` file stops it for five minutes. No song file or tag is touched, no lyric leaves the NAS or goes to the log. Raise `V`
-  when another model or prompt makes better lines. The search finds the English too (`how: "english"`).
+  when another model or prompt makes better lines. The search finds the English too (`how: "english"`), only with `&english=1`.
   `tests/test_english_lyrics.py`. docs/history/english-lyrics-NOTES.md.
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:

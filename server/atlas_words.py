@@ -6,7 +6,8 @@ the song too. Navidrome keeps the words that are in the files with their times, 
 
   words   What is sung, as it is written. Capitals, accents, apostrophes and punctuation don't count. In Japanese, Chinese
           and Korean spaces don't count either, and neither does hiragana or katakana.
-  english What it says in English, once that is made (atlas_english). A find by it has the English line as "english" too.
+  english What it says in English, once that is made (atlas_english). Only with &english=1: a player has to
+          show why a song was found, and update 66 of the desktop app doesn't know this kind. Such a find has the line as "english".
   sound   How it sounds in our letters (atlas_readings): "machibouke" finds 待ちぼうけ. Spaces and long vowels don't
           count, so toukyou, tokyo and tōkyō are one. A find starts where a word starts, or every song would have "tan".
 
@@ -261,7 +262,7 @@ class Words:
 
     # -------- a search
 
-    def search(self, asked):
+    def search(self, asked, english=False):
         """(status, body)."""
         asked = asked.strip()[:LONG]
         want = same(asked)
@@ -302,7 +303,7 @@ class Words:
                     if at >= 0:
                         hits.append((3, -s.heard.count(sound), s, "sound", at))
                         continue
-                if s.english_norm:
+                if english and s.english_norm:
                     at = s.english_norm.find(want)
                     if at >= 0:
                         tier, at = whole(s.english_norm, want, at)
