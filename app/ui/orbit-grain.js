@@ -865,7 +865,11 @@ void main() { o = vCol; }`;
        end, which is as long as many a zoom lasts: the guard never helped while a hand moved the map.) When
        pictures come fast again (quicker than 50 a second, for 120 on end) it is given back, a step at a time
        and at most one every ten seconds of drawing. A screen that is held at 30 pictures a second is neither:
-       there nothing changes. The opening and the two seconds after it do not count: the app is loading then.
+       there nothing changes.
+       A step is in the next picture: the copies come down from what is drawn now, not from all four. (They
+       came down from four at one a second: between zoom 1 and 3, where two or three are drawn, a step changed
+       nothing for up to three seconds.)
+       The opening and the two seconds after it do not count: the app is loading then.
        G: what the guard allows now, and what it has counted. */
     const G = { share: 1, copies: COPIES, mean: .016, slow: 0, fast: 0, wait: 2, since: 10, last: -1, ran: false };
     function guard(f) {
@@ -882,8 +886,8 @@ void main() { o = vCol; }`;
       G.slow = G.mean > .04 ? G.slow + 1 : 0;
       G.fast = G.mean < .02 ? G.fast + 1 : 0;
       if (G.slow >= 12) {
-        const drawn = Math.ceil(S.U ? S.U.copies : 1);
-        if (drawn > 1) G.copies = drawn - 1; else G.share = Math.max(.5, G.share * .75);
+        const drawn = S.U ? S.U.copies : 1;
+        if (drawn > 1) { G.copies = Math.ceil(drawn) - 1; S.copies = Math.min(S.copies, drawn); } else G.share = Math.max(.5, G.share * .75);
         G.slow = 0; G.since = 0;
       } else if (G.fast >= 120 && G.since >= 10 && (G.share < 1 || G.copies < COPIES)) {
         if (G.share < 1) G.share = Math.min(1, G.share / .75); else G.copies++;
