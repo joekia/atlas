@@ -4,7 +4,7 @@ this and a home folder of its own. Sends nothing, installs nothing, and takes we
 
     python3 tools/check-release.py
 """
-import atexit, contextlib, datetime, hashlib, importlib.util, io, json, os, plistlib, shutil, signal, subprocess, sys, tempfile, time, types, zipfile
+import atexit, contextlib, datetime, fcntl, hashlib, importlib.util, io, json, os, plistlib, shutil, signal, subprocess, sys, tempfile, time, types, zipfile
 
 sys.dont_write_bytecode = True
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -752,6 +752,78 @@ for with_app in (False, True):
         code, said = the.run_publish("--release", "1", "--github", meanwhile=lambda turn: the.build_app())
         now = the.update()
         check("  an hour later the release goes out, with the fix and the app", code == 0 and now["title"] == "A small fix" and now["mac"] and now["pages"]["other.js"] == hashlib.sha256(b"a small fix\n").hexdigest(), said)
+
+print("-- what is gathered while a release waits")
+OLD, OPEN = drop(0, "2026-12-25", "Older"), {**drop(9, name="Small things"), "new": ["A."], "better": ["B."]}
+
+
+def held(the):
+    return the.publish.read_changes(git(the.live, "show", "main:app/ui/changes.js") + "\n")
+
+
+LED = {**drop(1, FRI, "Idea 1"), "new": ["What it does.", "A."], "better": ["B."], "release": 1}
+the = Place("joins").set_out(1)
+the.gathered({}, "Gathered", OPEN, OLD)
+good, said = the.one()
+check("a release joins what was gathered: it leads, with its name and its line first", good and held(the) == [LED, OLD], held(the))
+
+the = Place("on-top-entry").set_out(1)
+the.gathered({}, "Older", OLD)
+the.answers = [(the.publish.NO_MAC, "no Mac")]
+the.one()
+first, top = held(the), {**OPEN, "new": ["Later."]}
+later = the.gathered({"app/ui/other.js": "later\n"}, "Later", top, *first)
+good, said = the.one(SAT, checks=["grep -c '\"update\"' app/ui/changes.js | grep -qx 2", "false"])
+check("an entry on top of a release that waits: with checks that fail, main stays as it is, and the state names what is on it", not good and later[:7] in said and the.main() == later and len(the.sent) == 1, said)
+the.releases().switch(True)
+write(the.live, "app/ui/changes.js", "somebody's work\n")
+good, said = the.one(SAT, hour=11, checks=[f"touch {the.home}/checked"])
+check("  nor is somebody's loose work on it touched", not good and "app/ui/changes.js" in said and the.main() == later and read(the.live, "app/ui/changes.js") == "somebody's work\n" and not os.path.exists(os.path.join(the.home, "checked")), said)
+git(the.live, "checkout", "-q", "--", ".")
+good, said = the.one(SAT, hour=12, checks=[f"{sys.executable} -B {the.live}/tools/release.py --off"])
+check("  nor does main move once it is switched off", not good and the.main() == later and len(the.sent) == 1, said)
+the.releases().switch(True)
+good, said = the.one(SAT, hour=13, checks=[f"cd {the.live} && echo more > app/ui/other.js && git {' '.join(WHO)} commit -q -a -m More"])
+later = the.main()
+check("  nor when it moved on by itself", not good and "moved on" in said and len(the.sent) == 1 and held(the)[0] == top, said)
+the.answers = [(1, "the network")]
+good, said = the.one(SAT, hour=14)
+moved = the.main()
+check("  else the two become one drop, which the release leads, with a commit on main", git(the.live, "rev-parse", "main~1") == later and git(the.live, "diff", "--name-only", later, "main") == "app/ui/changes.js" and held(the) == [{**first[0], "date": SAT, "new": ["What it does.", "Later."], "better": ["B."]}, OLD] and git(the.live, "status", "--porcelain") == "", held(the))
+check("  and that very commit is what goes out, an hour later too, with nothing written again", the.commits[1] == moved and the.one(SAT, hour=15)[0] and the.commits[2] == the.main() == moved, the.commits)
+
+print("-- GitHub builds no app, and Joey does")
+the = Place("by-hand").set_out(1)
+git(the.live, "checkout", "-q", "ideas/01")
+commit(the.live, {"engine/src/lib.rs": "two\n"}, "Rust too")
+git(the.live, "checkout", "-q", "main")
+the.releases().ready(1, "ideas/01")
+
+
+def refused_by_hand():
+    try:
+        the.releases().by_hand()
+    except the.release.Refused as why:
+        return str(why)
+
+
+check("--by-hand with nothing under way is refused", "no release" in (refused_by_hand() or ""))
+the.answers = [(the.publish.NO_MAC, "no Mac")]
+the.one()
+told_now = "\n".join(the.releases().told())
+check("no app from GitHub: the state says to ask Joey, and how it goes on", all(part in told_now for part in ("NOT WELL", "free minutes", "ASK JOEY", "tools/publish.py", "--by-hand", "Jan 02")), told_now)
+check("  nothing was sent by itself", not the.update())
+check("  --by-hand before the pages are out is refused", "not out yet" in (refused_by_hand() or "") and the.state()["under_way"])
+code, said = the.run_publish()
+check("  on Joey's yes publish.py sends the pages, and prints the command for the Mac", code == 0 and "package-mac.sh --install" in said and the.update()["title"] == "Idea 1" and the.update()["mac"] is None, said)
+commit(the.live, {"docs/notes.md": "words\n"}, "Words")
+the.build_app()
+code, said = the.run_publish("--release", "1", "--github")
+check("  should GitHub build it after all, it goes out too, also under newer words", code == 0 and the.update()["mac"] and the.update()["number"] == 2, said)
+with open(the.releases().path("pass.lock"), "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    check("  --by-hand waits for a pass that is at work", "a pass is at work" in (refused_by_hand() or ""))
+check("  after that it counts as out, and the next idea may go", the.releases().by_hand() == (1, "Idea 1") and the.state()["released"]["release"] == 1 and not the.state()["under_way"] and "ASK JOEY" not in "\n".join(the.releases().told()))
 
 print("-- switched off while it waits for a Mac")
 the = Place("off-waiting").set_out(1)

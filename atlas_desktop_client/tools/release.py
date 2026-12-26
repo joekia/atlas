@@ -6,13 +6,14 @@
     tools/release.py --state            the switch, what is ready, what went out, and what the last pass said
     tools/release.py --on / --off       the switch. It is off until somebody turns it on
     tools/release.py --ready 3 BRANCH   release 3 is built: its branch, at the commit it is at now
+    tools/release.py --by-hand          Joey has built the app of the release under way on the Mac: it counts as out
     tools/release.py --install          has the NAS do a pass every hour, for this user (a systemd timer)
     tools/release.py --remove           ends that
 
 On a Friday between 10:00 and 20:00 it takes the next release that is ready and merges it with the newest main, in a
 worktree of its own. It writes the day in the release's entry in app/ui/news.js and puts it into the changelog,
-app/ui/changes.js, as the newest update (tools/publish.py: nothing goes out without that). An idea's branch leaves
-changes.js alone: two that both write on top of it would not fit. Then it runs every check there. Only after that
+app/ui/changes.js, as the newest update (tools/publish.py: nothing goes out without that). What was gathered there goes
+into the same drop, under the release's name. An idea's branch leaves changes.js alone: two that both write on top of it would not fit. Then it runs every check there. Only after that
 does main move on in the live checkout, and tools/publish.py sends it out.
 
 From Jan 29, 2027 the last Friday of a month has no idea: that day is for cleaning up the code (Joey, Dec 24, 2026). A
@@ -22,8 +23,12 @@ release that is in main already and not out yet still goes on, on any day.
   Friday that has an idea. One that passes at the second go was held up by a busy NAS. The state then names it.
 - Somebody's loose files in the way, main that moved on, no connection: it looks again every hour.
 - main has moved on but the update is not out yet: it goes on with that, on any day, and never merges again. What
-  came on top of the release since goes with it, once it has passed the checks too. When no new app came from GitHub,
-  it asks again the next day at 10:00, and after three times only on Fridays. The next idea waits for it.
+  came on top of the release since goes with it, once it has passed the checks too. If that has entries of its own in
+  the changelog, they go into the release's, with a commit on main. When no new app came from GitHub, it asks again the
+  next day at 10:00, and after three times only on Fridays. The next idea waits for it.
+- GitHub may build no app at all: its free minutes for the month can be used up, and nothing may cost money. Then Joey can
+  build it on the Mac. That is for Joey to say, so this only tells of it, in --state. On Joey's yes, tools/publish.py
+  sends the pages and prints the command for the Mac. Once the app is there, --by-hand has the next idea go on.
 
 --off holds at any moment: a release that is waiting for GitHub's Mac then goes no further. --on goes on with it, at
 the next full hour, whatever it was waiting for.
@@ -216,6 +221,35 @@ class Releases:
                 state["under_way"] = None       # it was taken out of main again, and this is its next try
         return newest["name"], commit
 
+    def by_hand(self):
+        """Joey built the app that goes with the release under way. GitHub will not say so, and the next idea waits."""
+        under_way = self.read()["under_way"]
+        if not under_way or not self.holds(under_way):
+            raise Refused("no release is in main and waits to get out")
+        if self.busy():
+            raise Refused("a pass is at work, and it may be waiting for GitHub just now. Once it is done, try again")
+        number = under_way["release"]
+        try:
+            with publisher.alone():
+                publisher.next_number()     # fetches what is out
+                sent = publisher.last_update()
+        except SystemExit:      # it has said why
+            raise Refused("GitHub did not say what is out")
+        if not sent or not publisher.has_release(sent, number):
+            raise Refused(f"the pages of release {number} are not out yet. tools/publish.py sends them, and prints the command for the Mac")
+        self.is_out(number)
+        with self.change() as state:
+            state["said"] = {"at": self.clock().strftime("%Y-%m-%d %H:%M"), "good": True, "said": f"Release {number}, {under_way['name']}, is out, with the app Joey built on the Mac."}
+        return number, under_way["name"]
+
+    def is_out(self, number):
+        with self.change() as state:
+            # The day it got out, which can be a later one than the day in its entry: from then on it counts.
+            state["released"] = {"release": number, "day": self.clock().date().isoformat()}
+            state["ready"].pop(str(number), None)
+            state["under_way"] = None
+        git(ROOT, "update-ref", "-d", f"refs/releases/{number}", fails=True)
+
     # What it looks at in the live checkout
 
     def in_main(self, commit):
@@ -315,27 +349,35 @@ class Releases:
         with open(news, "w", encoding="utf-8") as file:
             file.write(words)
         try:
-            with publisher.alone():
-                update = publisher.next_number()
-        except SystemExit:      # it has said why
-            raise NextHour("GitHub did not say which number the next update has.")
-        changes = os.path.join(self.work, "app/ui/changes.js")
-        try:
-            with open(changes, encoding="utf-8") as file:
-                words = file.read()
-            with open(os.path.join(self.work, "app/tauri.conf.json"), encoding="utf-8") as file:
-                version = json.load(file)["version"]
-            words = publisher.entered(words, update, version, day, newest)
+            self.enter(day, newest)
         except (OSError, ValueError) as why:
             raise NextFriday(f"app/ui/changes.js, merged with main: {why}.")
-        with open(changes, "w", encoding="utf-8") as file:
-            file.write(words)
         git(self.work, "add", "app/ui/news.js", "app/ui/changes.js")
         words = f"Release {number}: {newest['name']}\n\n{idea['branch']}, at {idea['commit'][:7]}, put out by tools/release.py."
         # The idea's own commit is the parent in any case: the next idea is built on it.
         merged = git(self.work, "commit-tree", git(self.work, "write-tree"), "-p", base, "-p", idea["commit"], "-m", words)
         git(self.work, "reset", "-q", "--hard", merged)
         return merged
+
+    def enter(self, day, news=None):
+        """Makes the changelog in the worktree ready for what goes out now. Whether there was anything to write."""
+        try:
+            with publisher.alone():
+                number = publisher.next_number()
+        except SystemExit:      # it has said why
+            raise NextHour("GitHub did not say which number the next update has.")
+        changes = os.path.join(self.work, "app/ui/changes.js")
+        with open(changes, encoding="utf-8") as file:
+            words = file.read()
+        with open(os.path.join(self.work, "app/tauri.conf.json"), encoding="utf-8") as file:
+            version = json.load(file)["version"]
+        done = publisher.entered(words, number, version, day, news)
+        now, before = (next(iter(publisher.read_changes(one)), {}) for one in (done, words))
+        if before.get("date") and {**now, "date": before["date"]} == before:
+            return False        # it is ready already, and keeps its day
+        with open(changes, "w", encoding="utf-8") as file:
+            file.write(done)
+        return True
 
     def calm(self, end):
         """Waits until the NAS has a processor for each program that wants one. Other sessions draw pages here too, and
@@ -398,19 +440,20 @@ class Releases:
                                   "checked": merged, "moved": False, "again": False, "no_app": 0, "not_before": None}
         git(ROOT, "update-ref", f"refs/releases/{number}", merged)
         try:
-            # git refuses when a loose file is in the way, and leaves every other one alone. Files that git is told
-            # to ignore count too: without the last word it would write over them.
-            git(ROOT, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", merged)
+            self.forward(merged)
         except NextHour:
             with self.change() as state:
                 state["under_way"] = None
             raise
-        if not self.in_main(merged):    # git moves whatever branch is checked out at that moment
-            with self.change() as state:
-                state["under_way"] = None
-            raise NextHour(f"Somebody switched to another branch at the moment main moved on, and that branch got release {number} instead: {merged[:7]}. It has to come off there again. Nothing went out.")
         with self.change() as state:
             state["under_way"]["moved"] = True
+
+    def forward(self, to):
+        # git refuses when a loose file is in the way, and leaves every other one alone. Files that git is told
+        # to ignore count too: without the last word it would write over them.
+        git(ROOT, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", to)
+        if not self.in_main(to):    # git moves whatever branch is checked out at that moment
+            raise NextHour(f"Somebody switched to another branch at the moment main moved on, and that branch got {to[:7]} instead. It has to come off there again. Nothing went out.")
 
     # A pass
 
@@ -428,22 +471,18 @@ class Releases:
         # sent the release out already, with its app, it says so and sends nothing.
         newest = git(ROOT, "rev-parse", "refs/heads/main")
         if newest != under_way["checked"]:
-            self.check_on_top(under_way, newest)
+            newest = self.check_on_top(under_way, newest)
         ended, said, asked = self.publish(["--release", str(number), "--github", *(["--again"] if under_way["again"] else []), "--commit", newest, "--switch", self.path("releases.json")])
         if ended == 0:
-            with self.change() as state:
-                # The day it got out, which can be a later one than the day in its entry: from then on it counts.
-                state["released"] = {"release": number, "day": self.clock().date().isoformat()}
-                state["ready"].pop(str(number), None)
-                state["under_way"] = None
-            git(ROOT, "update-ref", "-d", f"refs/releases/{number}", fails=True)
+            self.is_out(number)
             return f"Release {number}, {name}, is out."
         if ended == publisher.NO_MAC:
             times = under_way["no_app"] + 1
             day = self.later(only_fridays=times >= PATIENCE)
             with self.change() as state:
                 state["under_way"].update(again=True, no_app=times, not_before=day.isoformat())
-            raise NextHour(f"Release {number}, {name}, is in main. GitHub built no app for it in 90 minutes: it had no Mac free, or the build went wrong. It is asked again on {day:%b %d}."
+            raise NextHour(f"Release {number}, {name}, is in main. GitHub built no app for it in 90 minutes: it had no Mac free, its free minutes for this month are used up, or the build went wrong. It is asked again on {day:%b %d}. "
+                           "ASK JOEY whether they would rather build it on their Mac: on a yes, tools/publish.py sends the pages and prints the one command for it, and once the app is there, tools/release.py --by-hand."
                            + (f" That was {times} times now, so somebody has to look at the Actions tab on GitHub." if times >= PATIENCE else ""))
         if asked:
             # It is being built now. To ask once more would end that build and begin another.
@@ -467,18 +506,34 @@ class Releases:
         return now if today else self.later(only_fridays=True)
 
     def check_on_top(self, under_way, newest):
-        """What somebody put on main after the release goes out with it, so it has to pass the same checks."""
+        """What somebody put on main after the release goes out with it, so it has to pass the same checks. Its entries in
+        the changelog go into the release's. Returns the commit that is to go out."""
         self.clean()
         git(ROOT, "worktree", "add", "-q", "--detach", self.work, newest)
+        there = newest
+        # A changelog that cannot be read is for the checks to tell, and one that is all out is fine as it is.
+        with contextlib.suppress(OSError, ValueError):
+            if self.enter(self.clock().date().isoformat()):
+                git(self.work, "commit", "-q", "-m", f"The changelog: what goes out with release {under_way['release']}", "--", "app/ui/changes.js")
+                newest = git(self.work, "rev-parse", "HEAD")
+                self.nothing_in_the_way(there, newest)
         try:
             self.check()
         except NextFriday as why:
             day = self.later()
             with self.change() as state:
                 state["under_way"]["not_before"] = day.isoformat()
-            raise NextHour(f"Release {under_way['release']} is in main, but with what came on top of it ({newest[:7]}) {why} It is looked at again on {day:%b %d}, or an hour after --on.")
+            raise NextHour(f"Release {under_way['release']} is in main, but with what came on top of it ({there[:7]}) {why} It is looked at again on {day:%b %d}, or an hour after --on.")
+        if newest != there:
+            self.on_main()
+            if git(ROOT, "rev-parse", "refs/heads/main") != there:
+                raise NextHour("main moved on while the checks ran.")
+            if not self.read()["on"]:
+                raise NextHour("It was switched off while the checks ran.")
+            self.forward(newest)
         with self.change() as state:
             state["under_way"]["checked"] = newest
+        return newest
 
     def one_pass(self, dry=False):
         """Does what is due. Says what it did, or None when there was nothing to do."""
@@ -591,7 +646,7 @@ WantedBy=timers.target
 def main():
     asked = argparse.ArgumentParser()
     one = asked.add_mutually_exclusive_group()
-    for name in ("install", "remove", "state", "on", "off", "dry"):
+    for name in ("install", "remove", "state", "on", "off", "dry", "by-hand"):
         one.add_argument(f"--{name}", action="store_true")
     one.add_argument("--ready", nargs=2, metavar=("N", "BRANCH"))
     asked = asked.parse_args()
@@ -610,6 +665,13 @@ def main():
         print(f"release: the switch is {'ON' if asked.on else 'OFF'}")
         if under_way:
             print(f"release: {under_way['release']}, {under_way['name']}, is under way and not out yet. It {'goes on within the hour' if asked.on else 'goes no further'}")
+        return
+    if asked.by_hand:
+        try:
+            number, name = releases.by_hand()
+        except (Refused, NextHour) as why:
+            sys.exit(f"release: {str(why).rstrip('.')}. Nothing was written down")
+        print(f"release: {number}, {name}, is out")
         return
     if asked.ready:
         try:
