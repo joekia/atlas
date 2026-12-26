@@ -143,4 +143,15 @@ struct BridgeTests {
         player.took(try news(2, goes: false, songs: ",\"songs\":[],\"at\":null"))
         #expect(player.song?.id == "a")
     }
+
+    /// The queue's foot reads the whole seconds only, so that it is not laid out anew with each step of the engine.
+    @Test func theWholeSecondsFollowTheSong() throws {
+        let player = Player(engine: bench.engine)
+        for (turn, at) in [(1, 0.4), (2, 7.2), (3, 7.9), (4, 8.0), (5, 3.5)] {
+            var shown = Shown()
+            (shown.turn, shown.at) = (turn, at)
+            player.took(try JSONDecoder().decode(News.self, from: Data("{\"player\":\(String(decoding: JSONEncoder().encode(shown), as: UTF8.self))}".utf8)))
+            #expect(player.at == at && player.second == Int(at))
+        }
+    }
 }

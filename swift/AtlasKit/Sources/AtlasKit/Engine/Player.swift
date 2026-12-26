@@ -9,7 +9,9 @@ public final class Player {
     /// All but where the song is.
     public private(set) var shown = Shown()
     /// How far into the song the sound is, in seconds.
-    public private(set) var at: Double = 0
+    public private(set) var at: Double = 0 { didSet { if Int(at) != second { second = Int(at) } } }
+    /// The same in whole seconds, for what shows no more than that: whoever reads this is only drawn anew once a second.
+    public private(set) var second = 0
     public private(set) var lineup = Lineup()
     /// What the bar says, and whether that is something wrong.
     public private(set) var said: (words: String, wrong: Bool) = ("", false)

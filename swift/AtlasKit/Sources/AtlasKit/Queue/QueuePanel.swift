@@ -75,14 +75,7 @@ struct QueuePanel: View {
     private var foot: some View {
         let queue = app.queue, sleeps = queue.lineup.sleep != nil
         return HStack(spacing: 10) {
-            TimelineView(.periodic(from: .now, by: 1)) { time in
-                let says = QueueTime(queue.lineup, at: app.player.at, length: app.player.shown.length, now: time.date)
-                HStack(spacing: 10) {
-                    Text(says.left).data().foregroundStyle(palette.ink).fixedSize()
-                    Text(says.until).data().foregroundStyle(palette.inkMuted).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            LeftOf(app: app)
             key("moon", sleeps ? "The sleep timer is on" : "Sleep timer", on: sleeps) {
                 var rows = [PopMenu.Row("songs", "After this song") { queue.sleep(0) }]
                 rows += [15, 30, 45, 60].map { minutes in .init("moon", minutes == 60 ? "In an hour" : "In \(minutes) minutes") { queue.sleep(Double(minutes)) } }
@@ -234,12 +227,35 @@ private struct NowCard: View {
     }
 }
 
+/// How long the queue goes on, and until when. Alone, so that the rest of the panel is not looked at when the time goes on.
+private struct LeftOf: View {
+    let app: AppModel
+    @Environment(\.palette) private var palette
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { time in
+            let says = QueueTime(app.queue.lineup, at: Double(app.player.second), length: app.player.shown.length, now: time.date)
+            HStack(spacing: 10) {
+                Text(says.left).data().foregroundStyle(palette.ink).fixedSize()
+                Text(says.until).data().foregroundStyle(palette.inkMuted).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// How far the song is, along the foot of its card.
 private struct FarLine: View {
     let app: AppModel
+    @Environment(\.displayScale) private var scale
     var body: some View {
         let length = app.player.shown.length
-        Rectangle().fill(.white).frame(height: 2).scaleEffect(x: length > 0 ? min(1, app.player.at / length) : 0, anchor: .leading).accessibilityHidden(true)
+        GeometryReader { room in
+            // Counted in dots of the screen, as the bar's waveform is.
+            let far = length > 0 ? (min(1, app.player.at / length) * room.size.width * scale).rounded() / scale : 0
+            Rectangle().fill(.white).frame(width: far, height: 2)
+        }
+        .frame(height: 2)
+        .accessibilityHidden(true)
     }
 }
 

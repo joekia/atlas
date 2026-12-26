@@ -26,7 +26,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - the Settings with the changelog, the search over them and every setting of Update 68, the Log, and the Roadmap;
   - the screen after an update, "What's new": by itself when nothing plays, and a line on the bar while a song does;
   - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
-- **Still open on the Mac:** the numbers with a library in the app. They need a quiet Mac with nobody at it.
+- **Measured with a large library too,** on Dec 26: see The numbers.
 - **Checked by readers:** the mini player, Across the room, the Settings and the moving covers were read through for faults against today's app, and each find was checked a second time. Repaired, among others: the page jumped up by six points while the queue slid; Across the room could come right after a music video, and over What's new; typing in the Settings' field from the Log lost the keyboard after one letter; "Your months" could hide the monthly playlists; the Log said nothing of most failures.
 - **Step 4, the iPhone: every screen is in, in the simulator.** The app runs in Apple's simulator (iPhone 18 Pro) with the pretend server. The same screens, folded: the six tabs stand at the foot, over them the song in one row, and Now playing has the whole screen. There the words, the queue, the credits and You and this song take the place of the cover, one at a time. Song rows have their keys in a menu at their end. Looked at in pictures: every tab, Albums' neighbours Songs and Artists, an album, an artist, a playlist, History, the Settings, a search and all five forms of Now playing. Tried by touch: a song's menu, Play next, opening and closing Now playing.
 - **The iPhone has its sound.** Tried in the simulator at volume 0, with the pretend server: songs run into each other without a gap, 44.1 changes to 96 kHz, and the music plays on with another app in front. A pause of any length goes on from the same place; after ten seconds the device is let go to save battery. A call and pulled-out headphones were told to the app by hand, as the simulator has neither: the music stands for a call and goes on after it, and stays still when the headphones are pulled. A music video keeps to the same.
@@ -42,9 +42,33 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **On an iPad mini held upright** the signal path stands under the time line instead of beside it. The song's name was cut to "Pape…" otherwise.
 - **The sign-in was tried by hand** on both, with the keyboard on and the pretend server: nothing lies under the keyboard, and what Navidrome answers can be read (it stood behind the keyboard before). iOS offers its own passwords there.
 - **Not tried yet:** two apps side by side on the iPad, a real keyboard on it, and the 13-inch one.
-- **Next:** those three, then a reading of the iPad's part for faults, and the Mac's numbers with a library in the app.
+- **Next:** those three, then a reading of the iPad's part for faults.
 
 ## The numbers
+
+**With a large library in both** (about 5,000 made-up songs, 640 albums), every screen built, today's app at Update 68. Dec 26 from 16:03, on battery, one app at a time, four rounds of 20 seconds, nobody at the Mac:
+
+| Median (lowest to highest) | ATLAS Swift | Today's app |
+|---|---|---|
+| Processor, Now playing | 11.2% (11.1-11.5) | 47.7% (47.3-48.2) |
+| Processor, the words alone | 8.9% (8.8-8.9) | 46.5% (46.4-46.7) |
+| Processor, the library | 8.5% (8.2-9.1), after a repair 7.6% | 7.6% (7.4-7.7) |
+| Processor energy, Now playing | 18 mW (17-20) | 204 mW (203-205) |
+| Processor energy, the library | 8 mW (7-9) | 8 mW (7-8) |
+| Graphics chip, Now playing | 3.1% (3.0-3.3) | 5.0% (4.9-5.1) |
+| Times a second it wakes the processor, Now playing | 104 | 402 |
+| Memory, Now playing | 234 MB | 494 MB |
+| Memory, the library | 222 MB | 320 MB |
+| The whole Mac, the words alone: two rounds of 100 s | 6.0 W (5.6-6.4) | 6.9 W (6.9-7.0) |
+
+With neither app open the Mac drew 5.2 W (4.9-5.5).
+
+- **Now playing and the words are still far lighter. The library screen is not:** there the two are level, and both cost next to nothing. In the first, rough round mine used 2.3% there. What came since is the queue panel, which was laid out anew with every step of the song; now once a second. The rest is SwiftUI's own work each time the waveform moves by a dot. The repaired version was measured in two rounds only (7.5 and 7.6%; Now playing 10.3 and 10.6%).
+- **The map** costs the same in both, as before: 98% against 97% of a processor, 2.75 against 2.73 W, and more memory in mine, 700 against 573 MB. One of my two rounds did not count, as the window was covered.
+- Two simulators were open, and held the sound output without playing. That was so for both apps.
+- Both apps show the library here. Today's app opens on the map, and the tool for measuring did not know that at first; those runs were thrown away. The map stands still behind Now playing, so the older numbers below hold.
+
+**The first numbers, from the morning of Dec 26,** before the library and the other screens were in:
 
 The same songs in both, on Joey's Mac (M5, on battery), 1280x828, release builds, one app at a time. Today's app was built from this checkout under another name. Four rounds of 20 seconds for each screen, all with the window on show and nobody at the Mac.
 
@@ -74,7 +98,6 @@ So the map is as smooth as today's, and stays the one shown inside. It saves not
 
 What these numbers do not say:
 
-- **Memory is not a fair race yet.** Today's app has the whole library loaded and mine has none. Measured again when step 3 is done.
 - **The whole Mac's draw is from one round only.** In the two others somebody used the Mac, and my window was covered part of the time, so they do not count. Today's app drew 7.1 to 7.8 W in all three.
 - **Smoothness is counted inside each app,** by when its main thread gets to each frame: mine 120 a second, today's 60. What the eye sees on the screen could not be counted without recording the screen. In mine the words glide by themselves, also when the main thread is busy. That was one run each, before the last small repair to the lines; after it, a line that comes forward still holds the main thread for less than 4 ms.
 - The player bar alone cost 2.3% against 7.2%, in a first and rougher round with the same caveat about the library.
@@ -85,7 +108,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For Joey
 
-1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
+1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Not the one in `swift/build/trial`: it has the same name and is only for tests. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
    1. Scroll through Albums and Artists. Is it smoother than today's?
    2. Open an album, then press Back. Are you where you were?
    3. Play an album, pull a song in the queue to another place, press Clear, then Undo.
@@ -143,7 +166,7 @@ To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 244 in all. The 19 that compare pictures passed, and the three that show the bar and the videos once more after the last change. The 225 others passed too, with Across the room and the videos run by themselves. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again and the cause is not known. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 245 in all. The 19 that compare pictures passed, and the two that show the bar and the queue once more after the last change. The 226 others passed too, with Across the room and the videos run by themselves. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. Earlier, in one of five full runs, the map did not take a test's click on a song. That did not come again and the cause is not known. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all 985 pass; the one that needs a real Navidrome was not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |

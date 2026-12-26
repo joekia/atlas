@@ -10,6 +10,11 @@
   const [, shows, run, ids, frames] = session.user.split("-");
   const songs = await Promise.all(ids.split(".").map((id) => tauri.core.invoke("song", { id: `s-${id}` })));
   await change(tauri.core.invoke("queue_play", { songs, at: 0, from: null }));
+  // It opens on the map, which draws all the time. The Swift app's trial shows the library, so this one does too.
+  if (shows !== "map") {
+    while (!here || !shown) await wait(50);
+    await go({ kind: "library" });
+  }
   if (!["bar", "map"].includes(shows)) openNow();
   await wait(100);
   if (shows === "alone") byId("toggle-words").click();
