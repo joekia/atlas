@@ -18,7 +18,8 @@ struct Cards: Equatable, Sendable {
         room = sideIsOpen ? open : shut
         card = Self.width(shut, open, 150)
         artist = Self.width(shut, open, clamp(140, shut * 0.13, 185))
-        photo = Self.width(shut, open, 206)
+        // Two beside each other on a small screen.
+        photo = Self.width(shut, open, window.isSmall ? 150 : 206)
         wide = Self.width(shut, open, 226)
         pin = Self.width(shut, open, 330)
         let side = { (room: Double) in room <= 680 ? room : (room - 36) / 2 }

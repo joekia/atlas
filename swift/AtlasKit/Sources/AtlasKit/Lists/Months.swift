@@ -73,6 +73,7 @@ struct MonthBand: View {
     let songs: [Song]
     @State private var tint: Color?
     @Environment(\.cards) private var cards
+    @Environment(\.window) private var window
 
     private var side: Double { cards.room <= 560 ? 108 : 196 }
 
@@ -82,7 +83,8 @@ struct MonthBand: View {
             HStack(alignment: .top, spacing: 0) {
                 cover(title)
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top, spacing: 16) {
+                    // On a small screen the keys stand under the name.
+                    (window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))) {
                         VStack(alignment: .leading, spacing: 8) {
                             MonthName(words: title, size: clamp(34, 0.046 * cards.room, 58), press: list.map { list in { library.go(.playlist(list.id)) } })
                             Text([Month.year(month), list.map { facts($0) } ?? "no playlist yet"].joined(separator: " // ")).data().foregroundStyle(palette.inkMuted)
@@ -94,7 +96,7 @@ struct MonthBand: View {
                     Spacer(minLength: 14)
                     if songs.isEmpty {
                         Text(list == nil ? "Make it empty, or press the plus of a song below: it is made with that song in it." : "Nothing in it yet. What you play most is one press away.")
-                            .small().foregroundStyle(palette.inkMuted).padding(.trailing, 60).frame(height: 44).padding(.bottom, 50)
+                            .small().foregroundStyle(palette.inkMuted).padding(.trailing, window.isSmall ? 16 : 60).fixedSize(horizontal: false, vertical: window.isSmall).frame(height: window.isSmall ? nil : 44).padding(.bottom, window.isSmall ? 0 : 50)
                     } else {
                         MonthStrip(songs: songs, rows: 2, wide: 214, newest: library.cameIn) { at, song in
                             MonthSong(app: app, song: song, under: song.artist ?? "", tint: tint) { library.play(songs, at: at, from: list?.from ?? Month.from) }
@@ -287,8 +289,9 @@ struct MonthsBefore: View {
     let app: AppModel
     let lists: [ListCard]
     @Environment(\.cards) private var cards
+    @Environment(\.window) private var window
     var body: some View {
-        ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(lists) { MonthOld(app: app, list: $0).frame(width: clamp(178, 0.23 * cards.room, 232) + 2) } } }.scrollIndicators(.never).frame(height: 58)
+        ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(lists) { MonthOld(app: app, list: $0).frame(width: (window.isSmall ? 250 : clamp(178, 0.23 * cards.room, 232)) + 2) } } }.scrollIndicators(.never).frame(height: 58)
     }
 }
 
@@ -297,6 +300,7 @@ private struct MonthOld: View {
     let list: ListCard
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
     var body: some View {
         let library = app.library, title = name(list.name), key = "month \(list.id)"
@@ -313,7 +317,7 @@ private struct MonthOld: View {
                     Text([Month.year(list.month ?? ""), list.counted].joined(separator: " // ")).type(.mono, 10, line: 16).foregroundStyle(palette.inkMuted)
                 }
                 .lineLimit(1)
-                .padding(.trailing, 8)
+                .padding(.trailing, window.isSmall ? 48 : 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(1)
