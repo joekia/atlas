@@ -6,7 +6,10 @@
 .top::after { position: absolute; bottom: -6px; left: calc(50% - 6px); content: ""; width: 12px; height: 12px;
   background: linear-gradient(#898c90 0 0) center / 100% 1px no-repeat, linear-gradient(#898c90 0 0) center / 1px 100% no-repeat; }
 .identity, .top nav { display: flex; align-items: center; gap: 16px; }
-.top .wordmark { font-size: clamp(28px, 2.35vw, 40px); }
+/* The Mac's three buttons stand first in the row (window-row.js, and row.rs for where). They are 54 to 60 points wide. */
+.has-buttons { --buttons: 80px; }
+.identity { padding-left: var(--buttons, 0px); }
+.has-buttons .hello:not(.is-in) { padding-top: calc(var(--header) + var(--space-4)); }
 .top .ma-icon { width: 34px; height: 34px; border: 1px solid #ffffff24; border-radius: 3px; }
 .top .ma-icon:hover:not(:disabled) { background: #ffffff0c; border-color: #ffffff55; }
 /* The two keys at the right would push it off the middle of the window: it moves back by half of them. */
@@ -30,6 +33,7 @@
 /* On Now playing the row slides out of sight, and back in when it is pointed at. */
 @media (prefers-reduced-motion: no-preference) {
   .top { transition: transform .45s cubic-bezier(.22, .8, .24, 1), opacity .32s ease-out; }
+  .identity, .news-top .wordmark { transition: padding-left .3s ease-out, margin-left .3s ease-out; }
 }
 .is-top-away .top { transform: translateY(calc(-100% - 8px)); opacity: 0; pointer-events: none; }
 .top .search { justify-self: end; width: clamp(150px, 17vw, 300px); gap: 0; }
@@ -48,7 +52,7 @@
   .top nav.shows-both button { flex-direction: column; gap: 6px; padding: 6px 0; font-size: 13px; }
   .top nav.shows-both .is-on::before { left: calc(50% - 2px); top: auto; bottom: -3px; }
 }
-/* The tabs, the wordmark and the search in the smallest window there is. */
+/* The tabs and the search in the smallest window there is. */
 @media (max-width: 1080px) {
   .top nav, .top nav.shows-both { gap: 22px; transform: none; }
   .top nav.shows-names { gap: 20px; transform: none; }

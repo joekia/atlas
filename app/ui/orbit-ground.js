@@ -299,10 +299,12 @@ void main() {
       return t;
     };
     const grid = soft(0), fog = soft(1);
+    // The flow's grid never changes its size: it is made once, and only filled anew after that.
+    g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, grid); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA16F, GW, GH);
     // until an opening is seen: a word with no letters, a cover with no colour
     let wordT = texture(g, 2, 1, 1, new Uint8Array([0, 0, 255, 128])), coverT = texture(g, 3, 1, 1, new Uint8Array([0, 0, 0, 255]));
     return {
-      grid(data) { g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, grid); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA16F, GW, GH, 0, g.RGBA, g.FLOAT, data); },
+      grid(data) { g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, grid); g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, GW, GH, g.RGBA, g.FLOAT, data); },
       fog(data, w, h) { g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, fog); g.texImage2D(g.TEXTURE_2D, 0, g.R16F, w, h, 0, g.RED, g.FLOAT, data); },
       word(bytes) { g.deleteTexture(wordT); wordT = texture(g, 2, WORD.tw, WORD.th, bytes); },
       cover(dots) { g.deleteTexture(coverT); coverT = texture(g, 3, CV, CV, dots); },

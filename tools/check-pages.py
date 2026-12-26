@@ -212,6 +212,13 @@ for sheet in sheets:
             wrong.append(f"{sheet}: names {named}, which is not there")
     if "@import" in css:
         wrong.append(f"{sheet}: has an @import. Link the stylesheet from the page instead")
+# The Mac's three buttons stand in the page's top row: both sides have to say the same of how high it is and where it begins.
+looks, rule = read(os.path.join(UI, "orbits.css")), read(os.path.join(HERE, "..", "engine", "src", "window.rs"))
+for named, sized, held in (("--header", "vh", "HEADER"), ("--edge", "vw", "EDGE")):
+    page = re.search(named + r": clamp\(([\d.]+)px, ([\d.]+)" + sized + r", ([\d.]+)px\)", looks)
+    told = re.search(r"^const " + held + r": \(f64, f64, f64\) = \(([\d.]+), ([\d.]+), ([\d.]+)\);", rule, re.M)
+    if not page or not told or [float(n) for n in page.groups()] != [float(n) for n in told.groups()]:
+        wrong.append(f"orbits.css: {named} is not what {held} in engine/src/window.rs says. The Mac's buttons would stand beside the row's middle")
 given = {}
 for script in scripts:
     js = read(os.path.join(UI, script))

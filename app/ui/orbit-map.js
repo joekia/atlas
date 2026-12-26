@@ -283,9 +283,9 @@ function createOrbitFrame(top,model,v,look) {
   /* What the look reads of the place it runs in. `now` is the clock in seconds, set by the page before each
      picture. `playing`: music is on. `nogl`: the graphics chip took a WebGL context away, so none is asked for. */
   const env={now:0,playing:false,nogl:false};
-  const frame={model,v,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
+  const frame={model,v,eye,lay,tracks,N,hx,hy,px,py,pa,ps,heat,slot,tone,tones,acc,K,rings,edge,yearR,hand,env,top,look,
     update,size:fitAll,advance,draw,hover:-1,dragging:false,
-    arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},
+    arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},get landing(){return landing;},
     // False when nothing moves any more: the page asks for no further picture then.
     get active(){
       return !still && (busy || intro<1 || settling || gliding || v.motion || hand.maybe>=0 || swapT<Math.max(RET,swapDur) ||
@@ -298,6 +298,9 @@ function createOrbitFrame(top,model,v,look) {
     get mE(){return easeIO(clamp01(morph));},get oE(){return oE;},
     get RG(){return RG;},get RS(){return RSe;},get centre(){return {sky:[cxG,cyG],disc:[cxA,cyA]};},
     get tilt(){return {sin:sA,cos:cA,focal:FA};},get turn(){return {cos:cr,sin:sr,ct,st,focal:FG,sysRot};},
+    // The disc as the home camera shows it in this window, wherever the camera is now: its middle, its radius,
+    // its focal length and its tilt. (The grain counts by it how much the window holds at home: orbit-grain.js.)
+    get home(){return discAs(camera({...homeCamera('rings'),mode:'rings'},W,H),0);},
     start,end,startIntro,skipIntro,endIntro,ink,ringPoint:ringAt,ringPath,crowd,under,followed,
     // What the page has measured: where its own words and keys lie. The look lays its frame out by that.
     setRoom(room){ frame.room=room; look.room(frame,room); },
@@ -328,12 +331,45 @@ function createOrbitFrame(top,model,v,look) {
     return {zoom:Math.log(eye.zoom/v.zoom),x:eye.panX-at.x,y:eye.panY-at.y,
       turn:turn-lap*Math.round(turn/lap),sky:eye.sky-skyTo(),disc:eye.disc-discTo()};
   }
-  const atRest=left=>parts.every(k=>Math.abs(left[k])<1e-4 && Math.abs(speed[k])<2e-3);
+  /* The camera is at rest when what is left of its way would move no point of the window by more than NEAR
+     page dots, and its speed would carry no point further than that in a tenth of a second. It is then put
+     where it was going (`arrive`), and that last step cannot be seen. `lever` says by how many page dots each
+     part of the camera moves the point of the window that it moves the most: the zoom by that point's distance
+     from the point that is held in its place, a pan by the window's width or height, a turn or a tilt by how
+     far a point of the map can be from the map's middle and still be in the window (the rings turn by half
+     of the camera's turn). The parts are added up: a camera that is sent home zooms, pans and turns at once,
+     and with each part measured alone its last step moved a song by 0.7 of a dot. Until Dec 25, 2026 the
+     measure was the same small number for every part, whatever the window and the zoom: about a tenth of a
+     dot at home, and the glide went on for pictures in which nothing could be seen to move.
+     One thing the measure leaves out. A turn's and a tilt's lever is taken as two and a half of the window's
+     diagonals at the most. From close by, with the rim of the disc in the window, the map's middle is further
+     away than that: worked out for zoom 12 in a window of 1512 by 982, a turn's last step can be 0.7 of a
+     dot there, not a third.
+     `landing`: the camera still glides, and has no more than LAND page dots left by the same measure. The look
+     may begin then with what it does when the camera has come to rest (the grain fills in again). */
+  const NEAR=1/3, LAND=3, lever={zoom:0,x:0,y:0,turn:0,sky:0,disc:0};
+  let landing=false;
+  const atRest=left=>within(left,NEAR);
+  function within(left,dots) {
+    const x=held?held.x:W/2, y=held?held.y:H/2;
+    const arm=Math.min(1.6*Math.max(1.3*RG,RS),2.5*Math.hypot(W,H));
+    lever.zoom=Math.hypot(Math.max(x,W-x),Math.max(y,H-y));
+    lever.x=W;
+    lever.y=H;
+    lever.turn=v.mode==='rings'?arm/2:arm;
+    lever.sky=lever.disc=arm;
+    let way=0, coast=0;
+    for (const k of parts) {
+      way+=Math.abs(left[k])*lever[k];
+      coast+=Math.abs(speed[k])*lever[k]*.1;
+    }
+    return way<dots && coast<dots;
+  }
   // Puts the camera where it was going, at once.
   function arrive() {
     Object.assign(eye,{zoom:v.zoom,panX:v.panX,panY:v.panY,rotation:v.rotation,sky:skyTo(),disc:discTo()});
     for (const k of parts) speed[k]=0;
-    gliding=false;
+    gliding=landing=false;
     soft=SOFT;
     held=null;
   }
@@ -344,6 +380,7 @@ function createOrbitFrame(top,model,v,look) {
       left[k]+=speed[k]*h;
     }
     if (atRest(left)) { arrive(); return; }
+    landing=within(left,LAND);
     eye.zoom=v.zoom*Math.exp(left.zoom);
     const at=pinned(eye.zoom);
     eye.panX=at.x+left.x;
@@ -351,6 +388,12 @@ function createOrbitFrame(top,model,v,look) {
     eye.rotation=v.rotation+left.turn;
     eye.sky=skyTo()+left.sky;
     eye.disc=discTo()+left.disc;
+  }
+  // The disc as a camera shows it: how it is tilted (`lean`: how far from its home tilt) and how large it is.
+  // In order by year it stands steeper and is drawn smaller.
+  function discAs(cam,lean) {
+    const sin=Math.sin(clamp(Math.asin(lerp(.4,.68,oE))+lean,.09,Math.PI/2));
+    return {sin,cos:Math.sqrt(1-sin*sin),RS:cam.RS*lerp(1,cam.portrait ? .72 : .9,oE),focal:cam.RS*2.6,disc:[cam.cxA,cam.cyA]};
   }
   function place() {
     const cam=frame.cam=camera(eye,W,H);
@@ -521,7 +564,11 @@ function createOrbitFrame(top,model,v,look) {
     H=h;
     dpr=ratio;
     if (first || still) arrive();
-    else gliding=!atRest(toGo());
+    else {
+      const left=toGo();
+      gliding=!atRest(left);
+      landing=gliding && within(left,LAND);
+    }
     place();
     if (v.tag!==star) setStar(v.tag);
     if (still) {
@@ -754,10 +801,7 @@ function createOrbitFrame(top,model,v,look) {
   function draw() {
     const c = ctx;
     oE = easeIO(clamp01(order));
-    const pitch=Math.asin(lerp(.4,.68,oE))+eye.disc;
-    sA=Math.sin(clamp(pitch,.09,Math.PI/2));
-    cA=Math.sqrt(1-sA*sA);
-    RSe=RS*lerp(1,frame.cam.portrait ? .72 : .9,oE);
+    ({sin:sA,cos:cA,RS:RSe}=discAs(frame.cam,eye.disc));
     const rot=.6+time*.045+eye.rotation;
     const sp = star;
     cr = Math.cos(rot); sr = Math.sin(rot);
@@ -985,6 +1029,8 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const dx=pos.x-prev.x,dy=pos.y-prev.y;
     if (!drag && Math.hypot(dx,dy)<4) return;
     drag=true;
+    // (a finger on a screen is not followed as a pointer is, but while it drags the map it is a hand that moves)
+    hand.still=0;
     freeSong();
     hand.maybe=-1; hand.wait=0;
     if (hand.held<0) frame.dragging=true;

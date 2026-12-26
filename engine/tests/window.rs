@@ -1,0 +1,26 @@
+//! Where the Mac's three buttons stand in the top row, and what a double click on it does.
+
+use audio_probe::window::{Buttons, Twice, buttons, twice};
+
+#[test]
+fn the_buttons_stand_in_the_middle_of_the_row_and_in_line_with_the_page() {
+    // The window as it opens: 9.1 hundredths of 828 is 75, 3.1 of 1280 is 40.
+    assert_eq!(buttons((1280.0, 828.0), 16.0, 20.0), Buttons { row: 75.0, x: [40.0, 60.0, 80.0], y: 30.0 });
+    // Another Mac has them larger and further apart.
+    assert_eq!(buttons((1280.0, 828.0), 14.0, 23.0), Buttons { row: 75.0, x: [40.0, 63.0, 86.0], y: 31.0 });
+}
+
+#[test]
+fn the_row_has_a_least_and_a_most_as_the_page_has() {
+    let small = buttons((900.0, 600.0), 16.0, 20.0);
+    assert_eq!((small.row, small.x[0], small.y), (64.0, 28.0, 24.0));
+    let least = buttons((600.0, 400.0), 16.0, 20.0);
+    assert_eq!((least.row, least.x[0]), (64.0, 24.0));
+    let large = buttons((3440.0, 1440.0), 16.0, 20.0);
+    assert_eq!((large.row, large.x[0], large.y), (90.0, 66.0, 37.0));
+}
+
+#[test]
+fn a_double_click_does_what_the_mac_is_set_to() {
+    assert_eq!([None, Some("Maximize"), Some("Fill"), Some("Minimize"), Some("None")].map(twice), [Twice::Enlarge, Twice::Enlarge, Twice::Enlarge, Twice::Shrink, Twice::Nothing]);
+}

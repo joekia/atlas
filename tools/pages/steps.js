@@ -187,6 +187,67 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.close();
   }
 
+  // The map opens from what this computer has of it, and Navidrome is asked behind it. (Joey, Dec 25: "It took 35
+  // seconds to load": it stood empty until Navidrome had told of every song.)
+  if (part("map-saved")) {
+  const map = () => page.locator("atlas-orbits");
+  const told = () => page.waitForFunction(() => window.FAKE_TELL, null, { timeout: 20000 });
+  const tell = (why) => page.evaluate((why) => window.FAKE_TELL(why), why);
+  const record = (words) => page.waitForFunction((words) => byId("log").textContent.includes(words), words, { timeout: 20000 }).then(() => true, () => false);
+  page = await open(WIDE, "#map-saved");
+  await map().waitFor({ timeout: 20000 }).catch(() => {});
+  await told();
+  is("the map is on show before Navidrome has answered", await map().evaluate((m) => m.frame.model.songs.length === 4348, null, { timeout: 5000 }).catch(() => false));
+  is("and nothing says that something is still on its way", (await page.locator("#library-said").innerText()) === "");
+  const plays = await map().evaluate((m) => { window.FAKE_MAP = m; m.frame.zoomBy(.5); m.paint(); return m.frame.model.songs[m.state.tag].plays; });
+  await tell();
+  is("songs were played since: the map that is on show takes their plays over and is not drawn anew", await page.waitForFunction((plays) => {
+    const m = document.querySelector("atlas-orbits");
+    return m === window.FAKE_MAP && m.frame.model.songs[m.state.tag].plays === plays + 1000 && m.callout.textContent.includes((plays + 1000) + " plays");
+  }, plays, { timeout: 20000 }).then(() => true, () => false));
+  is("the record says which part of it took how long", await record("map: the songs came in 1830 ms, in 3 parts, and what Atlas knows of them in 40 ms"));
+  await page.close();
+
+  page = await open(WIDE, "#map-saved-new");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  await map().evaluate((m) => { window.FAKE_MAP = m; m.frame.zoomBy(.5); m.paint(); m.frame.dragging = true; m.canvas.focus(); });
+  await tell();
+  await record("in 3 parts");
+  await now300(page);
+  is("songs came since: the new map waits while a hand is on the old one", await map().evaluate((m) => m === window.FAKE_MAP));
+  await map().evaluate((m) => { m.frame.dragging = false; });
+  is("then it takes the old one's place, with the camera where it was and the keyboard on it", await page.waitForFunction(() => {
+    const m = document.querySelector("atlas-orbits");
+    return m !== window.FAKE_MAP && m.frame.model.songs.length === 4348 && Math.abs(m.state.zoom - window.FAKE_MAP.state.zoom) < 1e-9 && m.state.zoom > 1.5 && document.activeElement === m.canvas;
+  }, null, { timeout: 8000 }).then(() => true, () => false));
+  await page.close();
+
+  page = await open(WIDE, "#map-saved");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  await tell("Navidrome did not answer.");
+  is("a failure behind a saved map is in the record, and the map stays with nothing said", (await record("asked again for orbits, and it failed: Navidrome did not answer.")) &&
+    (await map().count()) === 1 && (await page.locator("#library-said").innerText()) === "");
+  await page.close();
+
+  // The map is left for another place while Navidrome is still asked, and Back brings it back.
+  page = await open(WIDE, "#map-saved-new");
+  await map().waitFor({ timeout: 20000 });
+  await told();
+  const first = await page.evaluateHandle(() => window.FAKE_TELL);
+  await page.evaluate(async () => { window.FAKE_CAMERA = here.camera; await go({ kind: "album", id: "al-1" }); });
+  await tell();
+  await record("in 3 parts");
+  is("an answer that comes while another page is on show leaves the map's camera alone", await page.evaluate(() => trail.at(-1).place.camera === window.FAKE_CAMERA));
+  await page.evaluate(() => back());
+  await page.waitForFunction((first) => window.FAKE_TELL !== first, first, { timeout: 20000 }).catch(() => {});
+  await tell();
+  is("back on the map, it is asked for again, and the songs that came since are there", await page.waitForFunction(() =>
+    document.querySelector("atlas-orbits")?.frame.model.songs.length === 4348, null, { timeout: 20000 }).then(() => true, () => false));
+  await page.close();
+  }
+
   if (part("map")) {
   page = await open({ width: 1440, height: 900 });
   const sky = page.locator("atlas-orbits");
@@ -319,17 +380,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.dblclick(clear.x, clear.y);
   is("and another brings it back", (await inSight()) === rest.length);
   await page.keyboard.press("h");
+  // (at the start the map was asked for twice: what this computer has of it, and the real one)
+  await page.evaluate(() => { window.FAKE_MAP_ASKS = window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length; });
   await page.evaluate(() => go({ kind: "songs", order: "title" }));
   await page.locator("#view .track").first().waitFor({ timeout: 5000 });
   is("leaving the map brings the header and the player back", await shown(page, "top") && await shown(page, "bar"));
   await page.click("#back");
   is("Back restores the same filtered map without another request", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await whole(page, "albums");
   await page.locator("#view .card").first().waitFor({ timeout: 5000 });
   await page.click("#go-orbits");
   is("revisiting Orbits reuses the previous view and camera", await sky.evaluate(m =>
-    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === 1));
+    m.state.genre === 1 && m.state.mode === "genres" && window.FAKE_ASKED.filter(([n]) => n === "orbit_library").length === window.FAKE_MAP_ASKS));
   await sky.locator("select").selectOption("-1");
   await page.keyboard.press("Escape");
   await sky.getByRole("button", { name: "Rings", exact: true }).click();
@@ -634,6 +697,159 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return { i, x: f.px[i], y: f.py[i], id: f.model.songs[i].key, name: f.model.songs[i].name, album: f.model.songs[i].song.album_id, cover: f.model.songs[i].song.cover };
   }, far);
   await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  // The NAS draws slower than any Mac, and the map takes that for a slow computer: its guard takes grain away,
+  // and it writes down how slowly it drew. So where a check is about what the map does with the time between
+  // two pictures, the page's clock is in the hand (`FAKE_HAND`), and a picture comes when the check says so.
+  // The line about a slow move is written 0.7 s after the move, by a timer: that timer is in the hand too.
+  const handy = () => page.evaluate(() => {
+    window.FAKE_HAND = () => {
+      const m = document.querySelector("atlas-orbits"), timer = window.setTimeout, waits = [], hand = { at: performance.now(), timer: (...all) => timer(...all) };
+      performance.now = () => hand.at;
+      window.setTimeout = (does, ms, ...rest) => ms === 700 ? waits.push(does) : timer(does, ms, ...rest);
+      hand.lines = () => byId("log").textContent.split("\n").filter((line) => line.includes("  map: "));
+      // the moment after a move at which its line is written, or is put off once more
+      hand.later = () => { for (const does of waits.splice(0)) does(); };
+      hand.wheel = (by) => m.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: by, clientX: 450, clientY: 300, cancelable: true }));
+      // one picture, `apart` ms after the one before; and the pictures of a move until the map rests
+      hand.picture = (apart) => { cancelAnimationFrame(m.next); hand.at += apart; m.tick(); };
+      hand.run = (apart) => { let pictures = 0; for (; m.next && pictures < 900; pictures += 1) hand.picture(apart); return pictures; };
+      // the true clock and timer again, once the true clock has caught up with the hand's
+      hand.back = async () => {
+        window.setTimeout = timer;
+        while (Performance.prototype.now.call(performance) < hand.at) await new Promise((done) => timer(done, 50));
+        delete performance.now;
+      };
+      return hand;
+    };
+  });
+  await handy();
+  // From close by the grain is drawn again, further round its orbits, so that the ground stays full. Each of
+  // those times is as much work as all the grain at home. So it is drawn as often as puts no more points into
+  // the window than the window holds at home, wherever the camera is, and the last time only a share of it.
+  // The graphics chip itself counts here: the grain's own shader is linked a second time, so that it gives
+  // the points' places back and draws nothing, and every call that draws grain goes through it as well.
+  // (Joey, Dec 25: "It's very laggy on zoom ins". The copies came all at once, and twice home's points were in
+  // the window. Then they came by a curve over the zoom that was fitted to one library with the disc tilted as
+  // at home: with the disc laid flat, or with these songs, a third more than at home.)
+  await page.evaluate(() => {
+    const m = document.querySelector("atlas-orbits"), f = m.frame, chip = m.querySelectorAll("canvas.under")[1].getContext("webgl2"), draws = chip.drawArraysInstanced;
+    const room = chip.createBuffer();
+    let twin = null, names = [], sent = 0, inside = 0;
+    const counted = function (kind, first, count, times) {
+      const own = chip.getParameter(chip.CURRENT_PROGRAM), points = count * times;
+      if (!twin) {
+        twin = chip.createProgram();
+        for (const part of chip.getAttachedShaders(own)) {
+          const copy = chip.createShader(chip.getShaderParameter(part, chip.SHADER_TYPE));
+          chip.shaderSource(copy, chip.getShaderSource(part)); chip.compileShader(copy); chip.attachShader(twin, copy);
+        }
+        chip.transformFeedbackVaryings(twin, ["gl_Position"], chip.SEPARATE_ATTRIBS);
+        chip.linkProgram(twin);
+        names = Array.from({ length: chip.getProgramParameter(own, chip.ACTIVE_UNIFORMS) }, (_, k) => chip.getActiveUniform(own, k).name);
+      }
+      if (points) {
+        // (the twin gets the numbers the grain's own shader has for this very call)
+        const values = names.map((name) => chip.getUniform(own, chip.getUniformLocation(own, name)));
+        chip.useProgram(twin);
+        names.forEach((name, k) => { const to = chip.getUniformLocation(twin, name); if (to) { if (typeof values[k] === "number") chip.uniform1i(to, values[k]); else chip.uniform4fv(to, values[k]); } });
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, room);
+        chip.bufferData(chip.TRANSFORM_FEEDBACK_BUFFER, points * 16, chip.STREAM_READ);
+        chip.bindBufferBase(chip.TRANSFORM_FEEDBACK_BUFFER, 0, room);
+        chip.enable(chip.RASTERIZER_DISCARD);
+        chip.beginTransformFeedback(chip.POINTS);
+        draws.call(chip, kind, first, count, times);
+        chip.endTransformFeedback();
+        chip.disable(chip.RASTERIZER_DISCARD);
+        chip.bindBufferBase(chip.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+        const places = new Float32Array(points * 4);
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, room);
+        chip.getBufferSubData(chip.TRANSFORM_FEEDBACK_BUFFER, 0, places);
+        chip.bindBuffer(chip.TRANSFORM_FEEDBACK_BUFFER, null);
+        // (a point that is not shown is put outside the window by the shader; the rest are in it when all three numbers are)
+        for (let k = 0; k < places.length; k += 4) if (Math.abs(places[k]) <= 1 && Math.abs(places[k + 1]) <= 1 && Math.abs(places[k + 2]) <= 1) inside += 1;
+        chip.useProgram(own);
+        sent += points;
+      }
+      return draws.call(this, kind, first, count, times);
+    };
+    // One picture with the camera zoomed in about a place of the window, as the wheel does it (`tilt`: the disc
+    // laid that flat first): how many points the grain was made of, and how many of them were in the window.
+    window.FAKE_GRAIN = (zoom, x = .5, y = .5, tilt = null) => {
+      const home = OrbitMap.homeCamera(m.state.mode, m.state.ordered);
+      // (another camera first: a picture that is the same as the one before draws no grain)
+      f.go({ ...home, zoom: 1.31 }); f.arrive(); m.paint();
+      f.go({ ...home, tilt: tilt ?? home.tilt }); f.arrive();
+      if (zoom !== 1) { f.zoomBy(Math.log(zoom), f.W * x, f.H * y); f.arrive(); }
+      sent = inside = 0;
+      chip.drawArraysInstanced = counted;
+      m.paint();
+      delete chip.drawArraysInstanced;
+      return { sent, inside };
+    };
+    window.FAKE_GRAIN.home = () => { f.go(OrbitMap.homeCamera(m.state.mode, m.state.ordered)); f.arrive(); m.paint(); };
+  });
+  // The cameras: the window's middle at six zooms, the disc's rim and a place beside the middle, and the disc
+  // laid as flat as it goes (Math.PI / 30, see `turnCamera`), which brings far more of it into the window.
+  const CAMERAS = [[1], [1.05], [1.5], [2], [3], [6], [2, .78, .6], [3, .3, .35], [2.1, .5, .5, Math.PI / 30], [2.75, .5, .5, Math.PI / 30], [3.5, .4, .6, Math.PI / 30]];
+  // (the clock stands still while they are drawn: picture after picture with nothing between is no slow computer)
+  const count = (cameras) => page.evaluate(async (cameras) => {
+    const hand = window.FAKE_HAND(), got = cameras.map((one) => window.FAKE_GRAIN(...one));
+    window.FAKE_GRAIN.home();
+    await hand.back();
+    return got;
+  }, cameras);
+  const grains = await count(CAMERAS);
+  is("from close by the grain puts no more points into the window than it holds at home, wherever the camera is and however the disc is tilted",
+    grains[0].sent === 200000 && grains[0].inside > 150000 && grains.every((one) => one.inside <= grains[0].inside * 1.05));
+  is("and the window stays full: just past home hardly a point more is drawn, at zoom 2 the window holds nine tenths of home's, and from close by all the copies are drawn",
+    grains[1].sent < grains[0].sent * 1.02 && grains[3].inside > grains[0].inside * .9 && grains[3].sent > grains[0].sent * 1.3 && grains[5].sent === grains[0].sent * 4);
+  await rests();
+  // The map says how fast it drew, where Joey can read it and copy it: after a move of the camera that was slow,
+  // one line in What happened, at the foot of Settings. The clock is turned by hand, a picture at a time: 16 ms
+  // from one picture to the next is a quick zoom, 40 ms a slow one.
+  const clocked = await home().evaluate(async (m) => {
+    const { lines, later, wheel, run, picture, back } = window.FAKE_HAND(), had = lines().length;
+    const zoom = (apart) => {
+      wheel(-150);
+      const pictures = run(apart);
+      later();
+      return { pictures, rests: !m.next && !m.frame.active, said: lines().slice(had) };
+    };
+    const quick = zoom(16);
+    // A slow move, and before its line is written the next move begins: the wheel has turned, the camera has
+    // been told where to go, and the picture that shows it move has not come yet.
+    m.frame.go(OrbitMap.homeCamera("rings")); m.frame.arrive(); m.paint();
+    wheel(-400);
+    picture(40);
+    const first = m.frame.zoom.toFixed(1);
+    run(40);
+    wheel(-150);
+    cancelAnimationFrame(m.next);
+    later();
+    const early = lines().slice(had);
+    run(16);
+    later();
+    const slow = { first, to: m.frame.zoom.toFixed(1), rests: !m.next && !m.frame.active, early, said: lines().slice(had) };
+    const again = zoom(40);
+    await back();
+    m.frame.go(OrbitMap.homeCamera("rings")); m.frame.arrive(); m.paint();
+    return { quick, slow, again };
+  });
+  const LINE = /^ *[\d.]+  map: (.+) drew (\d+) pictures in [\d.]+ s \((\d+) a second, the slowest took ([\d.]+) s\); [\d,]+ grain points a picture, the page's own work [\d.]+ ms a picture; Rings, \d+ by \d+ at [\d.]+$/;
+  const told = clocked.slow.said.map((line) => line.match(LINE) || []);
+  is("a quick move of the camera writes nothing into What happened", clocked.quick.rests && clocked.quick.pictures > 20 && clocked.quick.said.length === 0);
+  is("a slow one writes one line there, of numbers only: what the move was, how fast its pictures came and how much grain they had", clocked.slow.rests && told.length === 1 &&
+    told[0][3] === "25" && told[0][4] === "0.04");
+  is("the line says where the camera stood when the move began, not where its first picture had brought it", clocked.slow.first !== "1.0" && told.length === 1 && told[0][1].startsWith("a zoom in from 1.0 to "));
+  is("and it is not written while the next move has begun and has no picture yet, but after that move", clocked.slow.early.length === 0 && clocked.slow.said.length === 1);
+  is("and not another within ten seconds", clocked.again.rests && clocked.again.said.length === 1);
+  await rests();
+  await home().evaluate((m) => m.shapes.y());
+  await rests();
+  const byYear = await count([[1], [1.5], [2], [3.8, .7, .12], [2.4, .5, .5, .2]]);
+  is("and in order by year too", byYear.every((one) => one.inside <= byYear[0].inside * 1.05) && byYear[2].inside > byYear[0].inside * .9);
+  await home().evaluate((m) => m.shapes.y());
   await rests();
   const worn = await home().evaluate(async (m) => {
     const f = m.frame, told = (await tauri.core.invoke("orbit_library", { have: null })).page, k = m.canvas.width / m.clientWidth, [left, top, right, bottom] = f.look.box;
@@ -963,6 +1179,120 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await rests();
   is("when the graphics chip takes a context away, the map goes on with plain layers", await home().evaluate((m) => [...m.querySelectorAll("canvas.under")].map((one) => Boolean(one.getContext("2d"))).join() === "true,true") &&
     (await tint(across * .58 + 120, down * .5 + 60, 50, 50)) > (await tint(4, 100, 50, 50)) + 12);
+  await page.close();
+
+  // What was put right on Dec 25 after the first answer to "It's very laggy on zoom ins", on a page of its own:
+  // the guard is left with less grain here, and the clock stays in the hand to the end.
+  page = await open({ width: 900, height: 600 });
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  // While the camera moves the grain is drawn thinner. A hand that has dragged the map and holds it still, with
+  // the button down, is a camera at rest: the grain fills in under it, and then the map rests. (The right
+  // button pushes the map aside wherever it is pressed: it never takes up a song.)
+  await page.mouse.move(380, 330);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(470, 350, { steps: 6 });
+  const heldStill = { rests: await rests(), ...await home().evaluate((m) => ({ drags: m.frame.dragging, grains: m.frame.look.grains })) };
+  await page.mouse.up({ button: "right" });
+  await rests();
+  is("a hand that holds the map still with the button down has all the grain under it, and the map rests", heldStill.rests && heldStill.drags &&
+    heldStill.grains > 0 && heldStill.grains >= await home().evaluate((m) => m.frame.look.grains));
+  // (the pages anew: the guard has counted nothing yet, whatever this NAS made of the pictures so far)
+  await page.reload();
+  await home().locator("canvas:not(.under)").waitFor({ timeout: 5000 });
+  await rests();
+  await handy();
+  await page.evaluate(() => { window.FAKE_NOW = window.FAKE_HAND(); });
+  // The guard takes grain away when pictures come slowly. Music keeps the map drawing here, and the pictures
+  // are turned by hand. On a screen that shows 30 pictures a second, three late pictures are not a slow
+  // computer: nothing is taken. With pictures 50 ms apart the guard takes one step, and that step is in the
+  // picture at once (between zoom 1 and 3 it was three seconds late); and it takes the next step only when
+  // the first is drawn and has not been enough (it took two where one would do).
+  const guarded = await home().evaluate((m) => {
+    const f = m.frame, hand = window.FAKE_NOW;
+    const pictures = (count, apart) => { for (let k = 0; k < count; k += 1) hand.picture(apart); return f.look.grains; };
+    m.state.motion = f.env.playing = true;
+    m.paint();
+    // (seven seconds of pictures first: the guard counts nothing for four seconds from when the map is put on
+    // the page, nor in the first two seconds of pictures after that)
+    pictures(420, 1000 / 60);
+    const before = pictures(30, 1000 / 30);
+    pictures(3, 150);
+    const steady = pictures(40, 1000 / 30);
+    f.go({ ...OrbitMap.homeCamera("rings"), zoom: 1.5 }); f.arrive(); m.paint();
+    const close = pictures(40, 1000 / 60);
+    const soon = pictures(34, 50);
+    f.go(OrbitMap.homeCamera("rings")); f.arrive(); m.paint();
+    const home = pictures(40, 1000 / 60);
+    const once = pictures(38, 50);
+    m.state.motion = f.env.playing = false;
+    m.paint();
+    hand.run(1000 / 60);
+    return { before, steady, close, soon, home, once };
+  });
+  is("on a screen that shows 30 pictures a second, three late pictures take no grain away", guarded.before === 200000 && guarded.steady === 200000 || console.log(JSON.stringify(guarded)));
+  is("a step of the guard is in the picture at once: from close by the copies are gone a second and a half after the pictures became slow", guarded.close > 200000 && guarded.soon === 200000 || console.log(JSON.stringify(guarded)));
+  is("and it does not take a second step before the first is drawn: a quarter of the grain goes, not more", guarded.home === 200000 && guarded.once === 150000 || console.log(JSON.stringify(guarded)));
+  // The end of a glide. A camera that is sent home from close by zooms, pans and turns at once. Its last step,
+  // when it is put where it was going, is not seen: no song's place in the window moves by more than two
+  // fifths of a page dot in it. (With each part of the camera measured alone it was half a dot and more.)
+  const landed = await home().evaluate((m) => {
+    const f = m.frame, hand = window.FAKE_NOW;
+    f.go({ ...OrbitMap.homeCamera("rings"), zoom: 5.9, panX: .8, panY: -.3, rotation: 1.1 }); f.arrive(); m.paint();
+    m.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "0", bubbles: true, cancelable: true }));
+    const x = Float32Array.from(f.hx), y = Float32Array.from(f.hy);
+    let last = -1, pictures = 0;
+    for (; m.next && pictures < 900; pictures += 1) {
+      const glided = f.gliding;
+      hand.picture(1000 / 60);
+      let most = 0;
+      for (let i = 0; i < f.N; i += 1) if (f.hx[i] >= 0 && f.hx[i] <= f.W && f.hy[i] >= 0 && f.hy[i] <= f.H) most = Math.max(most, Math.hypot(f.hx[i] - x[i], f.hy[i] - y[i]));
+      x.set(f.hx); y.set(f.hy);
+      if (glided && !f.gliding) last = most;
+    }
+    return { last, pictures, home: f.zoom === 1 && !f.gliding, rests: !m.next && !f.active };
+  });
+  is("the last step of a camera that is sent home from close by moves no song by more than two fifths of a page dot", landed.home && landed.rests && landed.last >= 0 && landed.last < .4);
+  // The line in What happened, further. A wheel that pushes against the end of the zoom moves the camera
+  // nowhere: that is a move, not a turn. A minute in which the browser stood still without a word (the
+  // computer slept) is not a picture that took a minute. And the two seconds after the map has come onto
+  // the page count as loading, whether an opening played or not: here the map is taken off the page and
+  // put back, as Back does it.
+  const said = await home().evaluate(async (m) => {
+    const hand = window.FAKE_NOW, { lines, later, wheel, run, picture } = hand, f = m.frame, had = lines().length;
+    const to = (camera) => { f.go({ ...OrbitMap.homeCamera("rings"), ...camera }); f.arrive(); m.paint(); };
+    const move = (by, apart, gap = 0) => {
+      wheel(by);
+      for (let k = 0; k < 5 && m.next; k += 1) picture(apart);
+      if (gap) picture(gap);
+      const pictures = run(apart);
+      later();
+      return { pictures, zoom: f.zoom.toFixed(1), rests: !m.next && !f.active, said: lines().slice(had) };
+    };
+    hand.at += 11000;
+    to({ zoom: 12 });
+    const pushed = move(-300, 25);
+    hand.at += 11000;
+    to({});
+    const slept = move(-400, 40, 60000);
+    hand.at += 11000;
+    to({});
+    const place = m.parentNode, next = m.nextSibling;
+    m.remove();
+    place.insertBefore(m, next);
+    await new Promise((done) => hand.timer(done, 300));
+    const fresh = move(-400, 40);
+    hand.at += 11000;
+    to({});
+    const then = move(-400, 40);
+    to({});
+    return { pushed, slept, fresh, then };
+  });
+  const LINES = said.then.said.map((line) => line.match(LINE) || []);
+  is("a wheel that pushes against the end of the zoom is called a move, not a turn", said.pushed.rests && said.pushed.zoom === "12.0" && said.pushed.said.length === 1 && LINES[0][1] === "a move at zoom 12.0");
+  is("a minute in which the browser stood still is not written as a picture that took a minute", said.slept.rests && said.slept.said.length === 2 && LINES[1][4] === "0.04");
+  is("a slow move in the two seconds after the map has come onto the page writes no line, and one after that does", said.fresh.rests && said.fresh.said.length === 2 &&
+    said.then.rests && said.then.said.length === 3 && LINES[2][1].startsWith("a zoom in from 1.0 to "));
   await page.close();
 
   // The opening: once for each start of the app. For the page checks the pretend Rust side says that it has been
@@ -1429,7 +1759,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the line being sung stands a third of the way down", await page.evaluate(() => { document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()); const box = byId("words").getBoundingClientRect(), row = sungRows[sungHead].node.getBoundingClientRect(); return Math.abs(row.top - box.top - box.height * 0.3) < 3; }));
   await sungTo(20500);
   is("the second singer stands at the other side", await page.evaluate(() => getComputedStyle(document.querySelector("#words .is-now")).textAlign === "right"));
-  is("a writing with no spaces can still be broken into lines", (await sungTo(49000)).startsWith("夜1.0 の1.0 海0.5") && (await page.locator("#words .is-now .word").count()) === 9);
+  is("a writing with no spaces can still be broken into lines", (await sungTo(49000)).startsWith("夜1.0 の1.0 海0.5") && (await page.locator("#words .is-now > .word").count()) === 9);
   is("jumping back takes the light off again", (await sungTo(48080)).startsWith("夜0.2 の0.0 海0.0"));
   await page.locator("#words").dispatchEvent("wheel", { deltaY: 40 });
   is("scrolled by hand, every line is clear to read, and the song does not pull the list away", await page.evaluate(() => {
@@ -1510,8 +1840,34 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a finger that only rests on the mouse does not stop them", !(await shown(page, "now-follow")));
   await sungTo(11500);
   is("the glow of a word that is held has no box around it", await page.evaluate(() => { const word = document.querySelector("#words .is-now .is-held.is-sounding"); return getComputedStyle(word).textShadow !== "none" && getComputedStyle(word.querySelector(".word-piece"), "::after").textShadow === "none"; }));
+  // Two of its lines are in another script, and have how they sound under them.
+  const until = (what) => page.waitForFunction(what, null, { timeout: 5000 }).then(() => true, () => false);
+  const soundSeen = () => page.evaluate(() => { const one = document.querySelector("#words .is-now .word-sound"); return Boolean(one) && one.checkVisibility({ opacityProperty: true }); });
+  const headAt = () => page.evaluate(() => { const box = byId("words"); return Math.round(document.querySelector("#words .is-now").getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * 0.3); });
+  is("how a line in another script sounds lights up with it", (await sungTo(50200)) === "夜1.0 の1.0 海1.0 を1.0 渡1.0 る0.5 紙0.0 の0.0 舟0.0 yoru1.0 no1.0 umi1.0 o1.0 wataru0.8 kami0.0 no0.0 fune0.0");
+  is("it stands under it, smaller, and is not read out twice", await page.evaluate(() => {
+    const line = document.querySelector("#words .is-now"), [word, sound] = [line.querySelector(".word"), line.querySelector(".word-sound")];
+    return sound.getBoundingClientRect().top >= word.getBoundingClientRect().bottom - 2 && parseFloat(getComputedStyle(sound).fontSize) < parseFloat(getComputedStyle(word).fontSize) * 0.7 && line.getAttribute("aria-label") === "夜の海を渡る紙の舟" && document.querySelectorAll("#words .word-sound").length === 2;
+  }));
+  await page.waitForTimeout(900);
+  await shot(page, "now-sounds");
+  is("a key takes it away, for the next time too, and the line stays where it is", (await headAt()) === 0 && await (async () => {
+    await page.click("#now-sound");
+    return until(() => byId("words").classList.contains("no-sounds") && localStorage.getItem("now-sound") === "off" && byId("now-sound").getAttribute("aria-pressed") === "false");
+  })() && !(await soundSeen()) && (await headAt()) === 0);
+  await page.waitForTimeout(500);
+  await shot(page, "now-sounds-off");
+  await page.click("#now-sound");
+  is("and brings it back", await until(() => localStorage.getItem("now-sound") === "on" && byId("now-sound").getAttribute("aria-pressed") === "true" && !document.querySelector("#words").getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().iterations !== Infinity)) && (await soundSeen()) && (await headAt()) === 0);
+  await page.evaluate(() => {
+    wordsOf.set("s-70", { timing: "plain", lang: "", says: "These lyrics have no times, so they do not follow the song.", sound: true, lines: [{ at: null, end: null, text: "夜の海", sound: "yoru no umi" }, { at: null, end: null, text: "Paper boats" }] });
+    nowSong({ id: "s-70", title: "A Song", artist: "Ines Duarte" });
+  });
+  await now300(page);
+  is("words with no times have it too", await page.evaluate(() => { const [first, second] = document.querySelectorAll("#words p.word-line"); return first.innerText.replace(/\s*\n\s*/, "|") === "夜の海|yoru no umi" && !second.querySelector(".word-sound") && !byId("now-sound").hidden; }));
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
+  is("a song in our letters has no key for it", !(await shown(page, "now-sound")));
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
   await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
   await now300(page);
@@ -3901,9 +4257,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the Roadmap is a tab in the Settings", await page.evaluate(() => byId("settings-all").hidden && !byId("settings-roadmap").hidden && byId("go-settings").classList.contains("is-on") && !document.querySelector(".road-head h2")));
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === "The next 18 ideas" && await page.evaluate(() => {
+  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === await page.evaluate(() => `The next ${STEPS.length} ideas`) && await page.evaluate(() => {
     const all = [...document.querySelectorAll(".road.is-ideas .road-step")];
-    return all.length === 18 && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
+    return all.length === STEPS.length && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
       all.filter((one) => one.querySelector(".ma-label")?.textContent === "Next up").length === 1 && all[0].querySelector(".ma-label");
   }));
   is("what comes long after stands apart, with no number", await page.evaluate(() => {
@@ -4495,4 +4851,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./thisday-steps.js")({ part, open, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
+  await require("./row-steps.js")({ part, open, whole, is, shot });
 };

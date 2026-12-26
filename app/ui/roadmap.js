@@ -44,7 +44,6 @@ const STEPS = [
   { release: 15, name: "The shape of a night", what: "Draw how a night should go, calm, then a peak, then down, and the songs sort themselves to fit." },
   { release: 16, name: "Links into ATLAS", what: "A link that opens the app at an album, or starts a playlist." },
   { release: 17, name: "The family tree", what: "Who has been in a band, when, and what else they play in, with the ones you have lit up." },
-  { release: 18, name: "How it sounds", what: "For songs in another script, a small line under each lyric with how to say it." },
 ];
 
 // A screen of some device with a cover and its lines on it.

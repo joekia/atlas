@@ -16,7 +16,7 @@ use std::time::Duration;
 use audio_probe::account::Vault;
 use audio_probe::browse::Json;
 use audio_probe::keys;
-use audio_probe::updates::{self, Feed, Trouble, Updates};
+use audio_probe::updates::{self, Feed, Spare, Trouble, Updates};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Emitter, Manager, Wry};
 
@@ -121,6 +121,10 @@ pub fn serve(context: &mut tauri::Context<Wry>) -> Watch {
     let dir = folder(&context.config().identifier);
     let native = NATIVE.filter(|_| dir.is_some());
     let dir = dir.unwrap_or_default();
+    // Not for a run from the source code: its updates folder is the installed app's.
+    if native.is_some() {
+        updates::hide_spares(&dir);
+    }
     if native.is_some_and(|native| updates::first_runs(&dir, native)) {
         go_back(&dir, native.unwrap_or_default());
     }
@@ -288,13 +292,20 @@ fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
     if bundle.to_string_lossy().contains("/AppTranslocation/") {
         return Err("A new version is here. Close ATLAS, move it to the Applications folder in Finder and open it there. Then it can be updated.".to_string());
     }
-    let folder = dir.join("app").join("new");
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).map_err(|why| format!("The new version could not be unpacked: {}.", why.kind()))?;
+    let ready = updates::spare(dir, Spare::New);
+    let folder = ready.with_file_name("unpacked");
+    let not_unpacked = |why: std::io::Error| format!("The new version could not be unpacked: {}.", why.kind());
+    for old in [&ready, &folder] {
+        let _ = std::fs::remove_dir_all(old);
+    }
+    std::fs::create_dir_all(&folder).map_err(not_unpacked)?;
     tool("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), zip.as_ref(), folder.as_ref()]).map_err(|why| format!("The new version could not be unpacked: {why}"))?;
     let app = folder.join("ATLAS.app");
     tool("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), app.as_ref()]).map_err(|why| format!("The new version is not whole, and was left out: {why}"))?;
-    Ok(app)
+    // Checked under its own name, and kept under one that nobody can open.
+    std::fs::rename(&app, &ready).map_err(not_unpacked)?;
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(ready)
 }
 
 /// The last thing the app does. A new app that is ready takes its place, and opens when that was asked for.
@@ -302,7 +313,7 @@ pub fn close(app: &tauri::AppHandle) {
     let watch = app.state::<Watch>();
     let Some(bundle) = bundle() else { return };
     if let Some((new, native)) = watch.updates.ready() {
-        match updates::exchange(&bundle, &new, &watch.dir.join("app/before/ATLAS.app")) {
+        match updates::exchange(&bundle, &new, &updates::spare(&watch.dir, Spare::Before)) {
             Ok(()) => {
                 updates::watch_first_runs(&watch.dir, &native);
                 if let Err(why) = hand_keys_to(&app.config().identifier, &bundle) {
@@ -345,7 +356,7 @@ fn open_after_this(bundle: &Path) {
 fn go_back(dir: &Path, native: &str) {
     let Some(bundle) = bundle() else { return };
     Updates::give_up_app(dir, native);
-    match updates::exchange(&bundle, &dir.join("app/before/ATLAS.app"), &dir.join("app/broken/ATLAS.app")) {
+    match updates::exchange(&bundle, &updates::way_back(dir), &updates::spare(dir, Spare::Broken)) {
         Ok(()) => {
             open_after_this(&bundle);
             std::process::exit(0);

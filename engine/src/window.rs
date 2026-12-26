@@ -1,0 +1,53 @@
+//! The top of the window. On the Mac it has no title bar: the system's three buttons, to close, shrink and enlarge it, stand
+//! in ATLAS's own top row, before the back key. Windows keeps its title bar.
+//!
+//! This file holds the rule: where the buttons stand, and what a double click on the row does. The buttons are the Mac's
+//! (`app/src/row.rs`), and the row is the page's (`app/ui/window-row.js`).
+//!
+//! Everything is in the units a page has: a point on the Mac, however many dots of the screen that is.
+
+/// The height of the top row: a share of the window's height, and never less or more than this. The page has the same numbers
+/// (`--header` in app/ui/orbits.css), and tools/check-pages.py compares them.
+const HEADER: (f64, f64, f64) = (64.0, 9.1, 90.0);
+/// How far from the window's edge the page begins, as a share of its width (`--edge` there).
+const EDGE: (f64, f64, f64) = (24.0, 3.1, 66.0);
+
+fn share((least, part, most): (f64, f64, f64), of: f64) -> f64 {
+    (of * part / 100.0).clamp(least, most).round()
+}
+
+/// Where the three buttons stand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Buttons {
+    /// How high the row is that they stand in the middle of.
+    pub row: f64,
+    /// The left edge of each: close, shrink, enlarge.
+    pub x: [f64; 3],
+    /// From the row's top to theirs, and as far from its foot.
+    pub y: f64,
+}
+
+/// The places of the buttons in a window of this size. They are as large and as far apart as the system made them.
+pub fn buttons(window: (f64, f64), button_high: f64, step: f64) -> Buttons {
+    let (row, edge) = (share(HEADER, window.1), share(EDGE, window.0));
+    Buttons { row, x: [0.0, 1.0, 2.0].map(|nth| edge + nth * step), y: ((row - button_high) / 2.0).round() }
+}
+
+/// What a double click on the top of a window does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Twice {
+    Enlarge,
+    Shrink,
+    Nothing,
+}
+
+/// By the setting in the Mac's System Settings, under Desktop & Dock. `kept` is the word the Mac keeps for it. It keeps none
+/// until somebody has changed it.
+pub fn twice(kept: Option<&str>) -> Twice {
+    match kept {
+        Some("Minimize") => Twice::Shrink,
+        Some("None") => Twice::Nothing,
+        // "Maximize", and "Fill" on newer ones: a window that was enlarged goes back the same way.
+        _ => Twice::Enlarge,
+    }
+}

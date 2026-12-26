@@ -8,11 +8,12 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 
 - **Releasing: ON since Dec 24, 2026.** The main roadmap is done (update 36). The timer on the NAS looks every hour and puts out the next ready release on a Friday from 10:00, but not on a month's last Friday from Jan 29, 2027 on. Off with `python3 tools/release.py --off`, on again with `--on`, how it stands with `--state`.
 - **Building: started Dec 23.** Joey: "You can start the ideas here while we continue the roadmap. The roadmap should be finished before friday, with the way things are going." It is all in worktrees under `~/atlas-ideas/`, on branches named `ideas/...`. This folder and its `main` get nothing but this plan.
-- The Roadmap tab has the 18 ideas from release 1 on. One that is in leaves the list by itself (`STEPS` in `app/ui/roadmap.js`).
+- The Roadmap tab has 17 ideas, releases 1 to 17. One that is in leaves the list by itself (`STEPS` in `app/ui/roadmap.js`).
 - **Out:** release 1, You and this song, on Friday, Dec 25, 2026 (updates 44 and 45). The timer did it by itself, in 20 minutes. Not seen on a Mac by the session that built it.
 - **Ready:** releases 2 to 11, each on its branch under `ideas/`. Each was looked at by agents that did not build it, and passed every check on the NAS on the `main` of its day. None was seen on a Mac. Their Atlas parts are on the NAS: `plmemory1` (release 3, keeps earlier versions since Dec 23), `moments1` (8) and `way1` (10). `tools/release.py --state` has the list and the next day.
-- **To do before their Fridays:** `main` has moved on since (the mini player, smart playlists, the new home page, and the six tabs after them). Release 2 still merges by itself. 3 to 11 do not, and each is merged by hand, checked again and called ready again, 3 before Jan 8. What names or opens an old tab ("Show me", "where" in `news.js`) is fitted to the new ones.
-- **Waiting:** releases 12 to 18, until the Swift version has caught up (Joey, Dec 24, 2026). None was started.
+- **To do before their Fridays:** `main` has moved on since (the mini player, smart playlists, the new home page, and the six tabs after them). The rules of the player went into the engine on Dec 25 as well. Releases 2 and 3 were fitted to that, checked and called ready again the same day. 4 to 11 are being fitted, and are called ready again after their checks, 4 before Jan 15. What names or opens an old tab ("Show me", "where" in `news.js`) is fitted to the new ones.
+- **Built outside the Fridays:** How it sounds, under how it is written (it was release 18). Joey asked for it directly on Dec 25, 2026, through the main chat. It is in `main` as 5eae92b.
+- **Waiting:** releases 12 to 17, until the Swift version has caught up (Joey, Dec 24, 2026). None was started.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
 - **One every week, small or medium.** Joey, Dec 23: "One every week". A small idea is about an hour of work, most medium ones 2 to 3, and three of them 4 to 5 (Is it really hi-res?, Can you hear it?, How it sounds). That is an estimate, from what went out on Dec 22 and 23. The week is there for use, not because the work needs it.
 - **A month's last Friday has no idea, from Jan 29, 2027 on.** It is for cleaning up the code (Joey, Dec 24, 2026). A release that is in `main` and not out yet is still finished on that day.
@@ -20,7 +21,7 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 
 ## The order
 
-Two of the 20 went to the main roadmap: idea 2, "How are these two connected?", its step 5, and idea 11, "Across the room" (Joey, Dec 23: "I'm pushing Release 15 to main branch to be something done within the timeline"). That leaves 18.
+Two of the 20 went to the main roadmap: idea 2, "How are these two connected?", its step 5, and idea 11, "Across the room" (Joey, Dec 23: "I'm pushing Release 15 to main branch to be something done within the timeline"). That leaves 18. One of those, How it sounds, was built on Dec 25 without waiting for a Friday, which leaves 17 releases.
 
 | Release | What it brings | Idea | Size | Friday |
 | --- | --- | --- | --- | --- |
@@ -41,9 +42,9 @@ Two of the 20 went to the main roadmap: idea 2, "How are these two connected?", 
 | 15 | The shape of a night | 8 | medium | waits for Swift |
 | 16 | Links into ATLAS | 18 | small | waits for Swift |
 | 17 | The family tree | 20 | medium | waits for Swift |
-| 18 | How it sounds, under how it is written | 12 | medium | waits for Swift |
+| none | How it sounds, under how it is written | 12 | medium | Built, Dec 25, outside the Fridays |
 
-**18 releases, one a week.** Nine are small and nine are medium. The days are for 2027 and hold as long as no Friday fails: a release that does not go out moves itself and all after it.
+**17 releases, one a week.** Nine are small and eight are medium. The days are for 2027 and hold as long as no Friday fails: a release that does not go out moves itself and all after it.
 
 Why this order:
 
@@ -51,7 +52,6 @@ Why this order:
 - **Playlists with a memory is third** because it can only bring back what it has kept: the sooner it starts, the further back it goes.
 - **One field comes early** because later ideas give it more to do. Links into ATLAS comes after it because a link and the field say the same things ("play this", "open that") and use one list of them.
 - **The poster comes before the year,** which is drawn with the same hand.
-- **How it sounds is last:** it is the hardest, and it needs dictionaries that have to be found first.
 
 An idea can move. A swap costs nothing until its release has started.
 
@@ -195,18 +195,9 @@ Idea 20, medium.
 - Leans on: How are these two connected?
 - Done when: an artist's page shows who was in the band and when, what else they play in, and lights up the ones in the library. A solo artist shows the bands they were in. Nobody known: no empty box.
 
-### Release 18: How it sounds, under how it is written
-
-Idea 12, medium.
-
-- Needs: Atlas (reads the words once and keeps how they sound), engine and page (the small line under each lyric).
-- Leans on: the lyrics.
-- To find out first: a free dictionary for Japanese and one for Chinese that may be used this way and fit on the NAS.
-- Done when: Cyrillic, Korean, Japanese and Chinese songs have the line, it moves with the words, and it can be switched off. It says that readings can be wrong. Words that came with a reading keep their own.
-
 ## Built with the main roadmap
 
-Not a release of its own any more. What it needs and what done looks like stay here for the session that builds it.
+Not Friday releases any more. What each one needs and what done looks like stay here for the session that builds it.
 
 ### Across the room
 
@@ -215,6 +206,15 @@ Idea 11, small.
 - Needs: page (the picture), app (the whole screen, and the Mac kept awake while music plays).
 - Leans on: covers that move, artists' videos, the lyrics.
 - Done when: it comes softly after a few minutes with nobody at it and only while music plays, the words can be read from the couch, and moving the mouse brings the page back where it was. Can be switched off. Nothing stands still long enough to burn into a TV.
+
+### How it sounds, under how it is written
+
+Idea 12, medium. Built on Dec 25, 2026 (5eae92b).
+
+- Needs: Atlas (reads the words once and keeps how they sound), engine and page (the small line under each lyric).
+- Leans on: the lyrics.
+- To find out first: a free dictionary for Japanese and one for Chinese that may be used this way and fit on the NAS.
+- Done when: Cyrillic, Korean, Japanese and Chinese songs have the line, it moves with the words, and it can be switched off. It says that readings can be wrong. Words that came with a reading keep their own.
 
 ## The screen after an update
 

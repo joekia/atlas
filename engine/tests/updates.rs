@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use audio_probe::updates::{self, Feed, Trouble, Updates, exchange, first_runs, public_key, sum, watch_first_runs};
+use audio_probe::updates::{self, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use common::{FakeNavidrome, Reply};
 use serde_json::{Value, json};
@@ -502,7 +502,7 @@ fn says(at: &Path) -> String {
 #[test]
 fn one_app_takes_anothers_place() {
     let world = World::new("exchange");
-    let (old, new, aside) = (world.dir.join("Applications/ATLAS.app"), world.dir.join("app/new/ATLAS.app"), world.dir.join("app/before/ATLAS.app"));
+    let (old, new, aside) = (world.dir.join("Applications/ATLAS.app"), spare(&world.dir, Spare::New), spare(&world.dir, Spare::Before));
     an_app(&old, "old");
     an_app(&new, "new");
     an_app(&aside, "older still");
@@ -527,6 +527,47 @@ fn an_exchange_that_fails_leaves_the_old_app_where_it_was() {
     fs::set_permissions(new.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
     assert!(failed.unwrap_err().contains("left where it was"));
     assert_eq!(says(&old), "old");
+}
+
+/// Everything under a folder that the Mac would take for an app.
+fn apps_under(at: &Path) -> Vec<PathBuf> {
+    let inside = fs::read_dir(at).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_dir());
+    inside.flat_map(|path| if path.extension().is_some_and(|kind| kind == "app") { vec![path] } else { apps_under(&path) }).collect()
+}
+
+#[test]
+fn the_app_before_is_hidden_and_still_the_way_back() {
+    let world = World::new("spares");
+    let used = world.dir.join("Applications/ATLAS.app");
+    let kept = world.dir.join("updates");
+    // Nothing is there yet: nothing is made either.
+    hide_spares(&kept);
+    assert!(!kept.exists());
+    // As update 63 leaves it, which put this one in place.
+    an_app(&used, "64");
+    an_app(&kept.join("app/before/ATLAS.app"), "63");
+    an_app(&kept.join("app/broken/ATLAS.app"), "50");
+    fs::create_dir_all(kept.join("app/new")).unwrap();
+    fs::write(kept.join("app/first-runs.json"), "{}").unwrap();
+    hide_spares(&kept);
+    assert_eq!(apps_under(&kept), Vec::<PathBuf>::new());
+    assert_eq!(says(&spare(&kept, Spare::Before)), "63");
+    let left: Vec<_> = ["before", "new", "broken", "first-runs.json"].into_iter().filter(|name| kept.join("app").join(name).exists()).collect();
+    assert_eq!(left, ["first-runs.json"]);
+    // A second start changes nothing.
+    hide_spares(&kept);
+    assert_eq!(says(&way_back(&kept)), "63");
+    // 64 does not work: 63 comes back, and is an app again.
+    exchange(&used, &way_back(&kept), &spare(&kept, Spare::Broken)).unwrap();
+    assert_eq!((says(&used).as_str(), says(&spare(&kept, Spare::Broken)).as_str()), ("63", "64"));
+    assert_eq!(apps_under(&kept), Vec::<PathBuf>::new());
+    // 63 takes 65 the way it always did. What it leaves is newer than what is hidden.
+    an_app(&spare(&kept, Spare::Before), "62");
+    an_app(&kept.join("app/before/ATLAS.app"), "63 again");
+    assert_eq!(says(&way_back(&kept)), "63 again", "also when it could not be hidden");
+    hide_spares(&kept);
+    assert_eq!(says(&way_back(&kept)), "63 again");
+    assert_eq!(apps_under(&kept), Vec::<PathBuf>::new());
 }
 
 #[test]

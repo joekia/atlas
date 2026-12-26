@@ -1,0 +1,139 @@
+// The top of the window: the Mac's three buttons stand in the top row, and the row does what a title bar does.
+module.exports = async ({ part, open, whole, is, shot }) => {
+  if (!part("row")) return;
+  const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
+  // What the window was asked for since the last look.
+  const asked = () => page.evaluate(() => {
+    const all = window.FAKE_ASKED.filter(([name]) => name.startsWith("window_")).slice(window.ROW_SEEN || 0);
+    window.ROW_SEEN = (window.ROW_SEEN || 0) + all.length;
+    return all.map(([name, what]) => name.slice(7) + (what && "away" in what ? ` ${what.away ? "away" : "here"}` : "")).join(", ");
+  });
+  const spot = (one) => page.locator(one).first().evaluate((node) => { const { left, top, width, height } = node.getBoundingClientRect(); return { left, top, width, height, right: left + width }; });
+  // The buttons, drawn where the engine puts them (engine/src/window.rs), for the pictures.
+  const lights = () => page.evaluate(() => {
+    const clamp = (least, at, most) => Math.round(Math.min(most, Math.max(least, at))), row = clamp(64, innerHeight * 0.091, 90), edge = clamp(24, innerWidth * 0.031, 66);
+    document.querySelectorAll(".a-light").forEach((one) => one.remove());
+    ["#ff5f57", "#febc2e", "#28c840"].forEach((colour, nth) => {
+      const one = Object.assign(document.createElement("i"), { className: "a-light" });
+      Object.assign(one.style, { position: "fixed", zIndex: 99, width: "14px", height: "14px", borderRadius: "50%", background: colour, left: `${edge + nth * 23}px`, top: `${Math.round((row - 14) / 2)}px`, pointerEvents: "none", opacity: document.documentElement.classList.contains("has-buttons") && !buttonsAway ? 1 : 0 });
+      document.body.append(one);
+    });
+    return { right: edge + 60, middle: row / 2 };
+  });
+  let page = await open({ width: 1280, height: 828 });
+  is("the page asks how the window is, and has room for the buttons", (await asked()) === "row here" && await page.evaluate(() => document.documentElement.classList.contains("has-buttons")));
+  await whole(page, "albums");
+  is("the word is gone from the row, and stays on what's new", await page.evaluate(() => !document.querySelector(".top .wordmark") && !/ATLAS/i.test(byId("top").innerText) && Boolean(document.querySelector(".news-top .wordmark"))));
+  const tight = [];
+  for (const [width, height] of [[2560, 1440], [1920, 1080], [1280, 828], [1080, 700], [900, 600]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(350);
+    const { right, middle } = await lights(), back = await spot("#back"), nav = await spot(".top nav"), card = await spot("#view .card");
+    const fits = back.left - right >= 12 && back.left - right <= 28 && Math.abs(back.top + back.height / 2 - middle) <= 1.5 && nav.left - back.right >= 12 && Math.abs(right - 60 - card.left) <= 1;
+    if (!fits) tight.push(`${width}: ${JSON.stringify({ right, middle, back, nav: nav.left, card: card.left })}`);
+    await shot(page, `row-${width}`);
+  }
+  is(`they stand in line with the covers and in the middle of the row, with the back key after them, in every window${tight.length ? `: ${tight.join("; ")}` : ""}`, !tight.length);
+  await page.setViewportSize({ width: 1280, height: 828 });
+  await page.waitForTimeout(350);
+
+  // Moving the window.
+  const [back, nav, search] = [await spot("#back"), await spot(".top nav"), await spot("#search")];
+  const between = [(back.right + nav.left) / 2, 40];
+  await asked();
+  await page.mouse.click(...between);
+  is("a press between the back key and the tabs moves the window", (await asked()) === "drag");
+  await page.mouse.click((nav.right + search.left) / 2, 40);
+  await page.mouse.click(4, 6);
+  is("so does one before the search, and one in the window's corner", (await asked()) === "drag, drag");
+  await page.mouse.click(600, 400, { button: "right" });
+  await page.mouse.click(20, 300);
+  is("and none on the page under it", (await asked()) === "");
+  await page.click("#go-explore");
+  is("a press on a tab opens it", (await page.locator("#go-explore.is-on").count()) === 1 && (await asked()) === "");
+  await page.click("#back");
+  is("a press on the back key goes back", await until(() => byId("go-library").classList.contains("is-on")) && (await asked()) === "");
+  await page.click("#search");
+  await page.keyboard.type("paper");
+  is("a press on the search is for typing", await page.evaluate(() => document.activeElement === byId("search") && byId("search").value === "paper") && (await asked()) === "");
+  await page.mouse.click(...between);
+  is("a press beside it leaves the field", await page.evaluate(() => document.activeElement !== byId("search")) && (await asked()) === "drag");
+  await page.evaluate(() => { byId("search").value = ""; });
+  await page.click("#shows");
+  await page.mouse.click(...between);
+  is("a menu that is open closes", await until(() => byId("shows-menu").hidden));
+  await page.waitForTimeout(600);
+  await asked();
+  await page.mouse.dblclick(...between);
+  is("a double click does what the Mac is set to, once", (await asked()) === "drag, twice");
+  await page.waitForTimeout(600);
+  await page.mouse.click(...between);
+  await page.mouse.move(...between);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.move(between[0] + 9, between[1]);
+  await page.mouse.up({ clickCount: 2 });
+  is("and nothing when the mouse was moved meanwhile", (await asked()) === "drag");
+
+  // They go out of sight with the row.
+  await page.click("#open-now");
+  await page.mouse.move(600, 500);
+  is("on Now playing they go with the row", await until(() => byId("page").classList.contains("is-top-away") && buttonsAway) && (await asked()) === "row away");
+  await lights();
+  await shot(page, "row-now-rest");
+  await page.mouse.move(600, 8);
+  is("and come back with it", await until(() => !byId("page").classList.contains("is-top-away") && !buttonsAway) && (await asked()) === "row here");
+  await page.waitForTimeout(500);
+  await lights();
+  await shot(page, "row-now");
+  await page.click("#open-now");
+
+  // The map, alone and not.
+  await page.click("#go-orbits");
+  await page.waitForFunction(() => { const map = document.querySelector("atlas-orbits"); return map && map.frame && !map.frame.active && !document.documentElement.classList.contains("map-opens"); }, null, { timeout: 25000 }).catch(() => {});
+  await page.mouse.move(640, 400);
+  await asked();
+  await lights();
+  await shot(page, "row-map");
+  await page.evaluate(() => mapOnly(true));
+  is("on the map alone they are gone too", await until(() => buttonsAway) && (await asked()) === "row away");
+  await page.mouse.move(640, 10);
+  is("until the top of the window is pointed at", await until(() => !buttonsAway) && (await asked()) === "row here");
+  const seen = () => page.evaluate(() => { let heard = 0; const map = document.querySelector("atlas-orbits"); map.addEventListener("pointerdown", () => (window.MAP_HEARD = (window.MAP_HEARD || 0) + 1), true); return heard; });
+  await seen();
+  await page.mouse.click(640, 10);
+  is("a press there moves the window and not the map", (await asked()) === "drag" && !(await page.evaluate(() => window.MAP_HEARD)));
+  await page.mouse.click(640, 60);
+  is("and one below it is the map's", (await asked()) === "" && (await page.evaluate(() => window.MAP_HEARD)) === 1);
+  await page.evaluate(() => mapOnly(false));
+
+  // The Mac's own full screen hides them.
+  await page.click("#go-library");
+  await page.waitForTimeout(400);
+  await asked();
+  await page.evaluate(() => window.FAKE_EMIT("window-row", false));
+  is("in full screen the row begins at the edge again, and moves nothing", await until(() => Math.abs(byId("back").getBoundingClientRect().left - byId("top").getBoundingClientRect().left) < 1) && await (async () => { await page.mouse.click(400, 40); return (await asked()) === ""; })());
+  await lights();
+  await shot(page, "row-full");
+  await page.evaluate(() => window.FAKE_EMIT("window-row", true));
+  is("and back from it the room is there", await until(() => byId("back").getBoundingClientRect().left - byId("top").getBoundingClientRect().left === 80));
+  await page.close();
+
+  // A window that keeps its title bar, as on Windows.
+  page = await open({ width: 1280, height: 828 }, "", false, { before: () => { window.FAKE_BAR = true; } });
+  await page.click("#go-library");
+  await page.waitForTimeout(400);
+  await asked();
+  await page.mouse.dblclick(400, 40);
+  is("where the window has a title bar the row leaves no room, and is only a row", (await asked()) === "" && await page.evaluate(() => byId("back").getBoundingClientRect().left === byId("top").getBoundingClientRect().left && !document.documentElement.classList.contains("has-buttons")));
+  await shot(page, "row-windows");
+  await page.close();
+
+  page = await open({ width: 1280, height: 828 }, "#signed-out");
+  await lights();
+  is("the sign-in begins under the buttons", await page.evaluate(() => { const first = [...document.querySelectorAll(".hello > *")].find((one) => one.checkVisibility()); return first.getBoundingClientRect().top >= 75; }));
+  await asked();
+  await page.mouse.click(640, 10);
+  is("and can be moved by the strip at the top", (await asked()) === "drag");
+  await shot(page, "row-sign-in");
+  await page.close();
+};

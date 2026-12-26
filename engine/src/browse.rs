@@ -69,7 +69,7 @@ fn same() -> Json {
 }
 
 /// An answer with its mark, the way a page gets it: `{mark, page}`.
-fn marked(answer: Json) -> Json {
+pub(crate) fn marked(answer: Json) -> Json {
     json!({"mark": mark_of(&answer), "page": answer})
 }
 

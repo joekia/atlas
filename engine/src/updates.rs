@@ -626,6 +626,53 @@ fn write_whole(at: &Path, bytes: &[u8]) -> bool {
     done.is_ok()
 }
 
+/// An app that is kept beside the one in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spare {
+    /// The one that was in use before: the way back.
+    Before,
+    /// The one that is to be put in place.
+    New,
+    /// One that never got as far as a page that works.
+    Broken,
+}
+
+/// Where a spare app is kept. It is not to be opened by hand, as an old one would be: the Mac's search leaves out a folder
+/// whose name ends in ".noindex", and takes nothing for an app that does not end in ".app".
+pub fn spare(dir: &Path, which: Spare) -> PathBuf {
+    dir.join("app").join("spare.noindex").join(match which {
+        Spare::Before => "before",
+        Spare::New => "new",
+        Spare::Broken => "broken",
+    })
+}
+
+/// Until update 63 the spare apps were kept as ATLAS.app, and the Mac's search offered the old one beside the one in use.
+/// Called first thing when the app starts: the version before may just have left one there, and it is the way back.
+pub fn hide_spares(dir: &Path) {
+    let seen = |name: &str| dir.join("app").join(name);
+    let (was, to) = (seen("before").join("ATLAS.app"), spare(dir, Spare::Before));
+    // It is newer than one that is hidden already: only a version that does not know of that puts it there.
+    if was.is_dir() && to.parent().is_some_and(|folder| fs::create_dir_all(folder).is_ok()) {
+        let _ = fs::remove_dir_all(&to);
+        if let Err(why) = fs::rename(&was, &to) {
+            eprintln!("update: the app before this one could not be hidden: {why}");
+        }
+    }
+    // Only when it is empty.
+    let _ = fs::remove_dir(seen("before"));
+    // Nothing is ever read from these again.
+    for name in ["new", "broken"] {
+        let _ = fs::remove_dir_all(seen(name));
+    }
+}
+
+/// The app to go back to. It is where it was when it could not be hidden.
+pub fn way_back(dir: &Path) -> PathBuf {
+    let was = dir.join("app").join("before").join("ATLAS.app");
+    if was.is_dir() { was } else { spare(dir, Spare::Before) }
+}
+
 /// Puts the app at `new` where the app at `old` is, and the old one at `aside`. When the second step fails the
 /// first is undone, so there is always an app at `old`.
 pub fn exchange(old: &Path, new: &Path, aside: &Path) -> Result<(), String> {
