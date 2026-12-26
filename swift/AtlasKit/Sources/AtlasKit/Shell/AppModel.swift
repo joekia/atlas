@@ -19,6 +19,8 @@ public final class AppModel {
     let lyrics: LyricsModel
     let library: LibraryModel
     let queue: QueueModel
+    /// What was picked for the look of an artist's page, and its menu.
+    let picks: PicksModel
     /// The small menu at a key.
     let menu = PopMenu()
 
@@ -54,10 +56,12 @@ public final class AppModel {
         wave = Wave(engine: engine)
         lyrics = LyricsModel(engine: engine)
         library = LibraryModel(engine: engine, player: player, covers: covers)
+        picks = PicksModel(engine: engine, library: library)
         queue = QueueModel(player: player)
         queue.changed = { [weak library] in library?.markFiles() }
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         player.follows.append { [weak self] _ in self?.songs() }
+        library.moves = { [weak self] in self?.picks.close() }
         library.leads = { [weak self] in self?.closeNow() }
     }
 
@@ -263,6 +267,10 @@ public final class AppModel {
         case .leave:
             if queue.pull != nil {
                 queue.cancelPull()
+                return true
+            }
+            if picks.page != nil, !nowIsOpen {
+                picks.close()
                 return true
             }
             if signalIsOpen {

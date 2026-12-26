@@ -63,6 +63,8 @@ struct BracketKey: View {
     let words: String
     var can = true
     var on = false
+    /// Closer letters and less room, where several stand in a narrow place.
+    var isTight = false
     let press: () -> Void
     @Environment(\.palette) private var palette
     @State private var hovered = false
@@ -70,8 +72,8 @@ struct BracketKey: View {
     var body: some View {
         Button(action: press) {
             (Text("[ ").foregroundStyle(on ? palette.inkInverse : palette.inkFaint) + Text(words).foregroundStyle(on ? palette.inkInverse : can ? palette.ink : palette.inkFaint) + Text(" ]").foregroundStyle(on ? palette.inkInverse : palette.inkFaint))
-                .label()
-                .padding(.horizontal, 13).padding(.vertical, 9)
+                .type(.mono, 11, line: 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase)
+                .padding(.horizontal, isTight ? 10 : 13).padding(.vertical, isTight ? 8 : 9)
                 .background(on ? palette.ink : hovered && can ? palette.surface2 : .clear)
                 .overlay { Rectangle().strokeBorder(palette.lineStrong) }
                 .contentShape(.rect)
@@ -83,6 +85,28 @@ struct BracketKey: View {
         .fixedSize()
         .accessibilityLabel(words)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A small word with a line round it.
+struct MiniKey: View {
+    let words: String
+    let press: () -> Void
+    @Environment(\.palette) private var palette
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: press) {
+            Text(words).type(.mono, 10, line: 14, tracking: 0.08).textCase(.uppercase).lineLimit(1)
+                .foregroundStyle(hovered ? palette.ink : palette.inkMuted)
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .overlay { Rectangle().strokeBorder(hovered ? palette.lineStrong : palette.line) }
+                .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+        .fixedSize()
     }
 }
 

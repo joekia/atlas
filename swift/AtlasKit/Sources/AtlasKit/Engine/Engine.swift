@@ -66,6 +66,14 @@ public final class Engine: Sendable {
         }
     }
 
+    /// Keeps a font or a picture that was chosen by hand, on this computer. The answer is the name it is kept under.
+    func keepPick(font: Bool, name: String, bytes: Data) async throws(Because) -> String {
+        struct Kept: Decodable { let f: String }
+        // The engine reads names as a page sends them.
+        let name = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return try await on(asks) { [bridge] in try JSONDecoder().decode(Kept.self, from: bridge.keepPick(font: font, name: name, bytes: bytes)).f }
+    }
+
     /// Whether plays, hearts and changes to playlists go out. Off until it is switched on.
     public func report(_ on: Bool) { bridge.report(on: on) }
 

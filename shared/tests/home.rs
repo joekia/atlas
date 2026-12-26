@@ -240,6 +240,20 @@ fn covers_and_songs_come_by_their_paths() {
 }
 
 #[test]
+fn fonts_and_pictures_that_were_added_come_by_their_paths_too() {
+    let folder = Folder::new();
+    let (home, _news) = home(&folder.0, &Chain::default());
+    for (font, name, bytes) in [(true, "Tall%20Houses.otf", &b"OTTOthe rest"[..]), (false, "photo.jpg", b"\xff\xd8\xff\xe0the rest")] {
+        let kept = home.keep_pick(font, name, bytes).unwrap();
+        let answer = home.media(&format!("/pick/{}", kept["f"].as_str().unwrap()), None);
+        assert_eq!((answer.status, answer.body.as_slice()), (200, bytes), "{name}");
+    }
+    for path in ["/pick/picks.json", "/pick/../picks.json", "/pick/00112233445566778899.otf"] {
+        assert_eq!(home.media(path, None).status, 404, "{path}");
+    }
+}
+
+#[test]
 fn a_question_nobody_knows_or_without_its_words_is_answered_in_words() {
     let folder = Folder::new();
     let (home, _news) = home(&folder.0, &Chain::default());

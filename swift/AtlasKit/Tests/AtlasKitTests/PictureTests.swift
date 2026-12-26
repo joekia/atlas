@@ -152,6 +152,14 @@ struct PictureTests {
         try await keep("search", .search("harbour"), "{ kind: 'search', words: 'harbour' }")
         try await keep("search-lines", .search("the water"), "{ kind: 'search', words: 'the water' }")
         for (name, id) in [("artist", "ar-10"), ("artist-film", "ar-13"), ("artist-photo", "ar-15"), ("artist-wide", "ar-17"), ("artist-foreign", "ar-1")] { try await keep(name, .artist(id), "{ kind: 'artist', id: '\(id)' }") }
+        // The menu for the look, over the page of the last artist but two.
+        try await keep("artist-look", .artist("ar-13"), "{ kind: 'artist', id: 'ar-13' }")
+        app.picks.open(try #require(app.library.here))
+        try await today.does("[...document.querySelectorAll('.artist-keys button')].at(-1).click()")
+        try await Task.sleep(for: .milliseconds(900))
+        try stage.keep("artist-look")
+        try beside.keep("artist-look-today")
+        try await today.does("closePicks()")
         try await keep("search-sound", .search("yoru no"), "{ kind: 'search', words: 'yoru no' }")
     }
 

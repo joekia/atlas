@@ -62,7 +62,10 @@ final class LibraryModel {
     /// Called when somebody goes somewhere, so that what lies over the library makes room.
     @ObservationIgnored var leads: () -> Void = {}
 
-    private(set) var here: OpenPage?
+    /// Called when another page is on show, for what belongs to the one that was.
+    @ObservationIgnored var moves: () -> Void = {}
+
+    private(set) var here: OpenPage? { didSet { if here !== oldValue { moves() } } }
     private(set) var trail: [OpenPage] = []
     private(set) var said: (words: String, wrong: Bool) = ("", false)
     /// What is in the search field.
@@ -228,10 +231,9 @@ final class LibraryModel {
         case .artist(let id):
             let got: Marked<ArtistPage> = try await engine.ask("artist", ["id": .text(id), "have": had])
             guard let artist = got.page else { return nil }
-            let whose: Json = ["id": .text(artist.id), "name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })]
             let looked = Later<Dressed>(), told = Later<Story?>()
             Task {
-                let look = try? await engine.ask("artist_look", whose, as: Look?.self)
+                let look = try? await engine.ask("artist_look", artist.whose, as: Look?.self)
                 let dressed = await dressed(look ?? nil), late = looked.isLate
                 looked.is(dressed)
                 if late { wear(dressed, on: page) }
@@ -270,6 +272,19 @@ final class LibraryModel {
     }
 
     private func wear(_ dressed: Dressed, on page: OpenPage) { (page.look, page.face, page.logo) = (dressed.look, dressed.face, dressed.logo) }
+
+    /// Dresses a page again after something was picked for it, unless something else was by then.
+    func dress(_ page: OpenPage, _ artist: ArtistPage, isLast: () -> Bool) async throws(Because) {
+        let look: Look? = try await engine.ask("artist_look", artist.whose)
+        let dressed = await dressed(look)
+        guard isLast() else { return }
+        wear(dressed, on: page)
+        for was in trail where was.place == .favorites { was.isStale = true }
+        // Their photo on the cards may be another now.
+        guard !photos.isEmpty else { return }
+        photosAt = nil
+        askPhotos()
+    }
 
     enum How { case play, shuffle, last }
 

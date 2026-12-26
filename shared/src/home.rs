@@ -380,7 +380,15 @@ impl Home {
     /// `range` is what a player asks for, as in an address's Range header.
     pub fn media(&self, path: &str, range: Option<&str>) -> Answer {
         if picks::is_pick(path) {
-            return self.picks.answer(path);
+            let answer = self.picks.answer(path);
+            // It answers a page, which may not have a font by an address. An app that is no page asks for one here too.
+            if answer.status != 404 {
+                return answer;
+            }
+            return match self.picks.bytes(path.strip_prefix("/pick/").unwrap_or_default()) {
+                Ok(body) => Answer { status: 200, headers: vec![("Content-Type", "application/octet-stream".to_string()), ("Content-Length", body.len().to_string())], body },
+                Err(_) => answer,
+            };
         }
         let server = match self.parts.server() {
             Ok(server) => server,

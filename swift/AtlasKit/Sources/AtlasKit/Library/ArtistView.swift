@@ -57,6 +57,7 @@ struct ArtistView: View {
             key("shuffle", "Shuffle · \(who)") { library.play(artist, .shuffle) }
             key("playLast", "Play Last · \(who)") { library.play(artist, .last) }
             if library.line.up { key(isLoved ? "loved" : "love", isLoved ? "Loved. Press to take it back" : "Love this artist") { library.love(artist: artist.id, artist.loved) } }
+            key("look", "Change the look · \(who)") { app.picks.toggle(page) }
         }
     }
 

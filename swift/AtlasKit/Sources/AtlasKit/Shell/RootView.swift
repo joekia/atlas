@@ -20,7 +20,7 @@ public struct RootView: View {
             .environment(\.cards, Cards(window: room.size, sideIsOpen: app.sideIsOpen))
         }
         #if os(macOS)
-        .background { WindowRow(app: app, away: app.stage == .signedIn && app.headIsAway) }
+        .background { WindowRow(app: app, away: app.stage == .signedIn && app.headIsAway, isIn: app.stage == .signedIn) }
         #endif
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -64,6 +64,12 @@ struct SignedIn: View {
             .padding(.horizontal, edge)
             .padding(.bottom, sizes.deck)
             BarView(app: app).frame(maxHeight: .infinity, alignment: .bottom)
+            if app.picks.page != nil, !app.nowIsOpen {
+                PicksMenu(app: app, most: window.height - head - sizes.deck - 34)
+                    .transition(calm ? .identity : .asymmetric(insertion: .offset(y: -6).combined(with: .opacity).animation(.easeOut(duration: 0.22)), removal: .identity))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, head + 14).padding(.trailing, edge)
+            }
             PopMenuView(menu: app.menu, foot: window.height - sizes.deck)
         }
         .coordinateSpace(.named("window"))

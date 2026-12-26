@@ -8,9 +8,14 @@ struct WindowRow: NSViewRepresentable {
     let app: AppModel
     /// The row is out of sight, and the buttons with it.
     let away: Bool
+    /// Somebody is signed in, and the player is there.
+    let isIn: Bool
 
     func makeNSView(context: Context) -> Place { Place(app: app) }
-    func updateNSView(_ view: Place, context: Context) { view.goes(away) }
+    func updateNSView(_ view: Place, context: Context) {
+        view.goes(away)
+        view.comes(isIn)
+    }
 
     /// How wide the buttons are, with the room beside them.
     static let take = 80.0
@@ -109,6 +114,21 @@ struct WindowRow: NSViewRepresentable {
             for (nth, button) in buttons.enumerated() {
                 let to = NSPoint(x: WindowRow.edge(size) + Double(nth) * step, y: ((high - button.frame.height) / 2).rounded())
                 if button.frame.origin != to { button.setFrameOrigin(to) }
+            }
+        }
+
+        private var isIn = false
+        /// The system gives the keyboard to the first part that can have it, and that would be the volume. The arrows are to
+        /// scroll the page until something is pressed.
+        func comes(_ isIn: Bool) {
+            guard isIn != self.isIn else { return }
+            self.isIn = isIn
+            guard isIn else { return }
+            Task { [weak self] in
+                // Once the player is laid out.
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let window = self?.window, !(window.firstResponder is NSText) else { return }
+                window.makeFirstResponder(nil)
             }
         }
 
