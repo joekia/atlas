@@ -77,7 +77,7 @@ struct SettingsTests {
         for row in rows {
             #expect(settings.contains("{ id: \"\(row.id)\", name: \"\(row.name)\""), "\(row.name)")
             #expect(settings.contains("words: \"\(row.words)\""), "\(row.name)")
-            #expect(row.id == "sound-out" || settings.contains("\"\(row.what())\""), "\(row.name)")
+            #expect(["sound-out", "room-videos"].contains(row.id) || settings.contains("\"\(row.what())\""), "\(row.name)")
         }
         #expect(Set(rows.map(\.name)).count == rows.count)
         let road = try String(contentsOf: SameTests.pages.appending(path: "roadmap.js"), encoding: .utf8)

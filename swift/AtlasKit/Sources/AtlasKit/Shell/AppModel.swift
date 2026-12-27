@@ -170,6 +170,7 @@ public final class AppModel {
         }
         room.sleeps = { [weak player] in player?.lineup.sleep != nil }
         room.looks = { [weak library] in await library?.look(of: $0) }
+        room.hasVideo = { [weak watch] in watch?.has($0) ?? false }
         room.moves = { [weak moving] in moving?.has($0) ?? false }
         watch.gone = { [weak library] song in withAnimation(.easeOut(duration: 0.3)) { library?.here?.clips.removeAll { $0.song.id == song } } }
     }

@@ -215,6 +215,7 @@ extension AppModel {
                       .from({ (room.setting?.choices ?? []).map { ("\($0)", "\($0) minutes") } }, { room.setting.map { "\($0.minutes)" } ?? "" }, { to in if let to = Int(to) { Task { await room.set { $0.minutes = to } } } }), off: { room.setting?.on != true }),
                 .init("room-shows", "It shows", "An artist without a video gets the cover.", words: "across the room covers artists videos",
                       .from({ [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos")] }, { room.setting?.shows ?? "" }, { shows in Task { await room.set { $0.shows = shows } } })),
+                .init("room-videos", "Music videos behind it", "Where a song has a music video, that is the picture. It has no sound there, and keeps step with the song.", words: "across the room music video background", .on({ room.withVideos }, { room.withVideos = $0 })),
                 .init("room-now", "Show it now", "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", .press("Show") { self.openRoom() }),
             ]),
             .init(name: "Updates", rows: [
