@@ -5,6 +5,7 @@ AtlasKit/Sources/AtlasBridge/atlas_bridge.swift
 .build/
 build
 build.noindex/
+canary.noindex/
 xcuserdata/
 *.xcuserstate
 .swiftpm/
