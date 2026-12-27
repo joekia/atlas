@@ -3,7 +3,8 @@ AtlasKit/Engine/
 AtlasKit/Sources/AtlasBridge/atlas_bridge.swift
 # Made by Xcode and Swift
 .build/
-build/
+build
+build.noindex/
 xcuserdata/
 *.xcuserstate
 .swiftpm/

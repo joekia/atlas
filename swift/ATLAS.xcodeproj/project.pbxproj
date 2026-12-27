@@ -6,7 +6,7 @@
 	objects = {
 /* The app's folder: every file in it belongs to the app. */
 		A70000000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
-		A70000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ATLAS Swift.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A70000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ATLAS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A70000000000000000000003 = {isa = PBXGroup; children = (A70000000000000000000001, A70000000000000000000004); sourceTree = "<group>"; };
 		A70000000000000000000004 = {isa = PBXGroup; children = (A70000000000000000000002); name = Products; sourceTree = "<group>"; };
 		A70000000000000000000005 = {isa = XCLocalSwiftPackageReference; relativePath = AtlasKit; };
@@ -59,7 +59,7 @@
 			CURRENT_PROJECT_VERSION = 1;
 			ENABLE_USER_SCRIPT_SANDBOXING = YES;
 			GENERATE_INFOPLIST_FILE = YES;
-			INFOPLIST_KEY_CFBundleDisplayName = "ATLAS Swift";
+			INFOPLIST_KEY_CFBundleDisplayName = ATLAS;
 			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 			INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ATLAS connects to your own music server to browse and play your library.";
 			"INFOPLIST_FILE[sdk=iphone*]" = "iPhone-Info.plist";
@@ -71,7 +71,7 @@
 			MARKETING_VERSION = 0.1.0;
 			PRODUCT_BUNDLE_IDENTIFIER = local.atlas.swift;
 			PRODUCT_MODULE_NAME = ATLASStart;
-			PRODUCT_NAME = "ATLAS Swift";
+			PRODUCT_NAME = ATLAS;
 			SDKROOT = auto;
 			SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 			SUPPORTS_MACCATALYST = NO;
@@ -86,7 +86,7 @@
 			CURRENT_PROJECT_VERSION = 1;
 			ENABLE_USER_SCRIPT_SANDBOXING = YES;
 			GENERATE_INFOPLIST_FILE = YES;
-			INFOPLIST_KEY_CFBundleDisplayName = "ATLAS Swift";
+			INFOPLIST_KEY_CFBundleDisplayName = ATLAS;
 			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 			INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ATLAS connects to your own music server to browse and play your library.";
 			"INFOPLIST_FILE[sdk=iphone*]" = "iPhone-Info.plist";
@@ -98,7 +98,7 @@
 			MARKETING_VERSION = 0.1.0;
 			PRODUCT_BUNDLE_IDENTIFIER = local.atlas.swift;
 			PRODUCT_MODULE_NAME = ATLASStart;
-			PRODUCT_NAME = "ATLAS Swift";
+			PRODUCT_NAME = ATLAS;
 			SDKROOT = auto;
 			SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
 			SUPPORTS_MACCATALYST = NO;
