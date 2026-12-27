@@ -455,7 +455,7 @@ private struct Drops: View {
     }
 
     /// How updates stand. This app has no way of its own to get them yet.
-    private var stands: some View { Text("This copy runs from the source code. Its updates come with git pull.").small().foregroundStyle(palette.inkMuted) }
+    private var stands: some View { Text(Start.commit.map { "\(Start.name == Start.canary ? "ATLAS Canary" : "ATLAS"), built on this Mac from \($0.prefix(7))." } ?? "This copy runs from the source code. Its updates come with git pull.").small().foregroundStyle(palette.inkMuted) }
 
     /// The line at the left, at the foot and at the right: the one on top is the box's above it.
     private struct Frame: Shape {
