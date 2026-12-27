@@ -23,7 +23,7 @@ function shelfRow(cards) {
 }
 
 async function libraryPlace(place, have) {
-  const got = await tauri.core.invoke("library", { have: have ? have[0] : null });
+  const got = await atHand(place, {}, have);
   if (photosShown) askPhotos();
   if (got.same) return null;
   const { albums, artists, songs } = got.page, rows = el("div", "tracks");
@@ -34,5 +34,5 @@ async function libraryPlace(place, have) {
     artists.often.length && shelf("Artists", artists.count, "All artists", { kind: "artists" }, photosShown ? shelfRow(artists.often.map((artist) => artistCard(artist, ""))) : artistNames([{ letter: "", artists: artists.often }])[1]),
     songs.most.length && shelf("Songs", songs.count, "All songs", { kind: "songs", order: "title" }, rows),
   ].filter(Boolean);
-  return { title: "", nodes, empty: nodes.length ? "" : "Navidrome lists no music yet.", marks: [got.mark] };
+  return { title: "", nodes, empty: nodes.length ? "" : "Navidrome lists no music yet.", marks: [got.mark], saved: got.saved };
 }

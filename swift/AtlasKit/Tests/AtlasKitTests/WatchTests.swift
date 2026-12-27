@@ -103,14 +103,21 @@ struct WatchTests {
 
     /// Many a video has an opening of its own, and some go on after the song.
     @Test func theSongAndItsVideoKeepTheirPlace() {
-        func video(_ lead: Double?, _ seconds: Double = 260) -> Video { .init(name: "a.mp4", seconds: seconds, lead: lead) }
+        func video(_ at: [[Double]]?, _ seconds: Double = 260) -> Video { .init(name: "a.mp4", seconds: seconds, at: at) }
         let into = { WatchModel.place(ofSong: $0, in: $1, fresh: 3) }, back = { WatchModel.place(ofVideo: $0, $1, in: 200) }
-        #expect(into(60, video(nil)) == 60 && into(60, video(31.5)) == 91.5 && into(60, video(-4)) == 56)
-        #expect(into(1, video(31.5)) == 0, "One that has just begun has the opening too.")
-        #expect(into(3.5, video(-4)) == 0 && into(199, video(nil, 150)) == 0, "There is no such place in it.")
-        #expect(back(91.5, video(31.5)) == 60 && back(60, video(nil)) == 60)
-        #expect(back(12, video(31.5)) == 0, "The song had not begun.")
-        #expect(back(240, video(31.5)) == .infinity && back(230, video(31.5)) == 198.5)
+        let same = video([[0, 0]]), opens = video([[0, 31.5]]), late = video([[4, 0]])
+        #expect(into(60, same) == 60 && into(60, opens) == 91.5 && into(60, late) == 56)
+        #expect(into(1, opens) == 0, "One that has just begun has the opening too.")
+        #expect(into(3.5, late) == 0 && into(199, video([[0, 0]], 150)) == 0, "There is no such place in it.")
+        #expect(back(91.5, opens) == 60 && back(60, same) == 60)
+        #expect(back(12, opens) == 0, "The song had not begun.")
+        #expect(back(240, opens) == .infinity && back(230, opens) == 198.5)
+        // Another cut, or not compared yet: the video from its beginning, and the song where it was.
+        for one in [video([]), video(nil)] { #expect(into(60, one) == 0 && back(60, one) == nil && !one.follows) }
+        // In the middle the video has 20 seconds of its own, and later it leaves out 10 of the song.
+        let story = video([[0, 0], [50, 70], [110, 120]])
+        #expect(into(40, story) == 40 && into(60, story) == 80 && into(105, story) == 120 && into(120, story) == 130)
+        #expect(back(60, story) == 50 && back(80, story) == 60 && back(130, story) == 120)
     }
 
     @Test func theVideoBeginsWhereTheSongIs() async throws {

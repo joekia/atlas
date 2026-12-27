@@ -76,6 +76,13 @@ impl Snapshots {
         self.get(&name).and_then(|(_, bytes)| serde_json::from_slice(&bytes).ok())
     }
 
+    /// The same for a page that is opened for the first time since the start: `{mark, page}`, so that it stands there at
+    /// once and Navidrome is asked behind it. `shown` makes of what was saved what the page is told, or none when that is
+    /// of no use any more, such as the mix of another day. Null when there is nothing: then the page has to wait.
+    pub fn at_hand(&self, server: &Server, page: &str, shown: impl FnOnce(Json) -> Option<Json>) -> Json {
+        self.saved(server, page).and_then(shown).map_or(Json::Null, crate::browse::marked)
+    }
+
     /// Store the full response before the UI's change detection. This also
     /// refreshes the snapshot when the current page already has the same data.
     pub fn page(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {

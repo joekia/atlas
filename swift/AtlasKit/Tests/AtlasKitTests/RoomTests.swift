@@ -223,16 +223,16 @@ struct RoomTests {
 
     /// The song's own video, without its sound and in step with it. When it is over the cover or the artist has its place.
     @Test func theSongsOwnVideoIsBehindItWhenItIsWanted() async throws {
-        let server = try Server(videos: "s-1"), (app, stage) = try await open(server, ["s-1", "s-2"]), room = app.room, was = room.withVideos
-        defer { room.withVideos = was }
+        let server = try Server(videos: "s-1"), (app, stage) = try await open(server, ["s-1", "s-2"]), room = app.room
         try await until("who has one") { !app.watch.songs.isEmpty }
-        room.withVideos = false
+        #expect(!room.withVideos)
         app.openRoom()
         try await until("it without the video") { isHere(app, "s-1") }
         #expect(room.clip == nil && room.scene?.clip == nil)
         room.touch()
         try await until("the page") { isGone(app) }
-        room.withVideos = true
+        await room.set { $0.shows = "videos" }
+        #expect(room.withVideos)
         app.player.jump(to: 3)
         try await until("the jump") { app.player.at >= 3 }
         app.openRoom()

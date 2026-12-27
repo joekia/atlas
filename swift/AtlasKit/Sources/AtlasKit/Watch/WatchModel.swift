@@ -7,9 +7,29 @@ struct Video: Decodable, Hashable, Sendable {
     var called: String?
     var seconds: Double?
     var width: Double?, height: Double?
-    /// How far into it the song begins, in seconds: many a video has an opening of its own. Atlas measures it by the sound of the
-    /// two. Where it is not known they are taken to begin together.
-    var lead: Double?
+    /// Where the song is in it, `[[second of the song, second of the video]]`: from each pair on the two run along together. Atlas
+    /// compares their sound. Empty when it is another cut of the song, and none before they were compared.
+    var at: [[Double]]?
+    private var pairs: [(song: Double, video: Double)] { (at ?? []).filter { $0.count == 2 }.map { ($0[0], $0[1]) } }
+    /// Whether it can go along with its song.
+    var follows: Bool { !pairs.isEmpty }
+    /// Where the song begins in it. What the video has before that is its own.
+    var begins: Double { pairs.first?.song ?? 0 }
+
+    /// Where the video is when the song is at this second. None when nobody knows.
+    func place(ofSong at: Double) -> Double? { Self.across(pairs.map { ($0.song, $0.video) }, at) }
+    /// And the other way round.
+    func place(ofVideo at: Double) -> Double? { Self.across(pairs.map { ($0.video, $0.song) }, at) }
+
+    /// The rule is `across` in `engine/src/videos.rs`: what comes before the first pair is at the start of the other, and what one
+    /// has and the other has not is where the two go on.
+    private static func across(_ pairs: [(here: Double, there: Double)], _ at: Double) -> Double? {
+        let next = pairs.firstIndex { $0.here > at } ?? pairs.count
+        guard next > 0 else { return pairs.first?.there }
+        let last = pairs[next - 1], to = last.there + at - last.here
+        return next < pairs.count ? min(to, max(pairs[next].there, last.there)) : to
+    }
+
     var film: String { "/video/\(name)" }
     /// A picture of it.
     var still: String { "/video/\(name.replacing(/\.mp4$/, with: ".jpg"))" }
@@ -168,6 +188,8 @@ final class WatchModel {
         if video == nil {
             do throws(Because) { video = try await engine.ask("video_of", ["id": .text(song.id)], as: Video?.self) } catch { return player.say(error.why, wrong: true) }
         }
+        // One from an artist's page may not have been compared when it was asked for. Nobody waits long for that.
+        if let known = video, known.at == nil, player.song?.id == song.id, let now = await compared(song) { video = now }
         guard mine == turn, on == nil, !closing else { return }
         guard let video else {
             begins()
@@ -191,6 +213,12 @@ final class WatchModel {
         guard on != nil, !closing else { return }
         covers = true
         covered(true)
+    }
+
+    private func compared(_ song: Song) async -> Video? {
+        let asks = Later<Video?>()
+        Task { asks.is(await engine.tried("video_of", ["id": .text(song.id)], as: Video?.self, or: "videos: where it is in the song") ?? nil) }
+        return await asks.within(.seconds(1.5)) ?? nil
     }
 
     /// Takes it off. `over` when it was seen to its end.
@@ -255,14 +283,14 @@ final class WatchModel {
 
     /// Where a video begins for a song that is this far, in seconds. None for the beginning.
     static func place(ofSong at: Double, in video: Video, fresh: Double) -> Double {
-        let to = at + (video.lead ?? 0), long = video.seconds ?? .infinity
-        return at < fresh || to < 0 || to > long - 5 ? 0 : to
+        guard at >= fresh, let to = video.place(ofSong: at), to <= (video.seconds ?? .infinity) - 5 else { return 0 }
+        return to
     }
 
     /// Where a song goes on after its video was left at this place: at its beginning while the video's own opening ran, and
-    /// nowhere (infinite) once the song in it was over.
-    static func place(ofVideo at: Double, _ video: Video, in song: Double) -> Double {
-        let to = max(0, at - (video.lead ?? 0))
+    /// nowhere (infinite) once the song in it was over. None when nobody knows: it goes on where it was.
+    static func place(ofVideo at: Double, _ video: Video, in song: Double) -> Double? {
+        guard let to = video.place(ofVideo: at) else { return nil }
         return song > 0 && to > song - 1 ? .infinity : to
     }
 

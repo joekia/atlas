@@ -46,6 +46,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("mini_turn", "a window"),
     ("room_whole", "a window"),
     ("video_shown", "a window; `Home::video_over` is the engine's part of it"),
+    ("video_beside", "`video_of` tells the places too, and Across the room looks at them four times a second (`Video.place`)"),
     ("window_drag", "a window"),
     ("window_row", "a window"),
     ("window_key", "a window, on Windows"),
@@ -238,6 +239,7 @@ impl Home {
         let have = with.0["have"].as_str();
         // A page that has something on show sends its mark, and is told `{same: true}` when nothing has changed.
         let page = |key: &str, load: &dyn Fn() -> Answer| browse::unless_had(pages.page(server, key, load), have);
+        // With `saved` only what is kept is told, for a page that is opened for the first time since the start (`Snapshots::at_hand`).
         // An album that was opened before is there offline.
         let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
         let artists = || pages.page(server, "artists", || browse::artists(server));
@@ -247,7 +249,12 @@ impl Home {
                 let id = with.text("id")?;
                 page(&format!("artist/{id}"), &|| browse::artist(server, &id))
             }
-            "library" => page("library", &|| library::page(server)),
+            "library" => {
+                if with.get::<Option<bool>>("saved")? == Some(true) {
+                    return Ok(pages.at_hand(server, "library", Some));
+                }
+                page("library", &|| library::page(server))
+            }
             "albums" => {
                 let (order, from) = (with.text("order")?, with.get("from")?);
                 pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)).and_then(|all| browse::unless_had(Ok(all), None))
@@ -279,6 +286,9 @@ impl Home {
             "orbit_library" => audio_probe::orbits::answer(pages, server, have, with.get("saved")?),
             "explore" => {
                 let (day, again) = (with.text("day")?, with.get("again")?);
+                if with.get::<Option<bool>>("saved")? == Some(true) {
+                    return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str()).then_some(page)));
+                }
                 page("explore", &|| daily::page(server, &self.parts.places.settings.join("daily-mix.json"), &day, again, seed()))
             }
             "month_played" => {
@@ -288,7 +298,12 @@ impl Home {
             "month_make" => months::make(server, &with.text("month")?, &with.get::<Vec<String>>("songs")?),
             "vibe_ready" => vibe::ready(server),
             "vibe" => vibe::songs(server, &with.text("words")?, &with.get::<Vec<String>>("off")?, &with.get::<Vec<String>>("seen")?),
-            "favorites" => page("favorites", &|| loved::page(server)),
+            "favorites" => {
+                if with.get::<Option<bool>>("saved")? == Some(true) {
+                    return Ok(pages.at_hand(server, "favorites", Some));
+                }
+                page("favorites", &|| loved::page(server))
+            }
             "love_mark" => loved::mark(server, &with.text("kind")?, &with.text("id")?, with.get("on")?),
             "video_songs" => self.videos.songs(server),
             "video_of" => self.videos.of(server, &with.text("id")?),
@@ -331,17 +346,23 @@ impl Home {
         match what {
             "playlists" => {
                 let (audiomuse, pins) = (with.get("audiomuse")?, self.pinned());
+                if with.get::<Option<bool>>("saved")? == Some(true) {
+                    return Ok(pages.at_hand(server, "playlists", |shelf| Some(playlists::shown(shelf, audiomuse, &pins))));
+                }
                 let shelf = pages.page(server, "playlists", || playlists::shelf(server));
                 browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse, &pins)), have)
             }
             "playlist" => {
                 let id = with.text("id")?;
-                let list = pages.page(server, &format!("playlist/{id}"), || playlists::one(server, &id));
-                let told = list.map(|mut list| {
+                let page = format!("playlist/{id}");
+                let told = |mut list: Json| {
                     list["pinned"] = self.pinned().contains(&id).into();
                     list
-                });
-                browse::unless_had(told, have)
+                };
+                if with.get::<Option<bool>>("saved")? == Some(true) {
+                    return Ok(pages.at_hand(server, &page, |list| Some(told(list))));
+                }
+                browse::unless_had(pages.page(server, &page, || playlists::one(server, &id)).map(told), have)
             }
             "playlist_make" => playlists::make(server, &with.text("name")?, &songs()?),
             "playlist_rename" => playlists::rename(server, &with.text("id")?, &with.text("name")?),

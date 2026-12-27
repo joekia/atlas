@@ -1,7 +1,7 @@
 //! Music videos, as Atlas gives them. No song has one unless `PRETEND_VIDEOS` names it, with how it is:
-//! "s-1 s-2:late s-3:gone s-4:broken s-5:another s-6:bare s-7:narrow s-8:long". Late takes a second and a half to begin, gone
+//! "s-1 s-2:late s-3:gone s-4:broken s-5:another s-6:bare s-7:narrow s-8:long s-9:cut". Late takes a second and a half to begin, gone
 //! is on the list and not in the folder, broken can't be played, another has a second one when the first is said to be
-//! wrong, bare has no still, narrow is 4:3, and long is a large file.
+//! wrong, bare has no still, narrow is 4:3, long is a large file, and cut is another cut of its song.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex};
@@ -32,7 +32,8 @@ impl Videos {
             return Json::Null;
         }
         let (width, height) = if how == "narrow" { (960, 720) } else { (1280, 720) };
-        json!({"name": format!("{}{:019}.mp4", if wrong { 'b' } else { 'a' }, at + 1), "called": format!("{song}.mp4"), "seconds": if how == "long" { 60.0 } else { 12.0 }, "width": width, "height": height})
+        json!({"name": format!("{}{:019}.mp4", if wrong { 'b' } else { 'a' }, at + 1), "called": format!("{song}.mp4"), "seconds": if how == "long" { 60.0 } else { 12.0 }, "width": width, "height": height,
+            "at": if how == "cut" { json!([]) } else { json!([[0.0, 0.0]]) }})
     }
 
     pub fn answer(&self, call: &Call, files: &BTreeMap<String, Vec<u8>>) -> Option<Reply> {

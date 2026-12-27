@@ -203,7 +203,15 @@ struct ListsTests {
         #expect(list(app)?.tracks.map(\.id) == ids && pulls.wants == 1)
         await app.library.move(in: try #require(list(app)), 0, to: 13, pulls)
         #expect(list(app)?.tracks.last?.id == ids[0])
-        await app.library.takeOut(of: try #require(list(app)), 13)
+        // Taken back one by one, to how it was.
+        #expect(app.library.moved.count == 3)
+        for left in [2, 1, 0] {
+            #expect(app.shortcut(.undo) && app.library.moved.count == left)
+            try await until("it to be taken back") { !app.library.takesBack }
+            await app.library.refreshed()
+        }
+        #expect(list(app)?.tracks.map(\.id) == ids && !app.shortcut(.undo))
+        await app.library.takeOut(of: try #require(list(app)), 0)
         try await until("one less") { list(app)?.tracks.map(\.id) == Array(ids.dropFirst()) }
     }
 

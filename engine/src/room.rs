@@ -15,8 +15,9 @@ pub const SILENCE: Duration = Duration::from_secs(20);
 /// The minutes there are to choose from.
 pub const MINUTES: [u32; 4] = [1, 3, 5, 10];
 
-/// What the picture is made of, where a song has both: a cover that moves and a video of the artist.
-pub const SHOWS: [&str; 3] = ["both", "covers", "artists"];
+/// What the picture is made of, where a song has both: a cover that moves and a video of the artist. With "videos" a song
+/// that has a music video has that, and any other one what it has with "both".
+pub const SHOWS: [&str; 4] = ["both", "covers", "artists", "videos"];
 
 /// The listener's choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

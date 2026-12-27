@@ -211,9 +211,7 @@ async function repick(changes) {
     const look = await artistLook(worn.artist);
     if (mine !== pickTurn) return;
     await wear(worn, look);
-    for (const was of trail) {
-      if (was.place.kind === "favorites") was.place.stale = true;
-    }
+    stales("favorites");
     photosChanged();
     if (mine === pickTurn && picking) await drawPicks();
   } catch (why) {

@@ -5,8 +5,8 @@
 // When it comes and goes by itself is the Rust side's rule (engine/src/room.rs), asked every few seconds. That side also
 // gives the window the whole screen and keeps the screen on. "F" and a key on Now playing call it at once.
 //
-// There are two pictures: the cover, which moves where there is a moving one, on its own colours; and the artist's video
-// over the whole screen. The words are the ones of Now playing (`#now-words`, lyrics.js and sung.js), which move in here
+// There are two pictures: the cover, which moves where there is a moving one, on its own colours; and a video over the
+// whole screen, the artist's or, where that was chosen, the song's own music video (Joey, Dec 26). The words are the ones of Now playing (`#now-words`, lyrics.js and sung.js), which move in here
 // for as long as it is on show. Nothing stands still long enough to burn into a television: all of it drifts, and each
 // song has it the other way round.
 //
@@ -21,13 +21,17 @@ const ROOM_ASKS = 4000, ROOM_NUDGE = 6, ROOM_GRACE = 2600;
 const ROOM_LEAVES = 550, ROOM_WAITS = 1500, ROOM_STANDS = 6 * 60e3, ROOM_FILM = 9000;
 // How long after it came it is looked at how smoothly it goes, and for how long, in ms.
 const ROOM_SETTLES = 8000, ROOM_COUNTS = 5000;
-const ROOM_SHOWS = [["both", "Covers and artists"], ["covers", "Covers"], ["artists", "Artists' videos"]];
+const ROOM_SHOWS = [["both", "Covers and artists"], ["covers", "Covers"], ["artists", "Artists' videos"], ["videos", "Music videos"]];
+// How often a music video is looked at whether it goes along with its song, in ms; how far apart the two may be before it
+// jumps, in seconds, and how long it is left to come nearer by itself after a jump, in ms.
+const ROOM_KEEPS = 1000, ROOM_APART = 1.2, ROOM_JUMPED = 5000;
 
 // `wanted` is whether it is to be on show, `running` the way there, and `wake` cuts a slow fade short. `touched` is when
 // the window was last touched, and `at` where the mouse was then. `was` is how the page was left.
 // `ended` is when the page was last back in its place.
 // Then the scene: the song it is for, what it is made of, since when it stands, whether it is turned round, and the
-// last one's way out (`leaving`). `films` are artists' videos that can't be played.
+// last one's way out (`leaving`). `films` are the videos that can't be played: an artist's by its file, a music video by its
+// song.
 const roomOn = { set: null, wanted: false, byHand: false, since: 0, running: null, wake: () => {}, touched: performance.now(), at: null, was: null, ended: -Infinity,
   leaving: Promise.resolve(), turn: 0, song: "", scene: "", kind: "", kindOf: "", album: "", stood: 0, turned: false, films: new Set() };
 
@@ -265,6 +269,13 @@ async function dressRoom(song) {
   if (!still()) return;
   const { artist, look } = found || {};
   if (roomOn.kindOf !== song.id) Object.assign(roomOn, { kindOf: song.id, kind: roomKind(song, look) });
+  let film = null;
+  if (roomOn.kind === "video") {
+    film = await roomSongs(song);
+    if (!still()) return;
+    if (!film) roomOn.kind = roomKind(song, look);
+  }
+  if (roomOn.kind === "artist") film = look && look.video;
   const sings = Boolean(told) && told.timing === "lines";
   const scene = JSON.stringify([song.id, roomOn.kind, sings]);
   if (scene === roomOn.scene) {
@@ -273,7 +284,6 @@ async function dressRoom(song) {
   }
   await roomLeaves();
   if (!still()) return;
-  const film = roomOn.kind === "artist" && look && look.video;
   const [cover, words] = await Promise.all([film ? null : roomCover(song), roomWords(song, artist, look)]);
   if (!still()) return;
   roomOn.scene = scene;
@@ -305,9 +315,11 @@ async function turnRoom() {
   stage.classList.add("is-lit");
 }
 
-// The cover or the artist. Where there is both, each has its turn. A video is nothing for less motion.
+// The cover, the artist, or the song's own video. Where there is a cover that moves and an artist, each has its turn. A
+// video is nothing for less motion.
 function roomKind(song, look) {
   const shows = roomOn.set ? roomOn.set.shows : "both";
+  if (shows === "videos" && !isCalm() && hasVideo(song) && !roomOn.films.has(song.id)) return "video";
   if (shows === "covers" || isCalm() || !look || !look.video || roomOn.films.has(look.video.f)) return "cover";
   const moves = Boolean(smalls.albums && smalls.albums.has(song.album_id));
   return shows === "artists" || !moves || roomOn.kind === "cover" ? "artist" : "cover";
@@ -323,6 +335,18 @@ async function roomCover(song) {
   small.src = `${mediaBase}/cover/${encodeURIComponent(song.cover)}/400`;
   small.whole = whole;
   return small.decode().then(() => small, () => null);
+}
+
+// The song's music video, as the look of an artist has theirs. None when it is not to be had.
+async function roomSongs(song) {
+  try {
+    const video = await tauri.core.invoke("video_of", { id: song.id });
+    if (video) return { f: video.name, song, video };
+  } catch (why) {
+    note(`across the room: the video of "${song.title}": ${why}`);
+  }
+  roomOn.films.add(song.id);
+  return null;
 }
 
 // The title in the artist's font, and their logo or their name.
@@ -359,8 +383,9 @@ function roomPictures(song, cover, film, artist) {
     return;
   }
   if (place.dataset.of !== film.f) {
-    roomFilmAway();
+    roomFilmAway(film);
     place.dataset.of = film.f;
+    if (film.song) place.dataset.songs = film.song.id;
     const stage = el("div", "room-reel");
     place.append(stage);
     roomFilmComes(stage, film);
@@ -372,23 +397,92 @@ function roomPictures(song, cover, film, artist) {
 // and can't be played is not tried again.
 async function roomFilmComes(stage, film) {
   let here = null;
-  artistFilm(stage, film, () => stage.isConnected).then((came) => (here = came));
+  if (film.song) here = songFilm(stage, film);
+  else artistFilm(stage, film, () => stage.isConnected).then((came) => (here = came));
   for (let waited = 0; waited < ROOM_FILM && here !== false; waited += document.hidden ? 0 : 250) {
     await roomPause(250);
     // A window that nobody can see plays nothing, and that is no fault of the video's.
     if (!stage.isConnected || stage.classList.contains("is-lit")) return;
     if (here && !stage.querySelector("video")) {
-      roomOn.films.add(film.f);
+      roomOn.films.add(film.song ? film.song.id : film.f);
       break;
     }
   }
-  if (!stage.isConnected || !roomIsOpen() || !nowFor) return;
+  if (stage.isConnected) roomCovers();
+}
+
+// The cover takes the video's place, for the rest of this song.
+function roomCovers() {
+  if (!roomIsOpen() || !nowFor) return;
   Object.assign(roomOn, { kindOf: nowFor.id, kind: "cover", scene: "" });
   dressRoom(nowFor);
 }
 
-function roomFilmAway() {
+// A music video without its sound: the music is the song's own. Where Atlas has found the one in the other it goes along
+// with the song, a little faster or slower when they drift apart, and with a jump when the song has jumped or the video
+// has something of its own there. Any other one plays from its beginning, round and round. True: it was put in.
+function songFilm(stage, { song, video }) {
+  const film = el("video"), follows = Array.isArray(video.at) && video.at.length > 0;
+  Object.assign(film, { muted: true, defaultMuted: true, loop: !follows, playsInline: true, disablePictureInPicture: true, disableRemotePlayback: true, preload: "auto" });
+  let asks = false, last = null, jumped = -Infinity;
+  const keep = async () => {
+    if (!film.isConnected) {
+      clearInterval(beats);
+      return;
+    }
+    if (document.hidden || !isGoing()) {
+      film.pause();
+      return;
+    }
+    if (asks || film.readyState < 1) return;
+    if (follows && nowFor && nowFor.id === song.id) {
+      asks = true;
+      const at = film.currentTime, there = await besideWatch(song, playingAt(), false);
+      asks = false;
+      if (!film.isConnected || !isGoing()) return;
+      // The video is over, and the song is not.
+      if (there === null) {
+        clearInterval(beats);
+        roomCovers();
+        return;
+      }
+      const off = there - at, now = performance.now();
+      // A part of the song that the video leaves out: it plays on until the two meet again.
+      if (there !== last && !film.seeking) {
+        if (Math.abs(off) > ROOM_APART && (now - jumped > ROOM_JUMPED || Math.abs(there - last) > 2 * ROOM_APART)) {
+          film.currentTime = there;
+          film.playbackRate = 1;
+          jumped = now;
+        } else film.playbackRate = Math.abs(off) < 0.08 ? 1 : 1 + Math.max(-0.08, Math.min(0.08, off / 8));
+      }
+      last = there;
+    }
+    letMove(film, "music video across the room");
+  };
+  const beats = setInterval(keep, ROOM_KEEPS);
+  film.addEventListener("loadedmetadata", keep, { once: true });
+  film.addEventListener("playing", () => {
+    film.classList.add("is-lit");
+    stage.classList.add("is-lit");
+  }, { once: true });
+  film.addEventListener("error", () => {
+    if (!film.isConnected) return;
+    note(`across the room: the video of "${song.title}" can't be played: ${film.error ? `${film.error.code} ${film.error.message}` : "no reason given"}`);
+    film.remove();
+    // One that has not begun yet is `roomFilmComes`'s to see to.
+    if (film.classList.contains("is-lit")) roomCovers();
+  });
+  film.src = `${mediaBase}/video/${video.name}`;
+  stage.append(film);
+  return true;
+}
+
+// `next` is the one that takes its place.
+function roomFilmAway(next = null) {
   const place = byId("room-film");
+  // Nothing more of a music video is fetched once it is gone. Another one takes over by itself.
+  if (place.dataset.songs && !(next && next.song)) tauri.core.invoke("video_shown", { on: false }).catch((why) => note(`video: ${why}`));
+  delete place.dataset.songs;
   place.classList.remove("is-lit");
   delete place.dataset.of;
   for (const film of place.querySelectorAll("video")) videoAway(film);

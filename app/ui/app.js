@@ -552,8 +552,8 @@ const SIGNS = {
   playlists: `<path d="M1.5 3h8M1.5 6.5h8M1.5 10h4M8 8.5v4l3.5-2z" ${SIGN_LINE}/>`,
   artists: `<path d="M7 1.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM2 12.5V11l2-2h6l2 2v1.5" ${SIGN_LINE}/>`,
   search: `<path d="M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM9.2 9.2 12.5 12.5" ${SIGN_LINE}/>`,
-  // A cog for the settings. Two sliders, each with its knob, for what a list shows.
-  settings: `<path d="M5.6 3.2L5.7 1.0L8.3 1.0L8.4 3.2L9.6 3.8L11.5 2.9L12.8 5.1L11.0 6.3L11.0 7.7L12.8 8.9L11.5 11.1L9.6 10.2L8.4 10.8L8.3 13.0L5.7 13.0L5.6 10.8L4.4 10.2L2.5 11.1L1.2 8.9L3.0 7.7L3.0 6.3L1.2 5.1L2.5 2.9L4.4 3.8zM7 5.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/>`,
+  // A cog for the settings, the Mac's own. Two sliders, each with its knob, for what a list shows.
+  settings: `<path d="M5.73 2.89L5.81 1.12L8.19 1.12L8.27 2.89L9.92 3.85L11.5 3.03L12.69 5.09L11.19 6.05L11.19 7.95L12.69 8.91L11.5 10.97L9.92 10.15L8.27 11.11L8.19 12.88L5.81 12.88L5.73 11.11L4.08 10.15L2.5 10.97L1.31 8.91L2.81 7.95L2.81 6.05L1.31 5.09L2.5 3.03L4.08 3.85zM5.3 7a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/>`,
   sliders: `<path d="M1 4h5M9 4h4M1 10h2M6 10h7M6 2.5h3v3H6zM3 8.5h3v3H3z" ${SIGN_LINE}/>`,
   previous: '<path d="M3 2v10M12 2 5 7l7 5z" fill="currentColor" stroke="currentColor"/>',
   next: '<path d="M11 2v10M2 2l7 5-7 5z" fill="currentColor" stroke="currentColor"/>',

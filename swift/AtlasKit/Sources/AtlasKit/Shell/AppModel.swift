@@ -598,7 +598,7 @@ public final class AppModel {
             scrolls = Scroll(number: (scrolls?.number ?? 0) + 1, by: by, high: pageIsHigh)
         case .undo:
             // Only where one sees it go back.
-            return library.carry.held == nil && library.here?.place.tab == .playlists && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
+            return library.carry.held == nil && library.pulls?.held == nil && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
         case .leave:
             if letsGo() { return true }
             if picks.page != nil, !nowIsOpen {
