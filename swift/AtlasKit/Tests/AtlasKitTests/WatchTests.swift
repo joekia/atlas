@@ -60,7 +60,12 @@ struct WatchTests {
         // It is left in the middle, and goes on there.
         app.watch.jump(to: 6)
         try await until("the jump") { app.watch.film.at > 6 && app.watch.film.at < 8 }
-        await app.watch.close()
+        // The song is there before the video is quiet, and before its picture is back in the cover: no gap between the two.
+        let pressed = Date.now, leaves = Task { await app.watch.close() }
+        try await until("the song") { app.player.shown.goes }
+        #expect(app.watch.on != nil && app.watch.film.goes)
+        #expect(Date.now.timeIntervalSince(pressed) < 0.3)
+        await leaves.value
         #expect(app.watch.on == nil && !app.watch.covers && !app.moving.allIsCovered && app.watch.film.length >= 0 && !app.watch.film.goes)
         try await until("the song to go on where the video was") { app.player.shown.goes && app.player.song?.id == "s-1" && app.player.at >= 5.9 && app.player.at < 9 }
         await app.watch.open(app.player.song!, from: "now")

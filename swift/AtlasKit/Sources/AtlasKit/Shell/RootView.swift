@@ -140,10 +140,9 @@ struct SignedIn: View {
             .padding(.horizontal, app.isBare ? 0 : edge)
             .padding(.bottom, max(deck, keyboard)) }
             if app.mapIsOn, !app.isBare, !window.isSmall { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
-            // The map gets no press that was meant for the header or the bar.
+            // The map gets no press that was meant for the bar.
             if app.mapIsOn, !app.isBare {
                 VStack(spacing: 0) {
-                    BareRow(high: head).frame(height: head)
                     Spacer(minLength: 0).allowsHitTesting(false)
                     Color.clear.frame(height: deck).contentShape(.rect).onTapGesture {}
                 }

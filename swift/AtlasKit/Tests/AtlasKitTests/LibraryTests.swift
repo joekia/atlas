@@ -45,6 +45,55 @@ struct LibraryTests {
         #expect(!library.canGoBack)
     }
 
+    /// A tab that was open once is on show with the press, and asked for again behind it. One that a change made old is not.
+    @Test func aTabIsThereWithThePress() async throws {
+        let library = try await library()
+        try await go(library, .playlists)
+        try await go(library, .favorites)
+        library.go(.playlists)
+        guard case .lists(let told)? = library.here?.content else { throw Because(why: "it is not there") }
+        #expect(library.here?.isDrawn == true && !told.lists.isEmpty && library.said.words.isEmpty && library.trail.count == 3)
+        await library.refreshed()
+        #expect(library.here?.content != nil && library.said.words.isEmpty)
+        try await go(library, .library)
+        library.stale { $0 == .playlists }
+        library.go(.playlists)
+        #expect(library.here?.content == nil)
+        try await until("the playlists") { library.here?.content != nil }
+        // The press on a tab that is still being asked for goes nowhere twice, and Back is where one was.
+        library.back()
+        #expect(library.here?.place == .library && library.here?.isDrawn == true)
+    }
+
+    /// While a page takes long, a light runs under the tabs. It goes with the answer.
+    @Test func aLightRunsWhileAPageTakesLong() async throws {
+        let slow = try Server(waits: 700)
+        #expect(try await bench.signIn(slow).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        try await until("the first page", within: 20) { app.library.here?.isDrawn == true && !app.library.isAsking }
+        app.library.go(.albums("name"))
+        #expect(app.library.isAsking)
+        try await Task.sleep(for: .milliseconds(620))
+        #expect(app.library.isAsking)
+        try stage.keep("asking")
+        try await until("the page") { app.library.here?.content != nil }
+        #expect(!app.library.isAsking)
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("asked")
+    }
+
+    /// The app asks for its tabs ahead, so that the first press shows them at once too.
+    @Test func theTabsAreReadyBeforeTheyArePressed() async throws {
+        let library = try await library()
+        await library.readies()
+        #expect(library.here?.place == .library && library.trail.isEmpty)
+        for place in [Place.explore, .playlists, .favorites] {
+            library.go(place)
+            #expect(library.here?.place == place && library.here?.content != nil)
+        }
+    }
+
     /// In the window itself: the list is scrolled, an album opened, and Back shows the same rows again.
     @Test func backShowsTheSameRows() async throws {
         #expect(try await bench.signIn(server).signed_in)

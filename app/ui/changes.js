@@ -16,9 +16,13 @@ const CHANGES = [
   {
     "update": 72, "version": "0.4.0", "date": null, "name": "Song Radio",
     "new": [
-      "Song Radio: the new key on every song, and a line in the queue's menu. The song plays and 25 like it follow, by genre, tempo and key. When it plays already, it plays on."
+      "Song Radio: the new key on every song, and a line in the queue's menu. The song plays and 25 like it follow, by genre, tempo and key. When it plays already, it plays on.",
+      "On the Mac: drag a playlist or a folder onto a folder. Escape lets go of it, and Command and Z puts the last one back.",
+      "On the Mac: the song's own music video behind Across the room. Switch it on in Settings, under Across the room."
     ],
     "better": [
+      "On the Mac: the tabs and Settings open at once. Until now each press waited almost half a second.",
+      "On the Mac: a music video begins where the song is, and the song goes on where you close the video, without a gap.",
       "Settings is a cog now, and what a list shows has the two sliders in place of the word Show.",
       "Asking a page again no longer pushes it down. A thin light under the tabs runs until the answer is there."
     ]

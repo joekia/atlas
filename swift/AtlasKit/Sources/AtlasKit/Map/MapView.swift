@@ -69,10 +69,10 @@ struct BareRow: View {
     let high: Double
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 28).contentShape(.rect)
             #if os(macOS)
-                .gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) })
-                .gesture(WindowDragGesture())
+            WindowPlace().frame(height: 28)
+            #else
+            Color.clear.frame(height: 28).contentShape(.rect)
             #endif
             Spacer(minLength: 0)
         }

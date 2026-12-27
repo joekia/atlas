@@ -235,7 +235,12 @@ fn main() {
     let tray = Mutex::new(tray::Tray::new());
     let moves = moves::Moves::new();
     let videos = videos::Videos::new();
+    // How long each answer takes, but for songs and covers: as a real server that has to think.
+    let waits = std::time::Duration::from_millis(std::env::var("PRETEND_WAIT").ok().and_then(|ms| ms.parse().ok()).unwrap_or(0));
     let server = FakeNavidrome::start_with_open_lines(move |call| {
+        if !["/rest/stream", "/rest/getCoverArt"].contains(&call.path.as_str()) {
+            std::thread::sleep(waits);
+        }
         // First: one that takes long keeps nobody else waiting.
         if let Some(reply) = moves.answer(call, &files).or_else(|| videos.answer(call, &files)) {
             return reply;

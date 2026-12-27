@@ -54,6 +54,14 @@ enum Place: Hashable, Sendable {
         }
     }
 
+    /// Whether it is kept as it was last on show, for when one comes back to it.
+    var stays: Bool {
+        switch self {
+        case .explore, .library, .playlists, .favorites, .inbox, .artists, .albums, .songs: true
+        default: false
+        }
+    }
+
     var isHistory: Bool { if case .history = self { true } else { false } }
 
     enum Kind { case playlists, folder, playlist, imports, other }

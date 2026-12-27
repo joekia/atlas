@@ -41,7 +41,9 @@ public enum Start {
         #endif
         let engine = Engine(.init(settings: .applicationSupportDirectory.appending(path: name), cache: .cachesDirectory.appending(path: name), version: version), keychain: SystemKeychain(service: name))
         engine.report(changesTheLibrary)
-        return AppModel(engine: engine)
+        let app = AppModel(engine: engine)
+        app.readies = true
+        return app
     }
 
     #if DEBUG || ATLAS_TRIAL
@@ -52,6 +54,7 @@ public enum Start {
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
         if ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == "mute" { WatchFilm.isSilent = true }
         let app = AppModel(engine: engine), shows = ProcessInfo.processInfo.environment["ATLAS_TRY_SHOWS"] ?? "now"
+        app.readies = true
         if shows != "map" { LibraryModel.home = .library }
         Task {
             while app.stage != .signIn(app.session ?? Session(signed_in: false)) { try? await Task.sleep(for: .milliseconds(50)) }
@@ -73,6 +76,9 @@ public enum Start {
             #endif
             #if os(macOS)
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_WHOLE"] { await whole(app, file) }
+            #if ATLAS_TRIAL
+            if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_CLICKS"] { Task { try? await Task.sleep(for: .seconds(4)); await Clicks.measure(app, file) } }
+            #endif
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_FRAMES"] {
                 try? await Task.sleep(for: .seconds(6))

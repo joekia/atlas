@@ -17,7 +17,8 @@ stop() { say "$*" >&2; exit 1; }
 isOpen() { [ "$APPS" = /Applications ] && pgrep -f "^/Applications/ATLAS Canary\.app/Contents/MacOS/" >/dev/null; }
 from() { cat "$1/Contents/Resources/commit.txt" 2>/dev/null || true; }
 
-git fetch -q origin || stop "the NAS could not be reached. Connect its documents folder in Finder, then run this again"
+# A commit that is on this Mac already needs no NAS.
+git fetch -q origin 2>/dev/null || { [ -n "${1:-}" ] && git cat-file -e "$1^{commit}" 2>/dev/null; } || stop "the NAS could not be reached. Connect its documents folder in Finder, then run this again"
 COMMIT="$(git rev-parse -q --verify "${1:-origin/main}^{commit}")" || stop "there is no \"$1\""
 SHORT="${COMMIT:0:7}"
 if [ "$(from "$PLACE")" = "$COMMIT" ] && [ "$(from "$KEEP/ready/ATLAS.kept")" = "$COMMIT" ]; then
