@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use audio_probe::updates::{self, Computer, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
+use audio_probe::updates::{self, Channel, Computer, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use common::{FakeNavidrome, Reply};
 use serde_json::{Value, json};
@@ -83,11 +83,11 @@ impl World {
 
     /// The app, opened.
     fn open(&self) -> Updates {
-        Updates::open(Some(NATIVE), &self.key(), &self.dir, Box::new(own))
+        Updates::open(Channel::Release, Some(NATIVE), &self.key(), &self.dir, Box::new(own))
     }
 
     fn open_on(&self, computer: Computer) -> Updates {
-        Updates::open_on(computer, Some(NATIVE), &self.key(), &self.dir, Box::new(own))
+        Updates::open_on(computer, Channel::Release, Some(NATIVE), &self.key(), &self.dir, Box::new(own))
     }
 
     fn feed(&self) -> Feed {
@@ -109,7 +109,7 @@ impl World {
             self.put("updates", &format!("files/{}", sum(text.as_bytes())), text.as_bytes());
         }
         let pages: BTreeMap<&str, String> = pages.iter().map(|(name, text)| (*name, sum(text.as_bytes()))).collect();
-        json!({"app": updates::APP, "format": 1, "number": number, "made": "2026-12-21T20:15:00-05:00", "commit": "abc1234", "title": format!("Update {number}"), "native": native, "pages": pages})
+        json!({"app": Channel::Release.app(), "format": 1, "number": number, "made": "2026-12-21T20:15:00-05:00", "commit": "abc1234", "title": format!("Update {number}"), "native": native, "pages": pages})
     }
 
     fn publish(&self, number: u64, pages: &[(&str, &str)]) {
@@ -149,11 +149,11 @@ const NEW: [(&str, &str); 3] = [("index.html", "<!doctype html>"), ("app.js", "n
 fn a_signature_made_by_openssl_is_read() {
     let key = public_key(&format!("{OPENSSL_KEY}\n")).unwrap();
     let envelope = json!({"update": OPENSSL_UPDATE, "signature": OPENSSL_SIGNATURE}).to_string();
-    let update = updates::read(envelope.as_bytes(), &key).unwrap();
+    let update = updates::read(envelope.as_bytes(), &key, Channel::Release).unwrap();
     assert_eq!((update.number, update.title.as_str(), update.native.as_str()), (7, "Made with openssl", "n1"));
     // One letter changed after it was signed.
     let changed = json!({"update": OPENSSL_UPDATE.replace("Made", "Mode"), "signature": OPENSSL_SIGNATURE}).to_string();
-    assert!(updates::read(changed.as_bytes(), &key).unwrap_err().contains("not signed by the NAS"));
+    assert!(updates::read(changed.as_bytes(), &key, Channel::Release).unwrap_err().contains("not signed by the NAS"));
 }
 
 #[test]
@@ -381,11 +381,36 @@ fn file_names_that_lead_out_of_the_folder_are_refused() {
     let world = World::new("names");
     for name in ["../app.js", "/etc/passwd", "a//b.js", "fonts/../../x", ".hidden", "a\\b.js"] {
         let update = world.update(1, NATIVE, &[("index.html", "<!doctype html>"), (name, "x")]);
-        assert!(updates::read(&world.envelope(&update), &world.key()).unwrap_err().contains("not whole"), "{name}");
+        assert!(updates::read(&world.envelope(&update), &world.key(), Channel::Release).unwrap_err().contains("not whole"), "{name}");
     }
     let mut update = world.update(1, NATIVE, &NEW);
     update["mac"] = json!({"branch": "mac-build", "path": "ATLAS.zip", "sha256": "../../x"});
-    assert!(updates::read(&world.envelope(&update), &world.key()).is_err());
+    assert!(updates::read(&world.envelope(&update), &world.key(), Channel::Release).is_err());
+}
+
+#[test]
+fn atlas_and_canary_never_take_each_others_updates() {
+    assert_eq!((Channel::of("local.atlas.desktop"), Channel::of("local.atlas.canary")), (Channel::Release, Channel::Canary));
+    assert_ne!((Channel::Release.app(), Channel::Release.branch()), (Channel::Canary.app(), Channel::Canary.branch()));
+    let world = World::new("channels");
+    let canary = Updates::open(Channel::Canary, Some(NATIVE), &world.key(), &world.dir.join("canary"), Box::new(own));
+    // ATLAS's is out, and Canary's not yet: it does not see it.
+    world.publish(1, &NEW);
+    assert!(canary.look(&world.feed(), &quiet).is_err());
+    assert_eq!(canary.show(), Value::Null);
+    // Its own, on its own branch.
+    let mut update = world.update(7, NATIVE, &NEW);
+    for (_, text) in NEW {
+        world.put("canary", &format!("files/{}", sum(text.as_bytes())), text.as_bytes());
+    }
+    update["app"] = json!(Channel::Canary.app());
+    world.put("canary", "update.json", &world.envelope(&update));
+    assert!(canary.look(&world.feed(), &quiet).unwrap());
+    assert_eq!((canary.told(true)["newest"]["number"].clone(), canary.show()["reload"].clone()), (json!(7), json!(true)));
+    // Should one land on the other's branch, signed and whole, its name gives it away.
+    let ours = world.envelope(&world.update(8, NATIVE, &NEW));
+    assert!(updates::read(&ours, &world.key(), Channel::Canary).unwrap_err().contains("another app"));
+    assert!(updates::read(&world.envelope(&update), &world.key(), Channel::Release).unwrap_err().contains("another app"));
 }
 
 #[test]
@@ -393,9 +418,9 @@ fn an_update_for_another_app_or_written_another_way_is_refused() {
     let world = World::new("format");
     let mut update = world.update(1, NATIVE, &NEW);
     update["app"] = json!("local.other");
-    assert!(updates::read(&world.envelope(&update), &world.key()).unwrap_err().contains("another app"));
-    let update = json!({"app": updates::APP, "format": 2});
-    assert!(updates::read(&world.envelope(&update), &world.key()).unwrap_err().contains("by hand"));
+    assert!(updates::read(&world.envelope(&update), &world.key(), Channel::Release).unwrap_err().contains("another app"));
+    let update = json!({"app": Channel::Release.app(), "format": 2});
+    assert!(updates::read(&world.envelope(&update), &world.key(), Channel::Release).unwrap_err().contains("by hand"));
 }
 
 #[test]
@@ -495,7 +520,7 @@ fn each_computer_takes_the_app_that_was_built_for_it() {
 
     let mut update = world.update(4, "native-2", &NEW);
     update["windows"] = json!({"branch": "windows-build", "path": "ATLAS-windows.zip", "sha256": "../../x"});
-    assert!(updates::read(&world.envelope(&update), &world.key()).is_err());
+    assert!(updates::read(&world.envelope(&update), &world.key(), Channel::Release).is_err());
 }
 
 #[test]
@@ -551,7 +576,7 @@ fn looks_are_close_together_only_while_the_window_is_on_show() {
 fn a_run_from_the_source_code_takes_no_updates() {
     let world = World::new("source");
     world.publish(1, &NEW);
-    let app = Updates::open(None, &world.key(), &world.dir, Box::new(own));
+    let app = Updates::open(Channel::Release, None, &world.key(), &world.dir, Box::new(own));
     assert_eq!(app.look(&world.feed(), &quiet), Ok(false));
     assert!(world.asked().is_empty() && !app.takes_updates());
     assert_eq!(app.told(true)["state"], "source");
@@ -662,7 +687,7 @@ fn a_new_app_gets_two_starts_to_show_a_page() {
     // It shows a page the first time.
     watch_first_runs(&world.dir, "native-2");
     assert!(!first_runs(&world.dir, "native-2"));
-    Updates::open(Some("native-2"), &world.key(), &world.dir, Box::new(own)).alive();
+    Updates::open(Channel::Release, Some("native-2"), &world.key(), &world.dir, Box::new(own)).alive();
     assert_eq!([(); 3].map(|()| first_runs(&world.dir, "native-2")), [false; 3]);
     // Another app was installed by hand in between.
     watch_first_runs(&world.dir, "native-2");
@@ -679,12 +704,12 @@ fn a_published_folder_is_taken_whole() {
     let world = World::new("published");
     let key = public_key(&fs::read_to_string(folder.join("key.pub")).unwrap()).unwrap();
     let envelope = fs::read(folder.join("update.json")).unwrap();
-    let native = updates::read(&envelope, &key).unwrap().native;
+    let native = updates::read(&envelope, &key, Channel::Release).unwrap().native;
     world.put("updates", "update.json", &envelope);
     for file in fs::read_dir(folder.join("files")).unwrap().flatten() {
         world.put("updates", &format!("files/{}", file.file_name().to_string_lossy()), &fs::read(file.path()).unwrap());
     }
-    let app = Updates::open(Some(&native), &key, &world.dir, Box::new(|_| None));
+    let app = Updates::open(Channel::Release, Some(&native), &key, &world.dir, Box::new(|_| None));
     assert_eq!(app.look(&world.feed(), &quiet), Ok(true));
     assert_eq!(app.show()["reload"], true);
     assert!(text(&app, "/index.html").unwrap().contains("app.js"));

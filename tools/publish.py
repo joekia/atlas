@@ -1,64 +1,80 @@
 #!/usr/bin/env python3
-"""Publishes the newest commit as an update for the installed app. Runs on the NAS, which holds the key.
+"""Publishes ATLAS for Windows: first as ATLAS Canary, for Joey to try, and then as ATLAS. Runs on the NAS, which holds the key.
 
-    tools/publish.py --ready          writes the next number, the version and today into the newest entry of the changelog
-    tools/publish.py --try            makes and signs it in a folder, and sends nothing
-    tools/publish.py                  makes it and sends it to GitHub: the app has it seconds later
-    tools/publish.py --release 3      a release: sends nothing unless release 3 is the newest in app/ui/news.js
+    tools/publish.py --canary         the newest commit goes to ATLAS Canary, which has it a minute later
+    tools/publish.py --go 3           Joey said GO to Canary 3: that very commit goes out as the next update of ATLAS
+    tools/publish.py --release 3      Friday's idea (tools/release.py): sends nothing unless release 3 is the newest in app/ui/news.js
+    tools/publish.py --untried        a repair that cannot wait for a Canary: the newest commit goes out as it is
+    tools/publish.py --ready          for --untried: writes the next number, the version and today into the newest entry of the changelog
+    tools/publish.py --try            makes and signs an update in a folder, and sends nothing
+
+The flow is Joey's (Dec 27, 2026; hub/WORKFLOW.md beside this repository). ATLAS Canary is a second app beside ATLAS, with an
+orange icon and its own identifier, settings and sign-in (app/canary.conf.json). It has updates of its own, on a branch of its
+own, `canary`, numbered by themselves: Canary 1, 2, 3. Neither app takes the other's (engine/src/updates.rs, `Channel`).
+A GO is for the whole commit. Nothing that came after it goes along, and what gets a NO GO is put right, or taken out of main,
+before the next Canary.
 
 Every update is a drop with an entry in the changelog, app/ui/changes.js, which Settings shows at its top (Joey, Dec 25,
 2026: "GOING FORWARD, ALL UPDATES WILL BE PRESENTED LIKE A DROP, WITH A CHANGELOG IN SETTINGS."). What is done is gathered
-in one open entry on top, with "date": null. When it is to go out, --ready fills that in, it is committed, and this
-sends it. Entries under it that are not out yet either go into it: what goes out together is one drop. Nothing is sent without it,
-and the entry's name is what the app says after the update.
+in one open entry on top, with "date": null, and so a Canary shows it. --go writes the number and the day in as the update goes
+out, and then into main's changelog, which is to be committed. Entries under it that are not out yet either go into it: what goes
+out together is one drop. After a Canary is out, what is new gets an entry of its own on top.
 
-GitHub's main must hold the same commit first: what the app shows is what is on GitHub. tools/mirror.py sees to
-that, and this has it do a pass before anything else. The update goes on a branch of its own, `updates`: update.json, signed, and each page file under the name of what is in it. The app
+GitHub's main must hold the same first: what the app shows is what is on GitHub. tools/mirror.py sees to that, and this has it do
+a pass before anything else. An update is update.json, signed, and each page file under the name of what is in it. The app
 checks all of it (engine/src/updates.rs).
 
-When the Rust side has changed, a new app has to be built first, and the pages that go with it wait for it. Joey builds
-it on the Mac (Dec 22, 2026: "go back to building local until we start spacing out development"), with the line this
-prints. With --github, GitHub's Mac is asked for it instead (tools/github/mac-app.yml): this then waits for it, checks
-it and sends it with the pages, as one update with one number. Nothing is sent before. GitHub drops a build that waits too long for a Mac, and says nothing. With --again it is asked
-once more for the same commit.
+The app is built here on the NAS (Joey, Dec 26, 2026: "Yes, publish it"), from the commit that goes out, whenever GitHub has none
+with its Rust side yet. It goes on the branch `windows-build` or `canary-build`, and out with the pages, as one update. When it
+cannot be built, nothing is sent.
 
-The app for Windows is built here on the NAS (Joey, Dec 26, 2026: "Yes, publish it"), from the commit that goes out, whenever
-GitHub has none with its Rust side yet. It goes on the branch `windows-build`, and out in the same update. When it cannot be
-built, this says so and the update goes out without it: the PC then says that a new version is being built, and waits. Run
-this again, and only the app for Windows is still built and sent.
+The Mac's app in Swift (swift/) does not take these. The one before it, made with Tauri like the one for Windows, got its last
+update on Dec 26, 2026, and GitHub's Mac is not asked to build it any more: its minutes cost money.
 
-One publisher at a time: each turn of making and sending holds a lock, the waiting for GitHub's Mac does not, nor the
-building for Windows. A session can so publish a small fix meanwhile, and the one that waited then stops: its pages are older.
+One publisher at a time: each turn of making and sending holds a lock, the building does not. A session can so publish a small
+fix meanwhile, and the one that waited then stops: its pages are older.
 
 For tools/release.py: --commit sends nothing unless that is the newest commit still, and --switch FILE stops at the next
-turn once the switch in that file is off. It ends with 3 when no new app came, and with 4 when it was switched off.
+turn once the switch in that file is off, and then this ends with 4.
 
 The key is ~/.config/atlas-desktop-client/update-key.pem. It is nowhere else. Without it no installed app takes
-another update, and a new one has to be installed by hand (tools/package-mac.sh).
+another update, and a new one has to be installed by hand (docs/WINDOWS.md).
 """
-import argparse, contextlib, fcntl, functools, hashlib, importlib.util, io, itertools, json, os, plistlib, re, shutil, signal, subprocess, sys, tempfile, time, zipfile
+import argparse, contextlib, fcntl, functools, hashlib, importlib.util, io, itertools, json, os, re, shutil, signal, subprocess, sys, tempfile, time, zipfile
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HOME = os.path.expanduser("~")
 COPY = os.path.join(HOME, "atlas-github")
 KEY = os.path.join(HOME, ".config/atlas-desktop-client/update-key.pem")
-FEED = os.path.join(HOME, ".cache/atlas-desktop-client/feed")
 WHO = ["-c", "user.name=ATLAS updates", "-c", "user.email=updates@atlas.invalid"]
 LOCK = os.path.join(HOME, ".cache/atlas-desktop-client/publish.lock")
-EVERY, LONGEST = 30, 90 * 60        # seconds: how often it looks for the new app, and for how long
 LIMIT = 300                         # seconds for one command. A dead connection would hang for hours, with the lock held
 FOR_WINDOWS = os.path.join(HOME, ".cache/atlas-publish")    # where the app for Windows is built
 WINDOWS_TAKES = 45 * 60             # seconds. It takes a few minutes, after the check that is running on the NAS
 DOCKER = ["sudo", "-n", "docker"]
 LEFT_BEHIND = 600                   # seconds: a git that is at work is done long before its lock file is this old
-NO_MAC, SWITCHED_OFF = 3, 4
+SWITCHED_OFF = 4
 FIRST = object()                    # what a run saw at its turn before, when it had none
-WAITING = "publish: the Rust side has changed. Waiting for GitHub to build the new app"
-NO_WINDOWS = "publish: NO APP FOR WINDOWS"
 
 spec = importlib.util.spec_from_file_location("native_id", os.path.join(ROOT, "tools/native-id.py"))
 native = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(native)
+
+
+class Channel:
+    """One of the two apps, and where its updates are on GitHub. `feed` is the copy of its branch that they are sent from."""
+
+    def __init__(self, called, app, branch, build, program, feed):
+        self.called, self.app, self.branch, self.build, self.program = called, app, branch, build, program
+        self.feed = os.path.join(HOME, ".cache/atlas-desktop-client", feed)
+
+    def pack(self, name):
+        return f"{self.program.removesuffix('.exe').replace(' ', '-')}-windows-{name}.zip"
+
+
+RELEASE = Channel("update", "local.atlas.desktop", "updates", "windows-build", "ATLAS.exe", "feed")
+CANARY = Channel("Canary", "local.atlas.canary", "canary", "canary-build", "ATLAS Canary.exe", "feed-canary")
+to = RELEASE                        # the one this run sends to
 
 
 def stop(why, code=1):
@@ -67,7 +83,7 @@ def stop(why, code=1):
 
 
 class NoWindows(Exception):
-    """There is no app for Windows, and why. Nothing else waits for it."""
+    """There is no app for Windows, and why."""
 
 
 @contextlib.contextmanager
@@ -92,7 +108,7 @@ def alone():
 def clear_feed():
     """Takes away the lock files a killed git left in the feed's copy. Nobody else works in there, and with one of
     them there every later publish fails."""
-    for folder, _, names in os.walk(os.path.join(FEED, ".git")):
+    for folder, _, names in os.walk(os.path.join(to.feed, ".git")):
         for name in names:
             path = os.path.join(folder, name)
             with contextlib.suppress(FileNotFoundError):
@@ -121,7 +137,7 @@ def copy(*what, **more):
 
 
 def feed(*what, **more):
-    return run("git", "-C", FEED, *what, **more)
+    return run("git", "-C", to.feed, *what, **more)
 
 
 def sum_of(held):
@@ -194,11 +210,15 @@ def entry_of(commit):
 
 
 def has_entry(commit, update, before):
-    """Stops unless the changelog says what goes out now. The changelog is one of the pages: with the same pages as before it is
-    out already, and what goes out now is an app that comes after them."""
+    """Stops unless the changelog says what goes out now. A Canary shows the entry while it is still open. The changelog is one of the
+    pages: with the same pages as before it is out already, and what goes out now is an app that was built once more."""
     if before and all(before[part] == update[part] for part in ("native", "pages")):
         return
     entry, version, number = entry_of(commit), version_of(commit), update["number"]
+    if to is CANARY:
+        if entry.get("date"):
+            stop(f"the changelog has nothing open: its newest entry, {entry['name']}, is out. Write what is new on top of app/ui/changes.js, with \"date\": null, and commit that. Nothing was sent")
+        return
     if entry["update"] != number or not entry.get("date") or entry.get("version") != version:
         day = entry.get("date") or "no day"
         stop(f"the changelog is not ready. Its newest entry is update {entry['update']}, version {entry.get('version')}, {day}, and what goes out now is update {number}, version {version}. "
@@ -240,7 +260,7 @@ def has_release(update, number):
 
 def is_out(update, number):
     """Whether an update has this release in it and the app that goes with it."""
-    return bool(update and update["mac"] and has_release(update, number))
+    return bool(update and update["windows"] and has_release(update, number))
 
 
 def sign(words, commit):
@@ -261,25 +281,49 @@ def sign(words, commit):
 
 
 def open_feed():
-    """The copy of the branch `updates` that everything is sent from."""
-    if not os.path.isdir(os.path.join(FEED, ".git")):
-        run("git", "init", "-q", "-b", "updates", FEED)
+    """The copy of the channel's branch that everything is sent from."""
+    if not os.path.isdir(os.path.join(to.feed, ".git")):
+        run("git", "init", "-q", "-b", to.branch, to.feed)
         feed("remote", "add", "origin", copy("remote", "get-url", "origin").decode().strip())
     feed("config", "core.sshCommand", copy("config", "core.sshCommand").decode().strip())
+
+
+def fetched():
+    """Whether GitHub has updates of this channel. The newest are in the copy then."""
+    if not feed("ls-remote", "origin", f"refs/heads/{to.branch}"):
+        return False
+    feed("fetch", "-q", "origin", f"+refs/heads/{to.branch}:refs/remotes/origin/{to.branch}")
+    return True
 
 
 def next_number():
     """The number the next update gets. Called with the lock held."""
     open_feed()
-    if not feed("ls-remote", "origin", "refs/heads/updates"):
-        return 1
-    feed("fetch", "-q", "origin", "+refs/heads/updates:refs/remotes/origin/updates")
-    return last_update()["number"] + 1
+    return last_update()["number"] + 1 if fetched() else 1
 
 
-def last_update():
-    held = feed("show", "origin/updates:update.json", fails=True)
+def last_update(at=None):
+    """The newest update, or the one a commit of the channel's branch brought."""
+    held = feed("show", f"{at or f'origin/{to.branch}'}:update.json", fails=True)
     return json.loads(json.loads(held)["update"]) if held else None
+
+
+def tried(number):
+    """The commit of a Canary that is out. It has to be in main still."""
+    global to
+    to = CANARY
+    try:
+        open_feed()
+        sent = map(last_update, feed("rev-list", f"origin/{to.branch}").decode().split()) if fetched() else ()
+        canary = next((one for one in sent if one and one["number"] == number), None)
+    finally:
+        to = RELEASE
+    if not canary:
+        stop(f"there is no Canary {number} on GitHub. Nothing was sent")
+    commit = (here("rev-parse", "-q", "--verify", f"{canary['commit']}^{{commit}}", fails=True) or b"").decode().strip()
+    if not commit or here("merge-base", "--is-ancestor", commit, "HEAD", fails=True) is None:
+        stop(f"Canary {number} was made from {canary['commit']}, which is not in main. Nothing was sent")
+    return commit
 
 
 def packed(branch, path, name, there):
@@ -298,43 +342,20 @@ def packed(branch, path, name, there):
     return feed("show", f"origin/{branch}:{path}")
 
 
-def built(name, commit, there):
-    """The app GitHub built with this Rust side, once it is there. It is looked through before it is signed."""
-    path = f"ATLAS-{name}.zip"
-    held = packed("mac-build", path, name, there)
-    if not held:
-        return None
-    with zipfile.ZipFile(io.BytesIO(held)) as pack:
-        names = pack.namelist()
-        if any(not one.startswith("ATLAS.app/") or ".." in one.split("/") for one in names):
-            stop(f"{path} holds something beside ATLAS.app")
-        if any(one.external_attr >> 16 & 0o170000 == 0o120000 for one in pack.infolist()):
-            stop(f"{path} holds a link")
-        info = plistlib.loads(pack.read("ATLAS.app/Contents/Info.plist"))
-        program = pack.read("ATLAS.app/Contents/MacOS/ATLAS")
-    version = version_of(commit)
-    if (info["CFBundleIdentifier"], info["CFBundleShortVersionString"]) != ("local.atlas.desktop", version):
-        stop(f"{path} is {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']}, not version {version} of this app")
-    # A 64-bit program for Apple's chips, with this Rust side's name in it.
-    if program[:8] != bytes.fromhex("cffaedfe0c000001") or name.encode() not in program:
-        stop(f"the program in {path} was not built from this Rust side")
-    return {"branch": "mac-build", "path": path, "sha256": sum_of(held)}
-
-
-# The app for Windows, which the NAS builds
+# The app, which the NAS builds
 
 @functools.lru_cache
 def built_for_windows(name, version, there):
     """The app for Windows with this Rust side, once it is on GitHub. One that is not right counts as none, so that it is
-    built again. `there`: the commit windows-build is at on GitHub, or None."""
-    path = f"ATLAS-windows-{name}.zip"
-    held = packed("windows-build", path, name, there)
+    built again. `there`: the commit its branch is at on GitHub, or None."""
+    path = to.pack(name)
+    held = packed(to.build, path, name, there)
     try:
         held and look_through(held, name, version)
     except NoWindows as why:
         print(f"publish: the app for Windows on GitHub is not right: {why}", flush=True)
         return None
-    return {"branch": "windows-build", "path": path, "sha256": sum_of(held)} if held else None
+    return {"branch": to.build, "path": path, "sha256": sum_of(held)} if held else None
 
 
 def look_through(held, name, version):
@@ -343,13 +364,13 @@ def look_through(held, name, version):
     try:
         with zipfile.ZipFile(io.BytesIO(held)) as pack:
             inside = pack.infolist()
-            if [one.filename for one in inside] != ["ATLAS.exe"] or inside[0].external_attr >> 16 & 0o170000 == 0o120000:
-                raise NoWindows("it holds something beside ATLAS.exe")
-            program = pack.read("ATLAS.exe")
+            if [one.filename for one in inside] != [to.program] or inside[0].external_attr >> 16 & 0o170000 == 0o120000:
+                raise NoWindows(f"it holds something beside {to.program}")
+            program = pack.read(to.program)
     except zipfile.BadZipFile as why:
         raise NoWindows(f"it cannot be unpacked: {why}")
     with tempfile.TemporaryDirectory() as work:
-        at = os.path.join(work, "ATLAS.exe")
+        at = os.path.join(work, to.program)
         with open(at, "wb") as file:
             file.write(program)
         done = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools/mingw/look.py"), at, name, version], capture_output=True, text=True, timeout=LIMIT)
@@ -388,7 +409,7 @@ def build_for_windows(commit, name):
             raise NoWindows(f"{commit[:7]} could not be checked out in {work}")
         with tempfile.TemporaryDirectory(dir=FOR_WINDOWS) as out, open(log, "w") as said:
             zipped = os.path.join(out, "ATLAS.zip")
-            building = subprocess.Popen(["bash", os.path.join(work, "tools/nas-build-windows.sh"), zipped], cwd=work, env={**os.environ, "ATLAS_CARGO_CACHE": kept},
+            building = subprocess.Popen(["bash", os.path.join(work, "tools/nas-build-windows.sh"), zipped], cwd=work, env={**os.environ, "ATLAS_CARGO_CACHE": kept, "ATLAS_CHANNEL": "canary" if to is CANARY else ""},
                                         stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True)
             try:
                 ended = building.wait(WINDOWS_TAKES)
@@ -412,47 +433,48 @@ def build_for_windows(commit, name):
 
 
 def put_for_windows(held, name):
-    """Puts it on the branch windows-build. The one that the update on GitHub names stays beside it: until the next one is out,
-    which can take days when no Mac is free, a PC may still be fetching that."""
-    path = f"ATLAS-windows-{name}.zip"
+    """Puts it on its branch. The one that the update on GitHub names stays beside it: until the next one is out, a PC may still be
+    fetching that."""
+    path = to.pack(name)
     kept = lambda what: feed("hash-object", "-w", "--stdin", given=what).decode().strip()
     rows = f"100644 blob {kept(held)}\t{path}\n100644 blob {kept(json.dumps({'native': name, 'path': path}).encode())}\tbuild.json\n"
     out = ((last_update() or {}).get("windows") or {}).get("path")
     if out and out != path:
-        rows += (feed("ls-tree", "origin/windows-build", "--", out, fails=True) or b"").decode()
+        rows += (feed("ls-tree", f"origin/{to.build}", "--", out, fails=True) or b"").decode()
     tree = feed("mktree", given=rows.encode()).decode().strip()
-    made = feed(*WHO, "commit-tree", tree, "-m", f"ATLAS for Windows, {name}").decode().strip()
-    if feed("push", "-q", "--force", "origin", f"{made}:refs/heads/windows-build", fails=True) is None:
-        raise NoWindows("GitHub did not take it")
+    made = feed(*WHO, "commit-tree", tree, "-m", f"{to.program.removesuffix('.exe')} for Windows, {name}").decode().strip()
+    feed("push", "-q", "--force", "origin", f"{made}:refs/heads/{to.build}")
 
 
 def bring_for_windows(commit):
-    """Has the app for Windows on GitHub, if that can be done. Never stops anything: it says why not."""
+    """Has the app on GitHub, or stops and says why not."""
     name = native.native_id(commit)
-    print("publish: building ATLAS for Windows on the NAS", flush=True)
+    print(f"publish: building {to.program.removesuffix('.exe')} for Windows on the NAS", flush=True)
     os.makedirs(FOR_WINDOWS, exist_ok=True)
     with open(os.path.join(FOR_WINDOWS, "lock"), "w") as lock:
         try:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise NoWindows("somebody else is building it just now")
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            stop("somebody else is building the app for Windows just now. Nothing was sent")
+        try:
             held = build_for_windows(commit, name)
-            with alone():
-                put_for_windows(held, name)
-        except (NoWindows, OSError, subprocess.SubprocessError, SystemExit) as why:
-            why = "a step on the way to GitHub failed" if isinstance(why, SystemExit) else why     # stop() has said which
-            print(f"{NO_WINDOWS}: {why}. The PC waits for it. Run tools/publish.py again, without --release, to send it", flush=True)
+        except (NoWindows, OSError, subprocess.SubprocessError) as why:
+            stop(f"the app for Windows could not be built: {why}. Nothing was sent")
+        with alone():
+            put_for_windows(held, name)
 
 
-def make(commit, title, before, mac, windows=None):
+def make(commit, title, before, windows, changes=None):
+    """`changes`: the changelog with this update's number and day in it, where the commit has it open still."""
     names = here("ls-tree", "-r", "--name-only", "-z", commit, "--", "app/ui").decode().split("\0")
     pages = {name.removeprefix("app/ui/"): here("show", f"{commit}:{name}") for name in names if name and not os.path.basename(name).startswith(".")}
+    if changes:
+        pages["changes.js"] = changes.encode()
     update = {
-        "app": "local.atlas.desktop", "format": 1, "number": before["number"] + 1 if before else 1,
+        "app": to.app, "format": 1, "number": before["number"] + 1 if before else 1,
         "made": time.strftime("%Y-%m-%dT%H:%M:%S%z")[:-2] + ":" + time.strftime("%z")[-2:],
         "commit": commit[:7], "title": title, "native": native.native_id(commit),
-        "pages": {name: sum_of(held) for name, held in sorted(pages.items())}, "mac": mac, "windows": windows,
+        "pages": {name: sum_of(held) for name, held in sorted(pages.items())}, "mac": None, "windows": windows,
     }
     words = json.dumps(update, ensure_ascii=False)
     return update, json.dumps({"update": words, "signature": sign(words.encode(), commit)}, ensure_ascii=False).encode(), pages
@@ -469,14 +491,12 @@ def put(folder, envelope, pages, keep):
             file.write(held)
 
 
-def get_ready(commit):
-    """GitHub's main has to hold this commit, and its workflow has to be ours."""
+def get_ready():
+    """GitHub's main has to hold what main holds here."""
     run(sys.executable, "-B", os.path.join(ROOT, "tools/mirror.py"))
     copy("fetch", "-q", "origin")
-    if copy("rev-parse", "origin/main:atlas_desktop_client", fails=True) != here("rev-parse", f"{commit}^{{tree}}"):
-        stop("GitHub's main does not hold this commit. See tools/mirror.py --state.")
-    if copy("show", "origin/main:.github/workflows/mac-app.yml", fails=True) != here("show", f"{commit}:tools/github/mac-app.yml"):
-        stop("GitHub's .github/workflows/mac-app.yml is not the one in tools/github. Put it there first.")
+    if copy("rev-parse", "origin/main:atlas_desktop_client", fails=True) != here("rev-parse", "HEAD^{tree}"):
+        stop("GitHub's main does not hold what main holds here. See tools/mirror.py --state.")
     open_feed()
 
 
@@ -488,76 +508,90 @@ def still_on(switch):
                 stop("the switch of tools/release.py is off", SWITCHED_OFF)
 
 
-def turn(commit, release, last, switch=None, waits_for=frozenset()):
-    """Sends the update if GitHub does not have it yet. `last`: the newest one at this run's turn before, or FIRST.
-    `waits_for`: the apps, "mac" and "windows", without which nothing is sent. Returns the newest one now, and which apps
-    are not there."""
-    there = dict(reversed(line.split("\t")) for line in feed("ls-remote", "origin", *(f"refs/heads/{name}" for name in ("updates", "mac-build", "windows-build"))).decode().splitlines())
-    exists = "refs/heads/updates" in there
+def turn(commit, release, last, switch=None, going=False):
+    """Sends the update if GitHub does not have it yet. `last`: the newest one at this run's turn before, or FIRST. `going`: Joey
+    said GO to this commit, whose changelog is still open. Returns the newest one now, and whether the app for it is there: without
+    it nothing is sent."""
+    there = dict(reversed(line.split("\t")) for line in feed("ls-remote", "origin", *(f"refs/heads/{name}" for name in (to.branch, to.build))).decode().splitlines())
+    exists = fetched()
     if exists:
-        feed("fetch", "-q", "origin", "+refs/heads/updates:refs/remotes/origin/updates")
-        feed("reset", "-q", "--hard", "origin/updates")
+        feed("reset", "-q", "--hard", f"origin/{to.branch}")
     before = last_update() if exists else None
     if release and is_out(before, release):
         print(f"publish: release {release} is out, with update {before['number']}: {before['title']}", flush=True)
-        return before, set()
+        return before, True
+    if going and before and before["commit"] == commit[:7]:
+        print(f"publish: it is out, as update {before['number']}: {before['title']}", flush=True)
+        return before, True
     # This waited, and somebody else published. Their pages are newer than these.
     if last is not FIRST and before != last and (not before or before["commit"] != commit[:7]):
-        what = f"update {before['number']}, {before['title']}" if before else "the branch updates is gone"
+        what = f"{to.called} {before['number']}, {before['title']}" if before else f"the branch {to.branch} is gone"
         stop(f"somebody else was there meanwhile: {what}. Nothing older goes over it")
-    name = native.native_id(commit)
-    mac = built(name, commit, there.get("refs/heads/mac-build"))
-    windows = built_for_windows(name, version_of(commit), there.get("refs/heads/windows-build"))
-    lacks = {what for what, app in (("mac", mac), ("windows", windows)) if not app}
+    windows = built_for_windows(native.native_id(commit), version_of(commit), there.get(f"refs/heads/{to.build}"))
     still_on(switch)
-    title = entry_of(commit)["name"]
-    update, envelope, pages = make(commit, title, before, mac, windows)
-    same = before and all(before.get(part) == update[part] for part in ("native", "pages", "mac", "windows"))
-    if not same:
+    changes = numbered(commit, before["number"] + 1 if before else 1) if going else None
+    title = read_changes(changes)[0]["name"] if changes else entry_of(commit)["name"]
+    update, envelope, pages = make(commit, title, before, windows, changes)
+    if before and all(before.get(part) == update[part] for part in ("native", "pages", "windows")):
+        if last is FIRST:
+            print(f"publish: nothing has changed since {to.called} {before['number']}", flush=True)
+        return before, True
+    if not changes:
         has_entry(commit, update, before)
-        if lacks & waits_for:
-            return before, lacks
-        # What the last update named stays for one more: an app may be fetching it at this moment.
-        put(FEED, envelope, pages, set(before["pages"].values()) if before else set())
-        feed("add", "-A")
-        feed(*WHO, "commit", "-q", "-m", f"Update {update['number']}: {title}")
-        feed("push", "-q", "origin", "HEAD:refs/heads/updates")
-        feed("fetch", "-q", "origin", "+refs/heads/updates:refs/remotes/origin/updates")
-        if feed("show", "origin/updates:update.json") != envelope:
-            stop("GitHub does not hold what was sent")
-        print(f"publish: update {update['number']} is out: {title}", flush=True)
-    elif last is FIRST and not lacks & waits_for:
-        print("publish: nothing has changed since the last update", flush=True)
-    return before if same else update, lacks
+    if not windows:
+        return before, False
+    # What the last update named stays for one more: an app may be fetching it at this moment.
+    put(to.feed, envelope, pages, set(before["pages"].values()) if before else set())
+    feed("add", "-A")
+    feed(*WHO, "commit", "-q", "-m", f"{to.called.capitalize()} {update['number']}: {title}")
+    feed("push", "-q", "origin", f"HEAD:refs/heads/{to.branch}")
+    feed("fetch", "-q", "origin", f"+refs/heads/{to.branch}:refs/remotes/origin/{to.branch}")
+    if feed("show", f"origin/{to.branch}:update.json") != envelope:
+        stop("GitHub does not hold what was sent")
+    print(f"publish: {to.called} {update['number']} is out: {title}", flush=True)
+    if changes:
+        into_main(commit, changes)
+    return update, True
 
 
-def ask_for_app(again):
-    """Moves the branch build-mac to GitHub's main, which has GitHub's Mac build it."""
-    wanted = copy("rev-parse", "origin/main").decode().strip()
-    asked_for = (copy("ls-remote", "origin", "refs/heads/build-mac") or b"").decode().split()
-    if asked_for[:1] != [wanted]:
-        copy("push", "-q", "origin", f"{wanted}:refs/heads/build-mac")
-    elif again:
-        # A push of what is there already starts nothing. So this one branch goes, and comes back.
-        copy("push", "-q", "origin", ":refs/heads/build-mac")
-        copy("push", "-q", "origin", f"{wanted}:refs/heads/build-mac")
-    else:
-        print("publish: GitHub was asked for this app before. If none is being built, press Run workflow in its Actions tab", flush=True)
-    print(WAITING, flush=True)
+def numbered(commit, number):
+    """The changelog of a commit Joey said GO to, with the number and the day of the update it becomes."""
+    try:
+        return entered(here("show", f"{commit}:app/ui/changes.js").decode(), number, version_of(commit), time.strftime("%Y-%m-%d"))
+    except ValueError as why:
+        stop(f"the changelog of {commit[:7]}: {why}")
+
+
+def into_main(commit, changes):
+    """Writes what went out into the changelog of main. What was put on top of it since the Canary stays there, and stays open."""
+    path, list_of = os.path.join(ROOT, "app/ui/changes.js"), lambda words: re.split(r"^const CHANGES = \[\s*", words, maxsplit=1, flags=re.M)[1]
+    with open(path, encoding="utf-8") as file:
+        words = file.read()
+    was = list_of(here("show", f"{commit}:app/ui/changes.js").decode())
+    if not words.endswith(was):
+        print("publish: WRITE THE CHANGELOG BY HAND. In main the entry that went out was changed since the Canary. Give it its number and day in app/ui/changes.js, and commit that", flush=True)
+        return
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(words.removesuffix(was) + list_of(changes))
+    print("publish: its number and day are in app/ui/changes.js now. Commit that", flush=True)
 
 
 def main():
-    asked = argparse.ArgumentParser()
-    asked.add_argument("--try", dest="only_try", metavar="FOLDER", nargs="?", const=os.path.join(HOME, ".cache/atlas-desktop-client/feed-try"))
-    asked.add_argument("--ready", action="store_true", help="write the next number, the version and today into the newest entry of app/ui/changes.js")
-    asked.add_argument("--release", type=int, metavar="N", help="a release: the newest one in app/ui/news.js has to be this one")
-    asked.add_argument("--github", action="store_true", help="have GitHub's Mac build the app, and wait for it")
-    asked.add_argument("--again", action="store_true", help="with --github: ask once more for a commit it was asked for before")
-    asked.add_argument("--commit", help="send nothing unless this is still the newest commit")
-    asked.add_argument("--switch", metavar="FILE", help="stop once the switch in this file of tools/release.py is off")
-    parser, asked = asked, asked.parse_args()
-    if asked.again and not asked.github:
-        parser.error("--again goes with --github")
+    global to
+    parser = argparse.ArgumentParser()
+    way = parser.add_mutually_exclusive_group()
+    way.add_argument("--canary", action="store_true", help="the newest commit, to ATLAS Canary")
+    way.add_argument("--go", type=int, metavar="N", help="the commit of Canary N, to ATLAS: Joey said GO to it")
+    way.add_argument("--release", type=int, metavar="N", help="Friday's idea: the newest one in app/ui/news.js has to be this one")
+    way.add_argument("--untried", action="store_true", help="the newest commit, to ATLAS, without a Canary before it")
+    way.add_argument("--ready", action="store_true", help="write the next number, the version and today into the newest entry of app/ui/changes.js")
+    parser.add_argument("--try", dest="only_try", metavar="FOLDER", nargs="?", const=os.path.join(HOME, ".cache/atlas-desktop-client/feed-try"))
+    parser.add_argument("--commit", help="send nothing unless this is still the newest commit")
+    parser.add_argument("--switch", metavar="FILE", help="stop once the switch in this file of tools/release.py is off")
+    asked = parser.parse_args()
+    if not (asked.canary or asked.go or asked.release is not None or asked.untried or asked.ready or asked.only_try):
+        parser.error("say what goes out: --canary, or --go with the number of the Canary Joey said GO to")
+    to = CANARY if asked.canary else RELEASE
 
     def newest_commit():
         commit = here("rev-parse", "HEAD").decode().strip()
@@ -581,7 +615,7 @@ def main():
             stop(f"app/ui/changes.js: {why}")
         with open(changes, "w", encoding="utf-8") as file:
             file.write(words)
-        print(f"publish: the changelog is ready for update {number}, version {version}: {read_changes(words)[0]['name']}. Commit app/ui/changes.js, then publish")
+        print(f"publish: the changelog is ready for update {number}, version {version}: {read_changes(words)[0]['name']}. Commit app/ui/changes.js, then publish with --untried")
         return
 
     if asked.only_try:
@@ -593,37 +627,17 @@ def main():
         print(f"publish: {len(pages)} page files for the Rust side {update['native']}, signed, in {asked.only_try}. Nothing was sent.")
         return
 
-    needs = {"mac"} if asked.github else set()
     with alone():
+        get_ready()
         # Read under the lock: what was the newest commit before a wait for it may not be any more.
-        commit = newest_commit()
-        get_ready(commit)
-        last, lacks = turn(commit, asked.release, FIRST, asked.switch, needs | {"windows"})
-        if lacks & needs:
-            ask_for_app(asked.again)
-    waits = LONGEST
-    if "windows" in lacks:
-        # GitHub's Mac is at work meanwhile.
-        began = time.time()
+        commit = tried(asked.go) if asked.go else newest_commit()
+        last, there = turn(commit, asked.release, FIRST, asked.switch, asked.go)
+    if not there:
         bring_for_windows(commit)
-        waits -= time.time() - began
         with alone():
-            last, lacks = turn(commit, asked.release, last, asked.switch, needs)
-    if not asked.github:
-        if "mac" in lacks:
-            print("publish: the Rust side has changed. Joey's app takes these pages once it is built on the Mac:", flush=True)
-            print("  cd ~/Code/atlas_desktop_client && git pull --ff-only && tools/package-mac.sh --install", flush=True)
-        return
-    # GitHub's Macs are not always free, and one that is dropped while it waits says nothing here.
-    for _ in range(max(1, int(waits // EVERY))):
-        if not lacks & needs:
-            return
-        time.sleep(EVERY)
-        with alone():
-            last, lacks = turn(commit, asked.release, last, asked.switch, needs)
-    if not lacks & needs:
-        return
-    stop("90 minutes, and no new app. See the Actions tab on GitHub. Run this again once it is built", NO_MAC)
+            last, there = turn(commit, asked.release, last, asked.switch, asked.go)
+        if not there:
+            stop("the app for Windows that was built is not on GitHub. Nothing was sent")
 
 
 if __name__ == "__main__":

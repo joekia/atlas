@@ -1,0 +1,7 @@
+{
+  "productName": "ATLAS Canary",
+  "identifier": "local.atlas.canary",
+  "bundle": {
+    "icon": ["icons/canary/icon.png", "icons/canary/icon.ico"]
+  }
+}
