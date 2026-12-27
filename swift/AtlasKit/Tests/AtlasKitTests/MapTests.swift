@@ -28,7 +28,7 @@ struct MapTests {
         let app = AppModel(engine: bench.engine)
         app.map.view.drawsCovered()
         if opens { LibraryModel.home = .orbits }
-        let stage = Stage(app)
+        let stage = Stage(app, front: true)
         await app.start()
         LibraryModel.home = .library
         if !opens {
@@ -93,7 +93,7 @@ struct MapTests {
 
     @Test func aClickPlaysASongAndTwoOpenItsAlbum() async throws {
         let (app, stage) = try await open(), one = try await dot(app)
-        // This failed once in five full runs, and the cause was not found. If it comes again it says what the page saw.
+        // When it fails it says what the page saw.
         _ = try await js(app, "window.SAW = []; for (const kind of ['pointerdown', 'pointerup', 'pointercancel', 'pointermove', 'pointerleave']) document.addEventListener(kind, (e) => SAW.push([kind, Math.round(performance.now()), e.clientX, e.clientY, e.target.tagName]), true); true")
         mouse(stage, .leftMouseDown, one.at)
         mouse(stage, .leftMouseUp, one.at)
@@ -115,7 +115,10 @@ struct MapTests {
             mouse(stage, .leftMouseDown, other.at, clicks: clicks)
             mouse(stage, .leftMouseUp, other.at, clicks: clicks)
         }
-        try await until("the album") { app.library.here?.place == .album(other.album) }
+        do { try await until("the album") { app.library.here?.place == .album(other.album) } } catch {
+            let look = try await js(app, "JSON.stringify({now: Math.round(performance.now()), saw: SAW.slice(-12), tag: mapOf().state.tag, dot: [mapOf().frame.px[\(other.i)], mapOf().frame.py[\(other.i)]]})", as: String.self)
+            throw Because(why: "\(error): wanted \(other.i) at \(other.at), \(look ?? ""), plays \(app.player.song?.id ?? "nothing"), wanted \(other.id), at \(String(describing: app.library.here?.place))")
+        }
         #expect(app.player.song?.id == one.id && !app.mapIsOn)
         try await until("the map to rest") { try await self.js(app, "mapOf().visible") == false }
         // Back is the same map, with the song still chosen.
