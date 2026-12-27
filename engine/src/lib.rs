@@ -127,6 +127,9 @@ pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.
 #[cfg(feature = "navidrome")]
 pub mod reader;
+/// Song Radio: a song, and songs like it after it. Needs the Navidrome client, which asks for them.
+#[cfg(feature = "navidrome")]
+pub mod radio;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;

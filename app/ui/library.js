@@ -151,8 +151,27 @@ async function addToQueue(songs, next) {
   return false;
 }
 
-// One song in a list: its number (or none), title, who, its heart, what kind of file, how long, and three small
-// keys that add it to the queue or to a playlist. Pressing the row anywhere else does `play`. The title is a button, so the row
+// Song Radio: the song plays, or plays on, and songs like it by genre and tempo take the place of what was lined up.
+async function songRadio(song) {
+  if (!lineUp || radioFor) return;
+  radioFor = song.id;
+  const done = asking();
+  const from = { kind: "radio", id: song.id, name: `${song.title || "No title"} radio`, cover: song.cover };
+  await change(tauri.core.invoke("song_radio", { id: song.id, from }));
+  done();
+  radioFor = null;
+}
+let radioFor = null;
+
+// Something on show, or for the queue, is asked for: the light under the tabs runs until what this answers with is called.
+let asks = 0;
+function asking() {
+  byId("asking").classList.toggle("is-on", (asks += 1) > 0);
+  return () => byId("asking").classList.toggle("is-on", (asks -= 1) > 0);
+}
+
+// One song in a list: its number (or none), title, who, its heart, what kind of file, how long, and four small
+// keys that add it to the queue or to a playlist, or play songs like it. Pressing the row anywhere else does `play`. The title is a button, so the row
 // can be reached and pressed from the keyboard.
 function songRow(song, number, who, play) {
   const row = el("div", "track");
@@ -180,7 +199,11 @@ function songRow(song, number, who, play) {
     event.stopPropagation();
     addToPlaylist([song]);
   });
-  for (const [key, icon, label] of [[next, "playNext", "Next"], [last, "playLast", "Add to queue"], [list, "listAdd", "Add to playlist"]]) {
+  const radio = press("mini online-only", (event) => {
+    event.stopPropagation();
+    songRadio(song);
+  });
+  for (const [key, icon, label] of [[next, "playNext", "Next"], [last, "playLast", "Add to queue"], [list, "listAdd", "Add to playlist"], [radio, "radio", "Song radio"]]) {
     buttonIcon(key, icon, label + " · " + title.textContent);
   }
   const name = el("div", "track-name");
@@ -195,6 +218,7 @@ function songRow(song, number, who, play) {
     next,
     last,
     list,
+    radio,
   );
   keyOf(row);
   return row;
@@ -817,8 +841,8 @@ function search(again) {
   go({ kind: "search", words }, !searching);
 }
 
-// Asks Navidrome again for what is on show. When nothing has changed, the page says so and what is on show
-// is left as it is: nothing is drawn again and no cover is asked for again. When something has, it is drawn
+// Asks Navidrome again for what is on show. Only the light under the tabs tells of it: words would push the page down
+// and up again (Joey, Dec 26). When nothing has changed, what is on show is left as it is: nothing is drawn again and no cover is asked for again. When something has, it is drawn
 // again and put back where it was scrolled to, and a list of albums goes back to its first 60. A song that
 // is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
 // again does nothing.
@@ -839,9 +863,7 @@ async function refresh(quiet = false) {
   clearTimeout(typing);
   asked += 1;
   const mine = asked;
-  if (!quiet) {
-    said("library-said", waitingFor(place), false);
-  }
+  const done = quiet ? () => {} : asking();
   const from = performance.now();
   try {
     const made = await places[place.kind](place, [...place.marks]);
@@ -875,6 +897,7 @@ async function refresh(quiet = false) {
     // The map on show is an old one, and nobody has been told: it is asked for once more in a while.
     if (place.saved) setTimeout(() => here === place && shown && place.saved && lineUp && refresh(true), 30000);
   } finally {
+    done();
     if (again === place) {
       again = null;
     }

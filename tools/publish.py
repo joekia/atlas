@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Publishes ATLAS for Windows: first as ATLAS Canary, for Joey to try, and then as ATLAS. Runs on the NAS, which holds the key.
 
-    tools/publish.py --canary         the newest commit goes to ATLAS Canary, which has it a minute later
+    tools/publish.py --canary update-72    that branch goes to ATLAS Canary, which has it a minute later
     tools/publish.py --go 3           Joey said GO to Canary 3: that very commit goes out as the next update of ATLAS
     tools/publish.py --release 3      Friday's idea (tools/release.py): sends nothing unless release 3 is the newest in app/ui/news.js
     tools/publish.py --untried        a repair that cannot wait for a Canary: the newest commit goes out as it is
@@ -11,8 +11,11 @@
 The flow is Joey's (Dec 27, 2026; hub/WORKFLOW.md beside this repository). ATLAS Canary is a second app beside ATLAS, with an
 orange icon and its own identifier, settings and sign-in (app/canary.conf.json). It has updates of its own, on a branch of its
 own, `canary`, numbered by themselves: Canary 1, 2, 3. Neither app takes the other's (engine/src/updates.rs, `Channel`).
-A GO is for the whole commit. Nothing that came after it goes along, and what gets a NO GO is put right, or taken out of main,
-before the next Canary.
+A GO is for the whole commit. Nothing that came after it goes along, and what gets a NO GO is put right before the next Canary.
+
+What has no GO yet stays on its branch, out of main: on a Friday main goes out by itself, with all that is in it. After the GO the
+branch comes into main, and then --go sends it. This sees to it that a Canary has all of main in it, that nothing goes out of main
+while a Canary without a GO is in it, and that a GO does not take out of ATLAS what a Friday brought since.
 
 Every update is a drop with an entry in the changelog, app/ui/changes.js, which Settings shows at its top (Joey, Dec 25,
 2026: "GOING FORWARD, ALL UPDATES WILL BE PRESENTED LIKE A DROP, WITH A CHANGELOG IN SETTINGS."). What is done is gathered
@@ -308,21 +311,30 @@ def last_update(at=None):
     return json.loads(json.loads(held)["update"]) if held else None
 
 
-def tried(number):
-    """The commit of a Canary that is out. It has to be in main still."""
+def canaries():
+    """Every Canary that is out, the newest first."""
     global to
-    to = CANARY
+    was, to = to, CANARY
     try:
         open_feed()
-        sent = map(last_update, feed("rev-list", f"origin/{to.branch}").decode().split()) if fetched() else ()
-        canary = next((one for one in sent if one and one["number"] == number), None)
+        return [one for one in map(last_update, feed("rev-list", f"origin/{to.branch}").decode().split()) if one] if fetched() else []
     finally:
-        to = RELEASE
+        to = was
+
+
+def holds(commit, other):
+    """Whether this commit has the other one in it."""
+    return here("merge-base", "--is-ancestor", other, commit, fails=True) is not None
+
+
+def tried(number):
+    """The commit of a Canary that is out. It has to be in main."""
+    canary = next((one for one in canaries() if one["number"] == number), None)
     if not canary:
         stop(f"there is no Canary {number} on GitHub. Nothing was sent")
     commit = (here("rev-parse", "-q", "--verify", f"{canary['commit']}^{{commit}}", fails=True) or b"").decode().strip()
-    if not commit or here("merge-base", "--is-ancestor", commit, "HEAD", fails=True) is None:
-        stop(f"Canary {number} was made from {canary['commit']}, which is not in main. Nothing was sent")
+    if not commit or not holds("HEAD", commit):
+        stop(f"Canary {number} was made from {canary['commit']}, which is not in main. Bring its branch into main first. Nothing was sent")
     return commit
 
 
@@ -523,6 +535,12 @@ def turn(commit, release, last, switch=None, going=False):
     if going and before and before["commit"] == commit[:7]:
         print(f"publish: it is out, as update {before['number']}: {before['title']}", flush=True)
         return before, True
+    if going and before and not holds(commit, before["commit"]):
+        stop(f"update {before['number']}, {before['title']}, is newer than that Canary, which would take it out of ATLAS again. Bring main into its branch, and send that as the next Canary. Nothing was sent")
+    if to is RELEASE and not going:
+        for one in canaries():
+            if holds(commit, one["commit"]) and not (before and holds(before["commit"], one["commit"])):
+                stop(f"main has Canary {one['number']} in it, {one['title']}, and Joey has not said GO to that. Take it out of main, or send it with --go. Nothing was sent")
     # This waited, and somebody else published. Their pages are newer than these.
     if last is not FIRST and before != last and (not before or before["commit"] != commit[:7]):
         what = f"{to.called} {before['number']}, {before['title']}" if before else f"the branch {to.branch} is gone"
@@ -580,7 +598,7 @@ def main():
     global to
     parser = argparse.ArgumentParser()
     way = parser.add_mutually_exclusive_group()
-    way.add_argument("--canary", action="store_true", help="the newest commit, to ATLAS Canary")
+    way.add_argument("--canary", nargs="?", const="HEAD", metavar="BRANCH", help="the newest commit of this branch, or of main, to ATLAS Canary")
     way.add_argument("--go", type=int, metavar="N", help="the commit of Canary N, to ATLAS: Joey said GO to it")
     way.add_argument("--release", type=int, metavar="N", help="Friday's idea: the newest one in app/ui/news.js has to be this one")
     way.add_argument("--untried", action="store_true", help="the newest commit, to ATLAS, without a Canary before it")
@@ -594,7 +612,11 @@ def main():
     to = CANARY if asked.canary else RELEASE
 
     def newest_commit():
-        commit = here("rev-parse", "HEAD").decode().strip()
+        commit = (here("rev-parse", "-q", "--verify", f"{asked.canary or 'HEAD'}^{{commit}}", fails=True) or b"").decode().strip()
+        if not commit:
+            stop(f"there is no branch {asked.canary}. Nothing was sent")
+        if not holds(commit, "HEAD"):
+            stop(f"main has something that {asked.canary} has not. Bring main into it first. Nothing was sent")
         if asked.commit and commit != asked.commit:
             stop(f"the newest commit is {commit[:7]} by now, and not {asked.commit[:7]}. Nothing was sent")
         if asked.release is not None:

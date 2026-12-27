@@ -120,6 +120,7 @@ function songMenu(from, row, song) {
   if (song.album_id) all.push(["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]);
   if (song.artist_id) all.push(["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]);
   if (lineUp) all.push(["listAdd", "Add to a playlist", () => addToPlaylist([song])]);
+  if (lineUp) all.push(["radio", "Song radio", () => songRadio(song)]);
   all.push(["out", "Take out of the queue", () => takeOut(row)]);
   openEdit(from, `"${song.title || "No title"}"`, all);
 }

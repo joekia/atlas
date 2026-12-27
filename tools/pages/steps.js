@@ -1626,7 +1626,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await row(1).hover();
     await row(1).getByRole("button", { name: /^More ·/ }).click();
     const says = () => page.locator(".edit-menu").innerText().then((text) => text.split("\n").filter(Boolean).join());
-    is("a song's menu", (await says()) === "Play next,Go to the album,Go to the artist,Add to a playlist,Take out of the queue");
+    is("a song's menu", (await says()) === "Play next,Go to the album,Go to the artist,Add to a playlist,Song radio,Take out of the queue");
     await shot(page, "queue-menu");
     await page.getByRole("menuitem", { name: "Play next" }).click();
     await page.waitForTimeout(400);
@@ -2106,6 +2106,22 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   one = await added();
   is("Queue puts that one song at the end", one.next === false && one.songs.length === 1 && /1 song added to the queue\.$/.test(await page.locator("#library-said").innerText()));
   is("and neither starts it playing", (await playCount()) === plays);
+  // Asked for again, only the light under the tabs tells of it.
+  const placed = () => page.locator("#view .track").first().evaluate((row) => row.getBoundingClientRect().top);
+  await page.evaluate(() => said("library-said", "", false));
+  const stood = await placed(), light = page.evaluate(() => { const done = asking(); return new Promise((yes) => setTimeout(() => { yes(getComputedStyle(byId("asking")).opacity); done(); }, 700)); });
+  const again = await page.evaluate(() => { refresh(); return byId("library-said").innerText; });
+  is("asked for again, the page says nothing and stays where it is", again === "" && (await placed()) === stood);
+  is("and a light runs along the line under the tabs", (await light) === "1");
+  await page.waitForTimeout(300);
+  is("  until the answer is there", await page.evaluate(() => getComputedStyle(byId("asking")).opacity) === "0");
+  await third.hover();
+  await third.getByRole("button", { name: /^Song radio ·/ }).click();
+  await page.waitForFunction(() => queue.from && queue.from.kind === "radio");
+  is("Song radio plays that song and lines up songs like it", await page.evaluate(() => { const [, told] = window.FAKE_ASKED.filter(([name]) => name === "song_radio").pop(), row = document.querySelectorAll("#view .track")[2]; return told.id === row.dataset.song && told.from.name === `${row.querySelector(".track-title").innerText} radio` && queue.songs.length === 26 && queue.at === 0; }));
+  await shot(page, "song-radio");
+  await page.evaluate(() => { window.FAKE_NO_RADIO = "Navidrome did not answer."; return songRadio({ id: "s-1", title: "One" }); });
+  is("  and when it cannot, the queue stays and says why", await page.evaluate(() => { window.FAKE_NO_RADIO = null; return queue.songs.length === 26 && /did not answer/.test(byId("queue-said").innerText); }));
   await page.mouse.move(0, 0);
   await third.locator(".track-title").focus();
   is("the keys show from the keyboard too", await shows(third.getByRole("button", { name: /^Next ·/ })));

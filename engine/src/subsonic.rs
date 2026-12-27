@@ -486,7 +486,17 @@ impl Server {
 
     /// Songs from anywhere in the library, other ones each time: `count` of them, 500 at most.
     pub fn random_songs(&self, count: usize) -> Result<Vec<Song>, SubsonicError> {
-        let answer = self.call_json("getRandomSongs", &[("size", &count.min(MAX_FOUND_AT_ONCE).to_string())])?;
+        self.at_random(count, &[])
+    }
+
+    /// The same, all of one genre.
+    pub fn random_songs_of(&self, genre: &str, count: usize) -> Result<Vec<Song>, SubsonicError> {
+        self.at_random(count, &[("genre", genre)])
+    }
+
+    fn at_random(&self, count: usize, more: &[(&str, &str)]) -> Result<Vec<Song>, SubsonicError> {
+        let size = count.min(MAX_FOUND_AT_ONCE).to_string();
+        let answer = self.call_json("getRandomSongs", &[&[("size", size.as_str())], more].concat())?;
         Ok(answer.get("randomSongs").map(|songs| list(songs, "song").iter().filter_map(|song| a_song(song, None)).collect()).unwrap_or_default())
     }
 

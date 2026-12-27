@@ -475,6 +475,14 @@
       if (what.act === "restore") tray.out = tray.out.filter((one) => one.id !== what.id);
       return { said: { ready: "Importing 1…", look: "Looking it up with that search…" }[what.act] || "" };
     },
+    // Song Radio: the song, and 25 others after it. The one that plays keeps its number.
+    song_radio: async ({ id, from }) => {
+      if (window.FAKE_SLOW_RADIO) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_RADIO));
+      if (window.FAKE_NO_RADIO) throw window.FAKE_NO_RADIO;
+      const same = queue.songs[queue.at] && queue.songs[queue.at].id === id ? [queue.songs[queue.at], queue.serials[queue.at]] : null;
+      lineUp([same || [{ ...song(7), id }, 900], ...many(25, (n) => [{ ...song(40 + n), id: `r-${n}` }, 901 + n])], { at: 0, from });
+      return answer();
+    },
     // Nothing is added unless a step wants to see it there.
     queue_add: ({ songs, next }) => {
       if (!window.FAKE_ADDS) return answer();

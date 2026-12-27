@@ -45,6 +45,18 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .hello.is-in > .ma-label, .hello.is-in > .display-xl { display: none; }
 .top { grid-area: top; position: sticky; top: 0; z-index: 5; box-sizing: border-box; height: 64px; display: flex; align-items: center; gap: var(--space-4); background: var(--ground); border-bottom: 1px solid var(--line); }
 .top > .line { flex-wrap: nowrap; }
+/* What is on show is asked for again: a short light runs along the line under the tabs, and nothing moves. An answer that
+   is there at once shows none. */
+.asking { position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; overflow: hidden; opacity: 0; transition: opacity 200ms; pointer-events: none; }
+.asking::before { content: ""; display: block; width: 22%; height: 100%; background: linear-gradient(90deg, transparent, var(--ink), transparent); }
+.asking.is-on { opacity: 1; transition-delay: 350ms; }
+@media (prefers-reduced-motion: no-preference) {
+  .asking.is-on::before { animation: asking 1.4s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .asking::before { width: 100%; opacity: .5; }
+}
+@keyframes asking { from { transform: translateX(-100%); } to { transform: translateX(455%); } }
 .wordmark { font-family: var(--font-display); font-size: 34px; letter-spacing: .045em; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; }
 /* Shown while Navidrome can't be reached: the words, and under them for how long. */
 .no-line { flex: none; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
@@ -143,7 +155,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* An album's songs: number, title, who (when it is not the album's artist), what kind of file, how long. */
 .tracks { border-top: 1px solid var(--line); display: flex; flex-direction: column; }
 .tracks > .ma-label { padding: var(--space-3) var(--space-2) var(--space-1); border-bottom: 1px solid var(--line); }
-.track { cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.track { cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
 .track .ma-data { color: var(--ink-muted); }
 .track-number { color: var(--ink-faint); text-align: right; }
 .track-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
@@ -173,7 +185,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .offline .track-heart { pointer-events: none; }
 .offline .track:not(.is-loved) .track-heart { visibility: hidden; }
 /* A song in a list of songs from everywhere has its cover where an album's songs have their number. */
-.track.has-cover { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto; min-height: 56px; padding-block: 7px; box-sizing: border-box; }
+.track.has-cover { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; min-height: 56px; padding-block: 7px; box-sizing: border-box; }
 .track.has-cover > .cover { width: 40px; }
 
 /* Explore: the mix's covers, and albums in one row, as many as fit. */
@@ -284,12 +296,12 @@ body:has(#now:not([hidden])) .top { background: transparent; }
 .release-actions .ma-icon:hover { border-color: var(--ink); }
 .release-actions :not(.online-only) + .online-only { margin-left: 8px; }
 .album-songs { container-type: inline-size; }
-.album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto auto 48px; gap: 4px; min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
+.album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto auto auto 48px; gap: 4px; min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
 .album-songs .track-name { padding-left: 10px; }
 .album-songs .track-artist { max-width: 16cqw; }
 .album-songs .track-heart { margin-left: 10px; }
 .album-songs .track-rate { margin-left: 6px; }
-.album-songs .track-time { grid-column: 9; grid-row: 1; }
+.album-songs .track-time { grid-column: 10; grid-row: 1; }
 .album-songs .mini { color: #f0f1f3; border: 1px solid #ffffff40; }
 .album-songs .mini:hover { border-color: var(--ink); }
 @container (max-width: 640px) {
