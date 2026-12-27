@@ -98,7 +98,7 @@ button.queue-part-cover, .queue-back { cursor: pointer; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .queue-end > * { transition: opacity .12s ease-out; }
-  .queue-far { transition: transform 1s linear; }
+  .queue-far.is-sliding { transition: transform 1s linear; }
 }
 
 /* The lyrics in the queue's place (side.js). */

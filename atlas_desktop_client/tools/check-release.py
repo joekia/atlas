@@ -22,6 +22,24 @@ with open(DOCKER, "w") as file:
     file.write('echo "$*" >> "$0.asked"\n[ "$1" != ps ] || { cat "$0.there" 2>/dev/null; rm -f "$0.there"; }\n')
 
 
+# A pretend build of the app for Windows, and a pretend look at it. It writes down what was in the engine it was built from.
+# With a file in its home it fails, hangs, or packs something that is not right.
+BUILD_WINDOWS = """HERE="$(cd "$(dirname "$0")/.." && pwd)"
+[ ! -f "$HOME/windows-fails" ] || { echo "building"; echo "the disk is full"; exit 1; }
+[ ! -f "$HOME/windows-hangs" ] || sleep 60
+name="$(python3 -B "$HERE/tools/native-id.py" HEAD)"
+[ ! -f "$HOME/windows-wrong" ] || name=other
+cat "$HERE/engine/src/lib.rs" >> "$HOME/windows-built"
+basename "$ATLAS_CARGO_CACHE" > "$HOME/windows-cache"
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").writestr("ATLAS.exe", "MZ " + sys.argv[2])' "$1" "$name"
+"""
+LOOK = """import sys
+held = open(sys.argv[1], "rb").read()
+if held != f"MZ {sys.argv[2]}".encode() or sys.argv[3] != "0.1.0":
+    sys.exit("look: it was built from another Rust side")
+"""
+
+
 def check(what, good, got=""):
     global bad
     print(f"{'ok ' if good else 'BAD'}  {what}{'' if good else f'  {got}'}", flush=True)
@@ -86,6 +104,7 @@ def first_home():
         git(part, "init", "-q", "-b", "main")
     commit(atlas, {"server/a.py": "one\n"}, "Atlas starts")
     tools = {f"tools/{name}": read(ROOT, f"tools/{name}") for name in ("publish.py", "release.py", "mirror.py", "native-id.py", "github/mac-app.yml")}
+    tools.update({"tools/nas-build-windows.sh": BUILD_WINDOWS, "tools/mingw/look.py": LOOK})
     commit(live, {**tools, ".gitignore": "*.log\n", "app/ui/index.html": "one\n", "app/ui/other.js": "one\n", "app/ui/news.js": news(), "app/ui/changes.js": changes(), "engine/src/lib.rs": "one\n",
                   "app/tauri.conf.json": '{"version": "0.1.0"}\n', "app/update-key.pub": public + "\n"}, "Desktop starts")
     # Two ideas, the second built on the first, as the plan has it.
@@ -115,7 +134,7 @@ class Place:
         os.environ["HOME"] = self.home
         os.environ.pop("XDG_CONFIG_HOME", None)
         self.release, self.publish = self.load("release"), self.load("publish")
-        self.release.DOCKER = ["sh", DOCKER]
+        self.release.DOCKER = self.publish.DOCKER = ["sh", DOCKER]
         self.release.CALM_WITHIN = 0        # this NAS may be busy just now
         self.sent, self.answers, self.commits = [], [], []
         self.pushes, copy = [], self.publish.copy
@@ -721,6 +740,91 @@ with open(os.path.join(the.home, "signed"), "wb") as file:
     file.write(bytes.fromhex(signature["signature"]))
 check("what is on GitHub is signed with the key", subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-inkey", f"{the.home}/.config/atlas-desktop-client/update-key.pem", "-in", f"{the.home}/said", "-sigfile", f"{the.home}/signed"], capture_output=True).returncode == 0)
 check("  and each page is there under the name of what is in it", all(hashlib.sha256(subprocess.run(["git", "-C", the.github, "show", f"updates:files/{name}"], capture_output=True).stdout).hexdigest() == name for name in held["pages"].values()))
+
+print("-- the app for Windows")
+the = Place("windows")
+built = lambda: read(the.home, "windows-built").split() if os.path.exists(os.path.join(the.home, "windows-built")) else []
+on_github = lambda name: subprocess.run(["git", "-C", the.github, "show", f"windows-build:{name}"], capture_output=True).stdout
+the.gathered({}, "First", drop(1, FRI))
+name = the.publish.native.native_id(git(the.live, "rev-parse", "HEAD"))
+code, said = the.run_publish()
+now = the.update()
+check("it is built here and goes out in the same update", code == 0 and built() == ["one"] and now["number"] == 1 and now["windows"] == {"branch": "windows-build", "path": f"ATLAS-windows-{name}.zip", "sha256": hashlib.sha256(on_github(f"ATLAS-windows-{name}.zip")).hexdigest()}, said)
+check("  it is all there is on its branch", git(the.github, "ls-tree", "-r", "--name-only", "windows-build").split() == [f"ATLAS-windows-{name}.zip", "build.json"] and git(the.github, "rev-list", "--count", "windows-build") == "1")
+check("  with a folder of its own for cargo, and nothing is left of its checkout", read(the.home, "windows-cache") == "made\n" and not os.path.exists(os.path.join(the.publish.FOR_WINDOWS, "work")) and len(git(the.live, "worktree", "list").split("\n")) == 1)
+the.gathered({"app/ui/other.js": "two\n"}, "Pages", drop(2, FRI))
+code, said = the.run_publish()
+check("new pages for the same app: it is not built again, and goes along", code == 0 and built() == ["one"] and the.update()["number"] == 2 and the.update()["windows"] == now["windows"], said)
+
+the.gathered({"engine/src/lib.rs": "two\n"}, "Rust", drop(3, FRI))
+write(the.home, "windows-fails", "")
+code, said = the.run_publish("--github", meanwhile=lambda turn: turn == 2 and the.build_app())
+now = the.update()
+check("it cannot be built: the Mac's goes out all the same, and this says why", code == 0 and now["number"] == 3 and now["mac"] and now["windows"] is None and "NO APP FOR WINDOWS: the disk is full" in said and git(the.github, "rev-list", "--count", "windows-build") == "1", said)
+os.remove(os.path.join(the.home, "windows-fails"))
+for what, more, wanted in (("windows-wrong", {}, "built from another Rust side"), ("windows-hangs", {"WINDOWS_TAKES": 1}, "not built after")):
+    write(the.home, what, "")
+    took, the.publish.WINDOWS_TAKES = the.publish.WINDOWS_TAKES, more.get("WINDOWS_TAKES", the.publish.WINDOWS_TAKES)
+    began = time.time()
+    code, said = the.run_publish()
+    the.publish.WINDOWS_TAKES = took
+    os.remove(os.path.join(the.home, what))
+    check(f"  the same for one that {'is not right' if what == 'windows-wrong' else 'hangs, and it is ended'}", code == 0 and "NO APP FOR WINDOWS" in said and wanted in said and the.update() == now and time.time() - began < 30, said)
+check("  and what still builds in a container is ended there", f"ps -q --filter label=atlas={the.publish.FOR_WINDOWS}/work" in read(TMP, "docker.asked"))
+asked = len(the.pushes)
+code, said = the.run_publish()
+last = the.update()
+check("published once more, only the app for Windows is sent, under the same entry", code == 0 and last["number"] == 4 and last["windows"] and last["pages"] == now["pages"] and last["mac"] == now["mac"] and len(the.pushes) == asked, said)
+check("  and then there is nothing to send", "nothing has changed" in the.run_publish()[1] and the.update()["number"] == 4)
+
+the.gathered({"engine/src/lib.rs": "three\n"}, "Rust", drop(5, FRI))
+del the.pushes[:]
+order = []
+bring, ask = the.publish.bring_for_windows, the.publish.ask_for_app
+the.publish.bring_for_windows = lambda *what: (order.append("windows"), bring(*what))
+the.publish.ask_for_app = lambda *what: (order.append("mac"), ask(*what))
+on_branch = []
+
+
+def built_later(turn):
+    if turn == 2:       # the PC's new app is on GitHub, and the update that names it is not out yet
+        on_branch.append((git(the.github, "ls-tree", "--name-only", "windows-build").split(), the.update()["windows"]["path"]))
+        the.build_app()
+
+
+code, said = the.run_publish("--github", meanwhile=built_later)
+check("GitHub's Mac is asked first, so that both are built at the same time, and they go out as one", code == 0 and order == ["mac", "windows"] and the.update()["number"] == 5 and the.update()["mac"] and the.update()["windows"], said)
+check("  while the Mac's is waited for, the PC's old one is still there, as the update on GitHub names it", on_branch and on_branch[0][1] in on_branch[0][0] and the.update()["windows"]["path"] in on_branch[0][0] and len(on_branch[0][0]) == 3 and on_branch[0][1] != the.update()["windows"]["path"], on_branch)
+the.gathered({"engine/src/lib.rs": "four\n"}, "Rust", drop(6, FRI))
+put = the.publish.put_for_windows
+the.publish.put_for_windows = lambda *what: the.publish.stop("git went wrong")
+code, said = the.run_publish()
+the.publish.put_for_windows = put
+check("a step that fails on the way to GitHub does not hold the rest back either", code == 0 and "git went wrong" in said and "NO APP FOR WINDOWS: a step" in said and the.update()["number"] == 6 and the.update()["windows"] is None, said)
+with open(os.path.join(the.publish.FOR_WINDOWS, "lock"), "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    code, said = the.run_publish()
+check("two never build it at once", code == 0 and "somebody else is building it" in said and the.update()["number"] == 6, said)
+os.makedirs(os.path.join(the.publish.FOR_WINDOWS, "work/left"))
+code, said = the.run_publish()
+check("what a build that was cut off left behind is no trouble", code == 0 and the.update()["windows"] and built()[-1] == "four", said)
+work = tempfile.mkdtemp(dir=the.home)
+write(work, "build.json", json.dumps({"native": the.publish.native.native_id(git(the.live, "rev-parse", "HEAD")), "path": the.update()["windows"]["path"]}))
+write(work, the.update()["windows"]["path"], "no zip")
+git(work, "init", "-q", "-b", "windows-build")
+git(work, "add", ".")
+git(work, "commit", "-q", "-m", "Not from here")
+git(work, "push", "-q", "--force", the.github, "windows-build")
+the.publish.built_for_windows.cache_clear()
+was = the.update()["windows"]
+code, said = the.run_publish()
+check("one on GitHub that is not right is never signed: it is built again", "is not right: it cannot be unpacked" in said and the.update()["windows"]["path"] == was["path"] and hashlib.sha256(on_github(was["path"])).hexdigest() == the.update()["windows"]["sha256"], said)
+
+the = Place("windows-friday").set_out(1)
+the.build_app()
+write(the.home, "windows-fails", "")
+good, said = the.one(really=True)
+check("a Friday's release without it is out, and the state says what is missing", good and the.update()["mac"] and the.update()["windows"] is None and "is out. NO APP FOR WINDOWS: the disk is full" in said and "NO APP FOR WINDOWS" in "\n".join(the.releases().told()), said)
 
 print("-- a session publishes while the release waits for a Mac")
 session = """import importlib.util, sys

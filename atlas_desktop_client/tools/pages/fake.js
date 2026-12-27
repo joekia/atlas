@@ -201,8 +201,8 @@
     const ready = page.waiting.filter((one) => one.state === "ready" && !one.doing);
     if (page.inbox_why) return { ...page, waiting: [], came: [], out: [], ready: [], count: null, days: null };
     const those = page.waiting.filter((one) => !one.doing), of = (...states) => those.filter((one) => states.includes(one.state)).length;
-    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"]];
-    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty"].includes(one.state)).length, ready: ready.length } };
+    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"], [page.waiting.filter((one) => one.state === "coming" && one.doing).length, "being checked"]];
+    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty", "coming"].includes(one.state)).length, ready: ready.length } };
   };
   const copy = (n, quality, more = {}) => ({ user: `peer${n}`, dir: `share\\Tall Houses\\${n}`, title: `Paper Lanterns${n % 3 ? "" : " (Deluxe Edition) [24-96]"}`, parent: "Tall Houses", quality, fine: quality.includes("24/"), facts: "11 songs · 42:10 · 412 MB", line: n % 4 ? "Free now · 2.1 MB/s" : "12 people in line · 640 KB/s",
     free: n % 4 > 0, state: null, songs: 11, files: 12, order: { quality: 40 - n, size: n, speed: (n * 7) % 40 }, list: many(11, (at) => ({ name: `${String(at + 1).padStart(2, "0")} Song ${at + 1}.flac`, size: "38 MB", time: "3:41" })), ...more });

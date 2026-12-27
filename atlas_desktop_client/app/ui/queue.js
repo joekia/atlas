@@ -370,13 +370,27 @@ const hours = (seconds) => {
 };
 const dayTime = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-// The line under the card, and the foot: once every second, and whenever the queue is drawn.
+// The line under the card, four times a second, as often as the player says where the song is (`drawTime`): by less than
+// half a dot of the screen each time. It slid from second to second, and for that the web view put the whole window
+// together anew at every frame of the screen. It still slides after a jump.
+const FAR_SLIDES = 1000;
+function drawQueueFar(length, at) {
+  const line = queueCard.card && queueCard.card.lastElementChild, now = performance.now(), far = length ? Math.min(1, at / length) : 0;
+  if (!line || now < line.slides) return;
+  const jumps = Math.abs(far - (line.far || 0)) * length > 3;
+  if (jumps) line.slides = now + FAR_SLIDES;
+  line.far = far;
+  line.classList.toggle("is-sliding", jumps);
+  line.style.transform = `scaleX(${far.toFixed(4)})`;
+}
+
+// The foot: once every second, and whenever the queue is drawn.
 function drawQueueTime() {
   const song = current();
   if (!queueBox.offsetParent || !queue.songs.length) return;
   const length = songLength();
   const at = playingAt();
-  if (song && queueCard.card) queueCard.card.lastElementChild.style.transform = `scaleX(${length ? Math.min(1, at / length).toFixed(4) : 0})`;
+  drawQueueFar(length, at);
   const first = queue.at === null ? 0 : queue.at + 1;
   // Added up once for each time the queue is told.
   queue.toCome ??= queue.songs.slice(first).reduce((sum, one) => sum + (one.seconds || 0), 0);

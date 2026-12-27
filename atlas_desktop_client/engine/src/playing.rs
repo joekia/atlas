@@ -234,6 +234,11 @@ impl<T: House> Playing<T> {
         answer
     }
 
+    /// True while the sound goes, or is about to.
+    pub fn goes(&self) -> bool {
+        self.held().player.goes()
+    }
+
     /// How things stand, queue and all: for a page that has just come.
     pub fn told(&self) -> Json {
         self.answer(&mut self.held(), true)
@@ -460,6 +465,11 @@ impl<T: House> Playing<T> {
             self.deck.set_volume(player.set_volume(percent));
             Vec::new()
         })
+    }
+
+    /// How loud it is now, in percent: what is kept for the next start (`loud`).
+    pub fn loud(&self) -> u32 {
+        self.held().player.percent()
     }
 
     /// So many seconds on in the song, or back.

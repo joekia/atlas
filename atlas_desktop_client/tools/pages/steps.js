@@ -1845,6 +1845,37 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return { count, still, back: seen.some((one, at) => at && one[1] < seen[at - 1][1]), off: Math.max(...seen.map(([at, ms]) => Math.abs(ms - 10000 - at))) };
   });
   is(`the light goes evenly with the sound, never back, and rests while it is paused (${run.count} frames, ${Math.round(run.off)} ms off${run.back ? ", went back" : ""}${run.still ? "" : ", did not rest"})`, run.count > 15 && run.still && !run.back && run.off < 120);
+  // Each frame costs, and a fast screen would have more than twice as many (Joey's PC, Dec 26). On a pretend one, a second long:
+  // none is left out up to 100 a second, and of more every second or third one.
+  const paces = await page.evaluate(() => [60, 75, 90, 100, 120, 144, 165, 240].map((hz) => {
+    const was = [window.requestAnimationFrame, performance.now, [...due]], waiting = [];
+    let now = 1000, drawn = 0;
+    const draws = () => (drawn += 1, inStep(draws, 0));
+    clearTimeout(beat.timer);
+    due.clear();
+    Object.assign(beat, { frame: 0, last: 0 });
+    performance.now = () => now;
+    window.requestAnimationFrame = (then) => waiting.push(then);
+    inStep(draws, 0);
+    for (let nth = 0; nth < hz; nth += 1) {
+      now += 1000 / hz;
+      for (const then of waiting.splice(0)) then(now);
+    }
+    delete performance.now;
+    window.requestAnimationFrame = was[0];
+    due.clear();
+    Object.assign(beat, { frame: 0, last: 0 });
+    for (const [does] of was[2]) inStep(does, 0);
+    return drawn;
+  }));
+  is(`a fast screen has it drawn no more than 90 times a second, and no other one less often than it can (${paces})`, paces.slice(0, 4).join() === "60,75,90,100" && paces.slice(4).every((one) => one >= 60 && one <= 90));
+  is("a word that rises goes on by itself when the music stops", await page.evaluate(async () => {
+    const word = document.querySelector("#words .word"), move = word.animate([{ transform: "none" }, { transform: "none" }], 60);
+    move.pause();
+    rising.add({ move, from: performance.now() });
+    letRise();
+    return !rising.size && move.playState === "running";
+  }));
   // The lines do not flicker (Joey, Dec 22). An answer of the engine's that comes late takes no line back.
   const late = await page.evaluate(async () => {
     const heads = [], began = performance.now(), was = [showSung, { ...playing }], real = showSung;
@@ -1860,6 +1891,48 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return { from: heads[0], to: heads.at(-1), back: heads.some((one, at) => at && one < heads[at - 1]) };
   });
   is(`a late answer of the engine's takes no line back (${JSON.stringify(late)})`, late.to === late.from + 1 && !late.back);
+  const behind = await page.evaluate(() => {
+    const was = [performance.now, { ...playing }];
+    let now = 1000;
+    performance.now = () => now;
+    lightJumps();
+    Object.assign(playing, { sound: "s-61", moves: true, settles: false });
+    // Drawn four times a second, as words that wait for their next line, and every second answer is 0.6 s late.
+    for (let nth = 0; nth < 20; nth += 1) {
+      now = 1000 + nth * 250;
+      playing.at = 13 + nth * 0.25 - (nth % 2 ? 0.6 : 0);
+      sungAt();
+    }
+    const off = 13 + 19 * 0.25 - sungAt();
+    delete performance.now;
+    playing = was[1];
+    lightJumps();
+    return off;
+  });
+  is(`nor do late answers hold the light back more and more (${behind.toFixed(2)} s after five)`, Math.abs(behind) < 0.15);
+  // Words that wait for their next line look at each answer when it comes. A quarter of a second later it would be old, and
+  // the line late.
+  const soon = await page.evaluate(async () => {
+    const was = [sungStands, showSung, { ...playing }], wait = (ms) => new Promise((done) => setTimeout(done, ms)), seen = [];
+    // Counted in frames of the web view: on a busy NAS one of them can take longer than a tenth of a second.
+    let frames = 0, counts = requestAnimationFrame(function count() { frames += 1; counts = requestAnimationFrame(count); });
+    sungStands = () => 60000;
+    showSung = (ms) => seen.push([frames, ms - LIGHT_EARLY]);
+    lightJumps();
+    Object.assign(playing, { sound: "s-61", moves: true, settles: false, at: 13 });
+    drawTime();
+    for (let nth = 0; !seen.length && nth < 60; nth += 1) await wait(50);
+    // A jump that was made somewhere else.
+    const first = seen.length, asked = frames;
+    playing.at = 40;
+    drawTime();
+    for (let nth = 0; seen.length === first && nth < 60; nth += 1) await wait(50);
+    cancelAnimationFrame(counts);
+    [sungStands, showSung, playing] = was;
+    lightJumps();
+    return { first, frames: seen.length > first ? seen[first][0] - asked : null, at: seen.length > first ? Math.round(seen[first][1]) : null };
+  });
+  is(`an answer of the engine's is looked at when it comes (${JSON.stringify(soon)})`, soon.first === 1 && soon.frames !== null && soon.frames <= 2 && soon.at >= 40000 && soon.at < 40100);
   // The sound is another song's than the one on show: the words stay as they are.
   is("the last song's words do not jump to their start while the next song comes", await page.evaluate(async () => {
     const was = { ...playing }, box = byId("words"), stood = sungHead;
@@ -4009,9 +4082,16 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await until(() => here.kind === "search" && shown);
     await key("#view", "Search Soulseek for it").click();
     is("and so can what was searched for in the library", await until(() => here.kind === "soulseek") && (await asked("soulseek_search")).at(-1).what.words === "paper");
-    await page.evaluate(() => (window.FAKE_TRAY = { waiting: [], moving: [], searches: [], came: [], out: [], busy: false }));
+    await page.evaluate(() => {
+      const coming = (name, doing, words) => ({ key: `coming/${name}`, title: name, artist: null, folder: name, sleeve: null, state: "coming", words, facts: "1 song · 55 MB · just now", percent: null, doing, failed: "" });
+      window.FAKE_TRAY = { waiting: [coming("Dogpark - September", "Doctor checks it soon", ""), coming("Odd", "", "Doctor could not check it")], moving: [], searches: [], came: [], out: [], busy: true };
+    });
     await page.click("#go-inbox");
     await tab("waiting").click();
+    is("a download stands there before Doctor has checked it, and says so", await until(() => document.querySelectorAll(".tray-card").length === 2 && document.querySelector(".tray-card .tray-state").textContent === "Doctor checks it soon" && document.querySelector(".is-waiting .tray-nothing").hidden && document.querySelector(".is-waiting .box-slim .ma-data > span").textContent === "1 being checked" && !document.querySelector("#go-inbox .tab-count")));
+    is("nothing can be done with it yet", await page.evaluate(() => [...document.querySelectorAll(".tray-card")].every((card) => card.querySelector(".tray-title").disabled && card.querySelector(".tray-cover").disabled && [...card.querySelectorAll(".tray-keys > *")].every((key) => key.hidden))));
+    await shot(page, "inbox-coming");
+    await page.evaluate(() => (window.FAKE_TRAY = { waiting: [], moving: [], searches: [], came: [], out: [], busy: false }));
     is("an empty Inbox says how it is filled, and the number is gone", await until(() => document.querySelector(".is-waiting .tray-nothing").textContent.startsWith("Nothing waits. What you get on Soulseek") && !document.querySelector(".tray-card")) && await page.evaluate(() => !document.querySelector("#go-inbox .tab-count") && !byId("go-inbox").hasAttribute("aria-label") && document.querySelector(".is-waiting .box-slim").hidden && [...document.querySelectorAll(".is-waiting .tray-part")].every((part) => part.hidden)) && (await asked("badge")).at(-1).count === 0);
     await shot(page, "inbox-empty");
     await page.evaluate(() => { delete window.FAKE_TRAY; });
@@ -4661,6 +4741,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await choose("Add a font", { name: "notes.ttf", mimeType: "font/ttf", buffer: Buffer.from("not a font") });
     is("something that is no font is refused in words", /not a font/.test(await said2()) && (await on()).startsWith("My font,"));
     await choose("Add a logo", { name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><path d="M50 150h300v100h-300z" fill="#111"/></svg>') });
+    await page.waitForFunction(() => window.FAKE_PICKS["ar-1"].logo === "own" && document.querySelector(".artist-name.has-logo.is-white img"), null, { timeout: 9000 }).catch(() => {});
     is("a logo of his own loses the empty room around it, and a dark one is shown in white", await page.evaluate(() => {
       const { logo, own_logo: own } = window.FAKE_PICKS["ar-1"];
       return logo === "own" && Math.abs(own.w / own.h - 3) < 0.02 && own.white === true && document.querySelector(".artist-name.has-logo.is-white img").src.endsWith(`/pick/${own.f}`);

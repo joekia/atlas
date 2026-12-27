@@ -22,8 +22,13 @@ prints. With --github, GitHub's Mac is asked for it instead (tools/github/mac-ap
 it and sends it with the pages, as one update with one number. Nothing is sent before. GitHub drops a build that waits too long for a Mac, and says nothing. With --again it is asked
 once more for the same commit.
 
-One publisher at a time: each turn of making and sending holds a lock, the waiting for GitHub's Mac does not. A session
-can so publish a small fix meanwhile, and the one that waited then stops: its pages are older.
+The app for Windows is built here on the NAS (Joey, Dec 26, 2026: "Yes, publish it"), from the commit that goes out, whenever
+GitHub has none with its Rust side yet. It goes on the branch `windows-build`, and out in the same update. When it cannot be
+built, this says so and the update goes out without it: the PC then says that a new version is being built, and waits. Run
+this again, and only the app for Windows is still built and sent.
+
+One publisher at a time: each turn of making and sending holds a lock, the waiting for GitHub's Mac does not, nor the
+building for Windows. A session can so publish a small fix meanwhile, and the one that waited then stops: its pages are older.
 
 For tools/release.py: --commit sends nothing unless that is the newest commit still, and --switch FILE stops at the next
 turn once the switch in that file is off. It ends with 3 when no new app came, and with 4 when it was switched off.
@@ -31,7 +36,7 @@ turn once the switch in that file is off. It ends with 3 when no new app came, a
 The key is ~/.config/atlas-desktop-client/update-key.pem. It is nowhere else. Without it no installed app takes
 another update, and a new one has to be installed by hand (tools/package-mac.sh).
 """
-import argparse, contextlib, fcntl, hashlib, importlib.util, io, itertools, json, os, plistlib, re, subprocess, sys, tempfile, time, zipfile
+import argparse, contextlib, fcntl, functools, hashlib, importlib.util, io, itertools, json, os, plistlib, re, shutil, signal, subprocess, sys, tempfile, time, zipfile
 
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 HOME = os.path.expanduser("~")
@@ -42,10 +47,14 @@ WHO = ["-c", "user.name=ATLAS updates", "-c", "user.email=updates@atlas.invalid"
 LOCK = os.path.join(HOME, ".cache/atlas-desktop-client/publish.lock")
 EVERY, LONGEST = 30, 90 * 60        # seconds: how often it looks for the new app, and for how long
 LIMIT = 300                         # seconds for one command. A dead connection would hang for hours, with the lock held
+FOR_WINDOWS = os.path.join(HOME, ".cache/atlas-publish")    # where the app for Windows is built
+WINDOWS_TAKES = 45 * 60             # seconds. It takes a few minutes, after the check that is running on the NAS
+DOCKER = ["sudo", "-n", "docker"]
 LEFT_BEHIND = 600                   # seconds: a git that is at work is done long before its lock file is this old
 NO_MAC, SWITCHED_OFF = 3, 4
 FIRST = object()                    # what a run saw at its turn before, when it had none
 WAITING = "publish: the Rust side has changed. Waiting for GitHub to build the new app"
+NO_WINDOWS = "publish: NO APP FOR WINDOWS"
 
 spec = importlib.util.spec_from_file_location("native_id", os.path.join(ROOT, "tools/native-id.py"))
 native = importlib.util.module_from_spec(spec)
@@ -55,6 +64,10 @@ spec.loader.exec_module(native)
 def stop(why, code=1):
     print(f"publish: {why}", file=sys.stderr, flush=True)
     sys.exit(code)
+
+
+class NoWindows(Exception):
+    """There is no app for Windows, and why. Nothing else waits for it."""
 
 
 @contextlib.contextmanager
@@ -181,10 +194,12 @@ def entry_of(commit):
 
 
 def has_entry(commit, update, before):
-    """Stops unless the changelog says what goes out now. An update whose app comes after it keeps its entry."""
+    """Stops unless the changelog says what goes out now. The changelog is one of the pages: with the same pages as before it is
+    out already, and what goes out now is an app that comes after them."""
+    if before and all(before[part] == update[part] for part in ("native", "pages")):
+        return
     entry, version, number = entry_of(commit), version_of(commit), update["number"]
-    sent = before["number"] if before and all(before[part] == update[part] for part in ("native", "pages")) else None
-    if entry["update"] not in (number, sent) or not entry.get("date") or entry.get("version") != version:
+    if entry["update"] != number or not entry.get("date") or entry.get("version") != version:
         day = entry.get("date") or "no day"
         stop(f"the changelog is not ready. Its newest entry is update {entry['update']}, version {entry.get('version')}, {day}, and what goes out now is update {number}, version {version}. "
              "Write what is in it on top of app/ui/changes.js, run tools/publish.py --ready and commit that. Nothing was sent")
@@ -267,21 +282,28 @@ def last_update():
     return json.loads(json.loads(held)["update"]) if held else None
 
 
-def built(name, commit, there):
-    """The app GitHub built with this Rust side, once it is there. It is looked through before it is signed.
-    `there`: the commit mac-build is at on GitHub, or None. It is fetched only when it is another one than before."""
+def packed(branch, path, name, there):
+    """The app on this branch of GitHub, when it is the one with this Rust side.
+    `there`: the commit the branch is at on GitHub, or None. It is fetched only when it is another one than before."""
     if not there:
         return None
-    if (feed("rev-parse", "-q", "--verify", "refs/remotes/origin/mac-build", fails=True) or b"").decode().strip() != there:
-        feed("fetch", "-q", "--depth=1", "origin", "+refs/heads/mac-build:refs/remotes/origin/mac-build")
-    about = feed("show", "origin/mac-build:build.json", fails=True)
+    if (feed("rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}", fails=True) or b"").decode().strip() != there:
+        feed("fetch", "-q", "--depth=1", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    about = feed("show", f"origin/{branch}:build.json", fails=True)
     if not about:
         return None
     about = json.loads(about)
-    path = f"ATLAS-{name}.zip"
     if about.get("native") != name or about.get("path") != path:
         return None
-    held = feed("show", f"origin/mac-build:{path}")
+    return feed("show", f"origin/{branch}:{path}")
+
+
+def built(name, commit, there):
+    """The app GitHub built with this Rust side, once it is there. It is looked through before it is signed."""
+    path = f"ATLAS-{name}.zip"
+    held = packed("mac-build", path, name, there)
+    if not held:
+        return None
     with zipfile.ZipFile(io.BytesIO(held)) as pack:
         names = pack.namelist()
         if any(not one.startswith("ATLAS.app/") or ".." in one.split("/") for one in names):
@@ -299,14 +321,138 @@ def built(name, commit, there):
     return {"branch": "mac-build", "path": path, "sha256": sum_of(held)}
 
 
-def make(commit, title, before, mac):
+# The app for Windows, which the NAS builds
+
+@functools.lru_cache
+def built_for_windows(name, version, there):
+    """The app for Windows with this Rust side, once it is on GitHub. One that is not right counts as none, so that it is
+    built again. `there`: the commit windows-build is at on GitHub, or None."""
+    path = f"ATLAS-windows-{name}.zip"
+    held = packed("windows-build", path, name, there)
+    try:
+        held and look_through(held, name, version)
+    except NoWindows as why:
+        print(f"publish: the app for Windows on GitHub is not right: {why}", flush=True)
+        return None
+    return {"branch": "windows-build", "path": path, "sha256": sum_of(held)} if held else None
+
+
+def look_through(held, name, version):
+    """The look before it is signed (tools/mingw/look.py): a program for a 64-bit PC, of this version and this Rust side, that
+    needs nothing Windows does not have."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(held)) as pack:
+            inside = pack.infolist()
+            if [one.filename for one in inside] != ["ATLAS.exe"] or inside[0].external_attr >> 16 & 0o170000 == 0o120000:
+                raise NoWindows("it holds something beside ATLAS.exe")
+            program = pack.read("ATLAS.exe")
+    except zipfile.BadZipFile as why:
+        raise NoWindows(f"it cannot be unpacked: {why}")
+    with tempfile.TemporaryDirectory() as work:
+        at = os.path.join(work, "ATLAS.exe")
+        with open(at, "wb") as file:
+            file.write(program)
+        done = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools/mingw/look.py"), at, name, version], capture_output=True, text=True, timeout=LIMIT)
+    if done.returncode:
+        raise NoWindows(" ".join((done.stderr or done.stdout).split())[:300] or "it was refused")
+
+
+def end_build(work):
+    """Whatever still builds in that folder. A container does not end with who started it: the tools give it a label."""
+    with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+        left = subprocess.run([*DOCKER, "ps", "-q", "--filter", f"label=atlas={work}"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60).stdout.split()
+        if left:
+            subprocess.run([*DOCKER, "kill", *left], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+
+
+def build_for_windows(commit, name):
+    """Builds it from a clean checkout of this commit, and returns the zip. Everything cargo makes on the way is kept in a folder
+    of its own: cargo goes by a file's time, and what another folder compiled a moment ago would pass for this."""
+    work, kept, log = (os.path.join(FOR_WINDOWS, part) for part in ("work", "made", "said.txt"))
+    os.makedirs(kept, exist_ok=True)
+    for part in ("cargo", "rustup", "wine"):        # these can be shared
+        shared, link = os.path.join(HOME, ".cache/atlas-desktop-client", part), os.path.join(kept, part)
+        os.makedirs(shared, exist_ok=True)
+        if not os.path.lexists(link):
+            os.symlink(shared, link)
+
+    def clear():
+        here("worktree", "remove", "--force", "--force", work, fails=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+    if os.path.lexists(work):       # one that was cut off, and may still be at work
+        end_build(work)
+    clear()
+    try:
+        if here("worktree", "add", "-q", "-f", "--detach", work, commit, fails=True) is None:
+            raise NoWindows(f"{commit[:7]} could not be checked out in {work}")
+        with tempfile.TemporaryDirectory(dir=FOR_WINDOWS) as out, open(log, "w") as said:
+            zipped = os.path.join(out, "ATLAS.zip")
+            building = subprocess.Popen(["bash", os.path.join(work, "tools/nas-build-windows.sh"), zipped], cwd=work, env={**os.environ, "ATLAS_CARGO_CACHE": kept},
+                                        stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True)
+            try:
+                ended = building.wait(WINDOWS_TAKES)
+            except subprocess.TimeoutExpired:
+                raise NoWindows(f"it was not built after {WINDOWS_TAKES // 60} minutes. The NAS may be busy with other checks")
+            finally:
+                if building.poll() is None:
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
+                        os.killpg(building.pid, signal.SIGTERM)
+                    end_build(work)
+            if ended:
+                with open(log, errors="replace") as file:
+                    last = [line.strip() for line in file if line.strip()][-1:]
+                raise NoWindows(f"{last[0][:300] if last else 'it did not say why'} (all of it is in {log})")
+            with open(zipped, "rb") as file:
+                held = file.read()
+        look_through(held, name, version_of(commit))
+        return held
+    finally:
+        clear()
+
+
+def put_for_windows(held, name):
+    """Puts it on the branch windows-build. The one that the update on GitHub names stays beside it: until the next one is out,
+    which can take days when no Mac is free, a PC may still be fetching that."""
+    path = f"ATLAS-windows-{name}.zip"
+    kept = lambda what: feed("hash-object", "-w", "--stdin", given=what).decode().strip()
+    rows = f"100644 blob {kept(held)}\t{path}\n100644 blob {kept(json.dumps({'native': name, 'path': path}).encode())}\tbuild.json\n"
+    out = ((last_update() or {}).get("windows") or {}).get("path")
+    if out and out != path:
+        rows += (feed("ls-tree", "origin/windows-build", "--", out, fails=True) or b"").decode()
+    tree = feed("mktree", given=rows.encode()).decode().strip()
+    made = feed(*WHO, "commit-tree", tree, "-m", f"ATLAS for Windows, {name}").decode().strip()
+    if feed("push", "-q", "--force", "origin", f"{made}:refs/heads/windows-build", fails=True) is None:
+        raise NoWindows("GitHub did not take it")
+
+
+def bring_for_windows(commit):
+    """Has the app for Windows on GitHub, if that can be done. Never stops anything: it says why not."""
+    name = native.native_id(commit)
+    print("publish: building ATLAS for Windows on the NAS", flush=True)
+    os.makedirs(FOR_WINDOWS, exist_ok=True)
+    with open(os.path.join(FOR_WINDOWS, "lock"), "w") as lock:
+        try:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise NoWindows("somebody else is building it just now")
+            held = build_for_windows(commit, name)
+            with alone():
+                put_for_windows(held, name)
+        except (NoWindows, OSError, subprocess.SubprocessError, SystemExit) as why:
+            why = "a step on the way to GitHub failed" if isinstance(why, SystemExit) else why     # stop() has said which
+            print(f"{NO_WINDOWS}: {why}. The PC waits for it. Run tools/publish.py again, without --release, to send it", flush=True)
+
+
+def make(commit, title, before, mac, windows=None):
     names = here("ls-tree", "-r", "--name-only", "-z", commit, "--", "app/ui").decode().split("\0")
     pages = {name.removeprefix("app/ui/"): here("show", f"{commit}:{name}") for name in names if name and not os.path.basename(name).startswith(".")}
     update = {
         "app": "local.atlas.desktop", "format": 1, "number": before["number"] + 1 if before else 1,
         "made": time.strftime("%Y-%m-%dT%H:%M:%S%z")[:-2] + ":" + time.strftime("%z")[-2:],
         "commit": commit[:7], "title": title, "native": native.native_id(commit),
-        "pages": {name: sum_of(held) for name, held in sorted(pages.items())}, "mac": mac,
+        "pages": {name: sum_of(held) for name, held in sorted(pages.items())}, "mac": mac, "windows": windows,
     }
     words = json.dumps(update, ensure_ascii=False)
     return update, json.dumps({"update": words, "signature": sign(words.encode(), commit)}, ensure_ascii=False).encode(), pages
@@ -342,10 +488,11 @@ def still_on(switch):
                 stop("the switch of tools/release.py is off", SWITCHED_OFF)
 
 
-def turn(commit, release, last, switch=None, whole_only=False):
+def turn(commit, release, last, switch=None, waits_for=frozenset()):
     """Sends the update if GitHub does not have it yet. `last`: the newest one at this run's turn before, or FIRST.
-    `whole_only`: nothing without the app that goes with it. Returns the newest one now, and whether that app is there."""
-    there = dict(reversed(line.split("\t")) for line in feed("ls-remote", "origin", "refs/heads/updates", "refs/heads/mac-build").decode().splitlines())
+    `waits_for`: the apps, "mac" and "windows", without which nothing is sent. Returns the newest one now, and which apps
+    are not there."""
+    there = dict(reversed(line.split("\t")) for line in feed("ls-remote", "origin", *(f"refs/heads/{name}" for name in ("updates", "mac-build", "windows-build"))).decode().splitlines())
     exists = "refs/heads/updates" in there
     if exists:
         feed("fetch", "-q", "origin", "+refs/heads/updates:refs/remotes/origin/updates")
@@ -353,20 +500,23 @@ def turn(commit, release, last, switch=None, whole_only=False):
     before = last_update() if exists else None
     if release and is_out(before, release):
         print(f"publish: release {release} is out, with update {before['number']}: {before['title']}", flush=True)
-        return before, True
+        return before, set()
     # This waited, and somebody else published. Their pages are newer than these.
     if last is not FIRST and before != last and (not before or before["commit"] != commit[:7]):
         what = f"update {before['number']}, {before['title']}" if before else "the branch updates is gone"
         stop(f"somebody else was there meanwhile: {what}. Nothing older goes over it")
-    mac = built(native.native_id(commit), commit, there.get("refs/heads/mac-build"))
+    name = native.native_id(commit)
+    mac = built(name, commit, there.get("refs/heads/mac-build"))
+    windows = built_for_windows(name, version_of(commit), there.get("refs/heads/windows-build"))
+    lacks = {what for what, app in (("mac", mac), ("windows", windows)) if not app}
     still_on(switch)
     title = entry_of(commit)["name"]
-    update, envelope, pages = make(commit, title, before, mac)
-    same = before and all(before[part] == update[part] for part in ("native", "pages", "mac"))
+    update, envelope, pages = make(commit, title, before, mac, windows)
+    same = before and all(before.get(part) == update[part] for part in ("native", "pages", "mac", "windows"))
     if not same:
         has_entry(commit, update, before)
-        if whole_only and not mac:
-            return before, False
+        if lacks & waits_for:
+            return before, lacks
         # What the last update named stays for one more: an app may be fetching it at this moment.
         put(FEED, envelope, pages, set(before["pages"].values()) if before else set())
         feed("add", "-A")
@@ -376,9 +526,9 @@ def turn(commit, release, last, switch=None, whole_only=False):
         if feed("show", "origin/updates:update.json") != envelope:
             stop("GitHub does not hold what was sent")
         print(f"publish: update {update['number']} is out: {title}", flush=True)
-    elif last is FIRST:
+    elif last is FIRST and not lacks & waits_for:
         print("publish: nothing has changed since the last update", flush=True)
-    return before if same else update, bool(mac)
+    return before if same else update, lacks
 
 
 def ask_for_app(again):
@@ -443,26 +593,36 @@ def main():
         print(f"publish: {len(pages)} page files for the Rust side {update['native']}, signed, in {asked.only_try}. Nothing was sent.")
         return
 
+    needs = {"mac"} if asked.github else set()
     with alone():
         # Read under the lock: what was the newest commit before a wait for it may not be any more.
         commit = newest_commit()
         get_ready(commit)
-        last, whole = turn(commit, asked.release, FIRST, asked.switch, asked.github)
-        if not whole and asked.github:
+        last, lacks = turn(commit, asked.release, FIRST, asked.switch, needs | {"windows"})
+        if lacks & needs:
             ask_for_app(asked.again)
-    if whole:
-        return
+    waits = LONGEST
+    if "windows" in lacks:
+        # GitHub's Mac is at work meanwhile.
+        began = time.time()
+        bring_for_windows(commit)
+        waits -= time.time() - began
+        with alone():
+            last, lacks = turn(commit, asked.release, last, asked.switch, needs)
     if not asked.github:
-        print("publish: the Rust side has changed. Joey's app takes these pages once it is built on the Mac:", flush=True)
-        print("  cd ~/Code/atlas_desktop_client && git pull --ff-only && tools/package-mac.sh --install", flush=True)
+        if "mac" in lacks:
+            print("publish: the Rust side has changed. Joey's app takes these pages once it is built on the Mac:", flush=True)
+            print("  cd ~/Code/atlas_desktop_client && git pull --ff-only && tools/package-mac.sh --install", flush=True)
         return
     # GitHub's Macs are not always free, and one that is dropped while it waits says nothing here.
-    for _ in range(LONGEST // EVERY):
+    for _ in range(max(1, int(waits // EVERY))):
+        if not lacks & needs:
+            return
         time.sleep(EVERY)
         with alone():
-            last, whole = turn(commit, asked.release, last, asked.switch, True)
-        if whole:
-            return
+            last, lacks = turn(commit, asked.release, last, asked.switch, needs)
+    if not lacks & needs:
+        return
     stop("90 minutes, and no new app. See the Actions tab on GitHub. Run this again once it is built", NO_MAC)
 
 
