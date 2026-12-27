@@ -136,9 +136,18 @@ time.sleep(4)
 mini = Page("mini")
 is_("the mini player opens with the song", mini.wait("/Second Wind/.test(document.getElementById('mini-song').textContent)"), mini.js("document.body.textContent.trim()"))
 mini.shot("/wine/out/walk-7-mini.png")
+SIDES = "[innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY]"
 there = mini.js("[1600 - screenX - innerWidth, 1000 - screenY - innerHeight]")
-# Around a window without a title bar Windows keeps a few dots for its shadow.
-is_("in the bottom right corner of the screen", all(16 <= gap <= 28 for gap in there), [there, mini.js("[innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY]")])
+is_("in the bottom right corner of the screen", there == [24, 24], [there, mini.js(SIDES)])
+# The page is all of the window. What is more would be a white frame.
+subprocess.run(["import", "-window", "root", "/wine/out/walk-7-mini-around.png"])
+there = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "ATLAS mini player", "getwindowgeometry", "--shell"], capture_output=True, text=True).stdout
+is_("with no frame around it", mini.js(SIDES)[:4] == [380, 104, 380, 104] and "WIDTH=380\nHEIGHT=104\n" in there, [mini.js(SIDES), there])
+mini.js("document.getElementById('mini-turn').click()")
+time.sleep(1.5)
+is_("nor in its other form", mini.js(SIDES)[:4] == [300, 416, 300, 416] and mini.js("[1600 - screenX - innerWidth, 1000 - screenY - innerHeight]") == [24, 24], mini.js(SIDES))
+mini.js("document.getElementById('mini-turn').click()")
+time.sleep(1.5)
 close()
 time.sleep(2)
 is_("closing the large window leaves the mini player there", app.poll() is None and mini.js("true"))

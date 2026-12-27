@@ -1289,6 +1289,9 @@ struct Watching(AtomicBool);
 #[tauri::command]
 fn video_shown(watching: tauri::State<'_, Watching>, videos: tauri::State<'_, Arc<videos::Videos>>, on: bool) {
     watching.0.store(on, Ordering::SeqCst);
+    // The web view plays its sound, which it can't as long as a paused song has the device to itself.
+    #[cfg(target_os = "windows")]
+    audio_probe::exclusive::wanted(on);
     if !on {
         videos.over();
     }
@@ -1738,7 +1741,7 @@ fn respond(answer: media::Answer) -> http::Response<Vec<u8>> {
 /// How often the controls are told how the song stands.
 const SYSTEM_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Joins the system's media controls to the engine: twice a second they are told what the engine plays,
+/// Joins the system's media controls to the engine: twice a second, and on Windows after a press, they are told what the engine plays,
 /// and their presses go to the player, or to the page while that shows a music video. An app that can't have them runs
 /// without.
 fn system_controls(app: &tauri::App) {
@@ -1750,14 +1753,32 @@ fn system_controls(app: &tauri::App) {
         Some(window) => config.hwnd(window.0 as usize as u64).app_media_id(app.config().identifier.clone()),
         None => config,
     };
-    let (press, presses) = std::sync::mpsc::channel::<system::Press>();
+    let (press, presses) = std::sync::mpsc::channel::<(system::Press, std::time::Instant)>();
+    let (look, looks) = std::sync::mpsc::channel::<()>();
+    #[cfg(target_os = "windows")]
+    let heard = Arc::new(Mutex::new(system::Heard::default()));
+    #[cfg(target_os = "windows")]
+    let hears = heard.clone();
     let there = app.handle().clone();
     std::thread::spawn(move || {
-        for pressed in presses {
+        for (pressed, came) in presses {
+            let playing = there.state::<Playing>();
+            #[cfg(not(target_os = "windows"))]
+            let _ = came;
+            #[cfg(target_os = "windows")]
+            let Some(pressed) = hears.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).meant(pressed, playing.goes(), came) else { continue };
+            // Under a video Windows was told that the song stands, so of its one key for Play and Pause it always makes Play.
+            #[cfg(target_os = "windows")]
+            let pressed = if pressed == system::Press::Play && there.state::<Watching>().0.load(Ordering::SeqCst) { system::Press::Toggle } else { pressed };
             // The song stands still under a video, and is to stay so.
-            match pressed.for_video().filter(|_| there.state::<Watching>().0.load(Ordering::SeqCst)) {
-                Some(words) => drop(there.emit("system-press", words)),
-                None => there.state::<Playing>().pressed(pressed),
+            if let Some(words) = pressed.for_video().filter(|_| there.state::<Watching>().0.load(Ordering::SeqCst)) {
+                let _ = there.emit("system-press", words);
+                continue;
+            }
+            playing.pressed(pressed);
+            // Windows goes by what it was told when the key is pressed again, so it is told at once.
+            if cfg!(target_os = "windows") {
+                let _ = look.send(());
             }
         }
     });
@@ -1777,7 +1798,7 @@ fn system_controls(app: &tauri::App) {
             playwire::Event::SetRepeat(playwire::Repeat::One) => system::Press::Repeat("one"),
             _ => return,
         };
-        let _ = press.send(pressed);
+        let _ = press.send((pressed, std::time::Instant::now()));
     });
     let mut controls = match controls {
         Ok(controls) => controls,
@@ -1799,7 +1820,11 @@ fn system_controls(app: &tauri::App) {
         #[cfg(target_os = "macos")]
         let mut modes: Option<(bool, String)> = None;
         loop {
-            std::thread::sleep(SYSTEM_LOOK);
+            // Until the next look, or a press. Several presses are one look.
+            if looks.recv_timeout(SYSTEM_LOOK) == Err(std::sync::mpsc::RecvTimeoutError::Disconnected) {
+                std::thread::sleep(SYSTEM_LOOK);
+            }
+            while looks.try_recv().is_ok() {}
             let queue = handle.state::<Lined>().told();
             let deck = handle.state::<Arc<Deck>>().told(u64::MAX);
             #[cfg(target_os = "windows")]
@@ -1832,7 +1857,8 @@ fn system_controls(app: &tauri::App) {
                             artwork_url: cover.1.clone(),
                             url: String::new(),
                         }),
-                        playing: song.playing,
+                        // For Windows as a press finds it: it makes Play or Pause of its one key by this.
+                        playing: if cfg!(target_os = "windows") { handle.state::<Playing>().goes() } else { song.playing },
                         position: seconds(song.at),
                         duration: song.length.map(seconds),
                         volume: 1.0,
@@ -1858,6 +1884,10 @@ fn system_controls(app: &tauri::App) {
             match controls.set_state(&state) {
                 Ok(()) => {
                     failed = false;
+                    #[cfg(target_os = "windows")]
+                    if state.track.is_some() {
+                        heard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).tell(state.playing, std::time::Instant::now());
+                    }
                     // The library clears the picture with each song, and once more when it hears how long the song is.
                     #[cfg(target_os = "windows")]
                     if told != pictured {
@@ -2033,7 +2063,9 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "windows")]
     let window = {
         let config = app.config();
-        let mut window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
+        // Tauri makes room for a frame around a window that is to have a shadow. Windows keeps that room out of sight on a
+        // window whose size can be changed. On this one it would be white. The shadow comes with the round corners (pc.rs).
+        let mut window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay).shadow(false);
         if let Some(main) = config.app.windows.first() {
             if let Some(switches) = main.additional_browser_args.as_deref() {
                 window = window.additional_browser_args(switches);

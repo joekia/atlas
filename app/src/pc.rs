@@ -110,12 +110,15 @@ fn write_entry(entry: &Path, program: &Path, id: &str) -> windows::core::Result<
     }
 }
 
-/// Round corners for the mini player, which has no title bar. Windows 11 cuts them as it does those of every window, by 8
-/// points, and what the page draws there is as round (mini.css). Windows 10 has none, and says no.
+/// Round corners for the mini player, which has no title bar and no frame. Windows 11 cuts them as it does those of every
+/// window, by 8 points, and gives the window its shadow with them. The page fills its corners up to the end (mini.css).
+/// Windows 10 has none, and says no.
 pub fn round_corners(window: &tauri::WebviewWindow) {
     if let Ok(above) = window.hwnd() {
         let round = DWMWCP_ROUND;
-        let _ = unsafe { DwmSetWindowAttribute(above, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size_of_val(&round) as u32) };
+        if let Err(why) = unsafe { DwmSetWindowAttribute(above, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size_of_val(&round) as u32) } {
+            eprintln!("The mini player keeps its corners: {why}");
+        }
     }
 }
 
