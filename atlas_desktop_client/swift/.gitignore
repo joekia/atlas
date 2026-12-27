@@ -1,0 +1,9 @@
+# Made by build-engine.sh
+AtlasKit/Engine/
+AtlasKit/Sources/AtlasBridge/atlas_bridge.swift
+# Made by Xcode and Swift
+.build/
+build/
+xcuserdata/
+*.xcuserstate
+.swiftpm/

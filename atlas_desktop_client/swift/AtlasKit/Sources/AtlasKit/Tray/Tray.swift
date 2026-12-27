@@ -1,0 +1,115 @@
+import Foundation
+
+// What the engine tells for the Inbox (`engine/src/inbox.rs`, `wishes.rs`).
+
+struct TrayTold: Decodable, Sendable {
+    /// An album in Doctor's Inbox.
+    struct Folder: Decodable, Hashable, Sendable, Identifiable {
+        var key: String
+        var title: String?, artist: String?, folder: String?, sleeve: String?
+        /// "ready", "dupe", "look", "nomatch", "error", "waiting" or "empty", and what that comes down to.
+        var state: String?
+        var words: String?, facts: String?
+        var percent: Int?
+        /// What Doctor is doing with it, and what it could not do.
+        var doing: String?, failed: String?
+        var id: String { key }
+        var isBusy: Bool { !(doing ?? "").isEmpty }
+        var stands: String { isBusy ? doing! : [words ?? "", percent.map { "\($0)%" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
+    }
+    /// A folder that comes from somebody on Soulseek.
+    struct Load: Decodable, Hashable, Sendable, Identifiable {
+        struct File: Decodable, Hashable, Sendable { var name: String?; var size: String?; var state: String?; var words: String? }
+        var user: String, dir: String
+        var title: String?, artist: String?, sleeve: String?
+        /// Its place on the wishlist, when it is for something there.
+        var want: String?
+        /// "active", "queued", "partial", "failed" or "done".
+        var state: String
+        var words: String?, facts: String?
+        var percent: Double?
+        var files: [File]
+        var id: String { "\(user)/\(dir)" }
+        var moves: Bool { state == "active" || state == "queued" }
+    }
+    struct Came: Decodable, Hashable, Sendable, Identifiable {
+        var id: String
+        var title: String?, artist: String?, album: String?, words: String?, day: String?
+        var undo: Bool?
+        var doing: String?, failed: String?
+    }
+    struct Out: Decodable, Hashable, Sendable, Identifiable {
+        var id: String
+        var title: String?, words: String?, doing: String?, failed: String?
+    }
+    struct Search: Decodable, Hashable, Sendable, Identifiable { var id: String; var words: String?; var line: String?; var running: Bool? }
+    struct Count: Decodable, Hashable, Sendable { var waiting: Int; var ready: Int }
+    struct Soulseek: Decodable, Hashable, Sendable { var on: Bool; var words: String?; var gone: Bool }
+
+    var waiting: [Folder]
+    /// Those that need no look, and how many there are of each kind.
+    var ready: [String]
+    var about: [String]
+    var count: Count?
+    var moving: [Load]
+    var came: [Came]
+    var out: [Out]
+    var days: Int?
+    /// None when Atlas did not tell them.
+    var searches: [Search]?
+    var soulseek: Soulseek
+    /// Why Doctor did not answer. Then nothing is known of what waits, which is not the same as nothing.
+    var inbox_why: String?
+    var busy: Bool?
+}
+
+/// Something an artist put out, or is about to.
+struct Release: Decodable, Hashable, Sendable {
+    var id: String?
+    var title: String?, artist: String?, artist_id: String?, kind: String?, type: String?, year: String?, day: String?, far: String?
+    /// Navidrome's id when it is in the library, and its place on the wishlist.
+    var album: String?, wanted: String?
+    var key: String { id ?? "\(artist ?? "")/\(title ?? "")" }
+
+    func asWanted(_ source: String) -> Json {
+        var all: [String: Json] = ["source": .text(source)]
+        for (name, value) in [("id", id), ("title", title), ("artist", artist), ("type", type), ("year", year)] { if let value { all[name] = .text(value) } }
+        return .object(all)
+    }
+}
+
+struct Want: Decodable, Hashable, Sendable, Identifiable {
+    var id: String
+    var kind: String?, title: String?, artist: String?
+    var year: Json?
+    /// Whose it is to find: "theirs", "mine" or "clean".
+    var list: String
+    /// How it stands in words, and "here", "moving", "wrong" or nothing. It is quiet when the words say no more than since when.
+    var line: String?
+    var quiet: Bool?
+    var stands: String
+    var far: Double?
+    var retry: Bool?
+    var sleeve: String?, album: String?
+    /// What puts it back once it is taken off.
+    var again: Json
+
+    /// It opens the album whose clean copy it is.
+    var opens: String? { if case .object(let again) = again, again["why"] == .text("replace") { album } else { nil } }
+    var about: String {
+        let year: String? = switch year { case .number(let year)?: "\(Int(year))"; case .text(let year)?: year; default: nil }
+        return [artist, kind == "song" ? "Song" : year].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+struct WishesTold: Decodable, Sendable {
+    struct Arrived: Decodable, Hashable, Sendable, Identifiable { var id: String; var title: String?; var artist: String?; var album: String; var day: String?; var came: Double; var when: String }
+    struct Count: Decodable, Hashable, Sendable { var wanted: Int; var releases: Int; var arrived: Int }
+    var count: Count
+    var coming: [Release], fresh: [Release], guests: [Release], singles: [Release], ignored: [Release]
+    var wants: [Want]
+    var arrived: [Arrived]
+    var hunting: Bool
+    var looked: String?
+    var looking: Bool
+}
