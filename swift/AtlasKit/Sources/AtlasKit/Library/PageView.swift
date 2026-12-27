@@ -22,7 +22,7 @@ private struct Opened: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if page.place != .library, page.place != .inbox { Where(app: app, page: page) }
-                if !said.words.isEmpty { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
+                if !said.words.isEmpty, !window.isSmall || !app.library.isNote { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
                 content
                 if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
                 Color.clear.frame(height: 16)

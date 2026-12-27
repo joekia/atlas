@@ -52,7 +52,12 @@ struct SmallFoot: View {
 private struct SmallSaid: View {
     let app: AppModel
     var body: some View {
-        ZStack(alignment: .bottomLeading) { BarSaid(player: app.player); BarNews(app: app) }.padding(.horizontal, 16)
+        let library = app.library, note = library.isNote && !app.mapIsOn ? library.said : ("", false)
+        ZStack(alignment: .bottomLeading) { BarNews(app: app).opacity(note.0.isEmpty ? 1 : 0); BarSaid(player: app.player); BarSaid(said: note) }.padding(.horizontal, 16)
+            .task(id: note.0) {
+                guard !note.0.isEmpty, (try? await Task.sleep(for: .seconds(note.1 ? 8 : 3))) != nil, library.said.words == note.0 else { return }
+                library.say("")
+            }
             // What went wrong stays on the Mac's bar. Here it lies over the page, so it goes when it has been read.
             .task(id: app.player.said.words) {
                 guard app.player.said.wrong, (try? await Task.sleep(for: .seconds(10))) != nil else { return }

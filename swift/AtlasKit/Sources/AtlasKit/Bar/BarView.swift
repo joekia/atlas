@@ -259,13 +259,14 @@ private struct SideKeys: View {
 
 /// What the player says, over the bar.
 struct BarSaid: View {
-    let player: Player
+    let said: (words: String, wrong: Bool)
+    init(player: Player) { said = player.said }
+    init(said: (words: String, wrong: Bool)) { self.said = said }
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        let said = player.said
         ZStack {
             if !said.words.isEmpty {
                 Text(said.words).small().foregroundStyle(said.wrong ? palette.signal : palette.inkMuted)

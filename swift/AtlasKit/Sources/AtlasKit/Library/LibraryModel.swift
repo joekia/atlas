@@ -195,7 +195,11 @@ final class LibraryModel {
     func go(_ place: Place, keep: Bool = true) {
         leads()
         if let here, here.isDrawn, here.place == place {
+            #if os(iOS)
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .smooth(duration: 0.5)) { here.scroll.scrollTo(edge: .top) }
+            #else
             here.scroll.scrollTo(edge: .top)
+            #endif
             return refresh()
         }
         wait?.cancel()
@@ -260,6 +264,9 @@ final class LibraryModel {
     }
 
     func say(_ words: String, wrong: Bool = false) { said = (words, wrong) }
+    /// Said about something that was done on a page that has something on it. On a small screen that stands over the foot for
+    /// a while: on the page it would push all of it down.
+    var isNote: Bool { !said.words.isEmpty && here?.content != nil && said.words != here?.empty }
 
     /// Asks again for what is on show. When nothing has changed, nothing is drawn again.
     func refresh(anew: Bool = false) {

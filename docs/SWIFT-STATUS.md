@@ -72,6 +72,12 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Settings, Downloads: the answer for this Wi-Fi, downloading over cellular (off), how much is here, and Take off.
   - The bar says "Opus 48 kHz, not bit-perfect" for them. A FLAC that is already on the device plays as FLAC, on cellular too.
   - Not proven: that Joey's Navidrome sends Opus at 320 when it is asked, and how long the first song takes on cellular. An Opus song comes whole before it starts, as Navidrome can't say how long it will be; the next one is fetched ahead. Downloading goes on only while ATLAS is open or plays.
+- **iPhone and iPad, batch 2** (Joey, Dec 27), begun. In, and tried in the simulator (iPhone 18 Pro) with the pretend server:
+  - Pulling a song to the right adds it to the queue, pulling it further makes it the next one. To the left it gets a heart (`Look/Swipes.swift`).
+  - A press on the tab one is on glides to the top.
+  - On the iPhone what is said about something that was done stands over the foot for a while, and no longer pushes the page down.
+  - The heart on the lock screen: built, not seen. The simulator does not draw those keys.
+  - **For Joey:** hearts do nothing on the iPhone and the iPad yet. They say "This version is being tried, and changes nothing in your library yet", as Joey's word of Dec 26 was for the Mac only.
 - **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:
   - `swift/canary.sh` builds the newest of `main` in a folder of its own, puts it into Applications and opens it. With a commit or branch behind it, that one. It builds ATLAS from the same commit at the same time and keeps it ready.
   - `swift/release.sh` puts that ATLAS into Applications: the commit that Canary has, not built again. If the two are not the same commit it stops. `swift/release.sh --back` brings the ATLAS before it back.

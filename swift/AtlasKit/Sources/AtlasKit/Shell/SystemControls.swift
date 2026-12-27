@@ -14,6 +14,8 @@ final class SystemControls {
         var canNext, canJump, shuffle: Bool
         var `repeat`: String
         var isVideo = false
+        /// The heart, for the lock screen. None where a song can have none.
+        var loved: Bool?
     }
 
     private let player: Player
@@ -53,6 +55,11 @@ final class SystemControls {
             // The key goes round: off, the whole queue, this song.
             Task { for _ in 0..<2 where player.lineup.repeat != wanted { await player.ask("player_press", ["what": "repeat"]) } }
         }
+        #if os(iOS)
+        // iOS draws it as it likes: a star or a heart. The Mac's panel has no place for it.
+        on(keys.likeCommand) { [player, watch] _ in if watch.on == nil { player.pressLove() } }
+        keys.likeCommand.localizedTitle = "Love"
+        #endif
         player.follows.append { [weak self] _ in self?.look() }
         watch.tells = { [weak self] in self?.look() }
     }
@@ -68,7 +75,7 @@ final class SystemControls {
         // A song that is over or has failed is no longer one.
         guard let song = player.song, shown.goes || shown.opening || shown.by == "other" || shown.by == "engine" && shown.can_jump else { return clear() }
         let text = { (words: String?) in words ?? "" }
-        let now = Told(id: song.id, title: text(song.title).isEmpty ? "No title" : text(song.title), artist: text(song.artist), album: text(song.album), cover: Covers.path(song.cover), length: shown.length, goes: shown.goes, canNext: (player.lineup.at ?? 0) + 1 < player.lineup.songs.count || player.lineup.repeat == "all", canJump: shown.can_jump, shuffle: player.lineup.shuffle, repeat: player.lineup.repeat)
+        let now = Told(id: song.id, title: text(song.title).isEmpty ? "No title" : text(song.title), artist: text(song.artist), album: text(song.album), cover: Covers.path(song.cover), length: shown.length, goes: shown.goes, canNext: (player.lineup.at ?? 0) + 1 < player.lineup.songs.count || player.lineup.repeat == "all", canJump: shown.can_jump, shuffle: player.lineup.shuffle, repeat: player.lineup.repeat, loved: shown.keys.love.can ? shown.keys.love.sign == "loved" : nil)
         shows(now, at: player.at)
     }
 
@@ -103,6 +110,10 @@ final class SystemControls {
         center.nowPlayingInfo = words
         center.playbackState = told.goes ? .playing : .paused
         keys.nextTrackCommand.isEnabled = told.canNext
+        #if os(iOS)
+        keys.likeCommand.isEnabled = told.loved != nil
+        keys.likeCommand.isActive = told.loved == true
+        #endif
         keys.changePlaybackPositionCommand.isEnabled = told.canJump
         keys.changeShuffleModeCommand.currentShuffleType = told.shuffle ? .items : .off
         keys.changeRepeatModeCommand.currentRepeatType = told.repeat == "all" ? .all : told.repeat == "one" ? .one : .off
