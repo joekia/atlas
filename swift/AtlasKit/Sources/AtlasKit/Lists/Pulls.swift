@@ -188,9 +188,7 @@ private struct Carried: ViewModifier {
             .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("window")).onChanged { carry.moves(id, to: $0.location) }.onEnded { _ in ends() }, isEnabled: can)
         #else
         content.opacity(carry.held == id ? 0.4 : 1)
-            .gesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("window"))).onChanged {
-                if case .second(true, let drag?) = $0 { carry.moves(id, to: drag.location) }
-            }.onEnded { _ in ends() }, isEnabled: can)
+            .gesture(HeldDrag(on: can, space: .named("window"), moves: { carry.moves(id, to: $1) }, ends: ends))
         #endif
     }
 

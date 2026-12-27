@@ -267,9 +267,6 @@ private struct DotsKey: View {
 
 private struct QueueList: View {
     let app: AppModel
-    #if os(iOS)
-    @GestureState private var pulls = false
-    #endif
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -305,15 +302,10 @@ private struct QueueList: View {
             }.onEnded { _ in queue.letsGo() })
             #else
             // Held a moment first, or the list could not be scrolled.
-            .gesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("queue")))
-                .updating($pulls) { _, pulls, _ in pulls = true }
-                .onChanged {
-                    guard case .second(true, let drag?) = $0, queue.pull != nil || hypot(drag.translation.width, drag.translation.height) > 4 else { return }
-                    app.menu.close()
-                    queue.pulls(from: drag.startLocation.y, to: drag.location.y)
-                })
-            // Also when iOS takes the finger away from it.
-            .onChange(of: pulls) { if !pulls { queue.letsGo() } }
+            .gesture(HeldDrag(space: .named("queue"), moves: { from, to in
+                app.menu.close()
+                queue.pulls(from: from.y, to: to.y)
+            }, ends: queue.letsGo))
             #endif
         }
         .scrollPosition($queue.scroll)
