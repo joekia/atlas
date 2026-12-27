@@ -58,7 +58,7 @@ If ATLAS does not open, or goes away again, this shows what it wrote down:
    & { $look={ $h=@{}; Get-CimInstance Win32_Process -Filter "Name='ATLAS.exe' OR Name='msedgewebview2.exe'" | Where-Object { $_.Name -eq 'ATLAS.exe' -or $_.CommandLine -like '*\local.atlas.desktop\EBWebView*' } | ForEach-Object { $h["$($_.ProcessId) $($_.CreationDate.Ticks)"]=[double]$_.KernelModeTime+$_.UserModeTime }; $h }; $a=& $look; $w=[Diagnostics.Stopwatch]::StartNew(); if (-not $a.Count) { 'ATLAS is not open. Open it, then paste this again.'; return }; 'Measuring for 30 seconds ...'; Start-Sleep 30; $b=& $look; $s=$w.Elapsed.TotalSeconds; $sum=0; foreach ($k in $b.Keys) { $sum+=$b[$k]-[double]$a[$k] }; "ATLAS took $([Math]::Round($sum/1e5/$s,1))% of one processor core over $([Math]::Round($s)) seconds ($($b.Count) processes)" }
    ```
 
-   And one thing to look up: Windows' Settings, System, Display, Advanced display. **Which refresh rate does it say?** What was cured saves about 40% on a fast screen (144 Hz), and only 10 to 15% on one with 60 Hz. If yours has 60, I look for the rest elsewhere.
+   And one thing to look up: Windows' Settings, System, Display, Advanced display. **Which refresh rate does it say?** What was done saves between a fifth and a third on a fast screen (144 Hz), and 10 to 20% on one with 60 Hz. So it should be well under 92%, and most likely still above the Mac's 46.6%. What to do about the rest depends on these two numbers.
 
 **To decide:** exclusive mode is on from the start. While ATLAS plays, other programs on the PC are silent, and a pause of a second gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect.
 
@@ -184,10 +184,12 @@ Joey's PC, Dec 26: 92.2% of a processor core, against 46.6% on the Mac. Measured
 | 144, words timed by the line | 35% | 26% |
 | 144, no words | 21% | 13% |
 
+The finished state was measured once more, words timed one by one, at an hour when the NAS was slower: 166% before and 130% now at 144, 103% and 84% at 60. That is a fifth less, not a third. The truth for the PC is what the PC says.
+
 - **One clock** for the words and the light (`inStep` in `app/ui/sung.js`). Nothing asks for a frame that nothing is drawn in, and a screen with more than 100 a second has every second or third one. Up to 100 nothing changes. The Mac has 60.
 - **The light** is worked out in half the time, with the same result: 1.9 million numbers compared, and no difference. This helps the Mac too.
 - **The line in the queue** takes a small step with each answer of the engine's, four a second, and slides only after a jump.
-- **Left as it is:** the soft blur on the lines, which is the next largest part, and the glide of the lines from one to the next. Both would show.
+- **Left as it is, because it would show:** the soft blur on the lines that are not being sung, which is the next largest part (about 30% of the work that is left, counted in instructions), and the glide from one line to the next. Only with Joey's yes.
 
 ## Exclusive mode, for bit-perfect
 
