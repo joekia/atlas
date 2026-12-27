@@ -10,6 +10,7 @@ IDS=$(xcrun devicectl list devices 2>/dev/null | grep physical | grep -w connect
 TO=(); for ID in $IDS; do TO+=(-destination "id=$ID"); done
 xcodebuild -quiet -project ATLAS.xcodeproj -scheme ATLAS -configuration Release "${TO[@]}" -derivedDataPath build/xcode-device \
   DEVELOPMENT_TEAM="$TEAM" -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+./forget-builds.sh
 for ID in $IDS; do
   xcrun devicectl device install app --device "$ID" "build/xcode-device/Build/Products/Release-iphoneos/ATLAS.app" >/dev/null
   echo "install-phone: installed on $ID"

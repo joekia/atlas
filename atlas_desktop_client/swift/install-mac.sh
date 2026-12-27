@@ -58,8 +58,8 @@ if [ "$there" = "$OLD" ]; then
   say "today's ATLAS is kept as \"$ASIDE\""
 elif [ -e "$WAS" ]; then
   mkdir -p "$KEEP/before"
-  rm -rf "$KEEP/before/ATLAS.app"
-  mv "$WAS" "$KEEP/before/ATLAS.app"
+  rm -rf "$KEEP/before/ATLAS.kept"
+  mv "$WAS" "$KEEP/before/ATLAS.kept"
 fi
 if [ "$APPS" = /Applications ]; then
   # What was built and is lying around goes by the same name. In a folder that ends like this the Mac's search does not look. The
@@ -67,4 +67,5 @@ if [ "$APPS" = /Applications ]; then
   if [ -d build ] && [ ! -L build ] && [ ! -e build.noindex ]; then mv build build.noindex && ln -s build.noindex build; fi
   rm -rf "build/ATLAS Swift.app"
 fi
+[ ! -x forget-builds.sh ] || ./forget-builds.sh
 say "ATLAS is in $APPS"

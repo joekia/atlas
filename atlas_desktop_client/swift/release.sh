@@ -12,12 +12,12 @@ stop() { say "$*" >&2; exit 1; }
 from() { cat "$1/Contents/Resources/commit.txt" 2>/dev/null || true; }
 case "${1:-}" in
   "")
-    APP="$KEEP/ready/ATLAS.app" COMMIT="$(from "$APPS/ATLAS Canary.app")"
+    APP="$KEEP/ready/ATLAS.kept" COMMIT="$(from "$APPS/ATLAS Canary.app")"
     [ -n "$COMMIT" ] || stop "there is no ATLAS Canary in $APPS yet. Run swift/canary.sh first"
     [ "$(from "$APP")" = "$COMMIT" ] || stop "the ATLAS that is ready is not the version that Canary has. Run swift/canary.sh again"
     [ "$(from "$APPS/ATLAS.app")" != "$COMMIT" ] || { say "ATLAS is that version already (${COMMIT:0:7})"; exit 0; } ;;
   --back)
-    APP="$KEEP/before/ATLAS.app"
+    APP="$KEEP/before/ATLAS.kept"
     [ -e "$APP" ] || stop "there is no ATLAS from before" ;;
   *) stop "say nothing, or --back" ;;
 esac

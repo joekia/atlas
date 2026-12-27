@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 71, "version": "0.4.0", "date": null, "name": "Round corners",
+    "update": 71, "version": "0.4.0", "date": "2026-12-27", "name": "Round corners",
     "new": [],
     "better": [
       "On Windows the icon has round corners, so it no longer stands on the taskbar as a hard black square."
