@@ -94,7 +94,8 @@ pub fn start_menu(id: &str) -> Result<PathBuf, String> {
     let menu = std::env::var_os("APPDATA").map(PathBuf::from).ok_or("Windows does not say where the Start menu is")?.join(r"Microsoft\Windows\Start Menu\Programs");
     let program = std::env::current_exe().map_err(|why| why.to_string())?;
     std::fs::create_dir_all(&menu).map_err(|why| why.to_string())?;
-    let entry = menu.join("ATLAS.lnk");
+    // Under the program's own name: "ATLAS", or "ATLAS Canary" beside it.
+    let entry = menu.join(program.file_name().unwrap_or_default()).with_extension("lnk");
     write_entry(&entry, &program, id).map_err(|why| why.to_string())?;
     Ok(entry)
 }

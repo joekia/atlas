@@ -17,7 +17,7 @@ wrong = 0
 
 
 def start():
-    return subprocess.Popen(["wine", "ATLAS.exe"], stdout=log, stderr=log)
+    return subprocess.Popen(["wine", os.environ["PROGRAM_NAME"]], stdout=log, stderr=log)
 
 
 def is_(what, so, found=""):

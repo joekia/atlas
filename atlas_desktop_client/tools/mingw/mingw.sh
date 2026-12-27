@@ -3,6 +3,10 @@
 CACHE="${ATLAS_CARGO_CACHE:-$HOME/.cache/atlas-desktop-client}"
 IMAGE=atlas-try-windows:3
 TARGET=x86_64-pc-windows-gnu
+# ATLAS_CHANNEL=canary makes ATLAS Canary, the app beside ATLAS that gets what is new first (tools/publish.py): with its own name,
+# identifier and icon, which are in app/canary.conf.json. Tauri lays that over its settings.
+PROGRAM_NAME=ATLAS.exe DIFFERENT='{}'
+if [ "${ATLAS_CHANNEL:-}" = canary ]; then PROGRAM_NAME="ATLAS Canary.exe" DIFFERENT="$(cat "$HERE/app/canary.conf.json")"; fi
 mkdir -p "$CACHE/cargo" "$CACHE/target-try" "$CACHE/rustup" "$CACHE/wine"
 CACHE="$(cd "$CACHE" && pwd)"
 sudo -n docker image inspect "$IMAGE" >/dev/null 2>&1 || sudo -n docker build -q -t "$IMAGE" "$HERE/tools/wine"
@@ -32,7 +36,7 @@ BUILD_APP='sh ../tools/mingw/loader.sh && CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LIN
 wine() {
   local script="$1"
   shift
-  SMALL=yes gently --label "atlas=$HERE" -u "$(id -u):$(id -g)" --shm-size 1g -v "$HERE/tools/wine":/tools/wine:ro -v "$CACHE/wine":/wine "$@" "$IMAGE" bash "/tools/wine/$script"
+  SMALL=yes gently --label "atlas=$HERE" -u "$(id -u):$(id -g)" --shm-size 1g -v "$HERE/tools/wine":/tools/wine:ro -v "$CACHE/wine":/wine -e PROGRAM_NAME="$PROGRAM_NAME" -e ATLAS_CHANNEL="${ATLAS_CHANNEL:-}" "$@" "$IMAGE" bash "/tools/wine/$script"
 }
 
 wine_is_ready() {

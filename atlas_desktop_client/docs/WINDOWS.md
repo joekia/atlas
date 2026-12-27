@@ -15,7 +15,7 @@
 **Next**
 - **It runs on Joey's PC (Dec 26).** The first test found three faults. After the second, with all three worked on, Joey wrote: "all ok, 36.9% over 30 sec". That is the processor with Now playing on show: 92.2% before, 46.6% on the Mac.
 - What came out of that test is on the branch `windows/first-run`, for the next drop that needs a new Mac app.
-- **Windows goes out with the next update that has a new Mac app.** Joey, Dec 26, asked just that, with waiting for Swift as the other choice: "Yes, publish it". For it `tools/publish.py` gets a Windows part, from the session that publishes for the Mac.
+- **Windows goes out by itself,** since the Mac has its app in Swift (Joey, Dec 27, 2026): first to ATLAS Canary, for Joey to try, and on their GO to ATLAS (`tools/publish.py`).
 - Then the PC needs the key for GitHub once, in Settings. After that updates come by themselves.
 
 ### For Joey
@@ -31,6 +31,16 @@
    ```
 
 It asks for the name and the password you have on the NAS, the ones you open its folders with on the Mac. Then it copies ATLAS, puts it in the Start menu and opens it. If something is in the way it says "It stopped", and why. You stay signed in to the music.
+
+**Put ATLAS Canary on the PC,** once. It is a second app beside ATLAS, with an orange icon, that gets what is new first (Joey, Dec 27, 2026). ATLAS stays as it is and can stay open, but only one of the two should play at a time: each wants the Scarlett for itself.
+
+   ```
+   & { $ErrorActionPreference='Stop'; $n='\\100.100.152.72\documents'; $f="$n\code\atlas_app\atlas-for-windows\ATLAS Canary.exe"; $t="$env:LOCALAPPDATA\Programs\ATLAS Canary"; try { if (Get-Process 'ATLAS Canary' -ErrorAction SilentlyContinue) { throw 'ATLAS Canary is open. Close it, then paste this again.' }; if (-not (Test-NetConnection '100.100.152.72' -Port 445 -InformationLevel Quiet -WarningAction SilentlyContinue)) { throw 'the NAS does not answer. Is Tailscale on?' }; if (-not [IO.File]::Exists($f)) { New-PSDrive NAS FileSystem $n -Credential ([pscredential]::new((Read-Host 'Your name on the NAS'),(Read-Host 'Your password there' -AsSecureString))) | Out-Null }; New-Item $t -ItemType Directory -Force | Out-Null; Copy-Item $f $t -Force; Start-Process "$t\ATLAS Canary.exe" '--start-menu' -Wait; Start-Process "$t\ATLAS Canary.exe" -RedirectStandardError "$t\first-run.txt"; 'Done. ATLAS Canary opens now.' } catch { Write-Host "It stopped: $($_.Exception.Message)" -ForegroundColor Red } }
+   ```
+
+Then in ATLAS Canary: sign in to Navidrome, and put a key for GitHub into Settings, GitHub key. It keeps both by itself and shares nothing with ATLAS. The key that ATLAS on the PC has will do; GitHub shows a key only once, so if it is not at hand, make another in the same way. From then on each Canary comes in by itself. The music, the hearts, the playlists and the Inbox are the real ones: what is changed or deleted in Canary is changed or deleted.
+
+To take it off again: close it, delete the folder `%LOCALAPPDATA%\Programs\ATLAS Canary` and "ATLAS Canary" in the Start menu.
 
 **What Windows may show.** ATLAS has no signature, which costs money. Copied like this, Windows should still open it without a question, because its warnings are for files that a browser or the Explorer brought. So:
 
@@ -142,7 +152,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 
 **How:** `tools/nas-build-windows.sh <file.zip>`, the twin of `tools/package-mac.sh`. It takes about a minute, builds only what is committed, and takes its turn with the other checks. The program has everything in it, Microsoft's loader for the web view too (`tools/mingw/loader.c` says how). Before it is packed it is looked through: that it asks for nothing Windows 11 does not have, and that it is not one for trying. Then it is started once in Wine, alone in an empty folder.
 
-**How it gets to the PC.** The first one by hand, from the folder `atlas-for-windows` on the NAS (the list at the top). After that by itself, as on the Mac: the app knows how to take a new ATLAS from `update.json`, signed with the same key as the Mac's, and to put itself in its place. The first one can do that already. It needs the key for GitHub in Settings for it, as the Mac did. For that `tools/publish.py` has to put one there, which it does not yet. It belongs to the session that publishes for the Mac.
+**How it gets to the PC.** The first one by hand, from the folder `atlas-for-windows` on the NAS (the list at the top). After that by itself, as on the Mac: the app knows how to take a new ATLAS from `update.json`, signed with the same key as the Mac's, and to put itself in its place. The first one can do that already. It needs the key for GitHub in Settings for it, as the Mac did. `tools/publish.py` puts it there. ATLAS Canary does the same from a branch of its own.
 
 **If it runs badly on the PC,** the first plan comes back. It is all there: `tools/package-windows.ps1` builds the same app on a PC with Microsoft's compiler, and `tools/github/windows-app.yml` has GitHub do it. Both are written, and neither was ever run on Windows. GitHub gives a free account $12 of building a month in private repositories; a minute on Windows takes $0.010 of it, a minute on a Mac $0.062, and when it is gone GitHub stops, because paid use is blocked (its docs, Dec 24, 2026).
 

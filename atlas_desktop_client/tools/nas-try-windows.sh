@@ -6,6 +6,7 @@
 #   tools/nas-try-windows.sh walk finished   the same with ATLAS made as fast as the finished one is
 #   tools/nas-try-windows.sh update  has ATLAS take a new version of itself from a pretend GitHub
 #   tools/nas-try-windows.sh         all of it
+#   ATLAS_CHANNEL=canary tools/nas-try-windows.sh ...    any of these with ATLAS Canary
 #
 # It is made as the finished one is (tools/nas-build-windows.sh), but quickly, and with a way in for these scripts: it is for
 # trying, and never for Joey's PC. It runs in Wine, with the web view that Windows itself has, and with a pretend screen and
@@ -18,25 +19,25 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 # What only these are built with. A port through which the page can be driven and photographed: Wine shows windows, and not
 # what the web view draws in them. And no files dropped on the window: Wine breaks off over that.
-TRIED="$(python3 - "$HERE/app/tauri.conf.json" <<'PY'
+TRIED="$(python3 - "$HERE/app/tauri.conf.json" "$DIFFERENT" <<'PY'
 import json, sys
 windows = json.load(open(sys.argv[1]))["app"]["windows"]
 for window in windows:
     window["dragDropEnabled"] = False
     window["additionalBrowserArgs"] += " --remote-debugging-port=9222 --remote-allow-origins=* --no-sandbox"
-print(json.dumps({"app": {"windows": windows}}))
+print(json.dumps({**json.loads(sys.argv[2]), "app": {"windows": windows}}))
 PY
 )"
 
 build() {
   with_mingw "$BUILD_APP && cd ../engine && cargo build --target \"\$TARGET\"" -e TAURI_CONFIG="$TRIED"
   mkdir -p "$CACHE/wine/app"
-  cp "$CACHE/target-try/$TARGET/debug/atlas-desktop.exe" "$CACHE/wine/app/ATLAS.exe"
+  cp "$CACHE/target-try/$TARGET/debug/atlas-desktop.exe" "$CACHE/wine/app/$PROGRAM_NAME"
   cp "$CACHE/target-try/$TARGET/debug/audio-probe.exe" "$CACHE/wine/app/"
 }
 
 ready() {
-  [ -f "$CACHE/wine/app/ATLAS.exe" ] || build
+  [ -f "$CACHE/wine/app/$PROGRAM_NAME" ] || build
   wine_is_ready
 }
 
@@ -80,7 +81,7 @@ walk() (
   done
   if [ "$finished" = finished ]; then
     mkdir "$dir/app"
-    cp "$CACHE/target-try/$TARGET/release/atlas-desktop.exe" "$dir/app/ATLAS.exe"
+    cp "$CACHE/target-try/$TARGET/release/atlas-desktop.exe" "$dir/app/$PROGRAM_NAME"
     wine walk.sh --network "container:$name" -v "$dir/app":/wine/app
   else
     wine walk.sh --network "container:$name"
