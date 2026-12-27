@@ -58,7 +58,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   picture is the same, about 3 GB; remade when missing),
   `atlas/video-want/` (the songs without a video, for Vidarr's helper, and
   how far it is), `atlas/video-stills/` (a picture of each video, remade
-  when missing), `atlas/videos.json` (what is in each music video file) and `atlas/videos-wrong.json` (the ones Joey said are wrong),
+  when missing), `atlas/videos.json` (what is in each music video file), `atlas/videos-at.json`
+  (where each song is in its video; remade when missing, about half an hour) and `atlas/videos-wrong.json` (the ones Joey said are wrong),
   `atlas/looks/` (videos, photos and logos of the artists, from Apple Music and Wikimedia, about 400 MB, for the
   artists' pages of the desktop app; `looks.json` beside it says whose is what. Both can be deleted: they are fetched
   again).

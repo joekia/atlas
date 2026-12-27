@@ -413,6 +413,9 @@ the normal way from then on.
   player are in `app/js/videos.js` (album pages, the Lyrics page). Atlas asks YouTube nothing and has no player of
   theirs (Joey, Dec 23). The folder is filled by the app `vidarr` and its helper `vidarr/fill.py` (Joey: "yes youtube"), from
   the list Atlas writes to `atlas/video-want/want.json`; both live outside the releases.
+  Where the song is in its video (0.6.74, videosync1; Joey, Dec 26: "match waveform/audio comparison?"): `places()` compares
+  the loudness of three bands, in a process of its own, once per song and video, five minutes at a time. Kept in
+  `atlas/videos-at.json`, told as `at` in `GET api/video/<id>`. Raise `SYNC_V` when it finds other places.
   The Videos page (`#videos`, videopage1, 0.6.63; Joey, Dec 24: "add a page in Atlas that shows video progress") reads
   `GET api/videos/progress`: the helper leaves where it is in `atlas/video-want/progress.json` before every song, and one
   that wrote nothing for 45 minutes counts as not running. The plan and the API for the desktop app: `docs/music-videos.md`.

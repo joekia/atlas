@@ -14,7 +14,9 @@ and what was found out before it are in docs/music-videos.md.
 
   GET api/videos          {mark, songs: {"<Navidrome song id>": "file"}, left: [{name, why}]}; ?by=t: Atlas's own song keys
   GET api/videos/progress how far the helper beside Vidarr is, every video there is, and the songs without one (Videos.progress)
-  GET api/video/<id>      {file: {name, called, seconds, width, height} or null, tube: null}; either kind of id
+  GET api/video/<id>      {file: {name, called, seconds, width, height, at} or null, tube: null}; either kind of id. at: where
+                          the song is in it, [[second of the song, second of the video]]; [] when it has another cut, null
+                          while the two were not compared yet
   GET videos/<name>       the file, or a part of it (Range). The name changes when the file does, so it can be kept.
   GET videos/<name>.jpg   a still picture of it (the name without .mp4), at most 960 px wide; 404 while there is none
   POST api/video          {action: "wrong", song, which: "file", name}: not offered for this song again, on any album it is on;
@@ -24,15 +26,19 @@ and what was found out before it are in docs/music-videos.md.
 its own, which a small helper (vidarr/fill.py) asks for the songs in video-want/want.json, one after another. That list is
 all Atlas does for it, and nothing here goes to the internet. Standard library only.
 """
+import array
 import hashlib
 import json
+import math
 import os
 import re
 import struct
 import subprocess
+import sys
 import threading
 import time
 import traceback
+from operator import mul
 
 EVERY = 600                       # look at the folder this often, and after each build
 VIDEOS_V = 1                      # raise it when what is read out of a file changes: every file is then read again
@@ -40,6 +46,8 @@ NAME = re.compile(r"[0-9a-f]{20}\.mp4")
 STILL = re.compile(r"[0-9a-f]{20}\.jpg")
 STILL_AT = (0.2, 0.28, 0.37, 0.45, 0.52, 0.6)     # where in the video to look for one: a fixed place can be all white, or black
 STILL_WIDE = 960
+SYNC_V = 1                        # raise it when places() finds other places: every pair is then compared again
+SYNC_RATE, SYNC_BANDS, SYNC_GOOD = 20, ((60, 250), (250, 1000), (1000, 3500)), 0.55
 PLAYS = (".mp4", ".m4v", ".mov")
 OTHERS = (".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts", ".mpg", ".mpeg", ".vob", ".ogv", ".3gp")
 PICTURE = {"avc1": "H.264", "avc3": "H.264", "hvc1": "HEVC"}
@@ -292,8 +300,86 @@ def when(path):
         return None
 
 
+# ---- where the song is in its video (videosync1; Joey, Dec 26, 2026: "Can we have the music video play at the same (match
+# waveform/audio comparison?) time as the song?"). A video has a beginning of its own, a scene in the middle, or another cut
+# of the song. Both are heard as how loud three bands are, SYNC_RATE times a second. Each stretch of the song is then looked
+# for in the video, first where the one before it was.
+
+def loudness(ffmpeg, path):
+    """How the loudness of each band rises and falls: a list for each, SYNC_RATE to the second."""
+    size, many = 8000 // SYNC_RATE, len(SYNC_BANDS)
+    graph = "[0:a:0]aformat=channel_layouts=mono,aresample=8000,asplit=%d%s;" % (many, "".join("[b%d]" % i for i in range(many)))
+    for i, (low, high) in enumerate(SYNC_BANDS):
+        graph += "[b%d]highpass=f=%d,lowpass=f=%d,aeval=val(0)*val(0):c=same,aformat=sample_fmts=flt[c%d];" % (i, low, high, i)
+    graph += "%sjoin=inputs=%d:channel_layout=3.0[out]" % ("".join("[c%d]" % i for i in range(many)), many)
+    run = subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-i", path, "-filter_complex", graph, "-map", "[out]", "-f", "f32le", "-"],
+                         stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+    if run.returncode:
+        raise RuntimeError(run.stderr.decode("utf-8", "replace").strip()[-200:])
+    held, out = array.array("f"), []
+    held.frombytes(run.stdout[:len(run.stdout) // (4 * many) * 4 * many])
+    for band in range(many):
+        one = held[band::many]
+        loud = [math.log10(1e-7 + sum(one[i:i + size]) / size) for i in range(0, len(one) - size + 1, size)]
+        out.append([max(-1.0, min(1.0, b - a)) for a, b in zip(loud[:1] + loud, loud)])
+    return out
+
+
+def alike(song, video, at, lag, long):
+    """How alike a stretch of the song is to the video `lag` steps further on: -1 to 1."""
+    both = one = other = 0.0
+    for a, b in zip(song, video):
+        a, b = a[at:at + long], b[at + lag:at + lag + long]
+        both += sum(map(mul, a, b))
+        one += sum(map(mul, a, a))
+        other += sum(map(mul, b, b))
+    return both / math.sqrt(one * other) if one > 0 and other > 0 else 0.0
+
+
+def places(song, video):
+    """[[second of the song, second of the video]]: from each on, the two run along together. [] when the video has
+    another recording, or too little of this one."""
+    long, step, ends, runs, lag = 12 * SYNC_RATE, 6 * SYNC_RATE, len(video[0]), [], None
+    for at in range(0, len(song[0]) - long + 1, step):
+        fit = lambda lags: max(((alike(song, video, at, n, long), n) for n in lags if 0 <= at + n <= ends - long), default=(0.0, 0))
+        best = fit((lag - 1, lag, lag + 1)) if lag is not None else (0.0, 0)
+        if best[0] < SYNC_GOOD:
+            best = fit(range(-at, ends - long - at + 1))
+        if best[0] < SYNC_GOOD:
+            continue
+        if not runs or abs(best[1] - runs[-1][-1][1]) > 2:
+            runs.append([])
+        runs[-1].append((at, best[1]))
+        lag = best[1]
+    # A beat that repeats fits in more than one place: a run that fits where a longer one is belongs there.
+    for i, run in enumerate(runs):
+        for beside in sorted((r for r in runs if len(r) > len(run)), key=len, reverse=True):
+            n = beside[0][1] if beside[0][0] > run[0][0] else beside[-1][1]
+            if all(0 <= at + n <= ends - long and alike(song, video, at, n, long) >= SYNC_GOOD for at, _ in run):
+                runs[i] = [(at, n) for at, _ in run]
+                break
+    # One stretch by itself is a chorus that sounds like another one. And neither of the two ever goes back.
+    kept, on = [], lambda run: not kept or sum(run[0]) >= sum(kept[-1][-1]) + step / 2
+    for run in (r for r in runs if len(r) > 1):
+        while not on(run) and len(kept[-1]) < len(run):
+            kept.pop()
+        if on(run):
+            kept.append(run)
+    if sum(map(len, kept)) * step < 0.4 * min(len(song[0]), ends):
+        return []
+    out, lag = [], None
+    for run in kept:
+        for at, n in run:
+            if lag is None or abs(n - lag) > 1:
+                back = min(at, at + n) if lag is None else 0         # what comes before the first stretch goes along with it
+                out.append([round((at - back) / SYNC_RATE, 2), round((at + n - back) / SYNC_RATE, 2)])
+                lag = n
+    return out
+
+
 class Videos:
-    def __init__(self, home, folder, fold, log=print, ffmpeg=""):
+    def __init__(self, home, folder, fold, log=print, ffmpeg="", music=""):
+        self.music, self.at_file, self.at = music, os.path.join(home, "videos-at.json"), None
         self.ffmpeg, self.stills, self.no_still = ffmpeg, os.path.join(home, "video-stills"), set()
         self.home, self.folder, self.fold, self.log = home, folder, fold, log
         self.kept, self.no = os.path.join(home, "videos.json"), os.path.join(home, "videos-wrong.json")
@@ -301,7 +387,7 @@ class Videos:
         self.lock, self.bell = threading.RLock(), threading.Event()
         self.files = None              # {place in the folder: {size, at, name, seconds, width, height} or {size, at, why}}
         self.songs_at, self.songs, self.ids = None, {}, {}
-        self.seen, self.told, self.last_wrong, self.wanted = None, "", {}, None
+        self.seen, self.told, self.last_wrong, self.wanted, self.by_song = None, "", {}, None, None
         self.want_file, self.told_file = (os.path.join(home, "video-want", n) for n in ("want.json", "progress.json"))
 
     # ---- the files
@@ -350,14 +436,16 @@ class Videos:
 
     def loop(self):
         while True:
+            more = False
             try:
                 self.scan()
                 self.state()
                 self.want()
                 self.make_stills()
+                more = self.make_places()
             except Exception:
                 self.log("videos stopped\n" + traceback.format_exc())
-            self.bell.wait(EVERY)
+            self.bell.wait(5 if more else EVERY)
             self.bell.clear()
 
     def kick(self):
@@ -391,6 +479,70 @@ class Videos:
             with open(tmp, "wb") as f:
                 f.write(best)
             os.replace(tmp, os.path.join(self.stills, n))
+
+    def read_places(self):
+        if self.at is None:
+            try:
+                old = read_json(self.at_file)
+            except (OSError, ValueError):
+                old = {}
+            self.at = old.get("at") or {} if old.get("v") == SYNC_V else {}
+        return self.at
+
+    def pairs(self):
+        """{what a comparison is kept under: (the song's file, the video's)}, for every song with a video that plays."""
+        try:
+            rows = read_json(os.path.join(self.home, "songkeys.json")).get("songs") or {}
+        except (OSError, ValueError):
+            return {}
+        with self.lock:
+            both = [(key, rels[0], self.files[rels[0]]["name"]) for key, rels in self.state()["songs"].items() if rels]
+        out = {}
+        for key, rel, name in both:
+            path = os.path.join(self.music, (rows.get(key) or {}).get("path") or "")
+            st = when(path) if os.path.isfile(path) else None
+            if st:
+                out["%s|%s|%d|%d" % ((key, name) + st)] = (path, os.path.join(self.folder, rel))
+        return out
+
+    def compare(self, song, video):
+        """places() in a process of its own, so that it holds nobody up."""
+        run = subprocess.run(["nice", "-n", "15", sys.executable, os.path.abspath(__file__), self.ffmpeg, song, video], stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+        if run.returncode:
+            raise RuntimeError(run.stderr.decode("utf-8", "replace").strip()[-200:])
+        return json.loads(run.stdout)
+
+    def make_places(self, most=300):
+        """Compares the songs and videos that were not compared yet, for `most` seconds. True when some are left. What can't
+        be compared counts as not found, until one of the two files is another one."""
+        if not self.music or not os.access(self.ffmpeg, os.X_OK):
+            return False
+        pairs, at, began, new = self.pairs(), dict(self.read_places()), time.time(), 0
+        if not pairs:
+            return False
+        left = [k for k in sorted(pairs) if k not in at]
+        while left and time.time() - began < most:
+            key = left.pop(0)
+            try:
+                at[key] = self.compare(*pairs[key])
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+                self.log("videos: not compared with its song:", os.path.basename(pairs[key][1]), e)
+                at[key] = []
+            new += 1
+        at = {k: v for k, v in at.items() if k in pairs}
+        if at != self.at:
+            write_json(self.at_file, {"v": SYNC_V, "at": at})
+            with self.lock:
+                self.at, self.by_song = at, None
+        if new:
+            self.log("videos: %d compared with their songs, %d left; %d of %d are found" % (new, len(left), sum(map(bool, at.values())), len(at)))
+        return bool(left)
+
+    def where(self, key, name):
+        """places() of a song and its video, None when they were not compared yet."""
+        if self.by_song is None:
+            self.by_song = {tuple(k.split("|")[:2]): v for k, v in self.read_places().items()}
+        return self.by_song.get((key, name))
 
     def still(self, name):
         """Where the picture behind videos/<name>.jpg is, or None."""
@@ -581,7 +733,7 @@ class Videos:
             rel = (st["songs"].get(song["key"]) or [None])[0]
             row = rel and self.files[rel]
             return 200, {"file": row and {"name": row["name"], "called": os.path.basename(rel), "seconds": row["seconds"],
-                                          "width": row["width"], "height": row["height"]} or None, "tube": None}
+                                          "width": row["width"], "height": row["height"], "at": self.where(song["key"], row["name"])} or None, "tube": None}
 
     def path(self, name):
         """Where the file behind videos/<name> is, or None. Only a file the last look found has a name."""
@@ -639,3 +791,7 @@ def long_enough(video, song):
     if not song:
         return True
     return not (video < 60 and song > 90) and video < song * 3 + 300
+
+
+if __name__ == "__main__":        # compare(): ffmpeg, the song's file, the video's
+    print(json.dumps(places(*(loudness(sys.argv[1], path) for path in sys.argv[2:4]))))

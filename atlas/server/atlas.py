@@ -55,7 +55,7 @@ import atlas_english  # noqa: E402  (beside this file: English under foreign lyr
 import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in place of a broken one, repair1)
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 
-VERSION = "0.6.73"
+VERSION = "0.6.74"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4248,7 +4248,7 @@ def plays_switch(body):
 
 MEMORY = atlas_memory.Memory(os.path.join(HOME, "playlist-memory.db"), ND_DB, os.path.join(DOCTOR_DIR, "moodlists.json"), log,
                              folders=lambda: folders_load()["in"])
-VIDEOS = atlas_videos.Videos(HOME, VIDEO_DIR, fold, log, FFMPEG)       # music videos (musicvid1)
+VIDEOS = atlas_videos.Videos(HOME, VIDEO_DIR, fold, log, FFMPEG, MUSIC_ROOT)       # music videos (musicvid1)
 
 # ---- moments (moments1): atlas_moments.py keeps the seconds in songs that got Joey, for the desktop app
 
