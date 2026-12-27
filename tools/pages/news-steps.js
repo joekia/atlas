@@ -85,9 +85,15 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the bar's own Play works", (await isOpen()) && (await page.locator("#play").getAttribute("aria-label")) === "Pause");
   const sounds = () => see(() => window.FAKE_ASKED.filter(([name]) => /^(player_(?!lines)|queue_)/.test(name)).length);
   const heard = await sounds();
+  // Asked at the moment of the press, and not looked at: without a graphics chip there may be no frame before it is gone.
+  await see(() => document.querySelector(".news-keys button").addEventListener("click", () => {
+    const fade = byId("news").getAnimations().find((one) => one.transitionProperty === "opacity");
+    window.FADES = !newsIsOpen() && !byId("news").hidden && Boolean(fade) && fade.effect.getKeyframes().at(-1).opacity === "0" && fade.effect.getComputedTiming().duration;
+  }, { once: true }));
   await page.click(".news-keys button");
   is("Done closes it, and what is under it can be pressed at once", !(await isOpen()) && await under());
-  is("it fades", await see(() => !byId("news").hidden && Number(getComputedStyle(byId("news")).opacity) > 0));
+  const fades = await see(() => window.FADES);
+  is(`it fades (${fades} ms)`, fades > 100);
   await wait(700);
   is("then it is gone", await see(() => byId("news").hidden && !byId("news-things").children.length) && await under());
   await whole(page, "albums");

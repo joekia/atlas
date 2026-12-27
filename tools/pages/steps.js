@@ -4731,6 +4731,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await choose("Add a font", { name: "notes.ttf", mimeType: "font/ttf", buffer: Buffer.from("not a font") });
     is("something that is no font is refused in words", /not a font/.test(await said2()) && (await on()).startsWith("My font,"));
     await choose("Add a logo", { name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><path d="M50 150h300v100h-300z" fill="#111"/></svg>') });
+    await page.waitForFunction(() => window.FAKE_PICKS["ar-1"].logo === "own" && document.querySelector(".artist-name.has-logo.is-white img"), null, { timeout: 9000 }).catch(() => {});
     is("a logo of his own loses the empty room around it, and a dark one is shown in white", await page.evaluate(() => {
       const { logo, own_logo: own } = window.FAKE_PICKS["ar-1"];
       return logo === "own" && Math.abs(own.w / own.h - 3) < 0.02 && own.white === true && document.querySelector(".artist-name.has-logo.is-white img").src.endsWith(`/pick/${own.f}`);

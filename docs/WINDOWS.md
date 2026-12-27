@@ -96,7 +96,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 - Switching exclusive mode off during an album changed nothing until the album was over.
 - A new version that does not start would have taken the place of the one that does. Now it is tried first.
 
-**Two checks fail now and then, and not because of Windows:** `news-room-bar` in WebKit, where What's new can open before the check presses its key, and one of the map's in Chromium, which asks whether the map still glides a moment after it was let go. Both fail on `main` without this branch too. The NAS draws the map without a graphics chip, so slowly that the glide is over by then.
+**Three checks fail now and then, and not because of Windows:** `news-room-bar` in WebKit, where What's new can open before the check presses its key; `library` in WebKit, where Settings can stay out of reach of its key; and the map's in Chromium, which ask whether the map still glides a moment after it was let go. The last two fail without this branch's work too. The NAS draws the map without a graphics chip, so slowly that the glide is over by then.
 
 **What Wine has not,** so only the PC can show it: the panel for what plays, snapping and its layouts, the taskbar, a sound card, and how fast the map is.
 
