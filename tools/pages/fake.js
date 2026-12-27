@@ -930,7 +930,13 @@
           }
           throw `The pretend Rust side has no "${name}".`;
         }
-        return answers[name](args || {}, options);
+        // What this computer has of a page: nothing, or with `FAKE_AT_HAND` what there is, from before. The map has its own.
+        const kept = args && args.saved && name !== "orbit_library";
+        if (kept && !window.FAKE_AT_HAND) return null;
+        // `FAKE_FAR`: Navidrome and Atlas take so many ms for the pages of the tabs.
+        if (!kept && window.FAKE_FAR && ["explore", "library", "playlists", "favorites", "inbox", "history"].includes(name)) await new Promise((done) => setTimeout(done, window.FAKE_FAR));
+        const got = await answers[name](args || {}, options);
+        return kept ? { ...got, mark: "from before" } : got;
       },
     },
     event: {

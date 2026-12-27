@@ -161,7 +161,7 @@ function smartPage(place, head, light) {
     const made = await changeList("rules_save", { id: place.id || null, name: oneLine(name.value) || called, draft, was: place.was, folder: place.folder || null });
     make.disabled = false;
     if (!made) return;
-    for (const old of trail) old.place.stale = true;
+    for (const old of drawn()) old.place.stale = true;
     // To its page, unless somebody went elsewhere meanwhile.
     if (here === place) leave({ kind: "playlist", id: made.id });
   };

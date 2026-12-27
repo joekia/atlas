@@ -183,15 +183,14 @@ async function closeWatch(over = false) {
   const { on, was } = watch;
   if (!on || watch.closing) return;
   watch.closing = true;
-  const at = watchFilm.currentTime, whole = watch.whole, seen = watchFilm.readyState > 1;
-  const place = on.theirs && !over && seen ? besideWatch(on.song, at, true) : null;
+  const at = watchFilm.currentTime, whole = watch.whole;
   watch.left = !over && at > 5 && at < watchLength() * 0.92 ? { name: on.video.name, at } : null;
   watchWaitsNot();
-  const quiet = fadeWatch();
+  const music = musicBack(on, over);
   if (whole) await roomDark(1, 320);
   document.body.classList.remove("is-watching");
   if (!whole) await watchGrows(on.from, false).then((shrunk) => (watch.shrunk = shrunk));
-  await quiet;
+  await Promise.race([music, roomPause(400)]);
   watchBox.hidden = true;
   if (watch.shrunk) watch.shrunk.cancel();
   watch.shrunk = null;
@@ -212,21 +211,34 @@ async function closeWatch(over = false) {
   tendSmalls();
   roomOn.touched = performance.now();
   tellSystem(isGoing());
-  // The music goes on, when it was going: where the video was, or with what comes after the song that was seen.
-  const there = await place;
-  if (current() && queue.serials[queue.at] === on.serial && !isGoing()) {
-    if (there !== null) await jumpTo(Math.min(there, playing.length - 1));
-    if (on.music && over && on.theirs) change(tauri.core.invoke("queue_ended"));
-    else if (on.music) setPlaying(true);
-  }
+  await music;
   if (whole) await watchWindow(false);
 }
 
-// Its sound goes softly.
-async function fadeWatch() {
+// The music goes on, when it was going: where the video was, or with what comes after the song that was seen. It does so while
+// the video is still on its way out, and the video's own sound goes once the song is heard, so that there is no gap (Joey, Dec
+// 27: "small gap for the song to pick back up"). Where the song has the device to itself the video is silent first.
+async function musicBack(on, over) {
+  const { song, theirs, music, serial } = on;
+  const at = watchFilm.currentTime, seen = watchFilm.readyState > 1, alone = ON_WINDOWS && soundTold.alone !== false;
+  const hushed = alone && fadeWatch(3).then(() => watchFilm.pause());
+  const place = theirs && !over && seen ? await besideWatch(song, at, true) : null;
+  await hushed;
+  // (unless another video was opened meanwhile, by a quick hand)
+  if (current() && queue.serials[queue.at] === serial && !isGoing() && (!watch.on || watch.on === on)) {
+    // (the video has gone on meanwhile)
+    if (place !== null) await jumpTo(Math.min(place + Math.max(0, watchFilm.currentTime - at), playing.length - 1));
+    if (music && over && theirs) await change(tauri.core.invoke("queue_ended"));
+    else if (music) await setPlaying(true);
+  }
+  if (!alone) await fadeWatch(6);
+}
+
+// Its sound goes softly, in so many steps.
+async function fadeWatch(steps = 8) {
   const from = watchFilm.volume;
-  for (let left = 8; left >= 0 && !watchFilm.paused; left -= 1) {
-    watchFilm.volume = (from * left) / 8;
+  for (let left = steps; left >= 0 && !watchFilm.paused; left -= 1) {
+    watchFilm.volume = (from * left) / steps;
     await roomPause(40);
   }
 }

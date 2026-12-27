@@ -14,6 +14,38 @@
 const view = byId("view");
 // Where Back goes: what was on show before, each as it was drawn.
 const trail = [];
+// The tabs as they were left, by their kind: `{place, nodes, title, scroll}`, as in `trail`. A press on one puts it back at once,
+// and what is new is asked for behind it (Joey, Dec 27: "Clicking between tabs takes 1 second and is not instant").
+const stood = new Map();
+const STANDS = ["orbits", "explore", "library", "playlists", "favorites", "inbox", "history"];
+// Everything that is drawn and out of sight.
+const drawn = () => [...new Set([...trail, ...stood.values()])];
+
+// What is on show, to be put back later. A tab is kept for the next press on it too.
+function keepsShown() {
+  const kept = { place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: scroller().scrollTop };
+  if (STANDS.includes(here.kind) && !here.id && !here.words && !hasImports(here)) stood.set(here.kind, kept);
+  return kept;
+}
+
+// The tab of `place` as it was left, when it can stand there again. In the Inbox what waits to be imported comes first.
+function stoodAs(place) {
+  const was = stood.get(place.kind);
+  if (!was || !samePlace(was.place, place) || (place.kind === "inbox" && !place.tab && trayWaits > 0 && was.place.tab !== "waiting")) return null;
+  return was;
+}
+
+// Something of these kinds was changed since it was drawn: it is asked for again once it is back.
+function stales(...kinds) {
+  for (const { place } of drawn()) if (kinds.includes(place.kind)) place.stale = true;
+}
+
+// The first look at a tab since the start (`have` is null then): what this computer has of it, or else the answer. Where one
+// is led to after a change (`leave`), only the answer will do.
+async function atHand(place, given, have) {
+  const saved = !have && !place.anew && lineUp ? await tauri.core.invoke(place.kind, { ...given, have: null, saved: true }) : null;
+  return saved ? { ...saved, saved: true } : tauri.core.invoke(place.kind, { ...given, have: have ? have[0] : null, saved: false });
+}
 // What is on show: { kind: "artists" }, { kind: "artist", id }, { kind: "albums", order }, { kind: "album", id }
 // or { kind: "search", words }. Once it is drawn it also has `marks`, the marks that came with what is on
 // show, and `empty`, the sentence that says nothing is there.
@@ -169,11 +201,17 @@ function ownKey(row, key) {
   row.append(key);
 }
 
-// Something on show, or for the queue, is asked for: the light under the tabs runs until what this answers with is called.
-let asks = 0;
+// Something on show, or for the queue, is asked for: the light under the tabs runs until what this answers with is called, and only
+// over the page it is for.
+const asks = [];
 function asking() {
-  byId("asking").classList.toggle("is-on", (asks += 1) > 0);
-  return () => byId("asking").classList.toggle("is-on", (asks -= 1) > 0);
+  const page = here, light = () => byId("asking").classList.toggle("is-on", asks.includes(here));
+  asks.push(page);
+  light();
+  return () => {
+    asks.splice(asks.indexOf(page), 1);
+    light();
+  };
 }
 
 // One song in a list: its number (or none), title, who, its heart, what kind of file, how long, and four small
@@ -328,8 +366,7 @@ function setShow(name, on) {
 function setPhotos(on) {
   photosShown = on;
   keepChoice("artist-photos", on ? "shown" : "hidden");
-  // The artists are the same ones: what is on show is drawn again all the same, and so is a Library that is kept for Back.
-  for (const { place } of trail) if (place.kind === "library") Object.assign(place, { stale: true, marks: [] });
+  // The artists are the same ones: what is on show is drawn again all the same, and so is a Library that is kept.
   drawAnew("artists", "library");
 }
 
@@ -349,6 +386,7 @@ function setMonths(on) {
 
 // Draws the page that is on show, or under the settings, again although it would be told the same.
 function drawAnew(...kinds) {
+  for (const { place } of drawn()) if (kinds.includes(place.kind)) Object.assign(place, { stale: true, marks: [] });
   if (!here || !kinds.includes(here.kind)) return;
   here.marks = [];
   refresh();
@@ -703,14 +741,27 @@ async function go(place, keep = true) {
     searchBox.value = "";
   }
   // Only what was drawn is kept for Back. A place that was still being asked for, or that failed, is not.
-  if (keep && here && shown) {
-    trail.push({ place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: scroller().scrollTop });
+  if (here && shown) {
+    const kept = keepsShown();
+    if (keep) trail.push(kept);
+  }
+  const before = keep && stoodAs(place);
+  if (before) {
+    const from = performance.now(), { saved, stale } = before.place;
+    putBack(before, 0);
+    followMoving();
+    timed(`${here.kind} stood there still`, from);
+    // (the map is the whole library: it is asked for again only when something was changed)
+    if (here.kind === "orbits" && !saved && !stale) return;
+    here.stale = false;
+    return refresh(Boolean(saved), here.kind !== "orbits");
   }
   here = place;
   shown = false;
   asked += 1;
   const mine = asked;
   coverTold = false;
+  byId("asking").classList.toggle("is-on", asks.includes(here));
   drawBack();
   if (!another) {
     byId("where").textContent = "";
@@ -738,7 +789,7 @@ async function go(place, keep = true) {
     // What is on show came from this computer: Navidrome is asked behind it. While the line is down that waits for
     // the line (`refreshLibrary`).
     place.saved = Boolean(made.saved);
-    if (made.saved && lineUp) refresh(true);
+    if (made.saved && lineUp) refresh(true, place.kind !== "orbits");
   } catch (why) {
     if (mine === asked) {
       // What was left on show is not what was asked for now.
@@ -756,6 +807,23 @@ function goTo(place) {
     return;
   }
   go(place);
+}
+
+// Puts something on show again as it was drawn.
+function putBack(was, scroll) {
+  here = was.place;
+  shown = true;
+  searchBox.value = here.kind === "search" ? here.words : "";
+  asked += 1;
+  coverTold = false;
+  byId("asking").classList.toggle("is-on", asks.includes(here));
+  drawBack();
+  byId("where").textContent = was.title;
+  view.replaceChildren(...was.nodes);
+  markFiles();
+  said("library-said", here.empty || "", false);
+  markPlaying();
+  scroller().scrollTop = scroll;
 }
 
 // Puts back what was on show before, as it was drawn and where it was scrolled to.
@@ -777,18 +845,8 @@ function back() {
   }
   const from = performance.now();
   clearTimeout(typing);
-  here = was.place;
-  shown = true;
-  searchBox.value = here.kind === "search" ? here.words : "";
-  asked += 1;
-  coverTold = false;
-  drawBack();
-  byId("where").textContent = was.title;
-  view.replaceChildren(...was.nodes);
-  markFiles();
-  said("library-said", "", false);
-  markPlaying();
-  scroller().scrollTop = was.scroll;
+  if (here && shown) keepsShown();
+  putBack(was, was.scroll);
   timed(`back to ${here.kind}`, from);
   // Something in it was changed since it was drawn.
   if (here.stale) {
@@ -813,7 +871,7 @@ function leave(place) {
   if (last && (!place || samePlace(last.place, place))) {
     back();
   } else {
-    go(place || { kind: "playlists" }, false);
+    go({ ...(place || { kind: "playlists" }), anew: true }, false);
   }
 }
 
@@ -852,7 +910,7 @@ function search(again) {
 // again and put back where it was scrolled to, and a list of albums goes back to its first 60. A song that
 // is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
 // again does nothing.
-async function refresh(quiet = false) {
+async function refresh(quiet = false, lit = !quiet) {
   if (!here) {
     return;
   }
@@ -869,7 +927,7 @@ async function refresh(quiet = false) {
   clearTimeout(typing);
   asked += 1;
   const mine = asked;
-  const done = quiet ? () => {} : asking();
+  const done = lit ? asking() : () => {};
   const from = performance.now();
   try {
     const made = await places[place.kind](place, [...place.marks]);
@@ -887,6 +945,8 @@ async function refresh(quiet = false) {
     coverTold = false;
     byId("where").textContent = made.title;
     view.replaceChildren(...made.nodes);
+    // What was kept of this same place is old now.
+    for (const old of drawn()) if (old.place === place && old.nodes) Object.assign(old, { nodes: made.nodes, title: made.title });
     said("library-said", made.empty, false);
     place.marks = made.marks;
     place.empty = made.empty;
@@ -908,13 +968,14 @@ async function refresh(quiet = false) {
       again = null;
     }
     // It was left and is back on show, and the answer that came meanwhile was let go.
-    if (mine !== asked && here === place && shown && place.saved && lineUp) refresh(true);
+    if (mine !== asked && here === place && shown && lineUp) refresh(true, lit);
   }
 }
 
 // Keep offline startup immediately usable with an older Explore snapshot.
 async function openLibrary() {
   trail.length = 0;
+  stood.clear();
   here = null;
   byId("page").classList.remove("map-queue");
   if (await backToPlace()) return;
@@ -929,7 +990,7 @@ async function openLibrary() {
 function refreshLibrary() {
   wordsOf.clear();
   if (wordsOnShow()) drawNow();
-  for (const old of trail) old.place.stale = true;
+  for (const old of drawn()) old.place.stale = true;
   if (!here) return;
   const active = here;
   if (shown) {

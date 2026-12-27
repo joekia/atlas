@@ -193,3 +193,5 @@ button.tray-load-title[aria-expanded="true"]::after { transform: rotate(-135deg)
   .box-head .past-views { flex: 1 0 100%; order: 1; }
   .box-head .past-ask { flex: 1 1 100%; padding: 0; }
 }
+/* The page has just been opened, and nothing of its tab is known yet. */
+.tray.is-unasked > .tray-panel { visibility: hidden; }

@@ -99,15 +99,11 @@ async function askSure(question, words, warning) {
 // ---- Changes
 
 // The playlists, without the ones AudioMuse makes every week when they are switched off under Show.
-const askPlaylists = (have) => tauri.core.invoke("playlists", { audiomuse: audiomuseShown, have });
+const askPlaylists = () => tauri.core.invoke("playlists", { audiomuse: audiomuseShown, have: null, saved: false });
 
 // What was kept for Back shows playlists as they were before a change. It is asked for again once it is back.
 function playlistsChanged() {
-  for (const was of trail) {
-    if (was.place.kind === "playlists" || was.place.kind === "playlist") {
-      was.place.stale = true;
-    }
-  }
+  stales("playlists", "playlist");
 }
 
 // Asks the Rust side for a change and says what went wrong. Hands back its answer, or undefined.
@@ -147,7 +143,7 @@ async function newPlaylist(folder) {
 async function addToPlaylist(songs) {
   let lists;
   try {
-    lists = (await askPlaylists(null)).page.lists.filter((list) => !list.fixed);
+    lists = (await askPlaylists()).page.lists.filter((list) => !list.fixed);
   } catch (why) {
     said("library-said", String(why), true);
     return;
@@ -263,6 +259,7 @@ async function moveSong(list, song, to) {
   if ((await changeList("playlist_move", { id: list.id, at: song.at, song: song.id, to })) === undefined) {
     return;
   }
+  carryKept(["playlist_move", { id: list.id, at: to, song: song.id, to: song.at }], list.id);
   await refresh();
   const grip = view.querySelector(`.track[data-at="${to}"] .grip`);
   if (grip) {
@@ -298,10 +295,13 @@ function makeGrip(row, list, songs, at) {
     event.preventDefault();
     grip.setPointerCapture(event.pointerId);
     const rows = [...row.parentElement.querySelectorAll(".track")];
+    const hand = inHand(song.title || "No title", row.querySelector(".cover:not(video)") || songCover(song));
+    hand.follow(event);
     // The place in the rows it would go to, from 0: in front of the first row whose middle is below the
     // pointer. Its own row does not count.
     let to = at;
     const look = (pointer) => {
+      hand.follow(pointer);
       const others = rows.filter((other) => other !== row);
       const after = others.findIndex((other) => {
         const where = other.getBoundingClientRect();
@@ -329,6 +329,8 @@ function makeGrip(row, list, songs, at) {
       grip.removeEventListener("pointermove", look);
       grip.removeEventListener("pointerup", up);
       grip.removeEventListener("pointercancel", off);
+      unkey();
+      hand.gone();
       row.classList.remove("is-held");
       rows.forEach((other) => other.classList.remove("is-before", "is-after"));
       if (moved && to !== at) {
@@ -337,6 +339,7 @@ function makeGrip(row, list, songs, at) {
     };
     const up = () => end(true);
     const off = () => end(false);
+    const unkey = voidsOnEscape(off);
     row.classList.add("is-held");
     grip.addEventListener("pointermove", look);
     grip.addEventListener("pointerup", up);
@@ -358,6 +361,9 @@ function longClock(seconds) {
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
+
+// A playlist as it is picked up (carry.js).
+const listInHand = (list) => ({ id: list.id, name: list.name || "No name", was: list.folder });
 
 function listCard(list) {
   const card = press("card", () => go({ kind: "playlist", id: list.id }));
@@ -394,7 +400,7 @@ function listEdits(list) {
     ["folder", "Move to folder", async () => {
       let folders;
       try {
-        const page = (await askPlaylists(null)).page;
+        const page = (await askPlaylists()).page;
         if (page.why) {
           throw page.why;
         }
@@ -452,7 +458,7 @@ function pinCard(list) {
   buttonIcon(play, "play", `Play · ${list.name || "No name"}`);
   card.append(open, editKey("mini", list.name || "No name", () => listEdits(list)), pinKey(list, true), play);
   boxLight(card, list.cover ? [list.cover] : [], list.turn);
-  makeDraggable(open, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
+  makeDraggable(open, listInHand(list));
   return card;
 }
 
@@ -506,63 +512,6 @@ function askFolder(title, folders, without) {
   return askWith([part]);
 }
 
-// A playlist or a folder is dragged by its card onto a folder. Until it has moved a little way it is a press.
-// The browser's own dragging is not used: Windows' web view does not hand it on inside the app's window.
-function makeDraggable(card, drop) {
-  card.addEventListener("dragstart", (event) => event.preventDefault());
-  card.addEventListener("pointerdown", (event) => {
-    if (!lineUp) return;
-    if (event.button !== 0) {
-      return;
-    }
-    const from = { x: event.clientX, y: event.clientY };
-    let held = false;
-    let over = null;
-    const move = (pointer) => {
-      if (!held && Math.hypot(pointer.clientX - from.x, pointer.clientY - from.y) < 8) {
-        return;
-      }
-      held = true;
-      card.classList.add("is-held");
-      document.body.classList.add("is-dragging");
-      const found = document.elementFromPoint(pointer.clientX, pointer.clientY);
-      const target = found ? found.closest("[data-folder]") : null;
-      if (over && over !== target) {
-        over.classList.remove("is-over");
-      }
-      over = target && target !== card ? target : null;
-      if (over) {
-        over.classList.add("is-over");
-      }
-    };
-    const end = (pointer) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-      card.classList.remove("is-held");
-      document.body.classList.remove("is-dragging");
-      if (over) {
-        over.classList.remove("is-over");
-      }
-      if (held) {
-        // The press that ends a drag opens nothing.
-        const still = (click) => {
-          click.preventDefault();
-          click.stopPropagation();
-        };
-        window.addEventListener("click", still, { capture: true, once: true });
-        setTimeout(() => window.removeEventListener("click", still, { capture: true }), 0);
-      }
-      if (over && pointer.type === "pointerup") {
-        drop(over.dataset.folder || null);
-      }
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-  });
-}
-
 // Makes a change and, when it was made, asks for what is on show again.
 async function changeAndShow(command, about) {
   const done = await changeList(command, about);
@@ -575,7 +524,8 @@ async function changeAndShow(command, about) {
 // The playlists, or what is in one folder of them (`place.id`).
 async function playlistsPlace(place, have) {
   if (hasImports(place)) return importsPlace(place, have);
-  const got = await askPlaylists(have ? have[0] : null);
+  if (have && !place.id && monthsOld(place)) have = [];
+  const got = await atHand(place, { audiomuse: audiomuseShown }, have);
   if (got.same) {
     return null;
   }
@@ -585,6 +535,7 @@ async function playlistsPlace(place, have) {
   if (inside && !folder) {
     throw why || "That folder isn't there any more.";
   }
+  carry.folders = folders;
   const nodes = [];
   if (!inside) ownLists = lists.length;
   if (!inside && imports) nodes.push(listTabs("own", imports));
@@ -632,7 +583,7 @@ async function playlistsPlace(place, have) {
     nodes.push(el("p", "small is-wrong", why));
   }
   // The months stand on top of it all, wherever they are kept. In their folder they are as they were.
-  const months = folder ? { nodes: [], theirs: [] } : await monthsPlace(lists);
+  const months = folder ? { nodes: [], theirs: [] } : await monthsPlace(place, lists, got.saved);
   nodes.push(...months.nodes);
   // Then the pinned ones, in the same way.
   const pins = folder ? [] : pinned.map((id) => lists.find((list) => list.id === id)).filter(Boolean);
@@ -646,19 +597,19 @@ async function playlistsPlace(place, have) {
   const grid = el("div", "grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
-    makeDraggable(card, (to) => changeAndShow("folder_move", { id: one.id, parent: to }));
+    makeDraggable(card, { id: one.id, name: one.name, isFolder: true, was: one.parent });
     const spot = el("div", "list-spot has-edit-only");
     spot.append(card, editKey("mini", one.name, () => folderEdits(one, folders)));
     grid.append(spot);
   }
   for (const list of lists.filter((one) => one.folder === inside && !apart.includes(one))) {
     const card = listCard(list);
-    makeDraggable(card, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
+    makeDraggable(card, listInHand(list));
     grid.append(listSpot(card, list, pinned.includes(list.id)));
   }
   nodes.push(grid);
   const empty = grid.children.length || apart.length ? "" : folder ? "Nothing in this folder yet. Drag a playlist onto it, or make one here." : "There is no playlist yet.";
-  return { title: folder ? "Folder" : `Playlists · ${lists.length}`, nodes, empty, marks: [got.mark] };
+  return { title: folder ? "Folder" : `Playlists · ${lists.length}`, nodes, empty, marks: [got.mark], saved: got.saved };
 }
 
 async function playlistPlace(place, have) {

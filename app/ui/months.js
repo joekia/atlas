@@ -115,7 +115,7 @@ function monthBand(list, songs) {
     cover.append(largeCover(list.cover, list.turn));
     cover.title = `Open ${name}`;
     cover.setAttribute("aria-label", cover.title);
-    makeDraggable(cover, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
+    makeDraggable(cover, listInHand(list));
     const title = press("month-name", () => go({ kind: "playlist", id: list.id }));
     title.textContent = name;
     words.append(title, el("p", "ma-data", [month.slice(0, 4), listFacts(list)].join("  //  ")));
@@ -165,18 +165,28 @@ function monthOld(list) {
   const words = el("span", "month-words");
   words.append(el("span", "month-old-name", list.name), el("span", "ma-data", [list.month.slice(0, 4), list.counted].join("  //  ")));
   open.append(coverImage(list.cover, list.turn), words);
-  makeDraggable(open, (to) => changeAndShow("playlist_put", { id: list.id, folder: to }));
+  makeDraggable(open, listInHand(list));
   spot.append(open, editKey("mini", list.name, () => listEdits(list)));
   return spot;
 }
 
 // The months out of all playlists: what goes on the page, and which playlists have their place there.
-async function monthsPlace(lists) {
+// What is in this month's playlist, or nothing yet when it is not on this computer.
+async function monthSongs(list, saved) {
+  const kept = saved && (await tauri.core.invoke("playlist", { id: list.id, have: null, saved }));
+  return (kept || (await tauri.core.invoke("playlist", { id: list.id, have: null }))).page.tracks;
+}
+
+// Is what they show of another month, or from before what was played most was asked for last?
+const monthsOld = (place) => monthsShown && (place.month !== monthNow() || performance.now() - monthPlayed.at > PLAYED_GOOD);
+
+// With `saved` it is what this computer has of it.
+async function monthsPlace(place, lists, saved = false) {
   if (!monthsShown) return { nodes: [], theirs: [] };
-  const month = monthNow();
+  const month = (place.month = monthNow());
   const list = lists.find((one) => one.month === month);
   const others = lists.filter((one) => one.month && one !== list).sort((one, other) => (one.month < other.month ? 1 : -1));
-  const songs = list && list.songs ? (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks : [];
+  const songs = list && list.songs ? await monthSongs(list, saved) : [];
   const nodes = [monthBand(list, songs)];
   if (others.length) {
     const row = el("div", "months-old");

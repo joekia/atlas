@@ -2811,6 +2811,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   };
   await pull(0, 3, true);
   await shot(page, "playlist-pull");
+  is("a song has its small cover in the hand too", await page.evaluate((name) => document.querySelector(".in-hand").innerText.trim() === name && document.querySelector(".in-hand-cover").getBoundingClientRect().width === 56, before[0]));
   await page.mouse.up();
   await now();
   const moved = await titles();
@@ -2820,6 +2821,17 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.up();
   await now();
   is("and pulled up it is back", (await titles()).join() === before.join());
+  await page.keyboard.press("Control+z");
+  await now();
+  is("Ctrl+Z takes that back", (await titles()).join() === moved.join());
+  await page.keyboard.press("Control+z");
+  await now();
+  is("and the move before it", (await titles()).join() === before.join());
+  await pull(0, 3, true);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await now();
+  is("Escape voids a pull, and the playlist stays on show", (await titles()).join() === before.join() && await page.evaluate(() => !document.querySelector(".in-hand, .is-held, .is-before, .is-after") && here.kind === "playlist"));
   await page.locator("#view .grip").nth(1).focus();
   await page.keyboard.press("ArrowDown");
   await now();
@@ -4394,8 +4406,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("a video starts where its song is", await until(() => watchFilm.readyState > 1 && watchFilm.currentTime >= 7 && watchFilm.currentTime < 10));
     await page.evaluate(() => { watchFilm.pause(); jumpWatch(10); });
     await until(() => !watchFilm.seeking && Math.abs(watchFilm.currentTime - 10) < 0.1);
-    await page.evaluate(() => closeWatch());
-    is("and closed, the song goes on where the video was", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => playingAt() >= 6.9 && playingAt() < 9));
+    await page.evaluate(() => {
+      closeWatch();
+      window.MUSIC_CAME = new Promise((done) => { const look = () => (isGoing() ? done(watchIsOpen()) : setTimeout(look, 5)); look(); });
+    });
+    is("closed, the music is there while the video is still on its way out", await page.evaluate(() => window.MUSIC_CAME));
+    is("and the song goes on where the video was", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => playingAt() >= 6.9 && playingAt() < 9));
     await page.evaluate(() => delete window.FAKE_BESIDE);
     await page.click("#now-watch");
     is("opened again, it goes on where it was left", await until(() => watchFilm.readyState > 1 && watchFilm.currentTime >= 6));
@@ -4578,6 +4594,50 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await until(() => byId("page").classList.contains("is-top-away"));
     await page.click("#open-now");
     is("back in the library they are there", !(await away()));
+    // A tab that was open stands there again at the press, and what is new is asked for behind it. So does one that this
+    // computer has a copy of. Else the page says what it waits for.
+    await page.evaluate(() => (window.FAKE_FAR = 700));
+    const press = (kind) => page.evaluate((kind) => {
+      const from = performance.now();
+      byId("go-" + kind).click();
+      return new Promise((done) => setTimeout(() => done({ ms: performance.now() - from, there: shown && here.kind === kind && view.children.length > 0, words: byId("library-said").textContent, lit: byId("asking").classList.contains("is-on") })));
+    }, kind);
+    const asked = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).length, name);
+    const first = await press("favorites");
+    is("a tab that is opened for the first time says what it waits for", !first.there && first.words === "Asking Navidrome.");
+    await until(() => shown);
+    const inbox = await press("inbox");
+    is("the Inbox has its own tabs at once, and says so too", inbox.there && inbox.words === "Asking Atlas." && inbox.lit && await page.evaluate(() => document.querySelectorAll("#view .wish-tabs .past-view").length === 5));
+    is("and what is in it comes", await until(() => !byId("library-said").textContent && !byId("asking").classList.contains("is-on") && !document.querySelector(".is-unasked") && document.querySelector(".tray-panel:not([hidden])").innerText.length > 20));
+    const before = await asked("favorites"), again = await press("favorites");
+    is("a tab that was open stands there at once, with the light while it is asked again", again.there && !again.words && again.lit);
+    is("and it is asked again", (await asked("favorites")) === before + 1 && await until(() => !byId("asking").classList.contains("is-on")));
+    is("the Inbox too", (await press("inbox")).there);
+    await page.evaluate(() => (window.FAKE_AT_HAND = true));
+    const hand = [];
+    for (const kind of ["library", "explore", "playlists"]) hand.push(await press(kind));
+    is("one this computer has a copy of stands there at once the first time", hand.every((one) => one.there && !one.words && one.lit));
+    await until(() => !byId("asking").classList.contains("is-on"));
+    is("and what Navidrome says takes its place", await page.evaluate(() => here.kind === "playlists" && here.saved === false && !here.marks.includes("from before")));
+    await page.evaluate(() => { window.FAKE_AT_HAND = false; window.LEFT = document.querySelector("atlas-orbits"); });
+    await press("orbits");
+    await until(() => shown && document.querySelector("atlas-orbits"));
+    await page.evaluate(() => { window.LEFT = document.querySelector("atlas-orbits"); });
+    await press("library");
+    const maps = await asked("orbit_library"), map = await press("orbits");
+    is("the map stands there still, and the library is not asked for again", map.there && !map.lit && (await asked("orbit_library")) === maps && await page.evaluate(() => window.LEFT === document.querySelector("atlas-orbits")));
+    // Back goes on working with what was put back.
+    await press("favorites");
+    await page.click("#back");
+    is("Back goes to the tab before", await page.evaluate(() => here.kind === "orbits" && shown));
+    const opens = await page.evaluate(() => {
+      const from = performance.now();
+      byId("go-settings").click();
+      return new Promise((done) => setTimeout(() => done({ ms: performance.now() - from, there: !byId("settings").hidden && byId("settings").innerText.length > 200 })));
+    });
+    is("Settings opens at once", opens.there);
+    console.log(`     at the press: ${[inbox, again, ...hand, map, opens].map((one) => Math.round(one.ms)).join(", ")} ms`);
+    await page.evaluate(() => { window.FAKE_FAR = 0; closeSettings(); });
     await page.click("#go-settings");
     await shot(page, "settings-switch");
     await page.locator("#settings").getByText("Hide the tabs", { exact: true }).click();
@@ -4884,6 +4944,72 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await makeFolder("Moods");
   await makeFolder("Years");
   is("folders are made and come first", (await page.locator("#view .card").first().innerText()).startsWith("Moods"));
+  // What is picked up goes along with the pointer. Escape voids it, and Ctrl+Z takes back what was done.
+  const puts = () => page.evaluate(() => window.FAKE_ASKED.filter(([one]) => one === "playlist_put" || one === "folder_move").length);
+  const pick = async (what, onto) => {
+    const [a, b] = [await what.boundingBox(), await onto.boundingBox()];
+    await page.mouse.move(a.x + 40, a.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const spot = await pick(card("Late night"), card("Moods"));
+  const inHandNow = () => page.evaluate(() => {
+    const box = document.querySelector(".in-hand"), cover = box && box.querySelector(".in-hand-cover").getBoundingClientRect(), at = box && box.getBoundingClientRect();
+    return box && { left: at.left, top: at.top, wide: cover.width, high: cover.height, name: box.innerText.trim(), sign: Boolean(box.querySelector("svg")) };
+  });
+  const held = await inHandNow();
+  is("a small cover with the name goes beside the pointer", held && Math.abs(held.left - spot.x - 12) < 1 && Math.abs(held.top - spot.y - 10) < 1 && held.wide === 56 && held.high === 56 && held.name === "Late night" && !held.sign);
+  await shot(page, "playlist-in-hand");
+  await page.keyboard.press("Escape");
+  is("Escape voids it, and nothing else happens", !(await inHandNow()) && await page.evaluate(() => !document.querySelector(".is-over, .card.is-held") && !document.body.classList.contains("is-dragging") && here.kind === "playlists" && shown));
+  const none = await puts();
+  await page.mouse.move(spot.x + 4, spot.y + 4);
+  await page.mouse.up();
+  await now();
+  is("the button let go after that moves nothing and opens nothing", (await puts()) === none && !(await inHandNow()) && (await card("Late night").count()) === 1 && await page.evaluate(() => here.kind === "playlists" && !here.id));
+  await drag(card("Late night"), card("Moods"));
+  is("into the folder", (await card("Late night").count()) === 0);
+  await page.keyboard.press("Control+z");
+  await now();
+  is("Ctrl+Z takes it out again", (await card("Late night").count()) === 1);
+  await drag(card("Years"), card("Moods"));
+  await drag(card("Late night"), card("Moods"));
+  await page.keyboard.press("Meta+z");
+  await now();
+  is("the last one first", (await card("Late night").count()) === 1 && (await card("Years").count()) === 0);
+  await page.keyboard.press("Control+z");
+  await now();
+  is("then the folder that was moved before it", (await card("Years").count()) === 1);
+  const all = await puts();
+  await page.keyboard.press("Control+z");
+  await now();
+  is("and then there is nothing left to take back", (await puts()) === all);
+  await pick(card("Years"), page.locator("#queue"));
+  is("a folder has its sign in the hand", (await inHandNow())?.sign === true && await page.evaluate(() => !document.querySelector(".carry-foot")));
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  // The folders are out of sight: they stand at the foot.
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await page.evaluate(() => { const box = scroller(); box.scrollTop = box.scrollHeight; });
+  await now();
+  const last = page.locator("#view .grid .list-spot .card").last(), lastName = await last.locator(".card-title").innerText();
+  await pick(last, page.locator("#bar"));
+  is("folders that are out of sight stand at the foot, under Drop it in", await page.evaluate(() => {
+    const foot = document.querySelector(".carry-foot"), box = foot && foot.getBoundingClientRect();
+    return foot && /Drop it in/i.test(foot.innerText) && [...foot.querySelectorAll(".carry-offer")].map((one) => one.innerText.trim()).join() === "Moods,Years" && box.bottom <= byId("bar").getBoundingClientRect().top && box.left >= scroller().getBoundingClientRect().left;
+  }));
+  const offer = await page.locator(".carry-offer", { hasText: "Moods" }).boundingBox();
+  await page.mouse.move(offer.x + 30, offer.y + 20, { steps: 4 });
+  await shot(page, "drop-it-in");
+  await page.mouse.up();
+  await now();
+  is("and can be dropped on there", await page.evaluate(() => !document.querySelector(".carry-foot") && here.kind === "playlists" && !here.id) && await page.evaluate((name) => [...document.querySelectorAll("#view .card.folder")].some((one) => one.innerText.startsWith("Moods") && one.innerText.includes("1 playlists")) && ![...document.querySelectorAll("#view .grid .list-spot .card-title")].some((one) => one.textContent === name), lastName));
+  await page.keyboard.press("Control+z");
+  await now();
+  await page.setViewportSize(WIDE);
+  await page.evaluate(() => (scroller().scrollTop = 0));
+  await now();
   await drag(card("Late night"), card("Moods"), "folder-drag");
   is("a playlist dragged onto a folder goes into it", (await card("Late night").count()) === 0 && (await card("1 playlists").count()) === 1);
   is("and nothing was opened by it", (await page.locator("#where").innerText()).startsWith("PLAYLISTS"));
