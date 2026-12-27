@@ -14,16 +14,18 @@ case "${1:-}" in
   --trial) OUT=build/trial WORK=build/xcode-trial MORE=(SWIFT_ACTIVE_COMPILATION_CONDITIONS=ATLAS_TRIAL PRODUCT_BUNDLE_IDENTIFIER=local.atlas.swift.trial) ;;
   *) echo "build-app: say nothing, --canary or --trial" >&2; exit 1 ;;
 esac
+[ -e build ] || { mkdir -p build.noindex; ln -s build.noindex build; }
 mkdir -p "$OUT"
 xcodebuild -quiet -project ATLAS.xcodeproj -scheme ATLAS -configuration Release -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$WORK" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES ${MORE[@]+"${MORE[@]}"} build
 APP="$OUT/$NAME.app"
 rm -rf "$APP"
-cp -R "$WORK/Build/Products/Release/$NAME.app" "$OUT/"
+mv "$WORK/Build/Products/Release/$NAME.app" "$OUT/"   # not copied: the Mac would go on listing the second one
 if [ "$OUT" = build ]; then
   if [ -n "${ATLAS_COMMIT:-}" ]; then echo "$ATLAS_COMMIT" > "$APP/Contents/Resources/commit.txt"; fi
   WHO="$(security find-identity -v -p codesigning | awk '/Apple Development/ { print $2; exit }')"
   codesign --force --timestamp=none --sign "${WHO:--}" "$APP" 2>/dev/null
   codesign --verify --deep --strict "$APP"
 fi
+./forget-builds.sh
 echo "build-app: $PWD/$APP"

@@ -67,4 +67,5 @@ if [ "$APPS" = /Applications ]; then
   if [ -d build ] && [ ! -L build ] && [ ! -e build.noindex ]; then mv build build.noindex && ln -s build.noindex build; fi
   rm -rf "build/ATLAS Swift.app"
 fi
+[ ! -x forget-builds.sh ] || ./forget-builds.sh
 say "ATLAS is in $APPS"
