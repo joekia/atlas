@@ -65,7 +65,7 @@ CALM_WITHIN = 30 * 60       # seconds a second go waits for the NAS to be less b
 DOCKER = ["sudo", "-n", "docker"]
 PATIENCE = 3                # so many days without a new app, and it is not a Mac that was busy
 # What signs and sends. It runs as it lies in the live checkout, so it has to be what is committed there.
-SENDERS = [f"tools/{name}.py" for name in ("publish", "mirror", "native-id", "release")]
+SENDERS = [f"tools/{name}.py" for name in ("publish", "mirror", "native-id", "release", "mingw/look")]
 NOTHING_YET = {"on": False, "ready": {}, "released": {"release": 0, "day": None}, "under_way": None, "tried": None, "said": None}
 
 
