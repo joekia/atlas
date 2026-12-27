@@ -17,7 +17,7 @@ from() { cat "$1/Contents/Resources/commit.txt" 2>/dev/null || true; }
 git fetch -q origin || stop "the NAS could not be reached. Connect its documents folder in Finder, then run this again"
 COMMIT="$(git rev-parse -q --verify "${1:-origin/main}^{commit}")" || stop "there is no \"$1\""
 SHORT="${COMMIT:0:7}"
-if [ "$(from "$PLACE")" = "$COMMIT" ] && [ "$(from "$KEEP/ready/ATLAS.app")" = "$COMMIT" ]; then
+if [ "$(from "$PLACE")" = "$COMMIT" ] && [ "$(from "$KEEP/ready/ATLAS.kept")" = "$COMMIT" ]; then
   say "it is up to date ($SHORT)"
 else
   git cat-file -e "$COMMIT:swift/App/Assets.xcassets/CanaryIcon.appiconset/Contents.json" 2>/dev/null || stop "$SHORT is from before there was a Canary. Nothing was changed"
@@ -41,8 +41,9 @@ else
   mv "$NEXT" "$PLACE" || { [ ! -e "$WAS" ] || mv "$WAS" "$PLACE"; stop "it could not be put in place. All is as it was"; }
   rm -rf "$WAS"
   mkdir -p "$KEEP/ready"
-  rm -rf "$KEEP/ready/ATLAS.app"
-  mv "$SOURCE/swift/build/ATLAS.app" "$KEEP/ready/ATLAS.app"
+  rm -rf "$KEEP/ready"/ATLAS.* "$NEW"
+  mv "$SOURCE/swift/build/ATLAS.app" "$KEEP/ready/ATLAS.kept"   # by another ending, or the search shows ATLAS twice
+  ./forget-builds.sh
   say "ATLAS Canary is at $SHORT now: $(git log -1 --format=%s "$COMMIT")"
 fi
 [ "$APPS" != /Applications ] || open "$PLACE"

@@ -58,8 +58,8 @@ if [ "$there" = "$OLD" ]; then
   say "today's ATLAS is kept as \"$ASIDE\""
 elif [ -e "$WAS" ]; then
   mkdir -p "$KEEP/before"
-  rm -rf "$KEEP/before/ATLAS.app"
-  mv "$WAS" "$KEEP/before/ATLAS.app"
+  rm -rf "$KEEP/before/ATLAS.kept"
+  mv "$WAS" "$KEEP/before/ATLAS.kept"
 fi
 if [ "$APPS" = /Applications ]; then
   # What was built and is lying around goes by the same name. In a folder that ends like this the Mac's search does not look. The
