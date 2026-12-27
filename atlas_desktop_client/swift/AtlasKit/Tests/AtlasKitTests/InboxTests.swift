@@ -18,7 +18,9 @@ import Testing
 
     /// Signed in with the Inbox open on a tab. The test may change things: it is the pretend server.
     private func inbox(_ tab: TrayPage.Tab, reports: Bool = true) async throws -> (LibraryModel, TrayPage) {
-        for key in ["inbox-tab", "wish-seen"] { UserDefaults.standard.removeObject(forKey: key) }
+        UserDefaults.standard.removeObject(forKey: "inbox-tab")
+        // All was seen. Without that mark the apps of other tests, which run beside this one, would set it by their own servers.
+        UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: "wish-seen")
         #expect(try await bench.signIn(server).signed_in)
         if reports { bench.engine.report(true) }
         let app = AppModel(engine: bench.engine)
@@ -82,6 +84,20 @@ import Testing
         #expect(!page.tray!.out.contains { $0.id == out.id })
     }
 
+    @Test func nothingCanBeDoneWithOneThatIsNotCheckedYet() async throws {
+        let (library, page) = try await inbox(.waiting)
+        // As the engine tells it (`engine/tests/inbox.rs`), with the word for one that Doctor could not check.
+        let told = #"{"key": "coming/Odd", "title": "Odd", "artist": null, "folder": "Odd", "sleeve": null, "state": "coming", "words": "Doctor could not check it", "facts": "1 song", "percent": null, "doing": "", "failed": ""}"#
+        let one = try JSONDecoder().decode(TrayTold.Folder.self, from: Data(told.utf8))
+        #expect(one.isEarly && !one.isBusy && one.stands == "Doctor could not check it")
+        #expect(!page.tray!.waiting.contains { $0.isEarly })
+        await library.throwOut(page, one)
+        #expect(library.asks.now == nil && page.asks.isEmpty)
+    }
+
+    /// Joey's word is for the Mac. A trial changes nothing by itself.
+    @Test func theMacChangesTheLibrary() { #expect(Start.changesTheLibrary) }
+
     @Test func anImportThatCannotBeUndoneSaysWhy() async throws {
         let (library, page) = try await inbox(.arrived), one = page.tray!.came.first { $0.id.contains("h-2") }!
         let doing = Task { await library.undo(page, one) }
@@ -118,6 +134,10 @@ import Testing
     @Test func newsIsWhatCameSinceTheLastLook() async throws {
         let (library, page) = try await inbox(.releases), trays = library.trays, arrived = page.wishes!.arrived
         #expect(arrived.count == 3 && trays.news.isEmpty && trays.newsWaits == 0)
+        // The first time ever, all that came until now is nothing new.
+        UserDefaults.standard.removeObject(forKey: "wish-seen")
+        trays.took(arrived, isOpen: false)
+        #expect(trays.news.isEmpty && trays.newsWaits == 0 && UserDefaults.standard.double(forKey: "wish-seen") == arrived[0].came)
         UserDefaults.standard.set(arrived[1].came, forKey: "wish-seen")
         trays.took(arrived, isOpen: false)
         #expect(trays.newsWaits == 1 && trays.news == [arrived[0].id] && trays.says.contains("1 album you wanted came"))

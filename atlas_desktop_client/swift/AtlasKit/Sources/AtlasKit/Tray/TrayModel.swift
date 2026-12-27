@@ -366,7 +366,7 @@ extension LibraryModel {
     }
 
     func throwOut(_ page: TrayPage, _ one: TrayTold.Folder) async {
-        guard await sureToThrowOut(one.title) else { return }
+        guard !one.isEarly, await sureToThrowOut(one.title) else { return }
         await tray(page, "waiting \(one.id)", "inbox_tell", ["what": ["act": "out", "keys": .list([.text(one.key)])]])
     }
 
