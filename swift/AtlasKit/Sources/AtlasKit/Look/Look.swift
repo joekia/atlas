@@ -67,7 +67,13 @@ extension EnvironmentValues {
 
 extension CGSize {
     /// A telephone held upright. The Mac's window is never as narrow, so nothing that goes by this changes there.
+    #if os(macOS)
     var isSmall: Bool { width < 600 }
+    #else
+    // An iPad's window can have any width, and the three buttons in its corner take a part of the top. The narrowest iPad
+    // held upright has 744.
+    var isSmall: Bool { width < 744 }
+    #endif
     /// What a page leaves free at its sides.
     var edge: Double { isSmall ? 16 : clamp(24, 0.031 * width, 66) }
 }

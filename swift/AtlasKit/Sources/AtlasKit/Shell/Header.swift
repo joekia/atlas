@@ -22,10 +22,21 @@ struct Header: View {
             history
             settings
         }
+        .padding(.leading, app.buttonsTake)
         .frame(height: 56)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
         .padding(.top, edges.top)
-        .onChange(of: app.searches) { types = true }
+        .onChange(of: app.searches) {
+            #if os(macOS)
+            types = true
+            #else
+            // Not while the window still has the key in hand: iOS leaves the field without the keyboard then.
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                types = true
+            }
+            #endif
+        }
     }
 
     private var wide: some View {
@@ -74,7 +85,17 @@ struct Header: View {
             try? await Task.sleep(for: .milliseconds(stays))
             if !Task.isCancelled { app.headIsAway = true }
         }
-        .onChange(of: app.searches) { types = true }
+        .onChange(of: app.searches) {
+            #if os(macOS)
+            types = true
+            #else
+            // Not while the window still has the key in hand: iOS leaves the field without the keyboard then.
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                types = true
+            }
+            #endif
+        }
         .zIndex(5)
     }
 
@@ -106,7 +127,7 @@ struct Header: View {
                 .accessibilityLabel("Search artists, albums, songs and lyrics")
             key("search", "Search") { library.search(again: true) }
         }
-        .frame(width: window.isSmall ? nil : window.width <= 1080 ? 150 : clamp(150, 0.17 * window.width, 300))
+        .frame(width: window.isSmall ? nil : window.width <= 1080 ? 150 - min(40, app.buttonsTake) : clamp(150, 0.17 * window.width, 300))
     }
 
     private func key(_ sign: String, _ words: String, on: Bool = false, can: Bool = true, _ press: @escaping () -> Void) -> some View {

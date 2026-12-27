@@ -151,6 +151,11 @@ final class MapModel: NSObject {
         guard let page, let first = page.window?.firstResponder as? NSView else { return false }
         return first.isDescendant(of: page)
     }
+    #else
+    var hasKeyboard: Bool {
+        guard let page, let first = page.window?.first else { return false }
+        return first.isDescendant(of: page)
+    }
     #endif
 
     // MARK: The opening

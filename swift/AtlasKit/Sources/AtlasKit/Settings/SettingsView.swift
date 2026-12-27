@@ -36,12 +36,9 @@ struct SettingsView: View {
         }
         .contentMargins(.trailing, 16, for: .scrollContent)
         .padding(.trailing, -16)
-        #if os(macOS)
         .onChange(of: app.scrolls) { if let to = app.scrolls, !fills { scroll(to, settings) } }
-        #endif
     }
 
-    #if os(macOS)
     private func scroll(_ to: AppModel.Scroll, _ settings: SettingsModel) {
         switch to.by {
         case .lines(let far): settings.scroll.scrollTo(y: max(0, settings.scrolled + far))
@@ -50,7 +47,6 @@ struct SettingsView: View {
         case .bottom: settings.scroll.scrollTo(edge: .bottom)
         }
     }
-    #endif
 }
 
 /// The three tabs, and the field that finds a setting.

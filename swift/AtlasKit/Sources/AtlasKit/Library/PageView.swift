@@ -47,9 +47,7 @@ private struct Opened: View {
         .fileImporter(isPresented: Binding { app.library.coverFor != nil } set: { if !$0 { app.library.coverFor = nil } }, allowedContentTypes: [.image]) { [id = app.library.coverFor] chosen in
             if let id, case .success(let file) = chosen { Task { await app.library.send(cover: file, for: id) } }
         }
-        #if os(macOS)
         .onChange(of: app.scrolls) { app.scrolls.map(scroll) }
-        #endif
     }
 
     @ViewBuilder private var content: some View {
@@ -80,7 +78,6 @@ private struct Opened: View {
         }
     }
 
-    #if os(macOS)
     private func scroll(_ to: AppModel.Scroll) {
         switch to.by {
         case .lines(let far): page.scroll.scrollTo(y: max(0, page.scrolled + far))
@@ -89,7 +86,6 @@ private struct Opened: View {
         case .bottom: page.scroll.scrollTo(edge: .bottom)
         }
     }
-    #endif
 }
 
 /// What is on show, and the key that opens the menu of what lists show.

@@ -13,6 +13,17 @@ public struct RootView: View {
     public init(app: AppModel) { (self.app, given) = (app, nil) }
     init(app: AppModel, edges: EdgeInsets?) { (self.app, given) = (app, edges) }
 
+    #if os(iOS)
+    /// An iPad's window that does not fill the screen has three buttons in its corner, as on the Mac. How far they reach over
+    /// the page.
+    private static func buttons(_ room: GeometryProxy, _ whole: CGSize) -> Double {
+        guard UIDevice.current.userInterfaceIdiom == .pad, #available(iOS 26, *) else { return 0 }
+        let screen = UIScreen.main.bounds.size, corner = room.containerCornerInsets.topLeading.width
+        guard whole.width < screen.width - 1 || whole.height < screen.height - 1 else { return 0 }
+        return max(0, corner - (whole.isSmall ? 16 : 24))
+    }
+    #endif
+
     public var body: some View {
         GeometryReader { room in
             // While the window has the whole screen, the page under it keeps the size it had.
@@ -45,6 +56,7 @@ public struct RootView: View {
             #if !os(macOS)
             .environment(\.keyboard, keyboard.high)
             .onChange(of: edges.top, initial: true) { clocks[whole.width] = edges.top }
+            .onChange(of: Self.buttons(room, whole), initial: true) { app.buttonsTake = $1 }
             #endif
             .environment(\.palette, app.isLit ? .dressed : Palette())
             .environment(\.cards, Cards(window: size, sideIsOpen: app.sideIsOpen))

@@ -14,12 +14,12 @@ struct KeyTests {
         (115, nil, [], .scroll(.top)), (119, nil, [], .scroll(.bottom)),
     ] as [(UInt16, String?, NSEvent.ModifierFlags, Shortcut)])
     func eachKeyDoesItsOwn(_ code: UInt16, _ letter: String?, _ flags: NSEvent.ModifierFlags, _ does: Shortcut) {
-        #expect(KeyWatch.shortcut(code, letter, flags) == does)
+        #expect(KeyWatch.shortcut(code, letter, KeyWatch.held(flags)) == does)
     }
 
     @Test(arguments: [(49, " ", .command), (124, nil, []), (124, nil, [.command, .option]), (40, "k", []), (15, "r", []), (37, "l", []), (0, "a", .command)] as [(UInt16, String?, NSEvent.ModifierFlags)])
     func otherKeysAreLeftAlone(_ code: UInt16, _ letter: String?, _ flags: NSEvent.ModifierFlags) {
-        #expect(KeyWatch.shortcut(code, letter, flags) == nil)
+        #expect(KeyWatch.shortcut(code, letter, KeyWatch.held(flags)) == nil)
     }
 }
 #endif

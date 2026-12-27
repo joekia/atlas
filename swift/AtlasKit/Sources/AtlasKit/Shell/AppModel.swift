@@ -185,6 +185,8 @@ public final class AppModel {
         keys = KeyWatch(app: self)
         LastUsed.shared.listen()
         #else
+        WindowKeys.hears = { [weak self] struck in self.map { KeyWatch.took(struck, $0) } ?? false }
+        WindowKeys.listen()
         library.trays.isSeen = { !Sight.shared.isOut }
         // A finger does not shake as a mouse does after the press that called it.
         room.times.grace = 0.5
