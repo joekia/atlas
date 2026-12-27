@@ -215,7 +215,7 @@ struct SongRow: View {
             .init("playNext", "Play next") { library.add([song], next: true) },
             .init("playLast", "Add to queue") { library.add([song], next: false) },
             list.map { .init("out", "Take out of the playlist", $0.out) } ?? .init("listAdd", "Add to playlist") { library.addToPlaylist([song]) },
-        ]
+        ] + (library.line.up ? [.init("radio", "Song radio") { library.radio(song) }] : [])
     }
 
     private var wide: some View {
@@ -259,6 +259,7 @@ struct SongRow: View {
                     key("playNext", "Next · \(title)") { library.add([song], next: true) }
                     key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
                     if plus == nil { last(list, offline, title) }
+                    if plus == nil, !offline { key("radio", "Song radio · \(title)") { library.radio(song) } }
                 }
                 .opacity(hovered ? 1 : 0)
                 #endif
@@ -284,6 +285,7 @@ struct SongRow: View {
         .accessibilityAction(named: "Play next") { library.add([song], next: true) }
         .accessibilityAction(named: "Add to queue") { library.add([song], next: false) }
         .accessibilityAction(named: "Add to playlist") { library.addToPlaylist([song]) }
+        .accessibilityAction(named: "Song radio") { library.radio(song) }
     }
 
     @ViewBuilder private func last(_ list: ListRow?, _ offline: Bool, _ title: String) -> some View {

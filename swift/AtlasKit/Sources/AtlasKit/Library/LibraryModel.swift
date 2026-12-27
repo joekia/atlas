@@ -149,6 +149,7 @@ final class LibraryModel {
     /// Hearts that were pressed since a page was drawn, by the id of the song or the album.
     private(set) var loves: [String: Bool] = [:]
     private(set) var line = Line()
+    @ObservationIgnored private var radioFor: String?
 
     init(engine: Engine, player: Player, covers: Covers) {
         (self.engine, self.player, self.covers) = (engine, player, covers)
@@ -716,6 +717,17 @@ final class LibraryModel {
             let wanted = songs[at].id, here = await savedSongs(songs)
             guard let at = here.firstIndex(where: { $0.id == wanted }) ?? (here.isEmpty ? nil : 0) else { return }
             if await player.play(here, at: at, from: from) { await then() }
+        }
+    }
+
+    /// Song Radio: the song plays, or plays on, and songs like it take the place of what was lined up. One at a time.
+    func radio(_ song: Song) {
+        guard line.up, radioFor == nil else { return }
+        radioFor = song.id
+        let from = Lineup.From(kind: "radio", id: song.id, name: "\(name(song.title, or: "No title")) radio", cover: song.cover)
+        Task {
+            await player.ask("song_radio", ["id": .text(song.id), "from": .of(from)])
+            radioFor = nil
         }
     }
 

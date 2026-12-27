@@ -11,7 +11,7 @@ use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
     absent, atlas, awake, browse, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, photos, picks, pins, playlists,
-    room, rules, sound, vibe, wishes,
+    radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
@@ -27,7 +27,7 @@ pub const NAMES: &[&str] = &[
     "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_put", "playlist_remove", "playlist_rename", "playlists", "queue", "queue_add", "queue_clear",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
-    "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "songs",
+    "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs",
     "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "vibe", "vibe_ready", "video_of", "video_songs",
     "video_trouble", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
 ];
@@ -112,6 +112,16 @@ impl Home {
                 let (songs, at, from) = (with.get::<Json>("songs")?, with.get("at")?, with.get::<Json>("from")?);
                 change(&|queue| {
                     let then = queue.play(&songs, at)?;
+                    queue.come_from(&from);
+                    Ok(then)
+                })
+            }
+            // Song Radio: the song plays, or plays on, and songs like it take the place of what was lined up.
+            "song_radio" => {
+                let songs = radio::songs(&*self.parts.server()?, &with.text("id")?, seed())?;
+                let from = with.get::<Option<Json>>("from")?.unwrap_or_default();
+                change(&|queue| {
+                    let then = queue.radio(&songs)?;
                     queue.come_from(&from);
                     Ok(then)
                 })
