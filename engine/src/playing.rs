@@ -467,6 +467,11 @@ impl<T: House> Playing<T> {
         })
     }
 
+    /// How loud it is now, in percent: what is kept for the next start (`loud`).
+    pub fn loud(&self) -> u32 {
+        self.held().player.percent()
+    }
+
     /// So many seconds on in the song, or back.
     pub fn step(self: &Arc<Self>, by: f64) -> Json {
         self.act(|player, here| {

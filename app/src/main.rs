@@ -58,6 +58,7 @@ use audio_probe::library;
 use audio_probe::lines;
 use audio_probe::listens::{self, Listens};
 use audio_probe::looks;
+use audio_probe::loud::Loud;
 use audio_probe::loved;
 use audio_probe::picks;
 use audio_probe::pins;
@@ -284,9 +285,17 @@ fn seconds_now() -> u64 {
 fn keep_queue(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let lined = app.state::<Lined>();
-        let mut reported = false;
+        let (mut reported, mut loud_reported) = (false, false);
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
+            match keep_loud(&app) {
+                Err(why) if !loud_reported => {
+                    eprintln!("How loud it is could not be kept for next time: {why}");
+                    loud_reported = true;
+                }
+                Err(_) => {}
+                Ok(()) => loud_reported = false,
+            }
             if app.state::<Session>().now().is_none() {
                 continue;
             }
@@ -301,6 +310,14 @@ fn keep_queue(app: tauri::AppHandle) {
             }
         }
     });
+}
+
+/// Keeps how loud it is for the next start. The rules are in the engine (`audio_probe::loud`).
+fn keep_loud(app: &tauri::AppHandle) -> Result<(), String> {
+    match (app.try_state::<Loud>(), app.try_state::<Playing>()) {
+        (Some(loud), Some(playing)) => loud.keep(playing.loud()),
+        _ => Ok(()),
+    }
 }
 
 /// Autoplay: the listener's setting, and whether songs are being picked right now. The setting is kept in
@@ -2476,6 +2493,15 @@ fn main() {
             }));
             // The player is there before the page can ask for it: nothing is answered until this is through.
             let playing: Playing = playing::Playing::new(Here(app.handle().clone()), app.state::<Arc<Deck>>().inner().clone(), heard);
+            // As loud as it was when ATLAS was last open.
+            match app.path().app_config_dir() {
+                Ok(dir) => {
+                    let loud = Loud::open(dir.join("volume.json"));
+                    playing.volume(loud.at_start());
+                    app.manage(loud);
+                }
+                Err(why) => eprintln!("How loud it is can't be kept: the app's settings folder could not be found ({why})."),
+            }
             app.manage(playing.clone());
             playing.start();
             keep_queue(app.handle().clone());
@@ -2711,6 +2737,9 @@ fn main() {
             let lined = app.state::<Lined>();
             if let Err(why) = lined.saved.save(&lined.queue) {
                 eprintln!("The final queue could not be saved: {why}");
+            }
+            if let Err(why) = keep_loud(app) {
+                eprintln!("How loud it is could not be kept for next time: {why}");
             }
         }
         // A press on the app in the Dock, with the large window closed and the mini player open.
