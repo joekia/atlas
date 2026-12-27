@@ -52,7 +52,7 @@ function sleeveImage(one, size) {
 
 // Every key for the same release, on every page that is kept for Back, says the same.
 function tellWanted(release, wanted) {
-  for (const node of [...view.childNodes, ...trail.flatMap((was) => was.nodes || [])]) {
+  for (const node of [...view.childNodes, ...drawn().flatMap((was) => was.nodes || [])]) {
     for (const key of node.querySelectorAll(".want-key")) {
       if (release && key.dataset.release === release) key.drawWanted(wanted);
     }
@@ -61,9 +61,7 @@ function tellWanted(release, wanted) {
 
 // Something was put on the wishlist or taken off. An Inbox that is kept for Back is asked for again once it is back.
 function wishesChanged() {
-  for (const was of trail) {
-    if (was.place.kind === "inbox") was.place.stale = true;
-  }
+  stales("inbox");
 }
 
 // The key that puts a release on the wishlist, and takes it off again.

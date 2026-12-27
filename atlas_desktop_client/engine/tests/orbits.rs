@@ -163,3 +163,23 @@ fn the_map_opens_from_its_saved_copy_and_a_busy_atlas_takes_nothing_from_it() {
     let kept = orbits::answer(&pages, &server, mark, false).unwrap();
     assert_eq!((&kept["same"], &kept["took"]["kept"]), (&json!(true), &json!(true)));
 }
+
+/// A tab that is opened for the first time since the start stands there from its saved copy: Navidrome is not asked for it,
+/// and its mark is the one the answer will have when nothing is new. What is of no use any more is left out.
+#[test]
+fn a_page_is_at_hand_from_its_saved_copy_without_a_word_to_navidrome() {
+    let nav = FakeNavidrome::start(|_| Reply::refused(70, "not found"));
+    let server = Server::new(&nav.base, "test", "test").unwrap();
+    let folder = Folder::new("at-hand");
+    let pages = Snapshots::default();
+    pages.open(&folder.0, 1);
+    assert!(pages.at_hand(&server, "explore", Some).is_null(), "nothing was saved yet");
+    let page = json!({"day": "2026-12-27", "rows": [1, 2]});
+    let told = audio_probe::browse::unless_had(pages.page(&server, "explore", || Ok(page.clone())), None).unwrap();
+    let asked = nav.calls().len();
+    let kept = pages.at_hand(&server, "explore", |page| (page["day"] == "2026-12-27").then_some(page));
+    assert_eq!((&kept["page"], &kept["mark"]), (&page, &told["mark"]));
+    assert!(pages.at_hand(&server, "explore", |page| (page["day"] == "2026-12-28").then_some(page)).is_null(), "the mix of another day");
+    assert!(pages.at_hand(&server, "library", Some).is_null(), "another page has none");
+    assert_eq!(nav.calls().len(), asked);
+}

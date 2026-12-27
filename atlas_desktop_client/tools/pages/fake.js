@@ -311,7 +311,7 @@
   // A rule in words, about as the Rust side says it.
   const ruleSaid = (rule) => rule.words && rule.kept ? rule.words : { loved: "Loved", playcount: "Never played" }[rule.field] || (rule.field === "year" ? rule.values.join(" to ") : `${rule.field.charAt(0).toUpperCase()}${rule.field.slice(1)} ${rule.values.join(rule.values[1] === "months" ? " " : " or ")}`);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
-  const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360 });
+  const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360, at: window.FAKE_BESIDE === undefined ? [] : [[0, window.FAKE_BESIDE]] });
   // What the editor of smart playlists offers, a copy of `rules::offered`. The numbers name the ways a rule can go.
   const WAYS = [
     [["is", "is", "some"], ["isnot", "isn't", "some"], ["contains", "contains", "some"], ["notcontains", "doesn't contain", "some"]],
@@ -389,6 +389,8 @@
     // said to be wrong leaves another in its place when `FAKE_OTHER_VIDEO` says so.
     video_songs: () => (window.FAKE_VIDEOS || []).map((n) => `s-${n}`),
     video_of: ({ id }) => ((window.FAKE_VIDEOS || []).includes(Number(id.slice(2))) ? clip(Number(id.slice(2))) : null),
+    // `FAKE_BESIDE`: so many seconds the video has before its song begins. Without it the two were not found in each other.
+    video_beside: ({ seconds, back }) => (window.FAKE_BESIDE === undefined || (!back && seconds + window.FAKE_BESIDE > 11) ? null : Math.max(0, seconds + (back ? -1 : 1) * window.FAKE_BESIDE)),
     artist_videos: () => (window.FAKE_VIDEOS || []).map((n) => ({ song: song(n), video: clip(n) })),
     video_wrong: ({ id, name, wrong }) => {
       (window.ASKED_WRONG ||= []).push([id, name, wrong]);
@@ -474,6 +476,14 @@
       if (what.act === "undo") Object.assign(tray.came.find((one) => one.id === what.id), { undo: false, doing: "Putting it back in the Inbox" });
       if (what.act === "restore") tray.out = tray.out.filter((one) => one.id !== what.id);
       return { said: { ready: "Importing 1…", look: "Looking it up with that search…" }[what.act] || "" };
+    },
+    // Song Radio: the song, and 25 others after it. The one that plays keeps its number.
+    song_radio: async ({ id, from }) => {
+      if (window.FAKE_SLOW_RADIO) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_RADIO));
+      if (window.FAKE_NO_RADIO) throw window.FAKE_NO_RADIO;
+      const same = queue.songs[queue.at] && queue.songs[queue.at].id === id ? [queue.songs[queue.at], queue.serials[queue.at]] : null;
+      lineUp([same || [{ ...song(7), id }, 900], ...many(25, (n) => [{ ...song(40 + n), id: `r-${n}` }, 901 + n])], { at: 0, from });
+      return answer();
     },
     // Nothing is added unless a step wants to see it there.
     queue_add: ({ songs, next }) => {
@@ -920,7 +930,13 @@
           }
           throw `The pretend Rust side has no "${name}".`;
         }
-        return answers[name](args || {}, options);
+        // What this computer has of a page: nothing, or with `FAKE_AT_HAND` what there is, from before. The map has its own.
+        const kept = args && args.saved && name !== "orbit_library";
+        if (kept && !window.FAKE_AT_HAND) return null;
+        // `FAKE_FAR`: Navidrome and Atlas take so many ms for the pages of the tabs.
+        if (!kept && window.FAKE_FAR && ["explore", "library", "playlists", "favorites", "inbox", "history"].includes(name)) await new Promise((done) => setTimeout(done, window.FAKE_FAR));
+        const got = await answers[name](args || {}, options);
+        return kept ? { ...got, mark: "from before" } : got;
       },
     },
     event: {

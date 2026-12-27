@@ -12,7 +12,7 @@ function today() {
 }
 
 function askExplore(have, again = false) {
-  return tauri.core.invoke("explore", { day: today(), again, have });
+  return tauri.core.invoke("explore", { day: today(), again, have, saved: false });
 }
 
 // Makes another mix for today, and shows it.
@@ -23,7 +23,7 @@ async function anotherMix(event) {
   try {
     await askExplore(null, true);
     // Explore may lie under the mix's own page. It shows the new mix when it comes back.
-    trail.filter((was) => was.place.kind === "explore" || was.place.kind === "mix").forEach((was) => (was.place.stale = true));
+    stales("explore", "mix");
     refresh();
   } catch (why) {
     said("library-said", String(why), true);
@@ -80,7 +80,7 @@ function mixHead(page, whole) {
 }
 
 async function explorePlace(place, have) {
-  const got = await askExplore(have ? have[0] : null);
+  const got = await atHand(place, { day: today(), again: false }, have);
   if (got.same) {
     return null;
   }
@@ -96,7 +96,7 @@ async function explorePlace(place, have) {
     }
   }
   nodes.push(...pair);
-  return { title: "Explore", nodes, empty: "", marks: [got.mark] };
+  return { title: "Explore", nodes, empty: "", marks: [got.mark], saved: got.saved };
 }
 
 async function mixPlace(place, have) {

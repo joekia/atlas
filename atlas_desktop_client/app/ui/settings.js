@@ -74,7 +74,7 @@ const theSettings = () => [
       on: () => Boolean(roomOn.set?.on), set: (on) => setRoom({ on }) },
     { id: "room-minutes", name: "After", what: "How long ATLAS is left alone first.", words: "across the room minutes time idle",
       now: () => String(roomOn.set?.minutes), from: () => (roomOn.set?.choices || []).map((minutes) => [String(minutes), `${minutes} minutes`]), set: (minutes) => setRoom({ minutes: Number(minutes) }), off: () => !roomOn.set?.on },
-    { id: "room-shows", name: "It shows", what: "An artist without a video gets the cover.", words: "across the room covers artists videos",
+    { id: "room-shows", name: "It shows", what: "A song without a video gets the cover. Music videos play without their sound.", words: "across the room covers artists music videos background",
       now: () => roomOn.set?.shows, from: () => ROOM_SHOWS, set: (shows) => setRoom({ shows }) },
     { id: "room-now", name: "Show it now", what: "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", press: { words: "Show", press: () => wantRoom(true, true) } },
   ] },

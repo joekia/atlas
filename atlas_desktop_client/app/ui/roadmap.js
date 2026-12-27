@@ -8,7 +8,7 @@
 // What the drawings are made with: covers of what is loved, and loved songs.
 async function roadmapThings() {
   try {
-    const { songs, albums } = (await tauri.core.invoke("favorites", { have: null })).page;
+    const { songs, albums } = (await tauri.core.invoke("favorites", { have: null, saved: false })).page;
     const covers = [...new Set([...songs, ...albums].map((one) => one.cover).filter(Boolean))];
     return { covers, songs };
   } catch (unused) {

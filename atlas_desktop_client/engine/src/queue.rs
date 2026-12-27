@@ -37,7 +37,7 @@ const HANDFUL: usize = 24;
 /// And from this many while songs are mixed into each other: tempo and key have to go together then.
 const HANDFUL_TO_MIX: usize = 60;
 /// The kinds of places songs come from, as a page names them (`Queue::come_from`).
-const PLACES: [&str; 14] = ["album", "artist", "person", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song", "history", "vibe", "chain"];
+const PLACES: [&str; 15] = ["album", "artist", "person", "playlist", "month", "mix", "favorites", "songs", "search", "map", "song", "history", "vibe", "chain", "radio"];
 /// The longest a sleep timer runs, in minutes: a day.
 const LONGEST_SLEEP: u64 = 24 * 60;
 /// Goes up when what `Queue::keep` writes changes shape.
@@ -445,6 +445,18 @@ impl Queue {
             self.mix();
         }
         Ok(Then::Play)
+    }
+
+    /// Song Radio (`radio`): the first of these songs plays and the others follow. When it is the one that plays
+    /// already it plays on from where it is, and only what is lined up changes.
+    pub fn radio(&mut self, songs: &Json) -> Result<Then, String> {
+        let playing = self.at.filter(|at| self.songs[*at]["id"] == songs[0]["id"]).map(|at| (self.serials[at], self.position));
+        let then = self.play(songs, 0)?;
+        let (Some((serial, position)), Some(at)) = (playing, self.at) else { return Ok(then) };
+        let new = std::mem::replace(&mut self.serials[at], serial);
+        self.straight.iter_mut().flatten().filter(|number| **number == new).for_each(|number| *number = serial);
+        self.position = position;
+        Ok(Then::Stay)
     }
 
     /// Says where the songs that were just played come from: `{kind, id, name, cover}`, with a kind from
