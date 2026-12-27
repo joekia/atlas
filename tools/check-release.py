@@ -783,13 +783,28 @@ order = []
 bring, ask = the.publish.bring_for_windows, the.publish.ask_for_app
 the.publish.bring_for_windows = lambda *what: (order.append("windows"), bring(*what))
 the.publish.ask_for_app = lambda *what: (order.append("mac"), ask(*what))
-code, said = the.run_publish("--github", meanwhile=lambda turn: turn == 2 and the.build_app())
+on_branch = []
+
+
+def built_later(turn):
+    if turn == 2:       # the PC's new app is on GitHub, and the update that names it is not out yet
+        on_branch.append((git(the.github, "ls-tree", "--name-only", "windows-build").split(), the.update()["windows"]["path"]))
+        the.build_app()
+
+
+code, said = the.run_publish("--github", meanwhile=built_later)
 check("GitHub's Mac is asked first, so that both are built at the same time, and they go out as one", code == 0 and order == ["mac", "windows"] and the.update()["number"] == 5 and the.update()["mac"] and the.update()["windows"], said)
+check("  while the Mac's is waited for, the PC's old one is still there, as the update on GitHub names it", on_branch and on_branch[0][1] in on_branch[0][0] and the.update()["windows"]["path"] in on_branch[0][0] and len(on_branch[0][0]) == 3 and on_branch[0][1] != the.update()["windows"]["path"], on_branch)
 the.gathered({"engine/src/lib.rs": "four\n"}, "Rust", drop(6, FRI))
+put = the.publish.put_for_windows
+the.publish.put_for_windows = lambda *what: the.publish.stop("git went wrong")
+code, said = the.run_publish()
+the.publish.put_for_windows = put
+check("a step that fails on the way to GitHub does not hold the rest back either", code == 0 and "git went wrong" in said and "NO APP FOR WINDOWS: a step" in said and the.update()["number"] == 6 and the.update()["windows"] is None, said)
 with open(os.path.join(the.publish.FOR_WINDOWS, "lock"), "w") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     code, said = the.run_publish()
-check("two never build it at once", code == 0 and "somebody else is building it" in said and the.update()["windows"] is None, said)
+check("two never build it at once", code == 0 and "somebody else is building it" in said and the.update()["number"] == 6, said)
 os.makedirs(os.path.join(the.publish.FOR_WINDOWS, "work/left"))
 code, said = the.run_publish()
 check("what a build that was cut off left behind is no trouble", code == 0 and the.update()["windows"] and built()[-1] == "four", said)
@@ -804,6 +819,12 @@ the.publish.built_for_windows.cache_clear()
 was = the.update()["windows"]
 code, said = the.run_publish()
 check("one on GitHub that is not right is never signed: it is built again", "is not right: it cannot be unpacked" in said and the.update()["windows"]["path"] == was["path"] and hashlib.sha256(on_github(was["path"])).hexdigest() == the.update()["windows"]["sha256"], said)
+
+the = Place("windows-friday").set_out(1)
+the.build_app()
+write(the.home, "windows-fails", "")
+good, said = the.one(really=True)
+check("a Friday's release without it is out, and the state says what is missing", good and the.update()["mac"] and the.update()["windows"] is None and "is out. NO APP FOR WINDOWS: the disk is full" in said and "NO APP FOR WINDOWS" in "\n".join(the.releases().told()), said)
 
 print("-- a session publishes while the release waits for a Mac")
 session = """import importlib.util, sys

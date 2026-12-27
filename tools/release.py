@@ -126,9 +126,11 @@ def dated(words, day):
 
 def publish(what):
     """Runs tools/publish.py as it is in the live checkout now. (how it ended, the last thing it said, whether it has
-    asked GitHub for a new app)."""
+    asked GitHub for a new app). When it went out without its app for Windows, that is what it said."""
     done = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools/publish.py"), *what], stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    return done.returncode, last_words(done.stderr.strip() or done.stdout.strip()), publisher.WAITING in done.stdout
+    lacks = [line.removeprefix("publish: ") for line in done.stdout.split("\n") if line.startswith(publisher.NO_WINDOWS)]
+    said = lacks[-1] if lacks and not done.returncode else last_words(done.stderr.strip() or done.stdout.strip())
+    return done.returncode, said, publisher.WAITING in done.stdout
 
 
 def last_words(said):
@@ -475,7 +477,7 @@ class Releases:
         ended, said, asked = self.publish(["--release", str(number), "--github", *(["--again"] if under_way["again"] else []), "--commit", newest, "--switch", self.path("releases.json")])
         if ended == 0:
             self.is_out(number)
-            return f"Release {number}, {name}, is out."
+            return f"Release {number}, {name}, is out." + (f" {said}." if f"publish: {said}".startswith(publisher.NO_WINDOWS) else "")
         if ended == publisher.NO_MAC:
             times = under_way["no_app"] + 1
             day = self.later(only_fridays=times >= PATIENCE)

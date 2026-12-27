@@ -54,6 +54,7 @@ LEFT_BEHIND = 600                   # seconds: a git that is at work is done lon
 NO_MAC, SWITCHED_OFF = 3, 4
 FIRST = object()                    # what a run saw at its turn before, when it had none
 WAITING = "publish: the Rust side has changed. Waiting for GitHub to build the new app"
+NO_WINDOWS = "publish: NO APP FOR WINDOWS"
 
 spec = importlib.util.spec_from_file_location("native_id", os.path.join(ROOT, "tools/native-id.py"))
 native = importlib.util.module_from_spec(spec)
@@ -411,10 +412,14 @@ def build_for_windows(commit, name):
 
 
 def put_for_windows(held, name):
-    """Puts it on the branch windows-build, as the only thing there."""
+    """Puts it on the branch windows-build. The one that the update on GitHub names stays beside it: until the next one is out,
+    which can take days when no Mac is free, a PC may still be fetching that."""
     path = f"ATLAS-windows-{name}.zip"
     kept = lambda what: feed("hash-object", "-w", "--stdin", given=what).decode().strip()
     rows = f"100644 blob {kept(held)}\t{path}\n100644 blob {kept(json.dumps({'native': name, 'path': path}).encode())}\tbuild.json\n"
+    out = ((last_update() or {}).get("windows") or {}).get("path")
+    if out and out != path:
+        rows += (feed("ls-tree", "origin/windows-build", "--", out, fails=True) or b"").decode()
     tree = feed("mktree", given=rows.encode()).decode().strip()
     made = feed(*WHO, "commit-tree", tree, "-m", f"ATLAS for Windows, {name}").decode().strip()
     if feed("push", "-q", "--force", "origin", f"{made}:refs/heads/windows-build", fails=True) is None:
@@ -435,8 +440,9 @@ def bring_for_windows(commit):
             held = build_for_windows(commit, name)
             with alone():
                 put_for_windows(held, name)
-        except (NoWindows, OSError, subprocess.SubprocessError) as why:
-            print(f"publish: NO APP FOR WINDOWS: {why}. The PC waits for it. Run tools/publish.py again to send it", flush=True)
+        except (NoWindows, OSError, subprocess.SubprocessError, SystemExit) as why:
+            why = "a step on the way to GitHub failed" if isinstance(why, SystemExit) else why     # stop() has said which
+            print(f"{NO_WINDOWS}: {why}. The PC waits for it. Run tools/publish.py again, without --release, to send it", flush=True)
 
 
 def make(commit, title, before, mac, windows=None):
