@@ -189,7 +189,8 @@ The finished state was measured once more, words timed one by one, at an hour wh
 - **One clock** for the words and the light (`inStep` in `app/ui/sung.js`). Nothing asks for a frame that nothing is drawn in, and a screen with more than 100 a second has every second or third one. Up to 100 nothing changes. The Mac has 60.
 - **The light** is worked out in half the time, with the same result: 1.9 million numbers compared, and no difference. This helps the Mac too.
 - **The line in the queue** takes a small step with each answer of the engine's, four a second, and slides only after a jump.
-- **Left as it is, because it would show:** the soft blur on the lines that are not being sung, which is the next largest part (about 30% of the work that is left, counted in instructions), and the glide from one line to the next. Only with Joey's yes.
+- **What an eye could notice, if it looks for it:** on a screen with 120 or 144 frames a second the light on the words moves in 60 or 72 steps a second, as on the Mac, and not in 120 or 144. The queue's line moves in steps of less than half a dot.
+- **Left as it is, because it would show:** the soft blur on the lines that are not being sung, which is the next largest part (30% of all the work before these changes, counted in instructions), and the glide from one line to the next. Only with Joey's yes.
 
 ## Exclusive mode, for bit-perfect
 
