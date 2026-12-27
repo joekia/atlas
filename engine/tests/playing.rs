@@ -375,6 +375,7 @@ fn the_keys_change_the_queue_and_how_loud_it_is() {
     assert_eq!(table.playing.shuffle_on().unwrap()["shuffle"], false);
     let volume = |to: f64| table.playing.key("volume", Some(to)).unwrap()["player"]["volume"]["percent"].clone();
     assert_eq!([volume(40.4), volume(-3.0), volume(150.0)], [40, 0, 100]);
+    assert_eq!(table.playing.loud(), 100);
     // By their names, as a page presses them.
     assert_eq!(table.playing.key("repeat", None).unwrap()["repeat"], "all");
     assert_eq!(table.playing.key("next", None).unwrap()["at"], 1);
@@ -423,4 +424,22 @@ fn nothing_is_told_while_nothing_changes_and_nobody_signed_in_is_no_trouble() {
     playing.brought_back();
     let back = table.app.news.lock().unwrap().last().unwrap().clone();
     assert_eq!((&back["songs"][0]["id"], &back["player"]["song"]["id"], &back["player"]["goes"]), (&json!("s-7"), &json!("s-7"), &json!(false)));
+}
+
+#[test]
+fn the_first_song_is_as_loud_as_the_last_run_was() {
+    // Before anything looks at the engine and before the first song, as at a start. The engine turns the samples down for
+    // that song, and says so.
+    let navidrome = navidrome();
+    let table = table(&navidrome, &["s-1"]);
+    table.speaker.held.store(true, Ordering::SeqCst);
+    table.playing.volume(46);
+    table.playing.start();
+    assert_eq!((table.playing.loud(), &table.shown()["volume"]["percent"]), (46, &json!(46)));
+    table.jump(0);
+    let shown = table.until("the engine to play it", |shown| shown["opening"] == false && shown["goes"] == true);
+    assert_eq!(shown["volume"], json!({"percent": 46, "words": "-20.2 dB"}));
+    table.playing.look();
+    let lines = table.lines();
+    assert!(lines.contains("the volume is at 46 percent: NOT bit-perfect while it is below full."), "{lines}");
 }

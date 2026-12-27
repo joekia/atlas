@@ -188,8 +188,11 @@ async function openEnds(slot, side, { from, to }, pick) {
   document.addEventListener("pointerdown", outside);
   field.focus({ preventScroll: true });
   // Its top can be out of sight, on a page that was scrolled. WebKit looks at the field itself for a moment after it was
-  // given the cursor, which would stop this halfway.
-  setTimeout(() => menu.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" }), 80);
+  // given the cursor, which would stop this halfway. On a busy computer that moment is longer: then it goes there once more.
+  const isAbove = () => menu.isConnected && field.getBoundingClientRect().top < scroller().getBoundingClientRect().top;
+  const goes = () => menu.scrollIntoView({ block: "nearest", behavior: isCalm() ? "auto" : "smooth" });
+  setTimeout(goes, 80);
+  setTimeout(() => isAbove() && goes(), 900);
   menu.addEventListener("keydown", (event) => {
     const names = [...list.querySelectorAll(".chain-name:not([hidden], :disabled)")], at = names.indexOf(document.activeElement);
     if (event.key === "Escape") {

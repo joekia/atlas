@@ -143,6 +143,9 @@ pub mod subsonic;
 /// What the player bar says. Needs the JSON library.
 #[cfg(feature = "navidrome")]
 pub mod bar;
+/// How loud it was when ATLAS was last open. Needs the JSON library.
+#[cfg(feature = "navidrome")]
+pub mod loud;
 /// The player: which song plays, who plays it, and what each key does.
 #[cfg(feature = "navidrome")]
 pub mod player;

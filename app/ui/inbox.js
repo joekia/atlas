@@ -192,8 +192,11 @@ function trayCard(first) {
     nameKey(see, "Look at it", one.title);
     nameKey(out, "Throw it out", one.title);
     take.hidden = one.state !== "ready" || Boolean(one.doing);
-    see.hidden = Boolean(one.doing) || one.state === "empty";
-    out.hidden = Boolean(one.doing);
+    // One that Doctor has not checked yet can't be opened, imported or thrown out.
+    const early = one.state === "coming";
+    see.hidden = Boolean(one.doing) || early || one.state === "empty";
+    out.hidden = Boolean(one.doing) || early;
+    title.disabled = cover.disabled = early;
   };
   tellText(line, "");
   return card;

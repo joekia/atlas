@@ -814,6 +814,10 @@ impl Player {
         self.percent
     }
 
+    pub fn percent(&self) -> u32 {
+        self.percent
+    }
+
     /// Navidrome is being told of a heart, or has been.
     pub fn loves(&mut self, on: bool) {
         self.loving = on;
