@@ -201,7 +201,12 @@ final class WatchModel {
         let at = film.at, whole = screen.isOn, wasSeen = film.isLit
         left = !over && at > 5 && at < film.length * 0.92 ? (was.video.name, at) : nil
         waitsNot()
-        let quiet = Task { await fade() }
+        // The song goes on at once, while the picture still goes back into its cover. The video is heard until the song is.
+        let goesOn = musicGoesOn(on ?? was, at: at, over: over, wasSeen: wasSeen)
+        let quiet = Task {
+            if goesOn { await songIsHeard() }
+            await fade()
+        }
         if whole { await screen.dark(1, 0.32) }
         covers = false
         covered(false)
@@ -223,19 +228,29 @@ final class WatchModel {
         engine.videoOver()
         if shown.gone { gone(shown.song.id) }
         tells()
-        // The music goes on, when it was going: where it was, or with what comes after the song that was seen.
+        if whole { await window(false) }
+    }
+
+    /// The music goes on, when it was going: where it was, or with what comes after the song that was seen. True when it does.
+    private func musicGoesOn(_ shown: Shown, at: Double, over: Bool, wasSeen: Bool) -> Bool {
         let line = player.lineup, serial = line.at.flatMap { line.serials.indices.contains($0) ? line.serials[$0] : nil }
         let isToGoOn = shown.music && serial != nil && serial == shown.serial && !player.shown.goes
         // Where the video was. One that was only looked into leaves the song where it is, and so does one that was not its own.
         let isTheirs = shown.theirs && !shown.gone && serial != nil && serial == shown.serial && !player.shown.goes
-        let place = isTheirs && !over && wasSeen ? Self.place(ofVideo: at, was.video, in: player.shown.length) : nil
+        let place = isTheirs && !over && wasSeen ? Self.place(ofVideo: at, shown.video, in: player.shown.length) : nil
         // Past the song's end there is only the video's own.
         let isOver = over || place == .infinity
         if let place, place.isFinite { player.jump(to: place) }
-        if mayGoOn(isToGoOn), isToGoOn {
-            if isOver, shown.theirs { Task { await player.ask("queue_ended") } } else { player.press("go") }
-        }
-        if whole { await window(false) }
+        guard mayGoOn(isToGoOn), isToGoOn else { return false }
+        if isOver, shown.theirs { Task { await player.ask("queue_ended") } } else { player.press("go") }
+        return true
+    }
+
+    /// Waits until the engine says that the song goes, but not for long: one that has to be fetched may come late. Both are
+    /// heard only while the video goes softly, or it would be an echo.
+    private func songIsHeard() async {
+        let until = Date.now.addingTimeInterval(0.6)
+        while Date.now < until, !player.shown.goes || player.shown.opening { try? await Task.sleep(for: .milliseconds(15)) }
     }
 
     /// Where a video begins for a song that is this far, in seconds. None for the beginning.
@@ -254,9 +269,9 @@ final class WatchModel {
     /// Its sound goes softly.
     private func fade() async {
         let from = film.volume
-        for left in stride(from: 8.0, through: 0, by: -1) where film.goes {
-            film.volume = from * left / 8
-            try? await Task.sleep(for: .milliseconds(40))
+        for left in stride(from: 6.0, through: 0, by: -1) where film.goes {
+            film.volume = from * left / 6
+            try? await Task.sleep(for: .milliseconds(25))
         }
     }
 

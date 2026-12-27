@@ -99,6 +99,7 @@ extension LibraryModel {
         } catch { return say(error.why, wrong: true) }
         guard case .folder(let to)? = await asks.ask(.folder(title: "Move \(list.name) to", folders)) else { return }
         guard await change("playlist_put", ["id": .text(list.id), "folder": to.map(Json.text) ?? .none], as: Json.self) != nil else { return }
+        if to != list.folder { moved.append(.init(id: list.id, isFolder: false, was: list.folder)) }
         // On the page of all of them it has another place now.
         if let here, [.playlists, .folder].contains(here.place.kind) { await refreshed() }
         say(folders.first { $0.id == to }.map { "\(list.name) is in \($0.name) now." } ?? "\(list.name) is in no folder now.")
@@ -150,8 +151,38 @@ extension LibraryModel {
     }
 
     /// What was dragged was let go over a folder, or over the top.
-    func put(list id: String, in folder: String?) { Task { await changeAndShow("playlist_put", ["id": .text(id), "folder": folder.map(Json.text) ?? .none]) } }
-    func put(folder id: String, in parent: String?) { Task { await changeAndShow("folder_move", ["id": .text(id), "parent": parent.map(Json.text) ?? .none]) } }
+    func put(list id: String, in folder: String?) {
+        guard case .lists(let told)? = here?.content, let list = told.lists.first(where: { $0.id == id }) else { return }
+        Task { await put(.init(id: id, isFolder: false, was: list.folder), in: folder) }
+    }
+    func put(folder id: String, in parent: String?) {
+        guard case .lists(let told)? = here?.content, let one = told.folders.first(where: { $0.id == id }) else { return }
+        Task { await put(.init(id: id, isFolder: true, was: one.parent), in: parent) }
+    }
+
+    /// A playlist or a folder that was moved, and where it stood before.
+    struct Moved: Equatable { var id: String; var isFolder: Bool; var was: String? }
+
+    private func put(_ one: Moved, in folder: String?) async {
+        guard one.was != folder, await goes(one, to: folder) else { return }
+        moved.append(one)
+        if moved.count > 50 { moved.removeFirst() }
+    }
+
+    private func goes(_ one: Moved, to folder: String?) async -> Bool {
+        let to = folder.map(Json.text) ?? .none
+        guard await change(one.isFolder ? "folder_move" : "playlist_put", ["id": .text(one.id), one.isFolder ? "parent" : "folder": to], as: Json.self) != nil else { return false }
+        if let here, [.playlists, .folder].contains(here.place.kind) { refresh() }
+        return true
+    }
+
+    /// Puts what was moved last back to where it stood. Pressed again it takes back the move before that one. False when there
+    /// is none.
+    func undoMove() -> Bool {
+        guard line.up, let last = moved.popLast() else { return false }
+        Task { _ = await goes(last, to: last.was) }
+        return true
+    }
 
     // MARK: A cover of one's own
 

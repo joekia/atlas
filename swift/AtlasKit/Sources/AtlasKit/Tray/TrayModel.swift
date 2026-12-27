@@ -155,6 +155,14 @@ final class TrayPage {
 
     init(_ tab: Tab, model: TrayModel) { (self.tab, self.model) = (tab, model) }
 
+    /// As it is when one comes to the Inbox anew: with nothing opened to its files. Without a tab it stays on the last one.
+    func fresh(at tab: Tab?) {
+        (picked, opened, showsTrash) = ("fresh", [], false)
+        // What waits comes first by itself. That is not the tab somebody chose.
+        if tab == .waiting { self.tab = .waiting } else if let tab { _ = open(tab) }
+        settle()
+    }
+
     // MARK: Asking
 
     /// Asks for one of them. What it could not answer is said on the tab, and what is on show stays. An answer that was

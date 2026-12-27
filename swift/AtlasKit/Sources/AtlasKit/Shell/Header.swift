@@ -53,6 +53,7 @@ struct Header: View {
             // An iPad has its clock over it.
             .padding(.top, edges.top)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+            .overlay(alignment: .bottom) { Asking(isOn: library.isAsking) }
             .overlay(alignment: .bottom) {
                 ZStack { Rectangle().frame(width: 12, height: 1); Rectangle().frame(width: 1, height: 12) }.foregroundStyle(Color(0x898c90)).offset(y: 6)
             }
@@ -62,10 +63,11 @@ struct Header: View {
             .animation(calm ? nil : .easeOut(duration: 0.32), value: app.headIsAway)
             .allowsHitTesting(!app.headIsAway)
         }
-        .contentShape(.rect)
         #if os(macOS)
-        .gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) })
-        .gesture(WindowDragGesture())
+        // To the window's edges: the map gets no press that was meant for this row.
+        .background { WindowPlace().padding(.horizontal, -window.edge) }
+        #else
+        .contentShape(.rect)
         #endif
         .onHover { pointed = $0; if $0 { app.headIsAway = false } }
         #if os(iOS)

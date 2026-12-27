@@ -256,7 +256,15 @@ public final class AppModel {
         stage = .signedIn
         await player.open()
         library.open()
+        guard readies else { return }
+        Task { [weak library] in
+            // Once the first page and the song that is on have what they need.
+            try? await Task.sleep(for: .seconds(1.5))
+            await library?.readies()
+        }
     }
+    /// Whether the pages of the tabs are asked for before they are pressed. The app does, a test only where it is about that.
+    var readies = false
 
     /// The parts that go by which song is on: asked at each news, and done once a song.
     private func songs() {
@@ -552,6 +560,15 @@ public final class AppModel {
 
     private var wordsAreOnShow: Bool { nowIsOpen || room.isOpen || (side == .lyrics && sideIsOpen) }
 
+    /// Puts back what is in the hand: a song, a playlist or a folder. False when there is nothing.
+    func letsGo() -> Bool {
+        guard queue.pull != nil || library.pulls?.held != nil || library.carry.held != nil else { return false }
+        if queue.pull != nil { queue.cancelPull() }
+        library.pulls?.cancel()
+        library.carry.cancel()
+        return true
+    }
+
     /// One of the keys of the keyboard that work anywhere. False when it is none.
     func shortcut(_ key: Shortcut) -> Bool {
         guard stage == .signedIn else { return false }
@@ -579,16 +596,11 @@ public final class AppModel {
             if case .lines(let far) = by, queue.moveFocused(by: far < 0 ? -1 : 1) || library.pulls?.moveFocused(by: far < 0 ? -1 : 1) == true { return true }
             guard !nowIsOpen else { return false }
             scrolls = Scroll(number: (scrolls?.number ?? 0) + 1, by: by, high: pageIsHigh)
+        case .undo:
+            // Only where one sees it go back.
+            return library.carry.held == nil && library.here?.place.tab == .playlists && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
         case .leave:
-            if queue.pull != nil {
-                queue.cancelPull()
-                return true
-            }
-            if library.pulls?.held != nil || library.carry.held != nil {
-                library.pulls?.cancel()
-                library.carry.cancel()
-                return true
-            }
+            if letsGo() { return true }
             if picks.page != nil, !nowIsOpen {
                 picks.close()
                 return true
@@ -608,7 +620,7 @@ public final class AppModel {
     }
 }
 
-enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, scroll(AppModel.Scroll.By) }
+enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, undo, scroll(AppModel.Scroll.By) }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable

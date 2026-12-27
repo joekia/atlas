@@ -73,7 +73,7 @@ struct SmallTests {
 
     /// What lies over the queue is pressed with the queue open too: the soft cover in its card is larger than the card, and once
     /// took the presses all round. And a pull down on the cover shuts the page, and is no press on the cover.
-    @Test func pressesAndPullsGoWhereTheyAreMeant() async throws {
+    @Test(.mouse) func pressesAndPullsGoWhereTheyAreMeant() async throws {
         let (app, stage) = try await open(), window = stage.window
         func send(_ type: NSEvent.EventType, _ x: Double, _ y: Double) throws {
             window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: 874 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))

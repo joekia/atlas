@@ -23,7 +23,7 @@ struct Hello<Inside: View>: View {
         }
         #if os(macOS)
         // Without the row the window is moved by a strip at its top, as high as a title bar.
-        .overlay(alignment: .top) { Color.clear.frame(height: 28).contentShape(.rect).gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) }).gesture(WindowDragGesture()) }
+        .overlay(alignment: .top) { WindowPlace().frame(height: 28) }
         #endif
     }
 }
