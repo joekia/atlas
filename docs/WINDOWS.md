@@ -13,15 +13,15 @@
 - It takes a new version of itself, and leaves one alone that does not start. One that starts and never shows a page that works gives way to the one before at the third opening.
 
 **Next**
-- **Joey's first test on the PC, Dec 26: it runs.** The sound through the Scarlett, the top row, Windows' panel, six songs with the window minimised, the map and the number on the taskbar were fine. Three faults came out of it. Two are cured on this branch, not yet seen on the PC: the white frame around the mini player, and presses of the play/pause key that were lost. The third, what Now playing costs, is brought down, and how far depends on the PC's screen. The second look is the list below.
+- **It runs on Joey's PC (Dec 26).** The first test found three faults. After the second, with all three worked on, Joey wrote: "all ok, 36.9% over 30 sec". That is the processor with Now playing on show: 92.2% before, 46.6% on the Mac.
 - What came out of that test is on the branch `windows/first-run`, for the next drop that needs a new Mac app.
-- Updates that reach the PC by themselves: once ATLAS has run there and Joey has said yes, `tools/publish.py` gets a Windows part.
+- Updates that reach the PC by themselves: ATLAS has run there now. Once Joey has said yes to publishing, `tools/publish.py` gets a Windows part.
 
 ### For Joey
 
 **The PC, as far as it is known** (Joey, Dec 26): it plays through a Scarlett, Tailscale is set up, and Smart App Control is off. It stays as it is.
 
-**The second look.** The same line as the first time puts the new ATLAS in the place of the old one. Close ATLAS first.
+**Nothing to try at the moment.** The line below puts a new ATLAS in the place of the old one, for as long as updates don't come by themselves. Close ATLAS first.
 
 **Put ATLAS on the PC.** Tailscale has to be on. Open PowerShell from the Start menu, the plain way and not as an administrator. Paste this one line and press Enter:
 
@@ -48,19 +48,13 @@ If ATLAS does not open, or goes away again, this shows what it wrote down:
    Get-Content "$env:LOCALAPPDATA\Programs\ATLAS\first-run.txt"
    ```
 
-**What to try, in this order:**
-
-1. **The play/pause key.** Press it fast ten times, then ten times about twice a second. Does the music follow each press? Then hold it down for two seconds: does it count as one press?
-2. **The mini player.** Is the white frame gone, are its corners round, and does it have a shadow? Look at both of its forms. And does it stay when you press Windows and D?
-3. **What Now playing costs.** As the first time: a song with words, Now playing on show, and this in PowerShell. It was 92.2%:
+**What ATLAS costs the processor.** With a song that has words and Now playing on show, this in PowerShell. It was 92.2% at first and is 36.9% since the evening of Dec 26:
 
    ```
    & { $look={ $h=@{}; Get-CimInstance Win32_Process -Filter "Name='ATLAS.exe' OR Name='msedgewebview2.exe'" | Where-Object { $_.Name -eq 'ATLAS.exe' -or $_.CommandLine -like '*\local.atlas.desktop\EBWebView*' } | ForEach-Object { $h["$($_.ProcessId) $($_.CreationDate.Ticks)"]=[double]$_.KernelModeTime+$_.UserModeTime }; $h }; $a=& $look; $w=[Diagnostics.Stopwatch]::StartNew(); if (-not $a.Count) { 'ATLAS is not open. Open it, then paste this again.'; return }; 'Measuring for 30 seconds ...'; Start-Sleep 30; $b=& $look; $s=$w.Elapsed.TotalSeconds; $sum=0; foreach ($k in $b.Keys) { $sum+=$b[$k]-[double]$a[$k] }; "ATLAS took $([Math]::Round($sum/1e5/$s,1))% of one processor core over $([Math]::Round($s)) seconds ($($b.Count) processes)" }
    ```
 
-   And one thing to look up: Windows' Settings, System, Display, Advanced display. **Which refresh rate does it say?** What was done saves between a fifth and a third on a fast screen (144 Hz), and 10 to 20% on one with 60 Hz. So it should be well under 92%, and most likely still above the Mac's 46.6%. What to do about the rest depends on these two numbers.
-
-**To decide:** exclusive mode is on from the start. While ATLAS plays, other programs on the PC are silent, and a pause of a second gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect.
+**To decide:** exclusive mode is on from the start. While ATLAS plays, other programs on the PC are silent, and a pause of a second gives them the sound back. The switch is in Settings, Sound. **I would leave it on:** it is what makes Windows bit-perfect. It stays on until Joey says otherwise. And: may Windows be published, so that its updates come by themselves as on the Mac?
 
 ## Why today's app, and not a new one
 
@@ -138,7 +132,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 2. Everything that needs no PC. Done, but for what the PC will show.
 3. The first build for the PC. Done.
 4. An hour of use on the PC. Done on Dec 26: it runs, with three faults.
-5. **What is different gets put right,** the small things first. What came out of the first hour waits for a second look on the PC, with the list at the top. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
+5. **What is different gets put right,** the small things first. Done for what came out of the first hour: Joey looked again on Dec 26, and all was right. A flaw in the design itself goes to the main chat, so that every version gets the same cure.
 6. It goes out, together with Swift.
 
 ## Where it is built
@@ -165,11 +159,11 @@ The Mac tells a program that the key was pressed. Windows never does. It says Pl
 - **Less than 60 ms after the last press it is the same press:** a key that is held down.
 - The rule is `Heard` in `engine/src/system.rs`, with tests in which Windows hears late.
 
-Not known until the PC shows it: whether Windows repeats a key that is held down.
+Joey tried ten fast presses, ten slower ones and a key held down on the PC on Dec 26: all right.
 
 ## The mini player's window
 
-Tauri makes room for a frame around a window that is to have a shadow. Windows keeps that room out of sight on a window whose size can be changed, and draws it white on one like the mini player's. So this window asks for no shadow, and gets it from Windows together with the round corners. The page fills its corners, and Windows cuts them. In Wine the window is now as large as its page, in both forms; it draws neither round corners nor shadows, so those are seen on the PC only.
+Tauri makes room for a frame around a window that is to have a shadow. Windows keeps that room out of sight on a window whose size can be changed, and draws it white on one like the mini player's. So this window asks for no shadow, and gets it from Windows together with the round corners. The page fills its corners, and Windows cuts them. In Wine the window is now as large as its page, in both forms; it draws neither round corners nor shadows, so those are seen on the PC only. Joey looked on Dec 26: all right.
 
 ## What Now playing costs
 
@@ -184,13 +178,15 @@ Joey's PC, Dec 26: 92.2% of a processor core, against 46.6% on the Mac. Measured
 | 144, words timed by the line | 35% | 26% |
 | 144, no words | 21% | 13% |
 
-The finished state was measured once more, words timed one by one, at an hour when the NAS was slower: 166% before and 130% now at 144, 103% and 84% at 60. That is a fifth less, not a third. The truth for the PC is what the PC says.
+The finished state was measured once more, words timed one by one, at an hour when the NAS was slower: 166% before and 130% now at 144, 103% and 84% at 60. That is a fifth less, not a third. 
+
+**On the PC it is 36.9% now** (Joey, Dec 26), 60% less than before. That is more than the NAS had promised, and it is not known whether both were measured with the same song, nor how fast the screen is.
 
 - **One clock** for the words and the light (`inStep` in `app/ui/sung.js`). Nothing asks for a frame that nothing is drawn in, and a screen with more than 100 a second has every second or third one. Up to 100 nothing changes. The Mac has 60.
 - **The light** is worked out in half the time, with the same result: 1.9 million numbers compared, and no difference. This helps the Mac too.
 - **The line in the queue** takes a small step with each answer of the engine's, four a second, and slides only after a jump.
 - **What an eye could notice, if it looks for it:** on a screen with 120 or 144 frames a second the light on the words moves in 60 or 72 steps a second, as on the Mac, and not in 120 or 144. The queue's line moves in steps of less than half a dot.
-- **Left as it is, because it would show:** the soft blur on the lines that are not being sung, which is the next largest part (30% of all the work before these changes, counted in instructions), and the glide from one line to the next. Only with Joey's yes.
+- **Left as it is, because it would show:** the soft blur on the lines that are not being sung, which is the next largest part (30% of all the work before these changes, counted in instructions), and the glide from one line to the next. Not needed at 36.9%.
 
 ## Exclusive mode, for bit-perfect
 
