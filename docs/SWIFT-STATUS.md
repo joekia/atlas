@@ -1,11 +1,11 @@
 # ATLAS in Swift: how it stands
 
-Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 26, 2026.
+Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 27, 2026.
 
 ## Where it is
 
 - **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
-- **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS Swift.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too.
+- **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too.
 - **Step 3, the rest of the Mac app: every screen is in,** built one by one from `docs/swift/screens.md`. Each was laid beside today's in pictures:
   - the top row with its tabs, Back, search and the Mac's own window buttons;
   - Library, Albums, Songs, Artists, and the album page with its light and its story;
@@ -51,6 +51,14 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **The Mac app counts plays and changes the library** since Dec 26, at Joey's word ("switch on hearts, playlist changes, repairs, imports, searches and play counts in the Mac app"). One line switches it: `Start.changesTheLibrary`. Before that all 36 commands were laid beside today's app: the same places send them, with the same words, through the same engine, and the same questions come before something is thrown out, deleted, replaced or undone. None was left off. A play is told by `scrobble` alone, once a song; `reportPlayback` is never sent. All of it was tried on the pretend server only, never on Joey's library.
 - **It has the Dial, the icon of update 70,** on the Mac, the iPhone and the iPad (`swift/App/Assets.xcassets`). The Mac's files are those of `app/icons/ATLAS.iconset`. iOS takes one full square of 1024 and rounds it itself; it was drawn from `hub/logo-drafts/r3-dial.svg` and laid beside `app/icons/icon.png`. Looked at in the Mac's own sizes and on the simulator's iPhone; not on an iPad, which uses the same file. The devices get it with the next `swift/install-phone.sh`. When the icon changes, these files have to be changed too.
 - **Updates 67 to 70 of `main` are in.** Of update 69 the Inbox has the downloads that Doctor has not checked yet: nothing can be done with those, as in today's app. How today's app spares the processor is not taken over; this one draws in its own way.
+- **It is called ATLAS now,** at Joey's word (Dec 27: "Rename atlas swift to just atlas and have it brought in as a main mac app"). The identifier stays `local.atlas.swift`, and with it the sign-in, the settings and the downloads. The two apps share nothing: no folder, no cache, no keychain entry.
+- **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:
+  - `swift/canary.sh` builds the newest of `main` in a folder of its own, puts it into Applications and opens it. With a commit or branch behind it, that one. It builds ATLAS from the same commit at the same time and keeps it ready.
+  - `swift/release.sh` puts that ATLAS into Applications: the commit that Canary has, not built again. If the two are not the same commit it stops. `swift/release.sh --back` brings the ATLAS before it back.
+  - Canary needs a sign-in once. ATLAS needs none after a release: it keeps its identifier. Both are signed with this Mac's own Apple certificate, so the keychain asks at most once more. Without the certificate it would ask after each build.
+  - The iPhone and the iPad are not part of this.
+- **The swap in Applications is ready and waits for Joey:** `swift/install-mac.sh`. Today's ATLAS is moved to "ATLAS (before Swift).app" and stays whole; `--back` turns it round. Neither app may be open, and it checks that: today's puts a waiting update in its place as it closes. The first time it copies autoplay, mixing, the sound's way out, the daily mix, pins and what was picked for artists out of today's folder, where this one has none of its own. Tried on copies, there and back; today's app and its data came out the same, byte for byte. **After the swap never run `tools/package-mac.sh --install`:** it replaces whatever is at `/Applications/ATLAS.app`, and that is this one then.
+- **What today's app does and this one does not** (counted, not from memory: every command and every setting of today's pages is in this one, but for these): it updates itself; it gets the Friday ideas by itself, so "On this day" (Jan 1) and each one after has to be built here too. The settings kept by today's pages (what lists show, the tabs, the look of Now playing) are not carried over. Not tried here: the Scarlett.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
 
 ## The numbers
@@ -162,7 +170,7 @@ To know:
 - In the Settings the changelog is today's, and the line beside it says that updates come with git pull. The key for GitHub stands there switched off: this app does not update itself yet. How it will is a question for when it takes the place of today's.
 - While Across the room fills the screen, the page under it keeps its size, so nothing is laid out anew and you come back to the same place.
 - A press on the mini player does not bring ATLAS to the front. Closing the large window while it is open only puts that window out of sight, as today.
-- The app is called "ATLAS Swift", with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
+- The app is called ATLAS since Dec 27 ("ATLAS Swift" before), with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
 - Until it is switched on it reports no plays and refuses to change anything. A test holds it to that. It is on for the Mac and off for the iPhone, the iPad and every trial.
 - It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`), and in the tests a device that makes no sound (`shared/src/silent.rs`).
 - Behind other windows the colours stand still.

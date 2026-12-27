@@ -1,5 +1,5 @@
 #!/bin/bash
-# install-phone.sh   builds ATLAS Swift, signs it with the Personal Team that Xcode is signed in to, and puts it on every iPhone and
+# install-phone.sh   builds ATLAS, signs it with the Personal Team that Xcode is signed in to, and puts it on every iPhone and
 # iPad that is connected. With a free Apple account that lasts seven days; run it again after that. What is in the app stays.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,6 +11,6 @@ TO=(); for ID in $IDS; do TO+=(-destination "id=$ID"); done
 xcodebuild -quiet -project ATLAS.xcodeproj -scheme ATLAS -configuration Release "${TO[@]}" -derivedDataPath build/xcode-device \
   DEVELOPMENT_TEAM="$TEAM" -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 for ID in $IDS; do
-  xcrun devicectl device install app --device "$ID" "build/xcode-device/Build/Products/Release-iphoneos/ATLAS Swift.app" >/dev/null
+  xcrun devicectl device install app --device "$ID" "build/xcode-device/Build/Products/Release-iphoneos/ATLAS.app" >/dev/null
   echo "install-phone: installed on $ID"
 done

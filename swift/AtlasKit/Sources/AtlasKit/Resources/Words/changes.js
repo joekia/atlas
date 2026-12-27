@@ -14,6 +14,13 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 71, "version": "0.4.0", "date": null, "name": "Round corners",
+    "new": [],
+    "better": [
+      "On Windows the icon has round corners, so it no longer stands on the taskbar as a hard black square."
+    ]
+  },
+  {
     "update": 70, "version": "0.4.0", "date": "2026-12-26", "name": "A new icon",
     "new": [
       "ATLAS has an icon of its own: a ring of songs around a volume knob, which points to the one that is followed. It is drawn anew for the small sizes."
