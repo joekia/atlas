@@ -43,7 +43,7 @@ struct AlbumCard: View {
         let library = app.library, facts = album.facts ?? [:]
         Button { library.go(.album(album.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Sleeve(app: app, cover: album.cover, of: album.id)
+                Sleeve(app: app, cover: album.cover, of: album.id).overlay(alignment: .bottomTrailing) { if app.downloads.has(album: album.id) { HereMark() } }
                 ((library.shows.contains("album-loved") && library.isLoved(album.id, album.loved) ? Text("♥\u{a0}").foregroundStyle(palette.inkMuted) : Text("")) + Text(name(album.name)).underline(hovered)).type(.sansMedium, 14, line: 20).padding(.top, 4)
                 Text([withArtist ? album.artist : nil, album.year.map(String.init)].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "))
                     .small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)
@@ -215,7 +215,7 @@ struct SongRow: View {
             .init("playNext", "Play next") { library.add([song], next: true) },
             .init("playLast", "Add to queue") { library.add([song], next: false) },
             list.map { .init("out", "Take out of the playlist", $0.out) } ?? .init("listAdd", "Add to playlist") { library.addToPlaylist([song]) },
-        ] + (library.line.up ? [.init("radio", "Song radio") { library.radio(song) }] : [])
+        ] + (library.line.up ? [.init("radio", "Song radio") { library.radio(song) }] : []) + app.downloads.rows(song)
     }
 
     private var wide: some View {

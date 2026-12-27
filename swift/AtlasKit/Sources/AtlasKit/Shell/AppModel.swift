@@ -33,6 +33,7 @@ public final class AppModel {
     let watch: WatchModel
     /// The dark, and the window as large as the screen.
     let screen = WholeScreen()
+    let downloads: Downloads
     /// The song across the room.
     let room: RoomModel
     /// The Settings, in the place of the library's page, and what happened.
@@ -112,6 +113,7 @@ public final class AppModel {
         map = MapModel(engine: engine, library: library, player: player)
         moving = MovingModel(engine: engine)
         watch = WatchModel(engine: engine, player: player, covers: covers, screen: screen)
+        downloads = Downloads(engine: engine)
         room = RoomModel(engine: engine, player: player, covers: covers, lyrics: lyrics, screen: screen)
         queue = QueueModel(player: player)
         settings = SettingsModel(engine: engine, player: player, record: record)
@@ -170,6 +172,15 @@ public final class AppModel {
         }
         room.sleeps = { [weak player] in player?.lineup.sleep != nil }
         room.looks = { [weak library] in await library?.look(of: $0) }
+        downloads.say = { [weak library] in library?.say($0) }
+        downloads.changed = { [weak library] in library?.markFiles() }
+        downloads.asks = { [weak library] in
+            switch await library?.asks.ask(.either("You are on a Wi-Fi that ATLAS does not know yet. How should songs come here?", "FLAC, as they are", "Opus, a third of the data")) {
+            case .first: .raw
+            case .second: .small
+            default: nil
+            }
+        }
         room.hasVideo = { [weak watch] in watch?.has($0) ?? false }
         room.moves = { [weak moving] in moving?.has($0) ?? false }
         watch.gone = { [weak library] song in withAnimation(.easeOut(duration: 0.3)) { library?.here?.clips.removeAll { $0.song.id == song } } }
@@ -253,6 +264,9 @@ public final class AppModel {
         moving.begins()
         watch.begins()
         room.begins()
+        #if os(iOS)
+        Task { await downloads.begins() }
+        #endif
         stage = .signedIn
         await player.open()
         library.open()

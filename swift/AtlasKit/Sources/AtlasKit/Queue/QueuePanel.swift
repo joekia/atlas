@@ -104,6 +104,7 @@ extension AppModel {
         if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
         if library.line.up { rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) }) }
         if library.line.up { rows.append(.init("radio", "Song radio") { self.library.radio(song) }) }
+        rows += downloads.rows(song)
         rows.append(.init("out", "Take out of the queue") { self.queue.takeOut(nth) })
         menu.open(at: key, for: "\"\(name(song.title, or: "No title"))\"", rows)
     }

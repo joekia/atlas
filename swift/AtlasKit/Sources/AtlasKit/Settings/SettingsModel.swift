@@ -184,6 +184,7 @@ extension AppModel {
                 .init("sound-by", "Player", player.shown.engine ? "ATLAS's own engine plays each file as it is. A song it can't play goes to the web player." : "The web player plays the sound. It is there for when something is wrong with the engine.", words: "engine web view bit-perfect lossless",
                       .among([("engine", "Engine"), ("web", "Web")], { player.shown.engine ? "engine" : "web" }, { by in if (by == "engine") != player.shown.engine { Task { await player.ask("player_switch", ["engine": .yes(by == "engine")]) } } })),
             ]),
+        ] + downloads.settings + [
             .init(name: "Lyrics", rows: [
                 .init("lyric-sounds", "How they sound", "Japanese, Chinese, Russian and others in our letters, under each line.", words: "romaji romanized pinyin pronunciation reading karaoke",
                       .on({ lyrics.withSound }, { lyrics.withSound = $0 })),

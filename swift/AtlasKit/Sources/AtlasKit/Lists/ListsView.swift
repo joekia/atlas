@@ -322,6 +322,7 @@ struct ListView: View {
                 HeadKey(sign: "edit", words: "Edit · \(title)") { app.menu.open(at: "edit", for: title, library.edits(list)) }.opensMenu(app.menu, "edit")
                 HeadKey(sign: "bin", words: "Delete · \(title)", isRed: true) { Task { await library.delete(told) } }
             }
+            if !songs.isEmpty { DownloadKey(app: app, kind: .playlist, id: list.id, name: title) { HeadKey(sign: $0.sign, words: "\($0.words) · \(title)", press: $1) } }
         }
         .padding(.top, 8)
     }

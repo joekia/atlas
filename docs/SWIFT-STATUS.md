@@ -52,13 +52,20 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **It has the Dial, the icon of update 70,** on the Mac, the iPhone and the iPad (`swift/App/Assets.xcassets`). The Mac's files are those of `app/icons/ATLAS.iconset`. iOS takes one full square of 1024 and rounds it itself; it was drawn from `hub/logo-drafts/r3-dial.svg` and laid beside `app/icons/icon.png`. Looked at in the Mac's own sizes and on the simulator's iPhone; not on an iPad, which uses the same file. The devices get it with the next `swift/install-phone.sh`. When the icon changes, these files have to be changed too.
 - **Updates 67 to 70 of `main` are in.** Of update 69 the Inbox has the downloads that Doctor has not checked yet: nothing can be done with those, as in today's app. How today's app spares the processor is not taken over; this one draws in its own way.
 - **It is called ATLAS now,** at Joey's word (Dec 27: "Rename atlas swift to just atlas and have it brought in as a main mac app"). The identifier stays `local.atlas.swift`, and with it the sign-in, the settings and the downloads. The two apps share nothing: no folder, no cache, no keychain entry.
-- **Update 72, in Canary only until Joey says GO** (Dec 27):
+- **Update 72 is commit `be15fea`, in Canary only until Joey says GO** (Dec 27). Canary and the release are made of that commit, not of a later one: `swift/canary.sh be15fea`.
   - A cog stands for Settings, and two sliders for what a list shows, as in the other app.
   - Asking for a page again says nothing over it. "Asking Navidrome." is only said on an empty page.
   - What is picked up goes along with the hand as a small cover: playlists, folders, and songs in a playlist. The folders that are out of sight stand at the foot of the page meanwhile ("Drop it in").
   - The video of the song that plays begins where the song is, and the song goes on where the video was left. A song in its first 3 seconds has its video from the beginning. `Video.lead` is how far into the video the song begins; Atlas does not tell it yet, and until it does the two are taken to begin together.
   - Settings, Across the room, "Music videos behind it": the song's own video in the place of the artist's, without sound and in step. Off until it is wanted, as a video is 40 to 110 MB.
   - Song Radio: a key on every song, and a line in the menus. The song plays, or plays on, and 25 like it follow (`engine/src/radio.rs`, by the app session; command `song_radio`).
+- **iPhone and iPad, batch 1** (Joey, Dec 27: "Add downloads as highest prio + the queue scroll"), done and tried in the simulator (iPhone 18 Pro, iPad mini) with the pretend server:
+  - The queue and the playlists scroll with a finger again. Holding a song and pulling it moves it.
+  - Downloads: a key on the page of an album, an artist and a playlist, and a line in a song's menu. The songs come as Opus at 320 and stay until they are taken off. A tick on a cover and an arrow behind a title say what is here. They play without a line.
+  - Which way a song comes that is not downloaded: Opus on cellular and on a hotspot. On a Wi-Fi that is new the app asks once, FLAC or Opus, and keeps the answer. A Wi-Fi is known by its router, as iOS tells no app its name without asking where you are. Until there is an answer it is Opus.
+  - Settings, Downloads: the answer for this Wi-Fi, downloading over cellular (off), how much is here, and Take off.
+  - The bar says "Opus 48 kHz, not bit-perfect" for them. A FLAC that is already on the device plays as FLAC, on cellular too.
+  - Not proven: that Joey's Navidrome sends Opus at 320 when it is asked, and how long the first song takes on cellular. An Opus song comes whole before it starts, as Navidrome can't say how long it will be; the next one is fetched ahead. Downloading goes on only while ATLAS is open or plays.
 - **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:
   - `swift/canary.sh` builds the newest of `main` in a folder of its own, puts it into Applications and opens it. With a commit or branch behind it, that one. It builds ATLAS from the same commit at the same time and keeps it ready.
   - `swift/release.sh` puts that ATLAS into Applications: the commit that Canary has, not built again. If the two are not the same commit it stops. `swift/release.sh --back` brings the ATLAS before it back.
@@ -135,6 +142,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For Joey
 
+0. **Downloads and the queue on the iPhone and the iPad.** Connect them, then run `swift/install-phone.sh`. Answer the question about your Wi-Fi, download an album, switch on flight mode and play it. Then try a song that is not downloaded on cellular: how long until it starts?
 1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Not the one in `swift/build/trial`: it has the same name and is only for tests. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
    1. Scroll through Albums and Artists. Is it smoother than today's?
    2. Open an album, then press Back. Are you where you were?
@@ -161,7 +169,12 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For the engine
 
-Nothing to pass on: the engine's sound for the iPhone and the lock file are in `main`. This branch has no change in `engine/` or `app/` that `main` does not have.
+**Downloads, commit `6bb818d`** (`engine/` and `shared/` only). Not for `main` before Joey's GO on update 72 or before Friday's release is out.
+
+- `subsonic.rs`: `Server::small` fetches a song as Opus at 320, whole; one without its last page is refused.
+- `media.rs`: a second folder for downloads, and `come_small`. As long as nobody calls it, every song is the file as it is: today's app plays as before. The whole file and the small one have names of their own, and a song goes the way it began until it is over.
+- `downloads.rs`: the list and the fetching. Commands `downloads`, `download_add`, `download_remove`, `download_way`, which today's app does not have (`FIRST_HERE`).
+- Seven tests in `engine/tests/downloads.rs`, among them that neither file is ever served for the other. All 1003 pass on this Mac. Not run here: the Windows build and its trial.
 
 To know:
 

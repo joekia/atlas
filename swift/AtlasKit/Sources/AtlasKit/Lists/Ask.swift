@@ -9,8 +9,10 @@ final class Asks {
         case sure(String, words: String, warning: String?)
         case folder(title: String, [Folder])
         case songs(Int, [ListCard])
+        /// One of two, with a word on what it is about.
+        case either(String, String, String)
     }
-    enum Answer: Equatable { case name(String), yes, folder(String?), list(id: String, name: String), make(String) }
+    enum Answer: Equatable { case name(String), yes, folder(String?), list(id: String, name: String), make(String), first, second }
 
     private(set) var now: Question?
     /// Goes up with each question, so that a box never opens with what was typed in the one before.
@@ -103,6 +105,13 @@ private struct Asked: View {
                 }
                 Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) { BracketKey(words: yes, isRed: warning != nil) { asks.answer(.yes) }; cancel }
+            }
+        case .either(let words, let first, let second):
+            VStack(alignment: .leading, spacing: 12) {
+                Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                let keys = Group { BracketKey(words: first) { asks.answer(.first) }; BracketKey(words: second) { asks.answer(.second) } }
+                // Under one another where they don't fit side by side, as on an iPhone.
+                ViewThatFits(in: .horizontal) { HStack(spacing: 8) { keys }; VStack(alignment: .leading, spacing: 8) { keys } }
             }
         case .folder(let title, let folders):
             VStack(alignment: .leading, spacing: 12) {

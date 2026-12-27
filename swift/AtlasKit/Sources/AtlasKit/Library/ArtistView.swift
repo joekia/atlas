@@ -60,6 +60,7 @@ struct ArtistView: View {
             key("shuffle", "Shuffle · \(who)") { library.play(artist, .shuffle) }
             key("playLast", "Play Last · \(who)") { library.play(artist, .last) }
             if library.line.up { key(isLoved ? "loved" : "love", isLoved ? "Loved. Press to take it back" : "Love this artist") { library.love(artist: artist.id, artist.loved) } }
+            DownloadKey(app: app, kind: .artist, id: artist.id, name: who) { key($0.sign, $0.words, $1) }
             key("look", "Change the look · \(who)") { app.picks.toggle(page) }
             if let first = page.clips.first {
                 PageKey(sign: "video", words: "Watch \(page.clips.count == 1 ? "the video" : "the \(page.clips.count) videos") · \(who)") { Task { await app.watch.open(first.song, from: "clips", video: first.video, row: page.clips) } }
