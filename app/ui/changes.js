@@ -17,7 +17,8 @@ const CHANGES = [
     "update": 69, "version": "0.4.0", "date": null, "name": "Downloads show up at once",
     "new": [],
     "better": [
-      "A finished download stands in the Inbox right away. Until now it took about two minutes, and the Inbox said that nothing waits."
+      "A finished download stands in the Inbox right away. Until now it took about two minutes, and the Inbox said that nothing waits.",
+      "Now playing asks less of the processor."
     ]
   },
   {
