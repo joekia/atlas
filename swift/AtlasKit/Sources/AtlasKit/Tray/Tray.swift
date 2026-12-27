@@ -7,7 +7,7 @@ struct TrayTold: Decodable, Sendable {
     struct Folder: Decodable, Hashable, Sendable, Identifiable {
         var key: String
         var title: String?, artist: String?, folder: String?, sleeve: String?
-        /// "ready", "dupe", "look", "nomatch", "error", "waiting" or "empty", and what that comes down to.
+        /// "ready", "dupe", "look", "nomatch", "error", "waiting", "empty" or "coming", and what that comes down to.
         var state: String?
         var words: String?, facts: String?
         var percent: Int?
@@ -15,6 +15,8 @@ struct TrayTold: Decodable, Sendable {
         var doing: String?, failed: String?
         var id: String { key }
         var isBusy: Bool { !(doing ?? "").isEmpty }
+        /// A download that Doctor has not checked yet. It can't be opened, imported or thrown out.
+        var isEarly: Bool { state == "coming" }
         var stands: String { isBusy ? doing! : [words ?? "", percent.map { "\($0)%" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
     /// A folder that comes from somebody on Soulseek.
