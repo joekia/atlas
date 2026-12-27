@@ -167,6 +167,9 @@ struct BridgeTests {
         // Another start with the same folders.
         let again = AppModel(engine: Engine(.init(settings: bench.folder.appending(path: "settings"), cache: bench.folder.appending(path: "cache-2"), version: "test", silent: true), keychain: bench.keychain))
         await again.start()
+        // Nobody is signed in, so it comes with the first news and not with an answer.
+        let heard = ContinuousClock.now + .seconds(5)
+        while again.player.shown.volume.percent == 100, ContinuousClock.now < heard { try await Task.sleep(for: .milliseconds(10)) }
         #expect(again.player.shown.volume.percent == 50 && again.player.shown.volume.words == "-18.1 dB")
     }
 }

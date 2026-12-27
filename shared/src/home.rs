@@ -203,7 +203,7 @@ pub struct Home {
     pub(crate) deck: Arc<Deck>,
     /// The volume in percent as it was last set, and as it stands in its file.
     pub(crate) loud: AtomicU32,
-    loud_kept: AtomicU32,
+    loud_kept: Mutex<u32>,
 }
 
 /// What the volume is kept in for the next start. One that was never set is at full, as is one that can't be read.
@@ -311,7 +311,7 @@ impl Home {
             playing,
             deck,
             loud: AtomicU32::new(loud),
-            loud_kept: AtomicU32::new(loud),
+            loud_kept: Mutex::new(loud),
         });
         home.waveforms.open(&cache.join("waveforms-v1"), 64);
         home.looks.open(cache.join("looks-v1"));
@@ -327,9 +327,12 @@ impl Home {
 
     /// The volume is written down when it was changed: not with each step of a turn of the dial.
     fn keep_loud(&self) {
+        // Held until the file is there: an app that closes while it is being written waits for it.
+        let mut kept = lock(&self.loud_kept);
         let loud = self.loud.load(Ordering::SeqCst);
-        if self.loud_kept.swap(loud, Ordering::SeqCst) != loud {
+        if *kept != loud {
             self.keep(LOUD, &json!({ "percent": loud }).to_string());
+            *kept = loud;
         }
     }
 

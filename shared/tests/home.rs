@@ -395,6 +395,26 @@ fn the_volume_is_there_the_next_time() {
         }
         // By itself, for an app that is cut off: nobody closes it here, and nobody is signed in.
         until("the file", || std::fs::read_to_string(&file).is_ok_and(|text| text == "{\"percent\":62}"));
+        // Closing the app while the volume is being written down waits for it: what is kept is the last one.
+        let (other, done) = (home.clone(), Arc::new(AtomicBool::new(false)));
+        let beside = std::thread::spawn({
+            let done = done.clone();
+            move || {
+                while !done.load(Ordering::SeqCst) {
+                    other.save().unwrap();
+                }
+            }
+        });
+        let missed = (0..400).filter(|turn| {
+            let to = turn % 100;
+            home.ask("player_press", json!({"what": "volume", "to": to})).unwrap();
+            home.save().unwrap();
+            std::fs::read_to_string(&file).unwrap() != format!("{{\"percent\":{to}}}")
+        });
+        let missed = missed.count();
+        done.store(true, Ordering::SeqCst);
+        beside.join().unwrap();
+        assert_eq!(missed, 0);
         // And at once when the app closes.
         home.ask("player_press", json!({"what": "volume", "to": 40})).unwrap();
         home.save().unwrap();
