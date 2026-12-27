@@ -1913,23 +1913,26 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // Words that wait for their next line look at each answer when it comes. A quarter of a second later it would be old, and
   // the line late.
   const soon = await page.evaluate(async () => {
-    const was = [sungStands, showSung, { ...playing }], seen = [];
-    sungStands = () => 250;
+    const was = [sungStands, showSung, { ...playing }], wait = (ms) => new Promise((done) => setTimeout(done, ms)), seen = [];
+    // Counted in frames of the web view: on a busy NAS one of them can take longer than a tenth of a second.
+    let frames = 0, counts = requestAnimationFrame(function count() { frames += 1; counts = requestAnimationFrame(count); });
+    sungStands = () => 60000;
+    showSung = (ms) => seen.push([frames, ms - LIGHT_EARLY]);
     lightJumps();
     Object.assign(playing, { sound: "s-61", moves: true, settles: false, at: 13 });
     drawTime();
-    await new Promise((done) => setTimeout(done, 120));
-    showSung = (ms) => seen.push([performance.now(), ms - LIGHT_EARLY]);
+    for (let nth = 0; !seen.length && nth < 60; nth += 1) await wait(50);
     // A jump that was made somewhere else.
-    const asked = performance.now();
+    const first = seen.length, asked = frames;
     playing.at = 40;
     drawTime();
-    await new Promise((done) => setTimeout(done, 200));
+    for (let nth = 0; seen.length === first && nth < 60; nth += 1) await wait(50);
+    cancelAnimationFrame(counts);
     [sungStands, showSung, playing] = was;
     lightJumps();
-    return { waits: Math.round(seen[0][0] - asked), at: Math.round(seen[0][1]) };
+    return { first, frames: seen.length > first ? seen[first][0] - asked : null, at: seen.length > first ? Math.round(seen[first][1]) : null };
   });
-  is(`an answer of the engine's is looked at when it comes (${JSON.stringify(soon)})`, soon.waits < 110 && soon.at >= 40000 && soon.at < 40100);
+  is(`an answer of the engine's is looked at when it comes (${JSON.stringify(soon)})`, soon.first === 1 && soon.frames !== null && soon.frames <= 2 && soon.at >= 40000 && soon.at < 40100);
   // The sound is another song's than the one on show: the words stay as they are.
   is("the last song's words do not jump to their start while the next song comes", await page.evaluate(async () => {
     const was = { ...playing }, box = byId("words"), stood = sungHead;
