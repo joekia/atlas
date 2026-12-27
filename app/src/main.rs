@@ -74,6 +74,7 @@ use audio_probe::player::Said;
 use audio_probe::playing;
 use audio_probe::playlists;
 use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::radio;
 use audio_probe::room;
 use audio_probe::credits;
 use audio_probe::mini;
@@ -1032,6 +1033,18 @@ fn queue(playing: tauri::State<'_, Playing>) -> Json {
 fn queue_play(app: tauri::AppHandle, songs: Json, at: usize, from: Option<Json>) -> Result<Json, String> {
     lined_up(&app, |queue| {
         let then = queue.play(&songs, at)?;
+        queue.come_from(&from.unwrap_or_default());
+        Ok(then)
+    })
+}
+
+/// Song Radio: the song with this id plays, or plays on, and songs like it take the place of what was lined up.
+#[tauri::command]
+async fn song_radio(app: tauri::AppHandle, session: tauri::State<'_, Session>, id: String, from: Option<Json>) -> Result<Json, String> {
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
+    let songs = ask(&session, move |server| radio::songs(server, &id, seed)).await?;
+    lined_up(&app, |queue| {
+        let then = queue.radio(&songs)?;
         queue.come_from(&from.unwrap_or_default());
         Ok(then)
     })
@@ -2643,6 +2656,7 @@ fn main() {
             artist_story,
             queue,
             queue_play,
+            song_radio,
             queue_add,
             queue_jump,
             queue_ended,

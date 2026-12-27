@@ -552,8 +552,9 @@ const SIGNS = {
   playlists: `<path d="M1.5 3h8M1.5 6.5h8M1.5 10h4M8 8.5v4l3.5-2z" ${SIGN_LINE}/>`,
   artists: `<path d="M7 1.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM2 12.5V11l2-2h6l2 2v1.5" ${SIGN_LINE}/>`,
   search: `<path d="M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM9.2 9.2 12.5 12.5" ${SIGN_LINE}/>`,
-  // Two sliders, each with its knob.
-  settings: `<path d="M1 4h5M9 4h4M1 10h2M6 10h7M6 2.5h3v3H6zM3 8.5h3v3H3z" ${SIGN_LINE}/>`,
+  // A cog for the settings. Two sliders, each with its knob, for what a list shows.
+  settings: `<path d="M5.6 3.2L5.7 1.0L8.3 1.0L8.4 3.2L9.6 3.8L11.5 2.9L12.8 5.1L11.0 6.3L11.0 7.7L12.8 8.9L11.5 11.1L9.6 10.2L8.4 10.8L8.3 13.0L5.7 13.0L5.6 10.8L4.4 10.2L2.5 11.1L1.2 8.9L3.0 7.7L3.0 6.3L1.2 5.1L2.5 2.9L4.4 3.8zM7 5.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/>`,
+  sliders: `<path d="M1 4h5M9 4h4M1 10h2M6 10h7M6 2.5h3v3H6zM3 8.5h3v3H3z" ${SIGN_LINE}/>`,
   previous: '<path d="M3 2v10M12 2 5 7l7 5z" fill="currentColor" stroke="currentColor"/>',
   next: '<path d="M11 2v10M2 2l7 5-7 5z" fill="currentColor" stroke="currentColor"/>',
   pause: '<path d="M4 2h2v10H4zM8 2h2v10H8z" fill="currentColor"/>',
@@ -581,6 +582,8 @@ const SIGNS = {
   english: `<path d="M6 3.5H2v7h4M2 7h3.4M8.2 10.5v-7l4 7v-7" ${SIGN_LINE}/>`,
   sound: `<path d="M7 1v1.7M2 3h10M4.2 3.2C5 6 7.4 7.7 11 8.6M9.8 3.2C9 6 6.6 7.7 3 8.6M3.5 12.2h7" ${SIGN_LINE}/>`,
   look: `<path d="M12.5 1.5 6.5 8M8 9.5 6 7.5C4 7.5 3 8.5 3 10c0 1-.7 1.8-1.7 2.2C4 13 8 12.4 8 9.5z" ${SIGN_LINE}/>`,
+  // Song Radio: a dot, and what goes out from it to both sides.
+  radio: `<path d="M4.6 9.4a3.4 3.4 0 0 1 0-4.8M9.4 4.6a3.4 3.4 0 0 1 0 4.8M2.4 11.6a6.5 6.5 0 0 1 0-9.2M11.6 2.4a6.5 6.5 0 0 1 0 9.2" ${SIGN_LINE}/><path d="M6 6h2v2H6z" fill="currentColor"/>`,
   // A pencil, and what its menu has: letters with a cursor, a picture, no picture, a folder.
   edit: `<path d="M1.8 12.2l.7-3.1L9.6 2 12 4.4l-7.1 7.1zM8 3.6 10.4 6" ${SIGN_LINE}/>`,
   rename: `<path d="M1.5 3h6M4.5 3v8M10.5 2v10M9 1.5h3M9 12.5h3" ${SIGN_LINE}/>`,
@@ -1082,6 +1085,7 @@ sign("back", "back", "Back");
 sign("search-go", "search", "Search");
 sign("go-history", "before", "History");
 sign("go-settings", "settings", "Settings");
+sign("shows", "sliders", "What this list shows");
 sign("previous", "previous", "Previous");
 sign("play", "play", "Play");
 sign("next", "next", "Next");
