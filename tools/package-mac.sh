@@ -24,7 +24,7 @@ if [ "$(uname -m)" != arm64 ]; then
   [ "$WHAT" = --zip ] || stop "ATLAS runs on a Mac with an Apple chip, and this one has none"
   FOR=aarch64-apple-darwin OUT=aarch64-apple-darwin/release
 fi
-for tool in cargo python3 sips iconutil codesign ditto plutil; do
+for tool in cargo python3 iconutil codesign ditto plutil; do
   command -v "$tool" >/dev/null || stop "$tool is not on this Mac"
 done
 if [ "$WHAT" = --install ] && { pgrep -x ATLAS >/dev/null || pgrep -x atlas-desktop >/dev/null; }; then
@@ -42,16 +42,13 @@ PROGRAM="${CARGO_TARGET_DIR:-$ROOT/app/target}/$OUT/atlas-desktop"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 APP="$WORK/ATLAS.app"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$WORK/ATLAS.iconset"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$PROGRAM" "$APP/Contents/MacOS/ATLAS"
 chmod 755 "$APP/Contents/MacOS/ATLAS"
 sed "s/VERSION/$VERSION/" "$ROOT/app/mac/Info.plist" > "$APP/Contents/Info.plist"
 plutil -lint -s "$APP/Contents/Info.plist"
-for size in 16 32 128 256 512; do
-  sips -z $size $size "$ROOT/app/icons/icon.png" --out "$WORK/ATLAS.iconset/icon_${size}x${size}.png" >/dev/null
-  [ $size = 512 ] || sips -z $((size * 2)) $((size * 2)) "$ROOT/app/icons/icon.png" --out "$WORK/ATLAS.iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$WORK/ATLAS.iconset" -o "$APP/Contents/Resources/ATLAS.icns"
+# Each size has a drawing of its own (tools/draw-icons.py).
+iconutil -c icns "$ROOT/app/icons/ATLAS.iconset" -o "$APP/Contents/Resources/ATLAS.icns"
 codesign --force --sign - --identifier local.atlas.desktop "$APP"
 codesign --verify --deep --strict "$APP"
 
