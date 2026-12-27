@@ -182,6 +182,22 @@ fn nothing_is_reported_and_nothing_changed_until_that_is_switched_on() {
 }
 
 #[test]
+fn a_song_is_counted_once_and_by_one_call_only() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let (home, _news) = home(&folder.0, &Chain::default());
+    home.report(true);
+    signs_in(&home, &navidrome);
+    home.ask("queue_play", json!({"songs": songs(&["s-1", "s-2"]), "at": 0})).unwrap();
+    let counted = || told_navidrome(&navidrome).iter().filter(|told| *told == "/rest/scrobble true").count();
+    until("both to be counted", || counted() == 2);
+    // Long enough for a second one to come.
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(counted(), 2);
+    // Navidrome counts a play by that call too.
+    assert!(!navidrome.calls().iter().any(|call| call.path.contains("reportPlayback")));
+}
+
+#[test]
 fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());
     {
