@@ -2369,6 +2369,7 @@ fn main() {
         // An update was put in the place of the ATLAS before.
         if std::env::args().nth(1).as_deref() == Some(pc::AFTER) {
             pc::after(std::env::args().nth(2).and_then(|program| program.parse().ok()).unwrap_or(0));
+            pc::icons_anew();
         }
         // Asked for once, when the program has been put in its place (docs/WINDOWS.md).
         if std::env::args().nth(1).as_deref() == Some("--start-menu") {
@@ -2515,6 +2516,7 @@ fn main() {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
                 pc::follow(&window);
+                pc::icons(&window);
             }
             #[cfg(target_os = "macos")]
             hides_and_comes(app.handle());
