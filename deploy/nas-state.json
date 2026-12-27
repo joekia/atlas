@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "coming1",
-  "installed": "2026-12-26",
+  "release": "videosync1",
+  "installed": "2026-12-27",
   "versions": {
-    "atlas_server": "0.6.73",
+    "atlas_server": "0.6.74",
     "atlas_app": "0.6.70",
     "doctor": "2.25.0",
     "inbox": "2.17.0",
     "intake": "2.7"
   },
   "files": {
-    "scripts/atlas.py": "0951cb3b3fe6a9614126fc79c4921806292636ab78428798610b0130f67447fe",
+    "scripts/atlas.py": "e08b14aabf92b713e6b4bd576c784483a4489b0d3b7f9b3fd8942e38740b9749",
     "scripts/library_doctor.py": "59c232c1631ebea9288edf0f41ea3d367b20094c0de39c24b17ba8064c737b06",
     "scripts/doctor_inbox.py": "8152fe99616f43bad10da4819752369a755c4329728d87a7dd1aed1598333515",
     "scripts/doctor_intake.py": "bac1d573356a4021f9743f95f1f4c7b4d728634f8333cf4ecc03c52a6809924e",
@@ -28,7 +28,7 @@
     "scripts/atlas_plays.py": "4179d60d01af8c906d940d7f2c976bb347dca02991df1f91072eb51f51474a88",
     "scripts/doctor_plays.py": "8a6cf7518c35e060a96f08958e839f75bd9be46746024f87460b76b1d742af79",
     "scripts/atlas_memory.py": "efc33fbc80e41a2891768575cf9fb4a286496016950e5c2858c745d694d1aab4",
-    "scripts/atlas_videos.py": "7beca69411af5440423d163454c8fbb7a486b3dc529333b517c350c05329083c",
+    "scripts/atlas_videos.py": "784317bb7fe36031bd7b927d27e7230bcde67ed934ced24d9fb586153d1501c2",
     "scripts/atlas_moments.py": "fb636d694c65718ea4f70757a755d7a7ca228446c02b9f0525644c052237ddbd",
     "scripts/atlas_vibe.py": "5b99478d93205e726bd1873843f4df67d7c30dc4f7e775c724de2522af6f2f03",
     "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e",
@@ -1022,6 +1022,14 @@
       "commit": "c7f0355f562574fc1275f2bac58e7bdae53dd66d",
       "sha256": "c250cb40ce5dcf22fb17cd248fddb51aeb9fb1b846939d71d93a55fa135a9f2e",
       "note": "A download shows in the Inbox before it is checked"
+    },
+    {
+      "release": "videosync1",
+      "action": "installed",
+      "date": "2026-12-27",
+      "commit": "636e61215244e4d3f88079dd18700309cafa9f34",
+      "sha256": "fdbc241c30bbeace0028316acd64e1e117c2526ecf9b2df5079d8e43cd762ae7",
+      "note": "Where each song is in its music video, for the player apps"
     }
   ]
 }
