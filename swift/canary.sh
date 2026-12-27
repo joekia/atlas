@@ -3,12 +3,15 @@
 # its own. The library is the real one: what is changed there is changed.
 #   swift/canary.sh            the newest that is in main on the NAS
 #   swift/canary.sh COMMIT     another commit or branch
+#   swift/canary.sh --quiet [COMMIT]   the same, for a session that works by itself: it opens nothing, and leaves a Canary that is open alone
 # It is built from a folder of its own (canary.noindex/source), so nothing half done gets in. ATLAS is built from the same commit at
 # the same time and kept ready: swift/release.sh puts that one into Applications once Canary was found good.
 set -euo pipefail
 cd "$(dirname "$0")"
 APPS="${ATLAS_APPS:-/Applications}" KEEP="${ATLAS_KEEP:-$PWD/canary.noindex}"
 SOURCE="$PWD/canary.noindex/source" PLACE="$APPS/ATLAS Canary.app" NEXT="$APPS/.ATLAS-Canary-next.app" WAS="$APPS/.ATLAS-Canary-was.app"
+QUIET=
+if [ "${1:-}" = --quiet ]; then QUIET=1; shift; fi
 say() { echo "canary: $*"; }
 stop() { say "$*" >&2; exit 1; }
 isOpen() { [ "$APPS" = /Applications ] && pgrep -f "^/Applications/ATLAS Canary\.app/Contents/MacOS/" >/dev/null; }
@@ -31,6 +34,7 @@ else
   [ "$(plutil -extract CFBundleIdentifier raw "$NEW/Contents/Info.plist")" = local.atlas.swift.canary ] || stop "what was built is not Canary. Nothing was changed"
   if [ -e "$PLACE" ] && [ "$(plutil -extract CFBundleIdentifier raw "$PLACE/Contents/Info.plist")" != local.atlas.swift.canary ]; then stop "what stands at $PLACE is not Canary. Nothing was changed"; fi
   if isOpen; then
+    [ -z "$QUIET" ] || stop "it is built, but Canary is open. Nothing was changed. Run it again once it is closed"
     say "it is built. Quit ATLAS Canary now, and this goes on by itself"
     for _ in $(seq 600); do isOpen || break; sleep 1; done
     isOpen && stop "Canary is still open. Quit it and run this again. Nothing was changed"
@@ -46,4 +50,4 @@ else
   ./forget-builds.sh
   say "ATLAS Canary is at $SHORT now: $(git log -1 --format=%s "$COMMIT")"
 fi
-[ "$APPS" != /Applications ] || open "$PLACE"
+[ "$APPS" != /Applications ] || [ -n "$QUIET" ] || open "$PLACE"

@@ -241,6 +241,7 @@ struct RoomTests {
         #expect(room.film == nil && room.album == nil && clip.layer.player?.isMuted == true && !app.watch.covers)
         try await until("the same place") { clip.goes && abs(clip.at - app.player.at) < 0.7 }
         #expect(app.player.shown.goes)
+        try await Task.sleep(for: .milliseconds(1700))
         try stage.keep("72 a video across the room")
         // It stands when the song stands, and goes where the song goes.
         app.player.press("stand")

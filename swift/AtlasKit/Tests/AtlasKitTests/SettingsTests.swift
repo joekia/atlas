@@ -71,13 +71,16 @@ struct SettingsTests {
         }
         #expect(Change.all.count > 20 && Change.all[0].update >= 67 && !NewRelease.all.isEmpty)
         let app = AppModel(engine: bench.engine)
-        let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8)), rows = app.allSettings.flatMap(\.rows)
+        let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8))
+        // What this version has first. Once the pages have it too it goes from here.
+        let first = ["room-videos"], rows = app.allSettings.flatMap(\.rows).filter { !first.contains($0.id) }
+        #expect(!first.contains { settings.contains("{ id: \"\($0)\"") }, "The pages have it now.")
         #expect(rows.count == settings.components(separatedBy: "{ id: \"").count - 1)
         for part in app.allSettings { #expect(settings.contains("{ name: \"\(part.name)\", rows: [")) }
         for row in rows {
             #expect(settings.contains("{ id: \"\(row.id)\", name: \"\(row.name)\""), "\(row.name)")
             #expect(settings.contains("words: \"\(row.words)\""), "\(row.name)")
-            #expect(["sound-out", "room-videos"].contains(row.id) || settings.contains("\"\(row.what())\""), "\(row.name)")
+            #expect(row.id == "sound-out" || settings.contains("\"\(row.what())\""), "\(row.name)")
         }
         #expect(Set(rows.map(\.name)).count == rows.count)
         let road = try String(contentsOf: SameTests.pages.appending(path: "roadmap.js"), encoding: .utf8)
