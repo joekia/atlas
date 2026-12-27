@@ -62,6 +62,9 @@ fi
 
 PLACE=/Applications/ATLAS.app
 if [ -e "$PLACE" ]; then
+  # Joey, Dec 27, 2026: the app in Swift is the main one on the Mac now, and has this name.
+  WHOSE="$(plutil -extract CFBundleIdentifier raw "$PLACE/Contents/Info.plist" 2>/dev/null || true)"
+  [ "$WHOSE" = local.atlas.desktop ] || stop "the ATLAS.app in Applications is the one in Swift. This older one does not take its place"
   mv "$PLACE" "$WORK/before.app" || stop "the ATLAS.app in Applications could not be replaced"
 fi
 if ! ditto "$APP" "$PLACE"; then

@@ -6,7 +6,8 @@
 //! - A new app is unpacked with the system's own tools while this one runs, and takes its place as this one
 //!   closes. Nothing here closes the app: that is a press on Restart, or the person.
 //!
-//! On the Mac the app is a folder, ATLAS.app. On Windows it is one file, ATLAS.exe.
+//! On the Mac the app is a folder, ATLAS.app. On Windows it is one file, ATLAS.exe, and "ATLAS Canary.exe" for the one that
+//! gets what is new first (`Channel`).
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use std::time::Duration;
 use audio_probe::account::Vault;
 use audio_probe::browse::Json;
 use audio_probe::keys;
-use audio_probe::updates::{self, Feed, Spare, Trouble, Updates};
+use audio_probe::updates::{self, Channel, Feed, Spare, Trouble, Updates};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Emitter, Manager, Wry};
 
@@ -133,6 +134,7 @@ pub fn serve(context: &mut tauri::Context<Wry>) -> Watch {
     let built_in: Arc<dyn Assets<Wry>> = Arc::from(context.set_assets(Box::new(Nothing)));
     let own = built_in.clone();
     let updates = Arc::new(Updates::open(
+        Channel::of(&context.config().identifier),
         native,
         &updates::public_key(SIGNED_BY).unwrap_or_default(),
         &dir,
@@ -281,6 +283,9 @@ pub fn update_restart(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// What the program is called on Windows, as ATLAS and as Canary. A new one of itself has the same name.
+const PROGRAMS: [&str; 2] = ["ATLAS.exe", "ATLAS Canary.exe"];
+
 /// The app itself, which another one can take the place of: /Applications/ATLAS.app, or ATLAS.exe where it was installed. None
 /// when it does not run from there.
 fn bundle() -> Option<PathBuf> {
@@ -290,7 +295,7 @@ fn bundle() -> Option<PathBuf> {
         .get_or_init(|| {
             let program = std::env::current_exe().ok()?;
             if cfg!(target_os = "windows") {
-                return (program.file_name()? == "ATLAS.exe").then_some(program);
+                return PROGRAMS.iter().any(|name| program.file_name() == Some(name.as_ref())).then_some(program);
             }
             let bundle = program.ancestors().nth(3)?;
             (cfg!(target_os = "macos") && bundle.extension().is_some_and(|kind| kind == "app")).then(|| bundle.to_path_buf())
@@ -325,7 +330,8 @@ const STARTING: Duration = Duration::from_secs(30);
 /// Unpacks a new app beside this one's updates, and sees whether it starts. What is in the file was signed on the NAS.
 #[cfg(target_os = "windows")]
 fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
-    bundle().ok_or("A new version is here, but this app does not run from an ATLAS.exe, so it can't be put in place.")?;
+    let own = bundle().ok_or("A new version is here, but this app does not run from an ATLAS.exe, so it can't be put in place.")?;
+    let program = own.file_name().unwrap_or_default();
     let ready = updates::spare(dir, Spare::New);
     let folder = ready.with_file_name("unpacked");
     let not_unpacked = |why: std::io::Error| format!("The new version could not be unpacked: {}.", why.kind());
@@ -341,11 +347,11 @@ fn unpack(dir: &Path, zip: &Path) -> Result<PathBuf, String> {
     // Windows would open a black window for it.
     std::os::windows::process::CommandExt::creation_flags(&mut asked, 0x0800_0000); // CREATE_NO_WINDOW
     // The program alone, for that is what takes this one's place. If it needs something beside it, it is to fail here.
-    let done = asked.current_dir(&folder).args(["-xf", "new.zip", "ATLAS.exe"]).output().map_err(|why| format!("The new version could not be unpacked: {} could not be run: {why}", tar.display()))?;
+    let done = asked.current_dir(&folder).args(["-xf", "new.zip"]).arg(program).output().map_err(|why| format!("The new version could not be unpacked: {} could not be run: {why}", tar.display()))?;
     if !done.status.success() {
         return Err(format!("The new version could not be unpacked: {}", String::from_utf8_lossy(&done.stderr).trim()));
     }
-    let app = folder.join("ATLAS.exe");
+    let app = folder.join(program);
     let mut first = [0; 2];
     let read = std::fs::File::open(&app).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut first));
     if read.is_err() || first != *b"MZ" {

@@ -2517,6 +2517,8 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 pc::follow(&window);
                 pc::icons(&window);
+                // The taskbar shows it, and there may be two: ATLAS and ATLAS Canary.
+                window.set_title(app.config().product_name.as_deref().unwrap_or("ATLAS"))?;
             }
             #[cfg(target_os = "macos")]
             hides_and_comes(app.handle());

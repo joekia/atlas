@@ -11,6 +11,7 @@ Needs Pillow, which the NAS has. What it writes is committed: neither GitHub's M
   square stood out on the taskbar. The icon is the one exception to ATLAS's square corners.
 - app/icons/ATLAS.iconset: the Mac, from 16 to 1024. In Apple's shape and margins, or macOS puts it on a grey plate.
 - app/icons/icon.png: the same tile, large, for Tauri.
+- app/icons/canary: the same three once more in orange, for ATLAS Canary.
 
 Small sizes are not the large one made smaller: there are fewer songs, everything is thicker and stands on whole dots, and
 16 is set dot by dot.
@@ -22,6 +23,7 @@ from PIL import Image, ImageDraw
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 ICONS = os.path.join(ROOT, "app/icons")
 GROUND, INK, STRONG = (5, 5, 5), (236, 235, 231), (106, 106, 106)
+ORANGE = (255, 147, 38)     # ATLAS Canary, in place of INK (Joey, Dec 27, 2026: "the logo is orange instead of white")
 FINE = 16       # each dot is drawn this many times finer, and then evened out
 
 # # is ink, + is grey. The knob's ring is eight wide, and its pointer goes to the song that is followed.
@@ -74,7 +76,7 @@ def shape(size, inner, rounded):
     return mask
 
 
-def drawn(size, inner=None, what=None):
+def drawn(size, inner=None, what=None, ink=INK):
     """The icon, `size` dots wide. `inner`: how wide the ground is, for the Mac. `what`: which drawing goes on it."""
     rounded, inner = inner is not None, inner or size
     what = what or inner
@@ -85,7 +87,7 @@ def drawn(size, inner=None, what=None):
             for across, dot in enumerate(row):
                 if dot != ".":
                     x, y = (across + off) * FINE, (down + off) * FINE
-                    pen.rectangle((x, y, x + FINE - 1, y + FINE - 1), fill=INK if dot == "#" else STRONG)
+                    pen.rectangle((x, y, x + FINE - 1, y + FINE - 1), fill=ink if dot == "#" else STRONG)
     else:
         on = cut(what)
         cx, cy = (part + off for part in on["at"])
@@ -106,16 +108,16 @@ def drawn(size, inner=None, what=None):
         for nth in range(songs):
             x, y = place(on["ring"], TOP + SWEEP * nth / (songs - 1))
             if nth <= followed:
-                disc(x, y, on["large"] if nth == followed else on["song"], INK)
+                disc(x, y, on["large"] if nth == followed else on["song"], ink)
             else:
                 disc(x, y, on["song"], STRONG)
                 if what >= 40:      # still to come: hollow, where there is room for it
                     disc(x, y, on["song"] - 2 * max(1.1, on["song"] * 0.13), GROUND)
         r = on["knob"]
-        pen.ellipse(((cx - r) * FINE, (cy - r) * FINE, (cx + r) * FINE - 1, (cy + r) * FINE - 1), outline=INK, width=round(on["line"] * FINE))
+        pen.ellipse(((cx - r) * FINE, (cy - r) * FINE, (cx + r) * FINE - 1, (cy + r) * FINE - 1), outline=ink, width=round(on["line"] * FINE))
         turn = TOP + SWEEP * followed / (songs - 1)
         near, far = place(r * (0.2 if small else 0.38), turn), place(r - on["line"] / 2, turn)
-        pen.line([part * FINE for part in (*near, *far)], fill=INK, width=round(on["line"] * FINE))
+        pen.line([part * FINE for part in (*near, *far)], fill=ink, width=round(on["line"] * FINE))
     big.putalpha(shape(size, inner, rounded))
     # Evened out with the ground's colour under the edge, so that no light seam shows there.
     return big.resize((size, size), Image.BOX)
@@ -132,25 +134,25 @@ WINDOWS = (256, 64, 48, 40, 32, 24, 20, 16)
 MAC = {16: (16, 16), 32: (32, 32), 64: (56, 48), 128: (104, None), 256: (206, None), 512: (412, None), 1024: (824, None)}
 
 
-def write():
-    sizes = [(size, png(drawn(size, size))) for size in WINDOWS]
+def write(folder="", ink=INK):
+    sizes = [(size, png(drawn(size, size, ink=ink))) for size in WINDOWS]
     head, body = struct.pack("<HHH", 0, 1, len(sizes)), b""
     for size, held in sizes:
         head += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(held), 6 + 16 * len(sizes) + len(body))
         body += held
-    files = {"icon.ico": head + body, "icon.png": png(drawn(512, 512))}
+    files = {"icon.ico": head + body, "icon.png": png(drawn(512, 512, ink=ink))}
     for size, (inner, what) in MAC.items():
-        held = png(drawn(size, inner, what))
+        held = png(drawn(size, inner, what, ink))
         if size != 1024 and size != 64:
             files[f"ATLAS.iconset/icon_{size}x{size}.png"] = held
         if size != 16 and size != 128:
             files[f"ATLAS.iconset/icon_{size // 2}x{size // 2}@2x.png"] = held
     for name, held in files.items():
-        path = os.path.join(ICONS, name)
+        path = os.path.join(ICONS, folder, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as file:
             file.write(held)
-    print(f"draw-icons: {len(files)} files, {sum(map(len, files.values())) // 1024} KB, in app/icons")
+    print(f"draw-icons: {len(files)} files, {sum(map(len, files.values())) // 1024} KB, in {os.path.relpath(os.path.join(ICONS, folder), ROOT)}")
 
 
 def sheet(path):
@@ -181,5 +183,6 @@ def sheet(path):
 
 if __name__ == "__main__":
     write()
+    write("canary", ORANGE)
     if sys.argv[1:]:
         sheet(sys.argv[1])

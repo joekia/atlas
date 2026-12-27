@@ -24,7 +24,11 @@ os.chdir("/wine/updates")
 log = open("/wine/out/update.log", "w")
 wrong = 0
 user = next(one for one in glob.glob(os.environ["WINEPREFIX"] + "/drive_c/users/*") if os.path.basename(one) != "Public")
-place = f"{user}/AppData/Local/Programs/ATLAS/ATLAS.exe"
+PROGRAM = os.environ["PROGRAM_NAME"]
+place = f"{user}/AppData/Local/Programs/{PROGRAM.removesuffix('.exe')}/{PROGRAM}"
+# What this one takes, and what the one beside it takes.
+CHANNELS = [("local.atlas.desktop", "updates"), ("local.atlas.canary", "canary")]
+(ID, BRANCH), OTHER = CHANNELS if PROGRAM == "ATLAS.exe" else CHANNELS[::-1]
 files = {}
 asked_for = []
 sum_of = lambda held: hashlib.sha256(held).hexdigest()
@@ -58,7 +62,7 @@ class GitHub(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def publish(number, native, program=None, instead={}):
+def publish(number, native, program=None, instead={}, to=(ID, BRANCH)):
     """`instead`: files that take the place of a page's. The pages of an update are the ones its app was built with."""
     pages = {}
     for path in glob.glob("/ui/**", recursive=True):
@@ -66,19 +70,19 @@ def publish(number, native, program=None, instead={}):
             name = os.path.relpath(path, "/ui")
             held = open(instead.get(name, path), "rb").read()
             pages[name] = sum_of(held)
-            files[("updates", f"files/{sum_of(held)}")] = held
+            files[(to[1], f"files/{sum_of(held)}")] = held
     built = None
     if program:
         with zipfile.ZipFile("new.zip", "w", zipfile.ZIP_STORED) as pack:
-            pack.write(program, "ATLAS.exe")
+            pack.write(program, PROGRAM)
         held = open("new.zip", "rb").read()
         built = {"branch": "windows-build", "path": f"ATLAS-windows-{number}.zip", "sha256": sum_of(held)}
         files[("windows-build", built["path"])] = held
-    words = json.dumps({"app": "local.atlas.desktop", "format": 1, "number": number, "made": "2026-12-26T12:00:00-05:00", "commit": "abc1234",
+    words = json.dumps({"app": to[0], "format": 1, "number": number, "made": "2026-12-26T12:00:00-05:00", "commit": "abc1234",
                         "title": f"Update {number}", "native": native, "pages": pages, "mac": None, "windows": built})
     open("said", "w").write(words)
     subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", "key.pem", "-in", "said", "-out", "signed"], check=True)
-    files[("updates", "update.json")] = json.dumps({"update": words, "signature": open("signed", "rb").read().hex()}).encode()
+    files[(to[1], "update.json")] = json.dumps({"update": words, "signature": open("signed", "rb").read().hex()}).encode()
 
 
 threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 4580), GitHub).serve_forever, daemon=True).start()
@@ -100,8 +104,19 @@ def comes_to(state, seconds=60):
     return told
 
 
+def is_gone(seconds=40):
+    """No ATLAS runs, nor a browser of one."""
+    until = time.time() + seconds
+    while time.time() < until:
+        if subprocess.run(["pgrep", "-f", r"ATLAS( Canary)?\.exe"], capture_output=True).returncode:
+            return True
+        time.sleep(0.3)
+    return False
+
+
 is_("the two are not the same program", not same("old.exe", "new.exe"))
 publish(1, "trial-new")
+publish(9, "trial-new", to=OTHER)
 app = subprocess.Popen(["wine", place], stdout=log, stderr=log)
 page = Page()
 is_("ATLAS opens from its folder", page.wait(READY, 60))
@@ -130,7 +145,7 @@ except subprocess.TimeoutExpired:
     pass
 is_("Restart closes it", app.poll() is not None)
 is_("the new one is in its place", same(place, "new.exe"))
-kept = [one for one in glob.glob(f"{user}/AppData/Roaming/local.atlas.desktop/updates/**", recursive=True) if os.path.isfile(one) and os.path.getsize(one) == os.path.getsize("old.exe")]
+kept = [one for one in glob.glob(f"{user}/AppData/Roaming/{ID}/updates/**", recursive=True) if os.path.isfile(one) and os.path.getsize(one) == os.path.getsize("old.exe")]
 is_("and the old one is kept, as the way back", any(same(one, "old.exe") for one in kept), kept)
 page = Page()
 is_("the new one opens by itself", page.wait(READY, 60))
@@ -142,13 +157,13 @@ try:
     page.js("void window.__TAURI__.core.invoke('window_key', { name: 'close' })")
 except EOFError:
     pass
-time.sleep(4)
+is_gone()
 app = subprocess.Popen(["wine", place], stdout=log, stderr=log)
 page = Page()
 is_("and it opens again the next time", page.wait(READY, 60) and same(place, "new.exe"))
 
 # ---- One that starts, and never says that it works
-first_runs = f"{user}/AppData/Roaming/local.atlas.desktop/updates/app/first-runs.json"
+first_runs = f"{user}/AppData/Roaming/{ID}/updates/app/first-runs.json"
 
 
 def starts():
@@ -156,16 +171,6 @@ def starts():
         return json.load(open(first_runs))
     except OSError:
         return None
-
-
-def is_gone(seconds=40):
-    """No ATLAS runs, nor a browser of one."""
-    until = time.time() + seconds
-    while time.time() < until:
-        if subprocess.run(["pgrep", "-f", r"ATLAS\.exe"], capture_output=True).returncode:
-            return True
-        time.sleep(0.3)
-    return False
 
 
 is_("a version that works is no longer watched", starts() is None, starts())
