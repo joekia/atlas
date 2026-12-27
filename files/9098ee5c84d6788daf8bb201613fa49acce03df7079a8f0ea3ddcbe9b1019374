@@ -1,0 +1,68 @@
+/* The people behind the music (people.js). */
+.face { position: relative; display: block; flex: none; width: 40px; aspect-ratio: 1; overflow: hidden; background: #ffffff12; }
+.face svg { position: absolute; left: 50%; top: 50%; width: 46%; height: 46%; transform: translate(-50%, -50%); color: var(--ink-faint); }
+.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; opacity: 0; }
+.face.is-seen img { opacity: 1; }
+.face.is-seen svg { display: none; }
+.person-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; box-sizing: border-box; padding: 7px 16px; font: inherit; color: inherit; text-align: left; background: none; border: 0; margin: 0; cursor: pointer; }
+.person-row:hover { background: #ffffff0f; }
+.person-row:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
+.person-words { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 40px; }
+.person-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.person-name { min-width: 0; font-size: 14px; line-height: 19px; color: var(--ink); overflow-wrap: anywhere; }
+.person-top .ma-data { flex: none; color: var(--ink-muted); }
+.person-words .small { overflow-wrap: anywhere; }
+
+/* Beside the song, in the queue's place (side.js). */
+.side-people .queue-box, .side-people .words-box, #page:not(.side-people) .people-box { display: none; }
+.people-box { gap: 6px; min-height: 0; padding: 14px 16px 0; }
+.side > .people-box { flex: 1 1 0; margin-bottom: 14px; }
+.people-box > .queue-top { min-height: 32px; }
+.people-song { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-song:empty { display: none; }
+.people { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); padding-bottom: 10px; }
+.people-part { flex: none; }
+.people-part h3 { margin: 0; padding: 16px 16px 7px; }
+#people-said:not(:empty) { margin: 8px 0 0; }
+#people-said:not(:empty) + .people { border-top: 0; }
+@media (max-width: 900px) { .side > .people-box { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; } }
+
+/* Everything of one person. */
+.person-hero { flex-direction: row; align-items: flex-end; justify-content: flex-start; gap: clamp(20px, 3cqw, 44px); min-height: clamp(180px, 30vh, 380px); }
+.person-hero > .face { width: clamp(150px, 21cqw, 300px); background: #0505054d; }
+.person-about { flex: 1; min-width: 0; container-type: inline-size; display: flex; flex-direction: column; align-items: flex-start; gap: clamp(10px, 1.6vh, 18px); }
+.person-hero .artist-name { font-size: clamp(38px, min(185cqw / var(--letters), 17vh / (.2 + .8 * var(--lines))), 200px); }
+.person-hero .artist-name.is-foreign { font-size: clamp(34px, min(185cqw / var(--letters), 13vh / (.2 + .8 * var(--lines))), 150px); }
+.person-did { margin: 0; color: #f0f1f3; }
+.person-did:empty { display: none; }
+.artist-keys > .ma-btn { background: #0505054d; border-color: #ffffff4d; }
+.person-album { margin-top: var(--space-4); }
+.person-album-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.person-album-head > .cover { width: 60px; flex: none; }
+.person-album-words { flex: 1; min-width: 0; }
+.person-album-words .link { display: block; max-width: 100%; border: 0; font: 700 25px/1.08 var(--font-display); text-transform: uppercase; letter-spacing: .01em; color: #f6f6f4; overflow-wrap: anywhere; }
+.person-album-words .link:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.person-album-words .small { margin-top: 3px; }
+/* What they did has the room that an album's page gives to the title. */
+.person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto auto 48px; }
+.person-songs .track-artist { max-width: none; padding-left: 14px; white-space: normal; }
+@container (max-width: 760px) {
+  .person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto 48px; }
+  .person-songs .track-artist { display: block; }
+  .person-songs .track-rate { display: none; }
+  .person-songs .track-time { grid-column: 8; }
+}
+.person-with, .connected { margin-top: var(--space-6); }
+.person-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin-top: 14px; }
+.person-grid .person-row { padding: 8px; margin-left: -8px; }
+
+/* The artists who are connected with one. */
+.connected-cards { display: grid; grid-template-columns: repeat(auto-fill, var(--card-photo, 206px)); gap: 28px 16px; margin-top: 16px; }
+.connected-one { min-width: 0; }
+.connected-one .artist-card { width: 100%; margin-bottom: 9px; }
+.connected-one .photo { background: #0505055c; }
+.connected-by { display: block; width: 100%; padding: 6px 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; }
+.connected-name { display: block; font-size: 14px; line-height: 19px; color: var(--ink); overflow-wrap: anywhere; }
+.connected-by:hover .connected-name { text-decoration: underline; text-underline-offset: 3px; }
+.connected-by:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { .face img { transition: opacity .3s ease-out; } }

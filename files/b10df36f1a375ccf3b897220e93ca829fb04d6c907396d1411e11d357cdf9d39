@@ -1,0 +1,43 @@
+/* The pencil and its menu (edit.js), and the keys that are signs. */
+.edit-menu { position: fixed; z-index: 9; min-width: 190px; padding: 6px; background: var(--surface-1); border: 1px solid var(--line-strong); }
+.edit-menu[hidden] { display: none; }
+.edit-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 12px; font: 14px/1 var(--font-sans); color: #f0f1f3; text-align: left; white-space: nowrap; background: none; border: 0; cursor: pointer; }
+.edit-row svg { flex: none; color: var(--ink-muted); }
+.edit-row:is(:hover, :focus-visible) { background: #ffffff14; outline: 0; }
+.edit-row:is(:hover, :focus-visible) svg { color: var(--ink); }
+
+.edit-cover { position: relative; min-width: 0; }
+.edit-cover .cover { width: 100%; }
+.edit-over { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0; border: 0; background: #050505a3; color: #fff; cursor: pointer; opacity: 0; font: 500 12px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.edit-over svg { width: 30px; height: 30px; }
+.edit-over svg path { stroke-width: 1; }
+.edit-over:is(:hover, :focus-visible, [aria-expanded=true]) { opacity: 1; }
+.edit-over:focus-visible { outline: 1px solid var(--ink); outline-offset: -3px; }
+
+.release-actions .is-apart { margin-left: 12px; }
+.release-actions .is-on { border-color: #ffffff80; background: #ffffff14; }
+.release-actions .ma-icon.is-danger { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
+.release-actions .ma-icon.is-danger:hover { background: var(--signal); border-color: var(--signal); color: #0a0a0a; }
+.release-actions :not(.online-only) + .online-only:not(.is-apart) { margin-left: 0; }
+.release-actions .ma-icon + .is-apart { margin-left: 12px; }
+
+/* A question about something that can't be taken back. */
+.ask-part.is-danger { gap: var(--space-4); }
+.ask-warning { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--signal); }
+.is-danger .ma-btn.is-danger { background: var(--signal); border-color: var(--signal); color: #0a0a0a; }
+.is-danger .ma-btn.is-danger::before, .is-danger .ma-btn.is-danger::after { color: #0a0a0a99; }
+.is-danger .ma-btn.is-danger:hover { background: #ff6a52; }
+.ask:has(.is-danger) { border-color: var(--signal); }
+
+/* On a card the pencil stands beside the pin, on the cover. */
+.pin .mini { position: absolute; z-index: 1; top: 7px; left: 90px; background: #050505b3; }
+.pin .mini[data-sign=edit] { left: 52px; }
+.list-spot .mini[data-sign=edit] { right: 44px; }
+.list-spot.has-edit-only .mini[data-sign=edit] { right: 6px; }
+:is(.pin, .list-spot) .mini[aria-expanded=true] { opacity: 1; border-color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  .edit-menu { animation: edit-in .16s ease-out; }
+  .edit-over { transition: opacity .18s ease-out; }
+}
+@media (hover: none) { .edit-over { display: none; } }
+@keyframes edit-in { from { opacity: 0; transform: translateY(-4px); } }

@@ -1,0 +1,68 @@
+/* The light of covers inside a box (boxLight in artist.js), and what stands in such boxes: the band of loved songs,
+   loved artists, pinned playlists. */
+.is-boxed { position: relative; isolation: isolate; overflow: hidden; --line: #ffffff2e; --line-strong: #ffffff7a; --ink-muted: #e8e9eb; }
+.box-light { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; }
+.box-light.is-lit { opacity: 1; }
+.box-light canvas { position: absolute; width: 95%; height: 280%; }
+.box-light canvas:nth-child(1) { left: -38%; top: -130%; }
+.box-light canvas:nth-child(2) { left: 38%; top: -150%; }
+.box-light canvas:nth-child(3) { left: -12%; top: 0; }
+.box-light canvas:nth-child(4) { left: 50%; top: -20%; }
+.box-light::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0505054d, #05050573); }
+
+.fav-band { padding: clamp(18px, 2vw, 28px) 0 clamp(16px, 1.6vw, 22px) clamp(18px, 2vw, 28px); border: 1px solid var(--line); }
+.fav-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); padding-right: clamp(18px, 2vw, 28px); margin-bottom: 22px; }
+.fav-name { font: 700 clamp(56px, 8vw, 128px)/.86 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0 0 12px -.02em; }
+.fav-band .ma-data, .fav-band .small { color: var(--ink-muted); }
+.fav-strip { display: flex; gap: 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 1px 72px 1px 1px; margin-left: -1px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 90px), #0000); mask-image: linear-gradient(90deg, #000 calc(100% - 90px), #0000); }
+.fav-strip::-webkit-scrollbar { display: none; }
+.fav-song { flex: 0 0 clamp(108px, 9.4vw, 148px); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.fav-song:hover .card-title { text-decoration: underline; }
+.fav-song .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.fav-song, .fav-artist, .pin-open):focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
+
+/* Albums on the left, artists on the right. In a narrow place one under the other. */
+.view:has(> .fav-columns) { container-type: inline-size; }
+.fav-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6) 36px; margin-top: var(--space-4); }
+.fav-columns .artist-kind { margin: 0 0 var(--space-3); }
+.fav-columns .grid { grid-template-columns: repeat(auto-fill, var(--card-half, 150px)); row-gap: 20px; }
+@container (max-width: 680px) {
+  .fav-columns { grid-template-columns: minmax(0, 1fr); }
+}
+/* An album with no cover keeps its place in the row. */
+.fav-columns .cover.is-missing { visibility: visible; clip-path: inset(2px); background: var(--surface-1); }
+.fav-artists { display: flex; flex-direction: column; gap: 14px; }
+.fav-artist { container-type: inline-size; position: relative; isolation: isolate; display: block; width: 100%; height: clamp(132px, 12vw, 184px); overflow: hidden; font: inherit; color: inherit; text-align: left; background: var(--surface-1); border: 0; padding: 0; cursor: pointer; }
+.fav-still { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 26%; opacity: 0; }
+.fav-still.is-lit { opacity: 1; }
+/* The words stand on a shade as wide as they are, which fades out beside them. The rest of the photo stays as it is. */
+.fav-artist:has(.fav-still) .fav-artist-words::before { content: ""; position: absolute; z-index: -1; inset: -200px -300px -14px -18px; background: linear-gradient(90deg, #050505d1, #050505a8 calc(100% - 300px), #05050500); }
+.fav-artist:hover::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px #ffffff7a; }
+.fav-artist-words { position: absolute; left: 18px; bottom: 14px; max-width: calc(100% - 36px); display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.fav-artist-name { font: 700 clamp(24px, min(150cqw / var(--letters), 52px), 52px)/.95 var(--font-display); text-transform: uppercase; color: #f6f6f4; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav-artist-name.has-logo { line-height: 0; }
+.fav-artist-name img { display: block; aspect-ratio: var(--wide); height: auto; width: min(64cqw, 72px * var(--wide), 78px * var(--even)); }
+.fav-artist .ma-data { color: #e8e9eb; }
+
+/* Pinned playlists, side by side above the others. */
+.pins { display: grid; grid-template-columns: repeat(auto-fill, var(--card-pin, 100%)); gap: var(--space-4); }
+.pin { display: flex; align-items: center; gap: var(--space-3); border: 1px solid var(--line); padding-right: 18px; }
+.pin-open { flex: 1; min-width: 0; display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 18px; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; }
+.pin-words { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pin-name { font: 700 clamp(24px, 2.2vw, 32px)/1 var(--font-display); text-transform: uppercase; color: #f6f6f4; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pin .ma-data { color: var(--ink-muted); }
+.pin .is-main { width: 46px; height: 46px; background: var(--tint, var(--ink)); }
+.pin .is-main:enabled:hover { background: #fff; }
+.pin .mini, .list-spot .mini { opacity: 0; color: #f0f1f3; border-color: #ffffff40; }
+.list-spot { position: relative; min-width: 0; }
+.list-spot .card { width: 100%; }
+.list-spot .mini { position: absolute; top: 6px; right: 6px; background: #050505b3; }
+:is(.pin, .list-spot):is(:hover, :focus-within) .mini { opacity: 1; }
+:is(.pin, .list-spot) .mini:hover { border-color: #fff; }
+@media (hover: none) {
+  .pin .mini, .list-spot .mini { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .box-light, .fav-still { transition: opacity .6s ease-out; }
+}

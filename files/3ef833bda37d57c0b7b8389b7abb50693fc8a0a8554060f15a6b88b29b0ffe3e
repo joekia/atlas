@@ -1,0 +1,82 @@
+/* How are these two connected (chain.js): the two at the edges, who is between them on a line, and the songs under it. */
+.chain-page { display: flex; flex-direction: column; gap: var(--space-4); }
+.chain-page :is(p, .release-actions) { margin: 0; }
+.chain-page > :is(.ma-data, .chain-told):empty { display: none; }
+/* The two and their pictures have a size of their own. Left to their column, WebKit takes them as wide as the page for a
+   moment when the list opens over one, and scrolls down and sideways to where the list would be then. */
+.chain-ends { --big: 260px; display: grid; grid-template-columns: var(--big) minmax(90px, 1fr) var(--big); align-items: start; }
+.chain-end { position: relative; width: var(--big); }
+.chain-end > .artist-card { width: 100%; }
+.chain-end .photo { width: var(--big); height: var(--big); aspect-ratio: auto; }
+.chain-end .artist-card-name { font-size: clamp(24px, 3.1cqw, 40px); line-height: 1; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.chain-end.is-to .artist-card { text-align: right; }
+/* What a press on it does. */
+.chain-change { align-self: flex-start; display: inline-flex; align-items: center; gap: 10px; margin-top: 10px; padding: 7px 10px; font: 500 12px/16px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); border: 1px solid #ffffff66; }
+.chain-change::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.is-to .chain-change { align-self: flex-end; }
+:is(.chain-pick:hover, .chain-pick[aria-expanded="true"]) .chain-change { color: var(--ink-inverse); background: var(--ink); border-color: var(--ink); }
+.chain-pick:hover .artist-card-name { text-decoration: none; }
+.chain-pick:hover .photo { outline: 1px solid var(--ink); outline-offset: -1px; }
+
+/* The line goes from the middle of the one picture to the middle of the other. */
+.chain-way { position: relative; min-width: 0; height: var(--big); display: flex; flex-direction: column; justify-content: center; }
+.chain-line { position: relative; display: flex; align-items: center; justify-content: space-evenly; gap: 6px; min-height: 56px; padding: 0 10px; }
+.chain-line::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--ink); opacity: .75; }
+.is-broken > .chain-line::before { border-top-style: dashed; opacity: .4; }
+.chain-line > .artist-card { position: relative; flex: 0 1 56px; min-width: 0; background: var(--ground); }
+.chain-line .artist-card-name { display: none; }
+.chain-line :is(.photo, .face) { width: 100%; aspect-ratio: 1; margin: 0; background: #17181b; }
+.chain-line > .artist-card:hover { outline: 1px solid var(--ink); outline-offset: 2px; }
+.chain-way > .ma-label { position: absolute; left: 0; right: 0; top: calc(50% + 42px); text-align: center; }
+.chain-line .photo-none { width: 46%; height: 46%; }
+
+.chain-keys { margin-top: calc(-1 * var(--space-1)); }
+.is-asking > :is(.chain-ends, .chain-steps) { opacity: .45; }
+
+/* Step by step, from the one down to the other. */
+.chain-steps { --face: 56px; margin-top: var(--space-3); }
+.chain-who .artist-card { flex-direction: row; align-items: center; gap: 16px; max-width: 100%; }
+.chain-who :is(.photo, .face) { flex: none; width: var(--face); aspect-ratio: 1; margin: 0; }
+.chain-who .photo-none { width: 46%; height: 46%; }
+.chain-who .artist-card-name { min-width: 0; font-size: clamp(24px, 2.6cqw, 34px); }
+.chain-step { margin-left: calc(var(--face) / 2); padding: 12px 0 12px calc(var(--face) / 2 + 8px); border-left: 1px solid var(--line-strong); }
+.chain-step > .small { padding: 10px 8px; }
+.chain-step .track { border-bottom: 0; grid-template-columns: 40px minmax(0, 5fr) minmax(0, 6fr) auto auto 48px auto auto auto; }
+.chain-step .track-artist { max-width: none; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--ink); }
+
+/* The list to pick from stands over the picture, above the key that opened it: the page need not move for it. */
+.chain-menu { flex-direction: column; gap: 10px; width: min(340px, 100cqw); min-height: 300px; box-sizing: border-box; padding: 12px; top: 0; bottom: 40px; overflow: hidden; }
+.is-from > .chain-menu { left: 0; right: auto; }
+.chain-menu > .field { flex: none; min-width: 0; width: 100%; box-sizing: border-box; }
+.chain-list { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -12px -12px; padding-bottom: 8px; }
+.chain-list > :is(.small, .ma-label) { padding: 8px 12px; }
+.chain-list > .ma-label { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.chain-name { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; box-sizing: border-box; padding: 6px 12px; font: 14px/20px var(--font-sans); color: var(--ink); text-align: left; background: none; border: 0; margin: 0; cursor: pointer; }
+.chain-name[hidden], .chain-list > [hidden] { display: none; }
+.chain-name:is(:hover, :focus-visible):not(:disabled) { color: var(--ink-inverse); background: var(--ink); outline: 0; }
+.chain-name:is(:hover, :focus-visible):not(:disabled) .ma-data { color: inherit; }
+.chain-name:disabled { color: var(--ink-faint); cursor: default; }
+.chain-name.is-on .chain-name-words { text-decoration: underline; text-underline-offset: 3px; }
+.chain-name-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chain-name .ma-data { flex: none; color: var(--ink-muted); }
+
+/* The two of the day, on Explore. */
+.chain-band { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); }
+.chain-band[hidden] { display: none; }
+.chain-tease { display: flex; align-items: center; gap: 18px; width: 100%; max-width: 960px; padding: 6px 0 10px; font: 700 clamp(28px, 2.7vw, 42px)/1 var(--font-display); letter-spacing: .012em; text-transform: uppercase; color: var(--ink); text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line-strong); cursor: pointer; }
+.chain-tease:hover { border-color: var(--ink); }
+.chain-tease:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+.chain-tease-name { flex: 0 1 auto; max-width: 62%; overflow-wrap: break-word; word-break: keep-all; }
+.chain-tease-name:last-child { text-align: right; }
+.chain-dots { position: relative; flex: 1 1 90px; min-width: 70px; display: flex; align-items: center; justify-content: space-evenly; }
+.chain-dots::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--ink); opacity: .55; }
+.chain-dots i { position: relative; width: 9px; height: 9px; background: var(--ink); }
+
+@container (max-width: 700px) {
+  .chain-ends { --big: 170px; }
+  .chain-line { gap: 3px; padding: 0 4px; }
+  .chain-line > .artist-card { flex-basis: 40px; }
+  .chain-step .track { grid-template-columns: 40px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto auto; }
+  .chain-step .track-rate { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) { .chain-ends, .chain-steps { transition: opacity .2s ease-out; } }

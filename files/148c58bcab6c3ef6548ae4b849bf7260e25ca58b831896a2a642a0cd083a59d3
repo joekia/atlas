@@ -1,0 +1,34 @@
+/* The menu for how an artist's page looks (picks.js). It stands where the queue does, over it, so that the page it
+   changes stays in sight. */
+.picks { position: fixed; z-index: 5; right: var(--edge); top: calc(var(--header) + 14px); max-height: calc(100vh - var(--header) - var(--deck) - 34px); width: 340px; box-sizing: border-box;
+  overflow-y: auto; overscroll-behavior: none; display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-4); background: #0b0b0b; border: 1px solid #ffffff40; outline: none;
+  --ink-muted: #b9b8b4; --line: #ffffff26; --line-strong: #ffffff59; }
+.picks[hidden] { display: none; }
+.picks > * { flex: none; }
+.picks-head { justify-content: space-between; }
+.picks-title { font: 700 28px/1 var(--font-display); text-transform: uppercase; margin: 0; }
+.picks-said:empty { display: none; }
+.picks-said { margin: -8px 0 0; color: var(--ink); }
+.picks-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.picks-part h3 { margin: 0; color: var(--ink-muted); }
+.picks .ma-btn { letter-spacing: .06em; padding: 7px 9px; }
+.picks > .ma-btn { align-self: flex-start; }
+.picks-fonts { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); }
+.picks-font { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: 44px; box-sizing: border-box; padding: 4px 12px; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.picks-font:hover { background: #ffffff14; }
+.picks-font.is-on { background: var(--ink); color: var(--ink-inverse); }
+.picks-font .ma-data { flex: none; font-size: 10px; color: var(--ink-muted); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picks-font.is-on .ma-data { color: #4c4b48; }
+.picks-word { min-width: 0; font-size: 21px; line-height: 1.5; font-synthesis: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picks-own { display: flex; align-items: stretch; }
+.picks-own .picks-font { flex: 1; min-width: 0; }
+.picks-own .queue-out { flex: none; width: 34px; text-align: center; border-bottom: 1px solid var(--line); }
+.picks-covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.picks-cover { padding: 0; border: 0; background: none; cursor: pointer; outline: 1px solid #0000; outline-offset: 2px; }
+.picks-cover:hover { outline-color: #ffffff80; }
+.picks-cover.is-on { outline: 2px solid var(--ink); }
+:is(.picks-font, .picks-cover):focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .picks { animation: picks-in .22s ease-out; }
+}
+@keyframes picks-in { from { opacity: 0; transform: translateY(-6px); } }

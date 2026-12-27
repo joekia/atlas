@@ -1,0 +1,58 @@
+/* The editor of smart playlists (smart.js). Its head is the one of Talk a vibe (vibe.css), the rows of its lists are those
+   of "How are these two connected?" (chain.css). */
+.smart-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.smart-keys > .ma-btn { padding: 11px 16px; font-size: 12px; line-height: 16px; }
+
+.smart-rules { container-type: inline-size; position: relative; z-index: 2; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-2) 0 var(--space-4); }
+.smart-rules .body { color: var(--ink); }
+.smart-list { display: flex; flex-direction: column; border-top: 1px solid var(--line-strong); }
+.smart-list:empty { display: none; }
+.smart-rule { display: grid; grid-template-columns: 140px auto minmax(0, 1fr) auto; align-items: center; gap: 6px var(--space-3); padding: 10px 0; border-bottom: 1px solid var(--line-strong); }
+.smart-rule.is-kept { grid-template-columns: 140px minmax(0, 1fr) auto; }
+.smart-about { font: 700 24px/1 var(--font-display); letter-spacing: .02em; text-transform: uppercase; color: var(--ink); }
+.smart-values { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.smart-kept { font: 14px/20px var(--font-sans); }
+.smart-wrong { grid-column: 2 / -1; }
+.smart-wrong:empty { display: none; }
+/* Asked to save while something is still empty: that is where it is. */
+.is-told .smart-rule.is-open :is(.smart-type, .smart-number) { border-color: var(--signal); }
+
+/* What can be chosen and typed: light on a line that is easy to see, and all of one height. */
+.smart-pick, .smart-rules .field { box-sizing: border-box; height: 34px; font: 14px/18px var(--font-sans); color: var(--ink); background-color: var(--surface-2); border: 1px solid #ffffff80; }
+.smart-pick { appearance: none; -webkit-appearance: none; border-radius: 0; padding: 0 32px 0 12px; margin: 0; color-scheme: dark; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-position: right 16px center, right 11px center; background-size: 5px 5px; background-repeat: no-repeat; }
+.smart-pick:hover, .smart-rules .field:hover { border-color: var(--ink); }
+.smart-pick:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.smart-rules .field { flex: none; min-width: 0; padding: 0 12px; }
+.smart-rules .smart-number { width: 76px; text-align: center; }
+.smart-rules .smart-number.is-day { width: 190px; text-align: left; }
+.smart-rules .smart-type { width: 210px; }
+.smart-chips { display: contents; }
+.smart-chip { display: inline-flex; align-items: center; gap: 9px; box-sizing: border-box; min-height: 34px; max-width: 100%; font-size: 14px; text-align: left; border-color: #ffffff80; }
+.smart-chip span { min-width: 0; overflow-wrap: anywhere; }
+.smart-chip svg { flex: none; color: var(--ink-muted); }
+.smart-chip:hover svg { color: var(--ink); }
+.smart-most { margin-left: var(--space-4); }
+
+.smart-add { position: relative; }
+.smart-add > .ma-btn { padding: 10px 14px; border-color: #ffffff80; }
+.smart-menu { left: 0; right: auto; }
+.smart-menu .chain-name { border-radius: 0; }
+.smart-fields { display: grid; grid-template-columns: repeat(4, 150px); gap: 0 14px; padding: 14px 6px 10px; }
+.smart-fields .menu-part { min-width: 0; }
+.smart-fields .ma-label { padding: 0 12px; }
+.smart-offers { box-sizing: border-box; width: 320px; padding: 0; }
+.smart-offers > .chain-list { max-height: 300px; margin: 0; padding: 6px 0; flex: 1 1 auto; min-width: 0; }
+
+/* On the playlist's own page: what fills it. */
+.smart-told { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
+.smart-told > .ma-btn { margin-top: var(--space-1); }
+.smart-told .vibe-parts { align-items: center; }
+.smart-part { font: 14px/20px var(--font-sans); color: var(--ink); padding: 4px 11px; background: var(--surface-2); border: 1px solid var(--line-strong); }
+
+@container (max-width: 760px) {
+  .smart-rule { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .smart-rule.is-kept { grid-template-columns: minmax(0, 1fr) auto; }
+  .smart-rule > .smart-values { grid-column: 1 / -1; grid-row: 2; }
+  .smart-rule > .smart-wrong { grid-column: 1 / -1; }
+  .smart-fields { grid-template-columns: repeat(2, 150px); gap: 12px 14px; }
+}

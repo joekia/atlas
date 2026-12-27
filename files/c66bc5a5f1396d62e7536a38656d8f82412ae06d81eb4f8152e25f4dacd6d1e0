@@ -1,0 +1,52 @@
+/* The design system's components, copied from design/components/bundle.css without its first line: that line
+   fetches fonts from Google, and the app fetches nothing. Its fonts are in fonts/ (fonts.css). */
+.ma-root { background: var(--ground); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px; }
+.ma-label { font-family: var(--font-mono); font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
+.ma-data { font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
+
+/* Buttons */
+.ma-btn { font-family: var(--font-mono); font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink); background: none; border: 1px solid var(--line-strong); border-radius: var(--radius-0); padding: var(--space-2) var(--space-3); cursor: pointer; }
+.ma-btn::before { content: "[ "; color: var(--ink-faint); }
+.ma-btn::after { content: " ]"; color: var(--ink-faint); }
+.ma-btn:hover { background: var(--surface-2); }
+.ma-btn:focus-visible, .ma-pill:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+.ma-pill { font-family: var(--font-mono); font-size: 11px; line-height: 14px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-inverse); background: var(--ink); border: 0; border-radius: var(--radius-pill); padding: var(--space-2) var(--space-4); cursor: pointer; }
+.ma-pill.is-ghost { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* Format readout */
+.ma-readout { display: inline-flex; align-items: center; gap: var(--space-2); font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--ink-muted); border: 1px solid var(--line); padding: var(--space-1) var(--space-2); }
+.ma-readout .dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--bitperfect); }
+.ma-readout .mode { color: var(--bitperfect); letter-spacing: .12em; }
+.ma-readout.is-lab .dot { background: var(--lab); }
+.ma-readout.is-lab .mode { color: var(--lab); }
+
+/* Track rows */
+.ma-rows { border-top: 1px solid var(--line); }
+.ma-row { display: grid; grid-template-columns: 32px 40px 1fr auto auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+.ma-row:hover { background: var(--surface-2); }
+.ma-row .n { font-family: var(--font-mono); font-size: 12px; color: var(--ink-faint); }
+.ma-row .art { width: 40px; height: 40px; background: var(--surface-2); }
+.ma-row .t { font-weight: 500; }
+.ma-row .a { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.ma-row .meta { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+.ma-row.is-playing .n { color: var(--signal); }
+
+/* Floating player */
+.ma-player { display: grid; grid-template-columns: 56px 1fr auto auto; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-player); box-shadow: var(--shadow-float); }
+.ma-player .art { width: 56px; height: 56px; border-radius: var(--radius-sm); }
+.ma-player .t { font-size: 18px; line-height: 24px; font-weight: 500; }
+.ma-player .a { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.ma-player .ctrls { display: flex; gap: var(--space-2); align-items: center; }
+.ma-icon { width: 36px; height: 36px; display: grid; place-items: center; color: var(--ink); background: none; border: 1px solid transparent; border-radius: var(--radius-pill); cursor: pointer; }
+.ma-icon:hover { border-color: var(--line-strong); }
+.ma-icon.is-main { background: var(--ink); color: var(--ink-inverse); }
+.ma-scrub { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-3); align-items: center; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+.ma-scrub .bar { height: 2px; background: var(--line); position: relative; }
+.ma-scrub .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); }
+
+/* Lyrics */
+.ma-lyrics { font-family: var(--font-sans); font-size: 34px; line-height: 42px; font-weight: 600; }
+.ma-lyrics p { margin: 0 0 var(--space-4); color: var(--ink-muted); opacity: .5; }
+.ma-lyrics p.is-now { opacity: 1; color: var(--ink-muted); }
+.ma-lyrics p.is-now .w.is-sung { color: var(--ink); }
+.ma-lyrics p.is-now .w.is-singing { color: var(--ink); text-shadow: 0 0 18px rgba(236,235,231,.35); }
