@@ -64,7 +64,7 @@ fn sign_in(atlas: &FakeNavidrome) -> Arc<Server> {
 }
 
 fn file(name: &str) -> Value {
-    json!({"name": name, "called": "Gorillaz - Dare.mp4", "seconds": 289.2, "width": 1920, "height": 1080})
+    json!({"name": name, "called": "Gorillaz - Dare.mp4", "seconds": 289.2, "width": 1920, "height": 1080, "at": [[0.0, 31.0]]})
 }
 
 fn until(what: &str, is: impl Fn() -> bool) {
@@ -80,6 +80,8 @@ struct Has {
     mark: &'static str,
     songs: Vec<(&'static str, &'static str)>,
     down: bool,
+    /// Whether Atlas has compared the videos with their songs.
+    compared: bool,
 }
 
 /// Songs s1 to s9. s1 and s2 are the same one on two albums, s3 has a guest.
@@ -104,7 +106,13 @@ fn library(has: &Arc<Mutex<Has>>) -> FakeNavidrome {
             return Reply::ok(&format!(r#""song":{song}"#));
         }
         if let Some(id) = call.path.strip_prefix("/atlas/api/video/") {
-            let name = has.songs.iter().find(|(song, _)| *song == id).map(|(_, name)| file(name));
+            let name = has.songs.iter().find(|(song, _)| *song == id).map(|(_, name)| {
+                let mut file = file(name);
+                if !has.compared {
+                    file["at"] = Value::Null;
+                }
+                file
+            });
             return Reply::json(&json!({"file": name, "tube": null}).to_string());
         }
         match call.path.as_str() {
@@ -130,7 +138,7 @@ fn library(has: &Arc<Mutex<Has>>) -> FakeNavidrome {
 }
 
 fn has(songs: Vec<(&'static str, &'static str)>) -> Arc<Mutex<Has>> {
-    Arc::new(Mutex::new(Has { mark: "m1", songs, down: false }))
+    Arc::new(Mutex::new(Has { mark: "m1", songs, down: false, compared: true }))
 }
 
 fn asked(server: &FakeNavidrome, start: &str) -> usize {
@@ -146,6 +154,8 @@ fn which_songs_have_a_video_is_asked_once_and_kept() {
     assert_eq!(videos.of(&server, "s1").unwrap(), file(DARE));
     assert_eq!(videos.of(&server, "s1").unwrap(), file(DARE));
     assert_eq!(videos.of(&server, "s2").unwrap(), Value::Null);
+    let beside = |seconds, back| videos.beside(&server, "s1", seconds, back).unwrap();
+    assert_eq!((beside(60.0, false), beside(91.0, true), beside(280.0, false)), (json!(91.0), json!(60.0), Value::Null));
     assert_eq!((asked(&fake, "/atlas/api/videos"), asked(&fake, "/atlas/api/video/")), (1, 1));
     let calls = format!("{:?}", fake.calls());
     assert!(!calls.contains("joey-test") && !calls.contains("zebra-7"), "Atlas is sent no sign-in");
@@ -155,8 +165,44 @@ fn which_songs_have_a_video_is_asked_once_and_kept() {
     assert_eq!((videos.songs(&server).unwrap(), videos.of(&server, "s1").unwrap()), (json!(["s1", "s3"]), file(DARE)));
     assert!(videos.songs(&Server::new("http://127.0.0.1:9", "a", "b").unwrap()).is_err());
     // Atlas is back and has another video for the song.
-    *has.lock().unwrap() = Has { mark: "m2", songs: vec![("s1", OTHER)], down: false };
+    *has.lock().unwrap() = Has { mark: "m2", songs: vec![("s1", OTHER)], down: false, compared: true };
     assert_eq!((videos.songs(&server).unwrap(), videos.of(&server, "s1").unwrap()), (json!(["s1"]), file(OTHER)));
+}
+
+#[test]
+fn a_song_and_its_video_find_each_others_place() {
+    use audio_probe::videos::{song_at, video_at};
+    // A beginning of its own, 31 seconds long.
+    let at = json!([[0.0, 31.0]]);
+    assert_eq!((video_at(&at, 0.0), video_at(&at, 60.0)), (Some(31.0), Some(91.0)));
+    assert_eq!((song_at(&at, 91.0), song_at(&at, 12.0)), (Some(60.0), Some(0.0)));
+    // A scene of 25 seconds in the middle: the song waits where it goes on.
+    let at = json!([[0.0, 0.0], [60.0, 85.0]]);
+    assert_eq!((video_at(&at, 59.0), video_at(&at, 61.0), song_at(&at, 70.0), song_at(&at, 86.0)), (Some(59.0), Some(86.0), Some(60.0), Some(61.0)));
+    // A verse that the video leaves out.
+    let at = json!([[0.0, 0.0], [72.0, 48.0]]);
+    assert_eq!((video_at(&at, 60.0), song_at(&at, 47.0), song_at(&at, 49.0)), (Some(48.0), Some(47.0), Some(73.0)));
+    // The video begins later in the song. And one that was not found has no place.
+    assert_eq!((video_at(&json!([[8.0, 0.0]]), 3.0), song_at(&json!([[8.0, 0.0]]), 0.0)), (Some(0.0), Some(8.0)));
+    assert_eq!((video_at(&json!([]), 3.0), video_at(&Value::Null, 3.0), song_at(&json!([["a"]]), 3.0)), (None, None, None));
+}
+
+#[test]
+fn a_video_that_was_not_compared_yet_is_asked_about_again() {
+    let has = has(vec![("s1", DARE)]);
+    has.lock().unwrap().compared = false;
+    let fake = library(&has);
+    let (folder, server) = (Folder::new(), sign_in(&fake));
+    let videos = folder.opened();
+    assert_eq!(videos.beside(&server, "s1", 60.0, false).unwrap(), Value::Null);
+    // Atlas away: the video is known all the same.
+    has.lock().unwrap().down = true;
+    assert_eq!(videos.of(&server, "s1").unwrap()["name"], DARE);
+    // Atlas has compared them. That is no other list: its mark stays. From then on it is not asked any more.
+    (has.lock().unwrap().down, has.lock().unwrap().compared) = (false, true);
+    assert_eq!(videos.beside(&server, "s1", 60.0, false).unwrap(), json!(91.0));
+    let so_far = asked(&fake, "/atlas/api/video/");
+    assert_eq!((videos.beside(&server, "s1", 91.0, true).unwrap(), asked(&fake, "/atlas/api/video/")), (json!(60.0), so_far));
 }
 
 #[test]

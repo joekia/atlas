@@ -3648,6 +3648,36 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => (window.FAKE_LOOK = { video: { f: "nothing.mp4", w: 192, h: 108, s: 1 } }));
     await plays(66, { album_id: "al-2", artist_id: "ar-8", artist: "Nobody" });
     is("a video that will not come leaves it to the cover", await until(() => roomOn.scene.includes("s-66") && roomOn.kind === "artist") && await until(() => roomOn.scene.includes("s-66") && roomOn.kind === "cover", null, 15000) && await here() && await page.evaluate(() => !byId("room-cover").hidden && !document.querySelector("#room-film video")));
+
+    // The song's own music video, for who chose that. The song's clock runs here, and can be put somewhere else.
+    await page.evaluate(() => {
+      window.FAKE_SONG_AT = (at) => (window.FAKE_CLOCK = performance.now() - at * 1000);
+      window.playingAt = () => (performance.now() - window.FAKE_CLOCK) / 1000;
+      Object.assign(window, { FAKE_VIDEOS: [7, 8], FAKE_BESIDE: 3 });
+      window.FAKE_SONG_AT(2);
+      return Promise.all([whoHasVideos(), setRoom({ shows: "videos" })]);
+    });
+    const beside = (off) => until((off) => {
+      const film = document.querySelector("#room-film.is-lit .room-reel.is-lit video.is-lit");
+      return film && !film.paused && film.muted && film.src.includes("/video/") && Math.abs(film.currentTime - playingAt() - off) < 0.5;
+    }, off);
+    await plays(7);
+    is("a song's music video plays without its sound, and where the song is", await until(() => roomOn.scene.includes("s-7") && roomOn.kind === "video") && await beside(3) && await here());
+    await shot(page, "room-video");
+    await page.evaluate(() => window.FAKE_SONG_AT(0.5));
+    is("a jump in the song is one in the video too", await beside(3));
+    await page.evaluate(() => (window.isGoing = () => false));
+    is("a song that is held holds it", await until(() => document.querySelector("#room-film video").paused));
+    await page.evaluate(() => (window.isGoing = () => true));
+    await page.evaluate(() => window.FAKE_SONG_AT(9));
+    is("a video that is over leaves the rest of the song to the cover", await until(() => roomOn.scene.includes("s-7") && roomOn.kind === "cover" && !document.querySelector("#room-film video")) && await here() && await page.evaluate(() => !byId("room-cover").hidden && window.ASKED_SHOWN.at(-1) === false));
+    await page.evaluate(() => delete window.FAKE_BESIDE);
+    await plays(8);
+    is("one that was not found in its song plays from its beginning", await until(() => { const film = document.querySelector("#room-film.is-lit video.is-lit"); return film && film.src.includes("8888") && film.loop && !film.paused && film.currentTime < 6; }));
+    await plays(65, { album_id: "al-1", artist_id: "ar-9", artist: "Somebody" });
+    is("a song that has none gets what it always had", await until(() => roomOn.scene.includes("s-65") && roomOn.kind !== "video") && await here());
+    await page.evaluate(() => setRoom({ shows: "both" }));
+
     await page.keyboard.press("Escape");
     await gone();
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -4355,6 +4385,15 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("Escape leaves the whole screen first", await until(() => !watch.whole && !watch.turning && byId("room-veil").hidden) && await page.evaluate(() => watchIsOpen()));
     await page.keyboard.press("Escape");
     is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => window.ASKED_SHOWN.join() === "true,false" && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
+    // Where the song is in its video is known.
+    await page.evaluate(() => { window.FAKE_BESIDE = 3; return jumpTo(4); });
+    await page.click("#now-watch");
+    is("a video starts where its song is", await until(() => watchFilm.readyState > 1 && watchFilm.currentTime >= 7 && watchFilm.currentTime < 10));
+    await page.evaluate(() => { watchFilm.pause(); jumpWatch(10); });
+    await until(() => !watchFilm.seeking && Math.abs(watchFilm.currentTime - 10) < 0.1);
+    await page.evaluate(() => closeWatch());
+    is("and closed, the song goes on where the video was", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => playingAt() >= 6.9 && playingAt() < 9));
+    await page.evaluate(() => delete window.FAKE_BESIDE);
     await page.click("#now-watch");
     is("opened again, it goes on where it was left", await until(() => watchFilm.readyState > 1 && watchFilm.currentTime >= 6));
 

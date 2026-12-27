@@ -3,8 +3,10 @@
 // is Atlas's to know, and engine/src/videos.rs fetches them.
 //
 // A video grows out of the cover that was pressed, over the whole window, and goes back into it. The song stands still
-// meanwhile, and goes on where it was after a video that was closed. One that was seen to its end counts as the song's
-// end: the queue goes on with the next one.
+// meanwhile. The video of the song that plays starts where the song is, and after it was closed the song goes on where the
+// video was (Joey, Dec 26), as far as Atlas has found the one in the other (`video_beside`). When it has not, the video starts at
+// its beginning and the song goes on where it was. One that was seen to its end counts as the song's end: the queue goes on with
+// the next one.
 //
 // Read after app.js and before library.js, whose functions it uses once something is pressed. The dark and the whole screen
 // are room.js's.
@@ -125,8 +127,11 @@ async function openWatch(song, { from = null, video = null, row = null, at = 0 }
     said("bar-said", "This song's video isn't on the NAS any more.", true);
     return;
   }
-  const playing = current();
-  watch.on = { song, video, from, row, at, music: isGoing(), serial: playing && queue.serials[queue.at], theirs: Boolean(playing) && playing.id === song.id };
+  const playing = current(), theirs = Boolean(playing) && playing.id === song.id;
+  // A song that has only just begun has its video from the start, with what comes before the music.
+  const place = theirs && playingAt() > 2 ? await besideWatch(song, playingAt(), false) : null;
+  if (turn !== watch.turn) return;
+  watch.on = { song, video, from, row, at, music: isGoing(), serial: playing && queue.serials[queue.at], theirs, place };
   note(`video: "${song.title}", ${video.width} x ${video.height}, ${clock(video.seconds)}`);
   setPlaying(false);
   // After the song was held: the media keys are the video's from here on.
@@ -160,12 +165,23 @@ async function openWatch(song, { from = null, video = null, row = null, at = 0 }
   tendSmalls();
 }
 
+// Where the video stands when its song is at `seconds`, or with `back` the other way round. Null when nobody knows.
+async function besideWatch(song, seconds, back) {
+  try {
+    return await tauri.core.invoke("video_beside", { id: song.id, seconds, back });
+  } catch (why) {
+    note(`video: where it is in "${song.title}" could not be asked: ${why}`);
+    return null;
+  }
+}
+
 // Takes it off. `over` when it was seen to its end.
 async function closeWatch(over = false) {
   const { on, was } = watch;
   if (!on || watch.closing) return;
   watch.closing = true;
-  const at = watchFilm.currentTime, whole = watch.whole;
+  const at = watchFilm.currentTime, whole = watch.whole, seen = watchFilm.readyState > 1;
+  const place = on.theirs && !over && seen ? besideWatch(on.song, at, true) : null;
   watch.left = !over && at > 5 && at < watchLength() * 0.92 ? { name: on.video.name, at } : null;
   watchWaitsNot();
   const quiet = fadeWatch();
@@ -193,10 +209,12 @@ async function closeWatch(over = false) {
   tendSmalls();
   roomOn.touched = performance.now();
   tellSystem(isGoing());
-  // The music goes on, when it was going: where it was, or with what comes after the song that was seen.
-  if (on.music && current() && queue.serials[queue.at] === on.serial && !isGoing()) {
-    if (over && on.theirs) change(tauri.core.invoke("queue_ended"));
-    else setPlaying(true);
+  // The music goes on, when it was going: where the video was, or with what comes after the song that was seen.
+  const there = await place;
+  if (current() && queue.serials[queue.at] === on.serial && !isGoing()) {
+    if (there !== null) await jumpTo(Math.min(there, playing.length - 1));
+    if (on.music && over && on.theirs) change(tauri.core.invoke("queue_ended"));
+    else if (on.music) setPlaying(true);
   }
   if (whole) await watchWindow(false);
 }
@@ -236,7 +254,7 @@ function loadWatch(at = null) {
   const { video } = watch.on;
   watchSays("");
   watchFilm.classList.remove("is-lit");
-  watch.start = at ?? (watch.left && watch.left.name === video.name ? watch.left.at : 0);
+  watch.start = at ?? watch.on.place ?? (watch.left && watch.left.name === video.name ? watch.left.at : 0);
   watchVolume();
   watchFilm.src = `${mediaBase}/video/${video.name}`;
   watchFilm.load();
@@ -264,7 +282,7 @@ function stepWatch(by) {
   if (!next) return false;
   // It goes back into its own picture. The page under it is there, only out of sight.
   if (next.picture) next.picture.scrollIntoView({ block: "nearest", inline: "nearest" });
-  swapWatch({ song: next.song, video: next.video, from: next.picture, at: at + by, theirs: false, gone: false });
+  swapWatch({ song: next.song, video: next.video, from: next.picture, at: at + by, theirs: false, place: null, gone: false });
   return true;
 }
 
@@ -380,7 +398,8 @@ async function notThisVideo() {
   if (!told || !mine()) return;
   note(`video: "${video.called}" is not the video of "${song.title}"`);
   if (told.now) {
-    await swapWatch({ video: told.now });
+    const { theirs } = watch.on;
+    await swapWatch({ video: told.now, place: theirs && playingAt() > 2 ? await besideWatch(song, playingAt(), false) : null });
     if (mine()) watchSays("This is another video of the song.", ["Keep it", () => watchSays("")], ["Undo", back]);
     return;
   }

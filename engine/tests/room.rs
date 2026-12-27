@@ -108,6 +108,7 @@ fn the_setting_is_kept_and_read_again() {
     assert_eq!(Setting::read(""), Setting::default());
     assert_eq!(Setting::read(r#"{"minutes": 7, "shows": "nothing"}"#), Setting::default());
     assert_eq!(Setting::read(r#"{"minutes": 10}"#), Setting::new(true, 10, "both"));
+    assert_eq!(Setting::read(r#"{"shows": "videos"}"#), Setting::new(true, 3, "videos"));
     let told = mine.told();
     assert_eq!((told["minutes"].as_u64(), told["choices"][0].as_u64()), (Some(5), Some(1)));
 }

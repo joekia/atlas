@@ -16,7 +16,9 @@ const CHANGES = [
   {
     "update": 72, "version": "0.4.0", "date": null, "name": "Song Radio",
     "new": [
-      "Song Radio: the new key on every song, and a line in the queue's menu. The song plays and 25 like it follow, by genre, tempo and key. When it plays already, it plays on."
+      "Song Radio: the new key on every song, and a line in the queue's menu. The song plays and 25 like it follow, by genre, tempo and key. When it plays already, it plays on.",
+      "A music video starts where its song is, and when you close it the song goes on where the video was. Atlas compares the sound of the two. When the video has another cut of the song, it starts at the beginning, as before.",
+      "Across the room can play a song's music video over the whole screen, in step with the song. Choose Music videos in Settings, under It shows."
     ],
     "better": [
       "Settings is a cog now, and what a list shows has the two sliders in place of the word Show.",

@@ -1297,6 +1297,13 @@ async fn video_of(session: tauri::State<'_, Session>, videos: tauri::State<'_, A
     ask(&session, move |server| videos.of(server, &id)).await
 }
 
+/// Where a song's video stands when the song is at `seconds`, or with `back` the other way round (`videos::Videos::beside`).
+#[tauri::command]
+async fn video_beside(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String, seconds: f64, back: bool) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.beside(server, &id, seconds, back)).await
+}
+
 /// The videos of an artist's songs (`videos::Videos::of_artist`).
 #[tauri::command]
 async fn artist_videos(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String) -> Result<Json, String> {
@@ -2602,6 +2609,7 @@ fn main() {
             look_bring,
             video_songs,
             video_of,
+            video_beside,
             artist_videos,
             video_wrong,
             video_shown,
