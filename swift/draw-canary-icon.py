@@ -8,7 +8,7 @@ import json, os, struct, zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FROM, TO = os.path.join(ROOT, "app/icons/ATLAS.iconset"), os.path.join(ROOT, "swift/App/Assets.xcassets/CanaryIcon.appiconset")
-GROUND, INK, ORANGE = 5, 235, (255, 138, 31)        # #FF8A1F
+GROUND, INK, ORANGE = 5, 235, (255, 147, 38)        # #FF9326, as on Windows
 
 
 def read(path):
