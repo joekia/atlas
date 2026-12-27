@@ -7,9 +7,10 @@ around a volume knob, and the song that is followed is the large one, where the 
 
 Needs Pillow, which the NAS has. What it writes is committed: neither GitHub's Mac nor the build for Windows draws anything.
 
-- app/icons/icon.ico: Windows, from 16 to 256. A square, as everything in ATLAS.
+- app/icons/icon.ico: Windows, from 16 to 256. A tile with round corners: Joey chose that on Dec 27, 2026, as the hard
+  square stood out on the taskbar. The icon is the one exception to ATLAS's square corners.
 - app/icons/ATLAS.iconset: the Mac, from 16 to 1024. In Apple's shape and margins, or macOS puts it on a grey plate.
-- app/icons/icon.png: the whole drawing, for Tauri.
+- app/icons/icon.png: the same tile, large, for Tauri.
 
 Small sizes are not the large one made smaller: there are fewer songs, everything is thicker and stands on whole dots, and
 16 is set dot by dot.
@@ -132,12 +133,12 @@ MAC = {16: (16, 16), 32: (32, 32), 64: (56, 48), 128: (104, None), 256: (206, No
 
 
 def write():
-    sizes = [(size, png(drawn(size).convert("RGBA"))) for size in WINDOWS]
+    sizes = [(size, png(drawn(size, size))) for size in WINDOWS]
     head, body = struct.pack("<HHH", 0, 1, len(sizes)), b""
     for size, held in sizes:
         head += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(held), 6 + 16 * len(sizes) + len(body))
         body += held
-    files = {"icon.ico": head + body, "icon.png": png(drawn(512))}
+    files = {"icon.ico": head + body, "icon.png": png(drawn(512, 512))}
     for size, (inner, what) in MAC.items():
         held = png(drawn(size, inner, what))
         if size != 1024 and size != 64:
@@ -158,10 +159,11 @@ def sheet(path):
     page.paste((232, 232, 232), (0, 640, 1500, 860))
     x = 20
     for size in (16, 20, 24, 32, 40, 48):
-        one = drawn(size)
-        page.paste(one.resize((224, 224), Image.NEAREST), (x, 20))
-        page.paste(one, (x, 260))
-        page.paste(one, (x, 660))
+        one = drawn(size, size)
+        large = one.resize((224, 224), Image.NEAREST)
+        page.paste(large, (x, 20), large)
+        page.paste(one, (x, 260), one)
+        page.paste(one, (x, 660), one)
         x += 244
     x = 20
     for size in (16, 32, 64, 128, 256):
