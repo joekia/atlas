@@ -28,7 +28,7 @@ function loveKey(kind, thing) {
 
 // The hearts on the cards of an album, on every page that is kept for Back.
 function markAlbums(id, loved) {
-  for (const node of [...view.childNodes, ...trail.flatMap((was) => was.nodes || [])]) {
+  for (const node of [...view.childNodes, ...drawn().flatMap((was) => was.nodes || [])]) {
     for (const card of node.querySelectorAll(".card[data-album]")) {
       if (card.dataset.album === id) card.classList.toggle("is-loved", loved);
     }
@@ -68,7 +68,7 @@ function songHeart(row, song) {
 
 // How a song stands now, on every row of it: on show and on the pages that are kept for Back.
 function markSongs(id, loved) {
-  for (const node of [view, ...trail.flatMap((was) => was.nodes || [])]) {
+  for (const node of [view, ...drawn().flatMap((was) => was.nodes || [])]) {
     for (const row of node.querySelectorAll(".track[data-song]")) {
       if (row.dataset.song === id && row.heart) row.heart(loved);
     }
@@ -77,9 +77,7 @@ function markSongs(id, loved) {
 
 // Something is loved now, or not any more. The page of what is loved is asked for again, now or once it is back.
 function lovesChanged() {
-  for (const was of trail) {
-    if (was.place.kind === "favorites") was.place.stale = true;
-  }
+  stales("favorites");
   if (here && here.kind === "favorites") refresh(true);
 }
 
@@ -176,7 +174,7 @@ function favoriteArtist(artist) {
 }
 
 async function favoritesPlace(place, have) {
-  const got = await tauri.core.invoke("favorites", { have: have ? have[0] : null });
+  const got = await atHand(place, {}, have);
   if (got.same) {
     return null;
   }
@@ -196,5 +194,5 @@ async function favoritesPlace(place, have) {
     nodes.push(columns);
   }
   const empty = "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page.";
-  return { title: "Favorites", nodes, empty: nodes.length ? "" : empty, marks: [got.mark] };
+  return { title: "Favorites", nodes, empty: nodes.length ? "" : empty, marks: [got.mark], saved: got.saved };
 }

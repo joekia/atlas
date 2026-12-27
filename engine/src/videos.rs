@@ -45,6 +45,30 @@ const SOON: usize = 6;
 /// How many songs are asked for at once.
 const AT_ONCE: usize = 6;
 
+/// `at` as Atlas tells it: `[[second of the song, second of the video]]`. From each pair on, the two run along together.
+fn pairs(at: &Value) -> Vec<(f64, f64)> {
+    at.as_array().into_iter().flatten().filter_map(|pair| Some((pair[0].as_f64()?, pair[1].as_f64()?))).collect()
+}
+
+/// The place on the other side: `pairs` have this side first. What comes before the first pair, a beginning of its own, is
+/// at the start of the other; and what one of them has and the other has not is at the place where the two go on.
+fn across(pairs: &[(f64, f64)], seconds: f64) -> Option<f64> {
+    let next = pairs.iter().position(|(here, _)| *here > seconds).unwrap_or(pairs.len());
+    let Some((here, there)) = next.checked_sub(1).map(|at| pairs[at]) else { return pairs.first().map(|(_, there)| *there) };
+    let at = there + seconds - here;
+    Some(pairs.get(next).map_or(at, |(_, limit)| at.min(limit.max(there))))
+}
+
+/// Where the video is when the song is at `seconds`.
+pub fn video_at(at: &Value, seconds: f64) -> Option<f64> {
+    across(&pairs(at), seconds)
+}
+
+/// Where the song is when the video is at `seconds`.
+pub fn song_at(at: &Value, seconds: f64) -> Option<f64> {
+    across(&pairs(at).into_iter().map(|(song, video)| (video, song)).collect::<Vec<_>>(), seconds)
+}
+
 #[derive(Default)]
 pub struct Videos {
     dir: OnceLock<PathBuf>,
@@ -154,22 +178,33 @@ impl Videos {
         self.with_known(server, |known| json!(known.songs))
     }
 
-    /// The video of a song: `{name, called, seconds, width, height}`, or null when it has none.
+    /// The video of a song: `{name, called, seconds, width, height, at}`, or null when it has none. `at` is where the song
+    /// is in it (`beside`).
     pub fn of(&self, server: &Server, song: &str) -> Result<Json, String> {
         let (has, file) = self.with_known(server, |known| (known.songs.iter().any(|one| one == song), known.files.get(song).cloned()))?;
         if !has {
             return Ok(Value::Null);
         }
-        if let Some(file) = file {
-            return Ok(file);
+        // Atlas compares a song with its video some time after the video came. Until then it is asked again.
+        if let Some(file) = file.as_ref().filter(|file| file["at"].is_array()) {
+            return Ok(file.clone());
         }
-        let (status, answer) = Who::Atlas.asked(server, &format!("/api/video/{}", subsonic::written_out(song)), shelf::WAIT)?;
-        match status {
-            200 => Ok(self.learn(song, &answer)),
+        let said = match Who::Atlas.asked(server, &format!("/api/video/{}", subsonic::written_out(song)), shelf::WAIT) {
+            Ok((200, answer)) => return Ok(self.learn(song, &answer)),
             // It is gone from the library since.
-            404 => Ok(Value::Null),
-            _ => Err(Who::Atlas.refused(status, &answer)),
-        }
+            Ok((404, _)) => return Ok(Value::Null),
+            Ok((status, answer)) => Who::Atlas.refused(status, &answer),
+            Err(why) => why,
+        };
+        // Atlas can't say: what is known of it counts.
+        file.ok_or(said)
+    }
+
+    /// Where a song's video stands when the song is at `seconds`, or with `back` where the song stands when its video is. Null
+    /// when the two have not been found in each other, or when the video is over by then.
+    pub fn beside(&self, server: &Server, song: &str, seconds: f64, back: bool) -> Result<Json, String> {
+        let file = self.of(server, song)?;
+        Ok(json!(if back { song_at(&file["at"], seconds) } else { video_at(&file["at"], seconds).filter(|at| *at < file["seconds"].as_f64().unwrap_or(0.0) - 1.0) }))
     }
 
     /// The videos of an artist's songs, the newest first: `[{song, video}]`. Also of the ones that have them as a guest.

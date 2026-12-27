@@ -71,7 +71,7 @@ final class RoomModel {
     /// The song's own video, in the place of the artist's.
     private(set) var clip: WatchFilm?
     /// Whether a song's own video is shown where there is one.
-    var withVideos: Bool { didSet { UserDefaults.standard.set(withVideos ? "on" : "off", forKey: "room-videos") } }
+    var withVideos: Bool { setting?.shows == "videos" }
     private(set) var filmIsLit = false
     private(set) var filmPlays = false
     /// What there is to tell, for the record.
@@ -135,7 +135,6 @@ final class RoomModel {
 
     init(engine: Engine, player: Player, covers: Covers, lyrics: LyricsModel, screen: WholeScreen) {
         (self.engine, self.player, self.covers, self.lyrics, self.screen) = (engine, player, covers, lyrics, screen)
-        withVideos = UserDefaults.standard.string(forKey: "room-videos") == "on"
         rule = { told throws(Because) in
             #if os(macOS)
             let window = screen.window, front = NSApplication.shared.isActive && window?.isKeyWindow == true && window?.isMiniaturized == false
@@ -162,6 +161,9 @@ final class RoomModel {
     func begins() {
         Task {
             do throws(Because) { setting = try await engine.ask("room") } catch { note(error.why) }
+            // It was a switch of its own in Canary for a day.
+            if UserDefaults.standard.string(forKey: "room-videos") == "on" { await set { $0.shows = "videos" } }
+            UserDefaults.standard.removeObject(forKey: "room-videos")
         }
         asking?.cancel()
         asking = Task { [weak self] in
@@ -471,12 +473,6 @@ final class RoomModel {
 
     // MARK: The song's own video
 
-    /// Where the video is to be now. None before it begins and once it is over.
-    static func place(of video: Video, at: Double, long: Double) -> Double? {
-        let to = at + (video.lead ?? 0)
-        return to < 0 || (long > 0 && to > long - 0.5) ? nil : to
-    }
-
     private func plays(_ video: Video, of song: Song) {
         withAnimation(.easeInOut(duration: 1.4)) { filmIsLit = true }
         if let clipOf, clipOf.song == song.id, clipOf.video.name == video.name { return }
@@ -491,10 +487,10 @@ final class RoomModel {
             leavesTheVideo(song)
         }
         (clip, clipOf, filmIsLit) = (film, (song.id, video), true)
-        film.load(video.film, seconds: video.seconds ?? 0, from: max(0, player.at + (video.lead ?? 0)))
+        film.load(video.film, seconds: video.seconds ?? 0, from: video.place(ofSong: player.at) ?? 0)
         steps = Task { [weak self] in
             let until = Date.now.addingTimeInterval(self?.times.film ?? 0)
-            var jumped = Date.distantPast
+            var jumped = Date.distantPast, last: Double?
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled, let self, mine == filming else { return }
@@ -506,12 +502,20 @@ final class RoomModel {
                     film.pause()
                     continue
                 }
-                let to = Self.place(of: video, at: player.at, long: film.length)
-                if to == nil, player.at + (video.lead ?? 0) > 0 { return leavesTheVideo(song) }
+                guard let to = video.place(ofSong: player.at) else {
+                    // Another cut of the song: it plays from its beginning, round and round.
+                    player.shown.goes ? film.play() : film.pause()
+                    if film.length > 0, film.at > film.length - 0.4, Date.now.timeIntervalSince(jumped) > 3 { (jumped, _) = (.now, film.jump(to: 0)) }
+                    continue
+                }
+                if film.length > 0, to > film.length - 0.5 { return leavesTheVideo(song) }
                 // It stands on its first picture until the song is there, and when the song stands.
-                to != nil && player.shown.goes ? film.play() : film.pause()
+                player.shown.goes && player.at >= video.begins ? film.play() : film.pause()
+                // In a part of the song that the video leaves out it plays on until the two meet again.
+                let goesAlong = last != to
+                last = to
                 // A jump over the line takes a while. It is not asked for another one before that.
-                if let to, film.isLit, !film.waits, abs(film.at - to) > 0.6, Date.now.timeIntervalSince(jumped) > 3 {
+                if goesAlong, film.isLit, !film.waits, abs(film.at - to) > 0.6, Date.now.timeIntervalSince(jumped) > 3 {
                     jumped = .now
                     film.jump(to: to)
                 }

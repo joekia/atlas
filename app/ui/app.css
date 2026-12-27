@@ -68,7 +68,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .library > * { flex: none; }
 .library > :empty { display: none; }
 /* What is on show, and the key that opens the menu of what lists show. */
-.where { position: relative; flex-wrap: nowrap; justify-content: space-between; min-height: 32px; }
+.where { position: relative; flex-wrap: nowrap; justify-content: space-between; min-height: 36px; }
 .menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; display: flex; gap: 44px; padding: 14px 18px 10px; background: var(--surface-1); border: 1px solid var(--line-strong); }
 .menu-part { min-width: 232px; display: flex; flex-direction: column; }
 .menu-part > .ma-label { margin-bottom: 6px; }

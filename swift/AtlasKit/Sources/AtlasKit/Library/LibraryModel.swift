@@ -148,6 +148,7 @@ final class LibraryModel {
     var isAsking: Bool { asked > 0 }
     /// The playlists and folders that were moved since the app was opened, for the key that takes it back.
     @ObservationIgnored var moved: [Moved] = []
+    @ObservationIgnored var takesBack = false
     /// The songs of the playlist that is on show, while they can be pulled.
     var pulls: Pulls?
     /// The playlist that a cover is chosen for.

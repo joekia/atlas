@@ -72,9 +72,7 @@ struct SettingsTests {
         #expect(Change.all.count > 20 && Change.all[0].update >= 67 && !NewRelease.all.isEmpty)
         let app = AppModel(engine: bench.engine)
         let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8))
-        // What this version has first. Once the pages have it too it goes from here.
-        let first = ["room-videos"], rows = app.allSettings.flatMap(\.rows).filter { !first.contains($0.id) }
-        #expect(!first.contains { settings.contains("{ id: \"\($0)\"") }, "The pages have it now.")
+        let rows = app.allSettings.flatMap(\.rows)
         #expect(rows.count == settings.components(separatedBy: "{ id: \"").count - 1)
         for part in app.allSettings { #expect(settings.contains("{ name: \"\(part.name)\", rows: [")) }
         for row in rows {

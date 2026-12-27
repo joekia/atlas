@@ -675,6 +675,8 @@ async fn page(session: &Session, key: String, have: Option<String>, load: impl F
     ask(session, move |server| browse::unless_had(pages.page(server, &key, || load(server)), have.as_deref())).await
 }
 
+// A page that is opened for the first time since the start asks with `saved` first (`offline::Snapshots::at_hand`).
+
 /// Every artist, filed by letter.
 #[tauri::command]
 async fn artists(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
@@ -689,7 +691,11 @@ async fn artist(session: tauri::State<'_, Session>, id: String, have: Option<Str
 
 /// The Library page (`library::page`).
 #[tauri::command]
-async fn library(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+async fn library(session: tauri::State<'_, Session>, have: Option<String>, saved: bool) -> Result<Json, String> {
+    if saved {
+        let pages = session.pages.clone();
+        return ask(&session, move |server| Ok(pages.at_hand(server, "library", Some))).await;
+    }
     page(&session, "library".into(), have, library::page).await
 }
 
@@ -730,7 +736,11 @@ async fn song_keys(session: tauri::State<'_, Session>) -> Result<Json, String> {
 /// The Explore page: the daily mix and rows of albums. `day` is today where the person is, like "2026-12-16".
 /// With `again`, another mix is made for today.
 #[tauri::command]
-async fn explore(app: tauri::AppHandle, session: tauri::State<'_, Session>, day: String, again: bool, have: Option<String>) -> Result<Json, String> {
+async fn explore(app: tauri::AppHandle, session: tauri::State<'_, Session>, day: String, again: bool, have: Option<String>, saved: bool) -> Result<Json, String> {
+    if saved {
+        let pages = session.pages.clone();
+        return ask(&session, move |server| Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str()).then_some(page)))).await;
+    }
     let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.as_nanos() as u64);
     page(&session, "explore".into(), have, move |server| daily::page(server, &folder.join("daily-mix.json"), &day, again, seed)).await
@@ -753,9 +763,12 @@ fn pinned(app: &tauri::AppHandle) -> Vec<String> {
 /// Every playlist, the folders they are in and which are pinned. Without `audiomuse`, the ones AudioMuse made are
 /// left out.
 #[tauri::command]
-async fn playlists(app: tauri::AppHandle, session: tauri::State<'_, Session>, audiomuse: bool, have: Option<String>) -> Result<Json, String> {
+async fn playlists(app: tauri::AppHandle, session: tauri::State<'_, Session>, audiomuse: bool, have: Option<String>, saved: bool) -> Result<Json, String> {
     let pages = session.pages.clone();
     let pins = pinned(&app);
+    if saved {
+        return ask(&session, move |server| Ok(pages.at_hand(server, "playlists", |shelf| Some(playlists::shown(shelf, audiomuse, &pins))))).await;
+    }
     ask(&session, move |server| {
         let shelf = pages.page(server, "playlists", || playlists::shelf(server));
         browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse, &pins)), have.as_deref())
@@ -765,16 +778,19 @@ async fn playlists(app: tauri::AppHandle, session: tauri::State<'_, Session>, au
 
 /// One playlist and its songs, and whether it is pinned.
 #[tauri::command]
-async fn playlist(app: tauri::AppHandle, session: tauri::State<'_, Session>, id: String, have: Option<String>) -> Result<Json, String> {
+async fn playlist(app: tauri::AppHandle, session: tauri::State<'_, Session>, id: String, have: Option<String>, saved: Option<bool>) -> Result<Json, String> {
     let pages = session.pages.clone();
     let pinned = pinned(&app).contains(&id);
     ask(&session, move |server| {
-        let list = pages.page(server, &format!("playlist/{id}"), || playlists::one(server, &id));
-        let told = list.map(|mut list| {
+        let page = format!("playlist/{id}");
+        let told = |mut list: Json| {
             list["pinned"] = pinned.into();
             list
-        });
-        browse::unless_had(told, have.as_deref())
+        };
+        if saved == Some(true) {
+            return Ok(pages.at_hand(server, &page, |list| Some(told(list))));
+        }
+        browse::unless_had(pages.page(server, &page, || playlists::one(server, &id)).map(told), have.as_deref())
     })
     .await
 }
@@ -879,7 +895,11 @@ fn playlist_pin(app: tauri::AppHandle, id: String, on: bool) -> Result<(), Strin
 
 /// Everything that is loved: songs, albums and artists.
 #[tauri::command]
-async fn favorites(session: tauri::State<'_, Session>, have: Option<String>) -> Result<Json, String> {
+async fn favorites(session: tauri::State<'_, Session>, have: Option<String>, saved: bool) -> Result<Json, String> {
+    if saved {
+        let pages = session.pages.clone();
+        return ask(&session, move |server| Ok(pages.at_hand(server, "favorites", Some))).await;
+    }
     page(&session, "favorites".into(), have, loved::page).await
 }
 
@@ -1295,6 +1315,13 @@ async fn video_songs(session: tauri::State<'_, Session>, videos: tauri::State<'_
 async fn video_of(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String) -> Result<Json, String> {
     let videos = videos.inner().clone();
     ask(&session, move |server| videos.of(server, &id)).await
+}
+
+/// Where a song's video stands when the song is at `seconds`, or with `back` the other way round (`videos::Videos::beside`).
+#[tauri::command]
+async fn video_beside(session: tauri::State<'_, Session>, videos: tauri::State<'_, Arc<videos::Videos>>, id: String, seconds: f64, back: bool) -> Result<Json, String> {
+    let videos = videos.inner().clone();
+    ask(&session, move |server| videos.beside(server, &id, seconds, back)).await
 }
 
 /// The videos of an artist's songs (`videos::Videos::of_artist`).
@@ -2602,6 +2629,7 @@ fn main() {
             look_bring,
             video_songs,
             video_of,
+            video_beside,
             artist_videos,
             video_wrong,
             video_shown,
