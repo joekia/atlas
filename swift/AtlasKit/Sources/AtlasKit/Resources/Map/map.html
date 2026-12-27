@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Orbits</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="map.css">
+  <link rel="stylesheet" href="orbits.css">
+</head>
+<body class="ma-root">
+  <!-- The header and the player bar are the app's own and lie over this page. These two only take their room. -->
+  <div class="on-map" id="page">
+    <div class="top stands-in" id="top"></div>
+    <div class="library"><p class="body" id="library-said" role="status"></p><div id="view"></div></div>
+  </div>
+  <div class="bar stands-in" id="bar"></div>
+  <!-- The map listens for these two to come over it. Here the app says so (`covered` in map.js). -->
+  <div id="room" hidden></div>
+  <div id="watch" hidden></div>
+  <dialog id="ask"></dialog>
+  <script src="map.js"></script>
+  <script src="colours.js"></script>
+  <script src="orbit-map.js"></script>
+  <script src="orbit-grain.js"></script>
+  <script src="orbit-ground.js"></script>
+  <script src="orbit-look.js"></script>
+  <script src="orbits.js"></script>
+</body>
+</html>

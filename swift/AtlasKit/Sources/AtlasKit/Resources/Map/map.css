@@ -1,0 +1,15 @@
+/* What the map needs of the page around it, as app.css and player.css of today's app have it. */
+:root { --deck: clamp(80px, 10.6vh, 116px); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0a0a; overscroll-behavior: none; }
+body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
+[hidden] { display: none !important; }
+.body { font-size: 14px; line-height: 20px; margin: 0; }
+.is-wrong { color: var(--signal); }
+.top { position: absolute; inset: 0 0 auto; box-sizing: border-box; }
+.bar { position: fixed; inset: auto 24px 0; box-sizing: border-box; height: var(--deck); }
+.stands-in { visibility: hidden; pointer-events: none; }
+.library { position: absolute; inset: calc(var(--header) + 16px) var(--edge) var(--deck); display: flex; flex-direction: column; }
+.library > :empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .queue-moves atlas-orbits { transition: right .36s cubic-bezier(.3, 0, .1, 1); }
+}

@@ -1,0 +1,181 @@
+# ATLAS in Swift: how it stands
+
+Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 26, 2026.
+
+## Where it is
+
+- **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
+- **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS Swift.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too.
+- **Step 3, the rest of the Mac app: every screen is in,** built one by one from `docs/swift/screens.md`. Each was laid beside today's in pictures:
+  - the top row with its tabs, Back, search and the Mac's own window buttons;
+  - Library, Albums, Songs, Artists, and the album page with its light and its story;
+  - search, in the lyrics too;
+  - the queue panel: the playing card, pulling songs to another place, the song menu, Clear and its Undo, the sleep timer;
+  - the artist page: the name or the logo, the photo or video behind it, Play, Shuffle and Play Last for all their songs, the story, releases by kind, and The look with its fonts, logos and backgrounds. Who they are connected with, and through whom. And what of theirs is not in your library. And their music videos in a row;
+  - Explore with the Daily mix, "Get a new one" and its rows of albums. With Talk a vibe on it, and its page. And "How are these two connected?": the two of the day, the chain between any two artists, another way, and picking others;
+  - Favorites: the band of loved songs, the albums and the artists;
+  - Playlists: folders, pins, a playlist's own page, new covers, pulling a song by its number, dragging a card onto a folder, the box that asks which playlist songs go to, your months, the songs that are not here yet with Get it, the Apple Music tab, and making or changing a smart playlist;
+  - Credits: who made the song that plays, beside it, and a page for each person with every song they are on;
+  - You and this song: since when you know the song that plays, how often you came back, and what often comes after it;
+  - History: any names, dates and times in one field, the year of days, what was played most, and every session;
+  - the Orbits map, which the app now opens on, with its opening. It is today's own map, its files unchanged, shown inside; the header, the queue and the bar over it are the new ones. Clicks, keys, carrying a song to the bar, the map alone, and opening from the kept copy without a line are tested;
+  - covers that move: large on an album's page and on Now playing, small in the grids, the lists, the queue and on the bar. Only those in sight move, and at most 32 at once;
+  - music videos: a key on the bar, on the cover of Now playing and in the queue's menu, and the row on an artist's page. A video grows out of the cover and goes back into it, the song waits, and it has its own line, volume, keys, whole screen and "Not this video";
+  - Across the room: the whole screen becomes the cover or the artist's video, with words to read from the couch. By itself after a while, or with F;
+  - the mini player: a small window over all others, in two forms, with the keys, the line and the pin;
+  - the Settings with the changelog, the search over them and every setting of Update 68, the Log, and the Roadmap;
+  - the screen after an update, "What's new": by itself when nothing plays, and a line on the bar while a song does;
+  - the Inbox with its five tabs: Waiting, Fixes, Wanted, Releases and Arrived. Its number on the tab and the Dock, the Soulseek search, the page of a folder that needs a look, and repairing one song step by step.
+- **Measured with a large library too,** on Dec 26: see The numbers.
+- **The volume is what it was when ATLAS was last closed** (Joey, Dec 26), silence too. It is kept in `volume.json` in the app's settings by `shared/`, within a second of a change and when the app closes. Closing it while the volume was just being written could lose the last change; a test showed that, and it is repaired. The engine was not changed.
+- **The frame round what has the keyboard** shows only when the keyboard brought it there, as in today's app. A click on the waveform drew it too (Joey, Dec 26).
+- **Checked by readers:** the mini player, Across the room, the Settings and the moving covers were read through for faults against today's app, and each find was checked a second time. Repaired, among others: the page jumped up by six points while the queue slid; Across the room could come right after a music video, and over What's new; typing in the Settings' field from the Log lost the keyboard after one letter; "Your months" could hide the monthly playlists; the Log said nothing of most failures.
+- **Step 4, the iPhone: every screen is in, in the simulator.** The app runs in Apple's simulator (iPhone 18 Pro) with the pretend server. The same screens, folded: the six tabs stand at the foot, over them the song in one row, and Now playing has the whole screen. There the words, the queue, the credits and You and this song take the place of the cover, one at a time. Song rows have their keys in a menu at their end. Looked at in pictures: every tab, Albums' neighbours Songs and Artists, an album, an artist, a playlist, History, the Settings, a search and all five forms of Now playing. Tried by touch: a song's menu, Play next, opening and closing Now playing.
+- **The iPhone has its sound.** Tried in the simulator at volume 0, with the pretend server: songs run into each other without a gap, 44.1 changes to 96 kHz, and the music plays on with another app in front. A pause of any length goes on from the same place; after ten seconds the device is let go to save battery. A call and pulled-out headphones were told to the app by hand, as the simulator has neither: the music stands for a call and goes on after it, and stays still when the headphones are pulled. A music video keeps to the same.
+- **Read for faults:** three readers went through the first version. The worst find: a music video would have stopped after ten seconds. It and the others that held up on a second look are repaired. Two were not proven and need a real iPhone (below).
+- **Only a real iPhone can show:** a real call, Bluetooth, a DAC on the cable and whether it is bit-perfect there, whether a video goes on after a call, and whether the music goes on when Next is pressed several times with the screen locked on a slow line. If iOS's sound service falls over, songs come back, but a music video has to be opened again.
+- **The lock screen** has the cover, the title, the artist and the time, and Pause, Play and Next work there. The simulator does not draw the keys themselves, so how they look is for a real iPhone.
+- **Out of sight it rests:** with another app in front or the screen off, nothing is drawn while the music goes on. Processor in the simulator, a test build: Now playing 35% on show, and out of sight 39% before and 2.75% now. A real iPhone's battery is not measured.
+- **A line that comes and goes:** without one the song and the next play on, the one after is refused with words, and all of it recovers by itself, also with another app in front. Not proven: an app that iOS has put to sleep while paused.
+- **Every screen was looked at on the iPhone's size,** in pictures: also making a smart playlist, Talk a vibe, a person's page, the chain, all five Inbox tabs, a folder that needs a look, the Soulseek search, the Apple Music tab, the Log, the Roadmap, What's new and the box that asks for a playlist. What ran off the edge is folded now. The keyboard covers nothing that is typed in. Keys that the Mac shows under the mouse are always there. The bars of You and this song answer a finger.
+- **Across the room on the iPhone** has the song and its words under each other. It comes by itself only on a cable, as it keeps the screen on; its key on Now playing calls it at any time.
+- **The Orbits map on the iPhone** is fitted now: before, its keys ran off the edge and under the bar. Dragging, zooming with two fingers and pressing a song were tried by touch on the iPad, the keys on both. With the map alone there was no way back without a keyboard; now a line at the foot is a key for that. The map's own files are still today's, unchanged: what a touch screen needs is given by the app (`forTouch` in `MapModel.swift`).
+- **Step 5, the iPad: every tab was looked at,** in the simulator: the iPad Pro 11-inch upright and on its side, the iPad mini upright. It has the Mac's layout, with the queue beside the page. Repaired: the top row lay under the clock, the pencils covered the names of the months, the Inbox's number was drawn as a strip, and a song's row hid its keys from a finger (it has the iPhone's menu now). Tried by touch: a song's menu, the map, a day in History, a music video, and the tabs that leave Now playing and come back with a touch at the top. Left out, as they do nothing there: the volume wheel, the mini player's key, and in a video the volume and the whole-screen key.
+- **On an iPad mini held upright** the signal path stands under the time line instead of beside it. The song's name was cut to "Pape…" otherwise.
+- **The sign-in was tried by hand** on both, with the keyboard on and the pretend server: nothing lies under the keyboard, and what Navidrome answers can be read (it stood behind the keyboard before). iOS offers its own passwords there.
+- **A keyboard on the iPad** works the app as on the Mac: Space, the arrows, Page Up and Down, Home and End, "/", F and H (`Shell/WindowKeys.swift`). Tried in the simulator: Space, Page Down, "/", and that a field keeps what is typed in it. The others go the same way and were not pressed one by one. Cmd with the arrows up and down does nothing there: the iPad shows no volume wheel to turn it back with.
+- **A window that does not fill the iPad's screen** (two apps side by side, or pulled smaller) was tried from 375 to 780 points. Below 744, the narrowest iPad held upright, it folds as on the iPhone; the tabs lay over the search field before. The three buttons in the window's corner lay over the key for back; the top row and Now playing leave them room now.
+- **The 13-inch iPad** was looked at upright and on its side: nothing to repair.
+- **The iPad's and the iPhone's part was read for faults** (Dec 26), each find checked a second time. Repaired, and tried by touch in the simulator: a song in the queue had no way out, no menu and could not be moved with a finger; the down arrow in a video turned ATLAS's own volume down for good; the keyboard stayed over what a search had found; the map's lower keys lay under the foot in a narrow window; "Show me" showed nothing there; an iPhone on its side got the iPad's layout (its pages stay upright now, a video and Across the room may lie on the side); the last place in a song was not saved when the app was put aside. Repaired but not tried: Across the room coming over somebody who scrolls with a trackpad or has just come back, its drift and the light standing still after the app was put aside, What's new coming over somebody who types, and what is typed in Soulseek's field being lost when the iPad is turned.
+- **On Joey's iPhone 18 Pro and iPad mini** since Dec 26, at Joey's word: `swift/install-phone.sh`. It is signed with the free Personal Team, so it opens for seven days, until Jan 2 in the evening; the script puts it on again, and what is in the app stays. It sends no plays, hearts or playlist changes, like the Mac's.
+- **Next:** what Joey finds on the two devices.
+
+## The numbers
+
+**With a large library in both** (about 5,000 made-up songs, 640 albums), every screen built, today's app at Update 68. Dec 26, on battery, one app at a time, 20 seconds each, nobody at the Mac. Mine three rounds from 16:50, after a repair; today's four rounds from 16:03, and its library screen again in between mine:
+
+| Median (lowest to highest) | ATLAS Swift | Today's app |
+|---|---|---|
+| Processor, Now playing | 7.8% (7.6-8.3) | 47.7% (47.3-48.2) |
+| Processor, the words alone | 7.4% (7.2-7.4) | 46.5% (46.4-46.7) |
+| Processor, the library | 3.8% (3.6-3.8) | 7.6% (7.5-7.9) |
+| Processor energy, Now playing | 13 mW (13-14) | 204 mW (203-205) |
+| Processor energy, the library | 4 mW (4-4) | 9 mW (8-9) |
+| Graphics chip, Now playing | 2.5% (1.7-2.7) | 5.0% (4.9-5.1) |
+| Times a second it wakes the processor, Now playing | 91 | 402 |
+| Memory, Now playing | 227 MB | 494 MB |
+| Memory, the library | 173 MB | 316 MB |
+| The whole Mac, the words alone: two rounds of 100 s, before the repair | 6.0 W (5.6-6.4) | 6.9 W (6.9-7.0) |
+
+With neither app open the Mac drew 5.2 W (4.9-5.5).
+
+- **What the first round found, and what was repaired:** with every screen built, mine took 8.5% on the library screen, more than today's app, and 11.2% on Now playing. Parts were switched off one by one. The waveform's mark, the clock and the line on the queue's card each read the song's place while they were drawn, and any one of them had SwiftUI go through the whole window for every step of the song. Now the marks and the words are moved beside SwiftUI (`SongSteps.swift`), and the clock is looked at once a second. The look is the same.
+- **For whoever adds a screen:** no view's body may read `Player.at`. `Player.second` is there for whole seconds, `SongSteps` for all that moves.
+- **How evenly the pictures come** was not measured again after the repair.
+- **The map** costs the same in both, as before: 98% against 97% of a processor, 2.75 against 2.73 W, and more memory in mine, 700 against 573 MB. One of my two rounds did not count, as the window was covered.
+- Two simulators were open, and held the sound output without playing. That was so for both apps.
+- Both apps show the library here. Today's app opens on the map, and the tool for measuring did not know that at first; those runs were thrown away. The map stands still behind Now playing, so the older numbers below hold.
+
+**The first numbers, from the morning of Dec 26,** before the library and the other screens were in:
+
+The same songs in both, on Joey's Mac (M5, on battery), 1280x828, release builds, one app at a time. Today's app was built from this checkout under another name. Four rounds of 20 seconds for each screen, all with the window on show and nobody at the Mac.
+
+| Median (lowest to highest) | ATLAS Swift | Today's app |
+|---|---|---|
+| Processor, Now playing | 7.7% (6.9-8.8) | 46.6% (45.8-47.6) |
+| Processor, the words alone | 7.7% (7.2-9.1) | 46.3% (43.6-46.6) |
+| Processor energy, Now playing | 16 mW (11-21) | 216 mW (203-225) |
+| Graphics chip, Now playing | 3.2% (2.8-3.4) | 4.5% (4.2-4.7) |
+| Times a second it wakes the processor | 83 | 364 |
+| Memory, Now playing | 190 MB | 430 MB |
+| Frames held up, the words alone, 30 s | 0.6 ms a second, worst 33 ms | 2.4 ms a second, worst 29 ms |
+| The whole Mac, the words alone: one round of 100 s | 5.1 W | 7.1 W |
+
+With neither app open the Mac drew 4.8 W in that round.
+
+**The Orbits map,** with about 5,000 made-up songs and music playing. Two rounds of 15 seconds each, and two of 30 seconds with the camera moving:
+
+| | ATLAS Swift | Today's app |
+|---|---|---|
+| Frames a second, camera moving | 60, none late | 60, none late |
+| Processor, the map drifting | 101-102% | 98-99% |
+| Power, the map drifting | 2.9 W | 2.8 W |
+| Memory | 690-740 MB | 575 MB |
+
+So the map is as smooth as today's, and stays the one shown inside. It saves nothing: nearly all of it is the map's own drawing, the same in both. The frames are counted inside the page, not seen on the screen.
+
+What these numbers do not say:
+
+- **The whole Mac's draw is from one round only.** In the two others somebody used the Mac, and my window was covered part of the time, so they do not count. Today's app drew 7.1 to 7.8 W in all three.
+- **Smoothness is counted inside each app,** by when its main thread gets to each frame: mine 120 a second, today's 60. What the eye sees on the screen could not be counted without recording the screen. In mine the words glide by themselves, also when the main thread is busy. That was one run each, before the last small repair to the lines; after it, a line that comes forward still holds the main thread for less than 4 ms.
+- The player bar alone cost 2.3% against 7.2%, in a first and rougher round with the same caveat about the library.
+
+**The sound is the same.** Both use the same engine, unchanged. A test follows songs the whole way and finds the files sample for sample at the device, two songs with no gap between them, and a third at its own rate (`shared/tests/home.rs`). On this Mac's own speakers both apps went from 44,100 to 96,000 Hz and back at the same songs. Not tried yet: the Scarlett.
+
+To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, then `swift/compare/rounds.sh screens`.
+
+## For Joey
+
+1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Not the one in `swift/build/trial`: it has the same name and is only for tests. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
+   1. Scroll through Albums and Artists. Is it smoother than today's?
+   2. Open an album, then press Back. Are you where you were?
+   3. Play an album, pull a song in the queue to another place, press Clear, then Undo.
+   4. Open an artist with a photo or a video, and press the brush. Pick another font, then Put everything back.
+   5. Look at Explore, Favorites and Playlists. Do they show what your own ATLAS shows?
+   6. On Explore, type a mood under Talk a vibe and press Enter. Then press one of the words it understood.
+   7. Play a song and press the key with a person on the bar. Then press one of the names. Are the right people there?
+   8. Play a song you know well and press the key with the bars on the bar. Then press the clock at the top right, and type an artist and "last summer". Do the numbers match your own ATLAS?
+   9. Open the Inbox and go through its tabs. Is the same waiting there as in your own ATLAS, and the same under Fixes?
+   10. Open a song that has a music video and press Video on its cover. Press F for the whole screen, try Space and the arrows, and press Esc twice. Is the window back as it was, and does the song go on where it was?
+   11. The app opens on the Orbits map. Drag it and zoom: does it feel like today's with all your songs? Click a song, click twice for its album, press Back, and press H for the map alone.
+   12. Play a song you know the words of and press F. Can you read it from the couch? Move the mouse, and you are back.
+   13. Press the key at the top right. Are all your settings there, and does each do what it says?
+   14. Press the mini player's key on the bar, at the right. Drag it to a corner, make it larger, and pin it. Hide ATLAS with Cmd+H: does it stay? Close the large window: does the music go on, and does "Back to ATLAS" bring it back?
+
+   It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
+2. **Have a look at the iPhone's and the iPad's layout.** The iPhone's is the one thing that can't look like today's app; the iPad's is the Mac's. The pictures are `swift/build/pictures/iphone.png` and `ipad.png`. Two choices of mine to say yes or no to, for both: the volume wheel is left out, as they have their own keys for that, and the mini player too, as there are no other windows to lie over. In its Settings four rows are left out, as they do nothing there: the tabs' two, the number on the icon and the GitHub key. "Plays through" only says what iOS plays to. And Across the room comes by itself only on a cable.
+3. **To know: a test played out loud once,** on Dec 26, for about 40 seconds. The first try of the iPhone's sound was meant to run at volume 0, and an older build ran instead. The tool now stops unless the volume is at 0.
+4. **To know: the Mac asked something** while I started the simulator on Dec 26, a little after 13:11. I could not see what, and pressed nothing.
+5. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
+6. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
+7. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+
+## For the engine
+
+**To pass on, two commits:** "The engine's sound for the iPhone" and, with it, "Today's app: its lock file in step".
+
+- New: `engine/src/phone.rs` (built for iOS only), `engine/src/rests.rs` with its tests, two lines in `lib.rs`, and four crates in `Cargo.toml` for iOS only. No version of any crate changed. Nothing that the Mac or Windows runs was touched.
+- `app/Cargo.lock` has to come along: `tools/package-mac.sh` builds with `--locked` and stops otherwise. Today's app compiles with it on this Mac. The Windows build was not tried.
+
+To know:
+
+- `engine/src/moving.rs`: when songs are skipped while Atlas is slow to say which covers move, an older question may be the last to set `newest`. The cover on show is then refused and comes 20 seconds later. Rare, and the same in today's app. A number taken at the start of `of()` and `anew()` would solve it.
+- Two small faults that today's app has too, repaired in this one: the heart on the mini player does not change during a music video, and closing the large window in full screen puts it away after 1.2 seconds even if it was asked back meanwhile (`windows_go`).
+
+- `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
+- `history_look` has Atlas check for new listens and then fetches the list. While this version is only being tried, that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew either. A way to fetch without the check would solve that. Not urgent.
+
+## Decided along the way
+
+- For the whole screen the window loses its title for that time, as in today's app. SwiftUI's window then gives up the keyboard, so its class is told to keep it for the one window that has the whole screen. Checked in the built app, behind the wallpaper.
+- The volume does not get the keyboard when the app opens, so the arrows scroll the page, as today.
+- In the Settings the changelog is today's, and the line beside it says that updates come with git pull. The key for GitHub stands there switched off: this app does not update itself yet. How it will is a question for when it takes the place of today's.
+- While Across the room fills the screen, the page under it keeps its size, so nothing is laid out anew and you come back to the same place.
+- A press on the mini player does not bring ATLAS to the front. Closing the large window while it is open only puts that window out of sight, as today.
+- The app is called "ATLAS Swift", with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
+- It reports no plays, and refuses to change hearts and playlists, until that is switched on. A test holds it to that.
+- It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`), and in the tests a device that makes no sound (`shared/src/silent.rs`).
+- Behind other windows the colours stand still.
+- "Bit-perfect" on the bar is white over the album's colours and cyan everywhere else. Joey's word, Dec 26.
+- The line on the queue's playing card moves in steps with the time, and is not an animation that never ends. That saves battery.
+- The words are drawn in the screen's own colours, ahead of time. Changing them at the last moment held the main thread for up to 42 ms at each line.
+
+## Checks
+
+| What | Result |
+|---|---|
+| Swift tests (`swift test` in `swift/AtlasKit`) | 251 in all. The 19 that compare pictures passed, and the two that show the bar and the queue once more after the last change. The 232 others passed too, with Across the room and the videos run by themselves. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. **Open:** in about one run in three the map's page misses a press or a release that a test sends it, by itself as well as beside other tests (`MapTests.aClickPlaysASongAndTwoOpenItsAlbum`). The cause is not known. It was not seen by hand. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
+| `cargo test` in `shared/` | 12 of 12 |
+| Engine's own tests on this Mac | all 985 pass; the one that needs a real Navidrome was not run |
+| The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |
+| Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. The same goes for music videos: only their still, their keys and their places could be compared. A made-up video of 150 MB takes about 220 MB of memory while it plays, and gives half of that back. What moving covers cost in power is not measured yet |
