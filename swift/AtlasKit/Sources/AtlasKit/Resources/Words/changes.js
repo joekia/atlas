@@ -14,6 +14,13 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 70, "version": "0.4.0", "date": "2026-12-26", "name": "A new icon",
+    "new": [
+      "ATLAS has an icon of its own: a ring of songs around a volume knob, which points to the one that is followed. It is drawn anew for the small sizes."
+    ],
+    "better": []
+  },
+  {
     "update": 69, "version": "0.4.0", "date": "2026-12-26", "name": "ATLAS for Windows",
     "new": [
       "ATLAS runs on Windows 11 too. It is the same app as on the Mac, and it updates itself in the same way.",
