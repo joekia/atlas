@@ -15,6 +15,14 @@ public enum Start {
     public static let name = "local.atlas.swift"
     #endif
 
+    /// Whether plays are counted, and hearts, playlists, the Inbox and the wishlist changed. Joey switched it on for the Mac on Dec 26,
+    /// 2026. The iPhone's and the iPad's are still being tried. A trial never does, whatever it runs on.
+    #if os(macOS)
+    static let changesTheLibrary = true
+    #else
+    static let changesTheLibrary = false
+    #endif
+
     /// The app as Joey uses it, or a trial of it when `ATLAS_TRY` has the address of the pretend server.
     public static func app() -> AppModel {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -22,6 +30,7 @@ public enum Start {
         if let address = ProcessInfo.processInfo.environment["ATLAS_TRY"] { return trial(address, version) }
         #endif
         let engine = Engine(.init(settings: .applicationSupportDirectory.appending(path: name), cache: .cachesDirectory.appending(path: name), version: version), keychain: SystemKeychain(service: name))
+        engine.report(changesTheLibrary)
         return AppModel(engine: engine)
     }
 

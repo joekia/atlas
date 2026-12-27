@@ -47,8 +47,10 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **A window that does not fill the iPad's screen** (two apps side by side, or pulled smaller) was tried from 375 to 780 points. Below 744, the narrowest iPad held upright, it folds as on the iPhone; the tabs lay over the search field before. The three buttons in the window's corner lay over the key for back; the top row and Now playing leave them room now.
 - **The 13-inch iPad** was looked at upright and on its side: nothing to repair.
 - **The iPad's and the iPhone's part was read for faults** (Dec 26), each find checked a second time. Repaired, and tried by touch in the simulator: a song in the queue had no way out, no menu and could not be moved with a finger; the down arrow in a video turned ATLAS's own volume down for good; the keyboard stayed over what a search had found; the map's lower keys lay under the foot in a narrow window; "Show me" showed nothing there; an iPhone on its side got the iPad's layout (its pages stay upright now, a video and Across the room may lie on the side); the last place in a song was not saved when the app was put aside. Repaired but not tried: Across the room coming over somebody who scrolls with a trackpad or has just come back, its drift and the light standing still after the app was put aside, What's new coming over somebody who types, and what is typed in Soulseek's field being lost when the iPad is turned.
-- **On Joey's iPhone 18 Pro and iPad mini** since Dec 26, at Joey's word: `swift/install-phone.sh`. It is signed with the free Personal Team, so it opens for seven days, until Jan 2 in the evening; the script puts it on again, and what is in the app stays. It sends no plays, hearts or playlist changes, like the Mac's.
-- **Next:** what Joey finds on the two devices.
+- **On Joey's iPhone 18 Pro and iPad mini** since Dec 26, at Joey's word: `swift/install-phone.sh`. It is signed with the free Personal Team, so it opens for seven days, until Jan 2 in the evening; the script puts it on again, and what is in the app stays. It sends no plays, hearts or playlist changes: Joey's word below is for the Mac.
+- **The Mac app counts plays and changes the library** since Dec 26, at Joey's word ("switch on hearts, playlist changes, repairs, imports, searches and play counts in the Mac app"). One line switches it: `Start.changesTheLibrary`. Before that all 36 commands were laid beside today's app: the same places send them, with the same words, through the same engine, and the same questions come before something is thrown out, deleted, replaced or undone. None was left off. A play is told by `scrobble` alone, once a song; `reportPlayback` is never sent. All of it was tried on the pretend server only, never on Joey's library.
+- **Updates 67 to 69 of `main` are in.** Of update 69 the Inbox has the downloads that Doctor has not checked yet: nothing can be done with those, as in today's app. How today's app spares the processor is not taken over; this one draws in its own way.
+- **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices. Then the new logo, after the weekly reset.
 
 ## The numbers
 
@@ -132,7 +134,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
    13. Press the key at the top right. Are all your settings there, and does each do what it says?
    14. Press the mini player's key on the bar, at the right. Drag it to a corner, make it larger, and pin it. Hide ATLAS with Cmd+H: does it stay? Close the large window: does the music go on, and does "Back to ATLAS" bring it back?
 
-   It changes nothing in your library: hearts, changes to playlists and folders, Get it, Import, throwing out, fixing and repairing, a Soulseek search, the wishlist and making a playlist are refused and plays are not counted, so these are not faults. History stands as it was when this app first fetched it: having Atlas look for new listens is held back too. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet.
+   On the Mac everything counts now: plays, hearts, playlists and folders, Get it, Import, throwing out, repairs, Soulseek and the wishlist act on your real library. So play music in one of the two Mac apps at a time, or a song counts twice. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet. On the iPhone and the iPad all of that is still refused, and plays are not counted there.
 2. **Have a look at the iPhone's and the iPad's layout.** The iPhone's is the one thing that can't look like today's app; the iPad's is the Mac's. The pictures are `swift/build/pictures/iphone.png` and `ipad.png`. Two choices of mine to say yes or no to, for both: the volume wheel is left out, as they have their own keys for that, and the mini player too, as there are no other windows to lie over. In its Settings four rows are left out, as they do nothing there: the tabs' two, the number on the icon and the GitHub key. "Plays through" only says what iOS plays to. And Across the room comes by itself only on a cable.
 3. **To know: a test played out loud once,** on Dec 26, for about 40 seconds. The first try of the iPhone's sound was meant to run at volume 0, and an older build ran instead. The tool now stops unless the volume is at 0.
 4. **To know: the Mac asked something** while I started the simulator on Dec 26, a little after 13:11. I could not see what, and pressed nothing.
@@ -142,10 +144,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For the engine
 
-**To pass on, two commits:** "The engine's sound for the iPhone" and, with it, "Today's app: its lock file in step".
-
-- New: `engine/src/phone.rs` (built for iOS only), `engine/src/rests.rs` with its tests, two lines in `lib.rs`, and four crates in `Cargo.toml` for iOS only. No version of any crate changed. Nothing that the Mac or Windows runs was touched.
-- `app/Cargo.lock` has to come along: `tools/package-mac.sh` builds with `--locked` and stops otherwise. Today's app compiles with it on this Mac. The Windows build was not tried.
+Nothing to pass on: the engine's sound for the iPhone and the lock file are in `main`. This branch has no change in `engine/` or `app/` that `main` does not have.
 
 To know:
 
@@ -153,7 +152,7 @@ To know:
 - Two small faults that today's app has too, repaired in this one: the heart on the mini player does not change during a music video, and closing the large window in full screen puts it away after 1.2 seconds even if it was asked back meanwhile (`windows_go`).
 
 - `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
-- `history_look` has Atlas check for new listens and then fetches the list. While this version is only being tried, that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew either. A way to fetch without the check would solve that. Not urgent.
+- `history_look` has Atlas check for new listens and then fetches the list. On the iPhone and the iPad that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew there either. A way to fetch without the check would solve that. Not urgent.
 
 ## Decided along the way
 
@@ -163,7 +162,7 @@ To know:
 - While Across the room fills the screen, the page under it keeps its size, so nothing is laid out anew and you come back to the same place.
 - A press on the mini player does not bring ATLAS to the front. Closing the large window while it is open only puts that window out of sight, as today.
 - The app is called "ATLAS Swift", with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
-- It reports no plays, and refuses to change hearts and playlists, until that is switched on. A test holds it to that.
+- Until it is switched on it reports no plays and refuses to change anything. A test holds it to that. It is on for the Mac and off for the iPhone, the iPad and every trial.
 - It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`), and in the tests a device that makes no sound (`shared/src/silent.rs`).
 - Behind other windows the colours stand still.
 - "Bit-perfect" on the bar is white over the album's colours and cyan everywhere else. Joey's word, Dec 26.
@@ -174,7 +173,7 @@ To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 251 in all. The 19 that compare pictures passed, and the two that show the bar and the queue once more after the last change. The 232 others passed too, with Across the room and the videos run by themselves. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. **Open:** in about one run in three the map's page misses a press or a release that a test sends it, by itself as well as beside other tests (`MapTests.aClickPlaysASongAndTwoOpenItsAlbum`). The cause is not known. It was not seen by hand. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 253 in all. After the switch and update 69, 236 ran: all passed, 208 of them three times in a row. Before that two of them (a moving cover, a search without lyrics) failed once in a busy run and not again. The 17 others that compare pictures were not run again. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. **Open:** in about one run in three the map's page misses a press or a release that a test sends it, by itself as well as beside other tests (`MapTests.aClickPlaysASongAndTwoOpenItsAlbum`). The cause is not known. It was not seen by hand. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
 | `cargo test` in `shared/` | 12 of 12 |
 | Engine's own tests on this Mac | all 985 pass; the one that needs a real Navidrome was not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |

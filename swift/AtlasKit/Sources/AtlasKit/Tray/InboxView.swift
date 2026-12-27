@@ -265,11 +265,11 @@ private struct FolderCard: View {
         let library = app.library, title = name(one.title), row = "waiting \(one.id)", isLit = one.sleeve != nil, palette = isLit ? Palette.boxed : outside, can = !page.asks.contains(row), cover = cards.room <= 620 ? 96.0 : 132
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
-                Button { look() } label: { WishSleeve(app: app, id: one.sleeve, album: nil, title: title) }.buttonStyle(Plain()).hand().frame(width: cover, height: cover).accessibilityHidden(true)
+                Button { look() } label: { WishSleeve(app: app, id: one.sleeve, album: nil, title: title) }.buttonStyle(Plain()).hand(!one.isEarly).disabled(one.isEarly).frame(width: cover, height: cover).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     if !one.stands.isEmpty { StandsLine(words: one.stands, square: one.state == "ready" ? .full : .open, isAt: one.isBusy || one.state == "waiting") }
-                    Button { look() } label: { Text(title).underline(hovered).type(.sansSemi, 17, line: 21).foregroundStyle(Color(0xf6f6f4)).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
-                        .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help(one.folder ?? "")
+                    Button { look() } label: { Text(title).underline(hovered && !one.isEarly).type(.sansSemi, 17, line: 21).foregroundStyle(Color(0xf6f6f4)).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+                        .buttonStyle(Plain()).onHover { hovered = $0 }.hand(!one.isEarly).disabled(one.isEarly).help(one.folder ?? "")
                     if let artist = one.artist, !artist.isEmpty { Text(artist).type(.sans, 14, line: 19).foregroundStyle(Color(0xe8e9eb)).lineLimit(1) }
                     // A line ends between two of them, not within one.
                     Text((one.facts ?? "").components(separatedBy: " · ").map { $0.replacing(" ", with: "\u{a0}") }.joined(separator: " · ")).type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true)
@@ -278,7 +278,7 @@ private struct FolderCard: View {
                 .frame(maxWidth: .infinity, minHeight: cover, alignment: .topLeading)
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            if !one.isBusy {
+            if !one.isBusy, !one.isEarly {
                 HStack(spacing: 8) {
                     if one.state == "ready", library.line.up { BracketKey(words: "Import", can: can, on: true) { Task { await library.importReady(page, [one.key], row: row) } }.accessibilityLabel("Import · \(title)") }
                     if one.state != "empty", library.line.up { BracketKey(words: "Look at it") { look() }.accessibilityLabel("Look at it · \(title)") }
