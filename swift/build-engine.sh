@@ -33,7 +33,7 @@ done
 rm -rf "$WORK/AtlasEngine.xcframework"
 xcodebuild -create-xcframework "${PARTS[@]}" -output "$WORK/AtlasEngine.xcframework" >/dev/null
 
-mkdir -p "$KIT/Engine"
+mkdir -p "$KIT/Engine" "$KIT/Sources/AtlasBridge"
 rm -rf "$KIT/Engine/AtlasEngine.xcframework"
 mv "$WORK/AtlasEngine.xcframework" "$KIT/Engine/"
 cmp -s "$WORK/swift/atlas_bridge.swift" "$KIT/Sources/AtlasBridge/atlas_bridge.swift" || cp "$WORK/swift/atlas_bridge.swift" "$KIT/Sources/AtlasBridge/"

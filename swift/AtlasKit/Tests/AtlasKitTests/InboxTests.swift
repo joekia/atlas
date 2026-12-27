@@ -95,6 +95,11 @@ import Testing
         #expect(library.asks.now == nil && page.asks.isEmpty)
     }
 
+    @Test func canaryKeepsToItsOwn() {
+        #expect(Start.name(of: "local.atlas.swift.canary") == "local.atlas.swift.canary")
+        for other in ["local.atlas.swift", "local.atlas.desktop", nil] { #expect(Start.name(of: other) == "local.atlas.swift") }
+    }
+
     /// Joey's word is for the Mac. A trial changes nothing by itself.
     @Test func theMacChangesTheLibrary() { #expect(Start.changesTheLibrary) }
 

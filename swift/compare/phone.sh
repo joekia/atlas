@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DEVICE="$1" ID=local.atlas.swift.trial; shift
-APP="build/xcode-phone/Build/Products/Debug-iphonesimulator/ATLAS Swift.app"
+APP="build/xcode-phone/Build/Products/Debug-iphonesimulator/ATLAS.app"
 if [ "${1:-}" = --build ]; then
   shift
   xcodebuild -quiet -project ATLAS.xcodeproj -scheme ATLAS -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/xcode-phone \

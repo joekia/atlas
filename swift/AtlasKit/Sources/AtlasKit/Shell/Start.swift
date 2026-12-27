@@ -12,7 +12,7 @@ public enum Start {
     #if ATLAS_TRIAL
     public static let name = "local.atlas.swift.trial"
     #else
-    public static let name = "local.atlas.swift"
+    public static let name = name(of: Bundle.main.bundleIdentifier)
     #endif
 
     /// Whether plays are counted, and hearts, playlists, the Inbox and the wishlist changed. Joey switched it on for the Mac on Dec 26,
@@ -22,6 +22,16 @@ public enum Start {
     #else
     static let changesTheLibrary = false
     #endif
+
+    static let canary = "local.atlas.swift.canary"
+    /// ATLAS Canary, where changes are tried first, is the same program in another wrapping (`swift/canary.sh`). It goes by its own
+    /// name here, so its folders and its sign-in are its own. Whatever else this runs in is ATLAS.
+    static func name(of bundle: String?) -> String { bundle == canary ? canary : "local.atlas.swift" }
+
+    /// The commit it was built from, when `canary.sh` built it.
+    static var commit: String? {
+        Bundle.main.url(forResource: "commit", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// The app as Joey uses it, or a trial of it when `ATLAS_TRY` has the address of the pretend server.
     public static func app() -> AppModel {
