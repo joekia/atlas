@@ -131,7 +131,7 @@ final class LibraryModel {
     let trays: TrayModel
     let carry = Carry()
     /// The songs of the playlist that is on show, while they can be pulled.
-    @ObservationIgnored var pulls: Pulls?
+    var pulls: Pulls?
     /// The playlist that a cover is chosen for.
     var coverFor: String?
     var showsPhotos: Bool {
@@ -277,7 +277,8 @@ final class LibraryModel {
             return Task {}
         }
         let mine = page.asks, have = again ? page.marks : []
-        if !quiet { say(line.up ? page.place.waits : "Opening saved copy.") }
+        // Only on an empty page. Over one that is there the words would push all of it down, and let it jump back.
+        if !quiet, page.content == nil { say(line.up ? page.place.waits : "Opening saved copy.") }
         return Task {
             do throws(Because) {
                 let made = try await make(page, have: have)

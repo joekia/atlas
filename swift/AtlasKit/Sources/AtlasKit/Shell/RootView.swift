@@ -156,6 +156,7 @@ struct SignedIn: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, head + 14).padding(.trailing, edge)
             }
+            CarryLayer(app: app)
             PopMenuView(menu: app.menu, foot: window.height - deck)
             AskView(asks: app.library.asks)
         }

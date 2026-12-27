@@ -78,7 +78,7 @@ enum Place: Hashable, Sendable {
         }
     }
 
-    /// Whose show can be chosen in the menu under Show.
+    /// Whose show can be chosen in the menu under the cog.
     var lists: [Shows.Kind] {
         switch self {
         case .artists: [.artists]

@@ -102,7 +102,7 @@ private struct Where: View {
         HStack(spacing: 8) {
             Text(page.title).label().foregroundStyle(palette.inkFaint)
             Spacer(minLength: 0)
-            if !kinds.isEmpty { BracketKey(words: "Show", on: isOpen) { isOpen.toggle() } }
+            if !kinds.isEmpty { BoxKey(sign: "settings", words: "What is shown here", size: CGSize(width: 32, height: 32), on: isOpen) { isOpen.toggle() } }
         }
         .frame(minHeight: 32)
         .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: kinds).offset(y: 36).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }

@@ -45,7 +45,7 @@ struct Sign: Sendable {
         "playlists": [.init("M1.5 3h8M1.5 6.5h8M1.5 10h4M8 8.5v4l3.5-2z", stroke: 1.5, square: true)],
         "artists": [.init("M7 1.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM2 12.5V11l2-2h6l2 2v1.5", stroke: 1.5, square: true)],
         "search": [.init("M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM9.2 9.2 12.5 12.5", stroke: 1.5, square: true)],
-        "settings": [.init("M1 4h5M9 4h4M1 10h2M6 10h7M6 2.5h3v3H6zM3 8.5h3v3H3z", stroke: 1.5, square: true)],
+        "settings": [.init("M5.73 2.89L5.81 1.12L8.19 1.12L8.27 2.89L9.92 3.85L11.5 3.03L12.69 5.09L11.19 6.05L11.19 7.95L12.69 8.91L11.5 10.97L9.92 10.15L8.27 11.11L8.19 12.88L5.81 12.88L5.73 11.11L4.08 10.15L2.5 10.97L1.31 8.91L2.81 7.95L2.81 6.05L1.31 5.09L2.5 3.03L4.08 3.85zM5.3 7a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0z", stroke: 1.2)],
         "previous": [.init("M3 2v10M12 2 5 7l7 5z", fill: true, stroke: 1)],
         "next": [.init("M11 2v10M2 2l7 5-7 5z", fill: true, stroke: 1)],
         "pause": [.init("M4 2h2v10H4zM8 2h2v10H8z", fill: true)],

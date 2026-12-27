@@ -106,6 +106,27 @@ struct PullTests {
         carry.moves("g", to: CGPoint(x: 50, y: 120))
         #expect(carry.held == nil && carry.ends() == nil)
     }
+
+    @Test func whatIsOutOfSightIsOfferedAtTheFoot() {
+        func folder(_ id: String, _ parent: String? = nil, _ depth: Int = 0) -> Folder { .init(id: id, name: id.uppercased(), parent: parent, depth: depth, holds: [], counted: "") }
+        var list = ListCard(id: "p", name: "P", songs: 1, counted: "")
+        var told = ListsPage(lists: [list], folders: [folder("a"), folder("b", "a", 1), folder("c")], pinned: [])
+        let carry = Carry()
+        carry.room = CGRect(x: 0, y: 100, width: 500, height: 500)
+        carry.spots = ["a": CGRect(x: 0, y: -200, width: 100, height: 100), "c": CGRect(x: 200, y: 200, width: 100, height: 100)]
+        carry.moves("p", to: CGPoint(x: 400, y: 400))
+        #expect(carry.seen == ["c"] && carry.at == CGPoint(x: 400, y: 400))
+        #expect(told.offers(for: "p", besides: carry.seen).map(\.id) == ["a", "b"])
+        carry.offers = ["a": CGRect(x: 380, y: 500, width: 100, height: 44)]
+        carry.moves("p", to: CGPoint(x: 400, y: 510))
+        #expect(carry.over == "a" && carry.ends() == "a")
+        // A folder goes into none of its own, and not where it is. What is in a folder can go to the top.
+        #expect(told.offers(for: "a", besides: []).map(\.id) == ["c"])
+        #expect(told.offers(for: "b", besides: []).map(\.id) == ["", "c"])
+        list.folder = "c"
+        told.lists = [list]
+        #expect(told.offers(for: "p", besides: [""]).map(\.id) == ["a", "b"])
+    }
 }
 
 @MainActor @Suite(.serialized)

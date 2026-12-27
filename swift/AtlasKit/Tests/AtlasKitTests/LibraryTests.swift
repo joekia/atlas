@@ -107,6 +107,21 @@ struct LibraryTests {
         #expect(library.here?.place == .library, "Back does not search again.")
     }
 
+    /// The words over a page would push it down.
+    @Test func askingAgainSaysNothing() async throws {
+        let library = try await library()
+        library.go(.songs("title"))
+        #expect(library.said.words == "Asking Navidrome.", "The page is empty still.")
+        try await until("the songs") { library.here?.isDrawn == true }
+        library.refresh()
+        #expect(library.said.words.isEmpty)
+        library.go(.songs("title"))
+        #expect(library.said.words.isEmpty)
+        // Another order leaves the page there until it comes.
+        library.go(.songs("plays"), keep: false)
+        #expect(library.said.words.isEmpty && library.here?.content != nil)
+    }
+
     /// While the app is being tried, a heart changes nothing: not on the server, and not on the screen.
     @Test func aHeartIsRefusedWhileTrying() async throws {
         let library = try await library()
