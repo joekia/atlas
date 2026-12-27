@@ -10,7 +10,7 @@ use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
-    absent, atlas, awake, browse, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, photos, picks, pins, playlists,
+    absent, atlas, awake, browse, credits, daily, days, downloads, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, photos, picks, pins, playlists,
     radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
@@ -21,7 +21,7 @@ use crate::home::{Home, listed, lock, now, seed};
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
     "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "chain", "chain_ends", "connected", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "autoplay_set", "available", "chain", "chain_ends", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
@@ -60,6 +60,10 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("update_restart", "as above"),
     ("update_show", "as above"),
 ];
+
+/// Answered here and not by the Tauri app, which has no downloads: they are for a phone. When it gets one of these too,
+/// it goes from this list.
+pub const FIRST_HERE: [&str; 4] = ["download_add", "download_remove", "download_way", "downloads"];
 
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.
@@ -232,6 +236,16 @@ impl Home {
         }
     }
 
+    /// Does something with the downloads, sees to it that what is wanted is fetched, and says how they stand. The list is
+    /// opened with the first of these, so a version that never asks has none.
+    fn of_downloads(&self, server: &Arc<Server>, what: impl FnOnce(&downloads::Downloads) -> Result<(), String>) -> Result<Json, String> {
+        self.downloads.open(&self.parts.places.settings.join("downloads"), &self.parts.desk, server);
+        what(&self.downloads)?;
+        let signed = self.parts.clone();
+        self.downloads.go(self.parts.desk.clone(), self.parts.pages.clone(), move || signed.server().ok());
+        Ok(self.downloads.told(&self.parts.desk, server))
+    }
+
     /// What Navidrome and Atlas are asked for.
     fn of_the_library(self: &Arc<Self>, what: &str, with: &With, server: &Arc<Server>) -> Answer {
         let (pages, desk) = (&self.parts.pages, &self.parts.desk);
@@ -270,6 +284,15 @@ impl Home {
             "search_lines" => Ok(lines::found(server, &with.text("words")?, with.get::<Option<String>>("all")?.as_deref())),
             "line" => Ok(browse::line(server)),
             "look" => Ok(media::describe(&media::answer(server, &with.text("path")?, None)).into()),
+            "downloads" => self.of_downloads(server, |_| Ok(())),
+            "download_add" => self.of_downloads(server, |all| all.add(server, pages, with.get("kind")?, &with.text("id")?, &with.text("name")?)),
+            "download_remove" => self.of_downloads(server, |all| all.remove(desk, server, with.get("kind")?, &with.text("id")?)),
+            // Whether songs come as they are ("raw") or made small ("small"), and whether downloads may be fetched now.
+            "download_way" => self.of_downloads(server, |all| {
+                desk.come_small(Some(server), with.text("way")? == "small");
+                all.may_fetch(with.get("fetches")?);
+                Ok(())
+            }),
             "available" => Ok(with.get::<Vec<String>>("ids")?.into_iter().filter(|id| desk.song_on_disk(server, id)).collect()),
             "lyrics" => {
                 let id = with.text("id")?;

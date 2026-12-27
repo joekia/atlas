@@ -16,7 +16,7 @@ use audio_probe::offline::Snapshots;
 use audio_probe::queue::{Queue, SavedQueue};
 use audio_probe::subsonic::Server;
 use audio_probe::waveform::Waveforms;
-use audio_probe::{credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
+use audio_probe::{downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
 use serde_json::{Value as Json, json};
 
 /// How many covers are asked of Navidrome at once. As in the Tauri app, which says why.
@@ -198,6 +198,7 @@ pub struct Home {
     pub(crate) videos: Arc<videos::Videos>,
     pub(crate) history: history::History,
     pub(crate) picks: picks::Picks,
+    pub(crate) downloads: Arc<downloads::Downloads>,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
     pub(crate) deck: Arc<Deck>,
@@ -305,6 +306,7 @@ impl Home {
             videos: Arc::default(),
             history: history::History::default(),
             picks,
+            downloads: Arc::default(),
             room: Mutex::new(room),
             awake: Awake::default(),
             parts,

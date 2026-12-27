@@ -33,6 +33,8 @@ pub const MAX_ALBUMS_AT_ONCE: usize = 500;
 pub const MAX_FOUND_AT_ONCE: usize = 500;
 /// The longest value a call may carry, such as a song id. Real ids are about 22 characters.
 const MAX_PARAM_BYTES: usize = 512;
+/// The most a song made small may weigh: 256 MB, an hour and three quarters of it.
+const MAX_SMALL_BYTES: usize = 256 * 1024 * 1024;
 /// The most a picture may weigh: 32 MB. A cover is a few hundred thousand bytes.
 const MAX_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
 /// The biggest part of a song that can be asked for in one go: 8 MB.
@@ -590,6 +592,38 @@ impl Server {
         Ok(Stream { reader: Box::new(response.into_body().into_reader()), content_type, length })
     }
 
+    /// Fetches a whole song as Opus at 320 kbit/s, which Navidrome makes of it: for a line that costs, and to be kept on a
+    /// phone. Navidrome does not say how long it will be, so it can't be asked for in parts, and one that was cut off is told
+    /// by its last page. `goes` is asked as it comes: once it says no, the fetching ends with `Unreachable`.
+    pub fn small(&self, id: &str, goes: impl Fn() -> bool) -> Result<(Vec<u8>, String), SubsonicError> {
+        let mut response = self.call("stream", &[("id", id), ("format", "opus"), ("maxBitRate", "320")], None)?;
+        let kind = not_a_refusal(&mut response, "it sent no audio")?.unwrap_or_else(|| "audio/ogg".to_string());
+        let told: Option<usize> = header(&response, "content-length").and_then(|value| value.parse().ok());
+        let mut arriving = response.into_body().into_reader();
+        let (mut song, mut piece) = (Vec::new(), vec![0; 64 * 1024]);
+        let dropped = |why: &str| {
+            let why = SubsonicError::Unreachable(why.into());
+            self.heard(Some(&why));
+            why
+        };
+        loop {
+            if !goes() {
+                return Err(SubsonicError::Unreachable("it is not wanted any more".into()));
+            }
+            match arriving.read(&mut piece) {
+                Ok(0) => break,
+                Ok(count) => song.extend_from_slice(&piece[..count]),
+                Err(_) => return Err(dropped("the connection dropped before the whole song arrived")),
+            }
+            if song.len() > MAX_SMALL_BYTES {
+                return Err(SubsonicError::BadAnswer("the song is far too long to be kept".into()));
+            }
+        }
+        // Ogg says itself when it is over. A song Navidrome hands over as it is says how long it is.
+        let whole = if song.starts_with(b"OggS") { ogg_is_whole(&song) } else { !song.is_empty() && told == Some(song.len()) };
+        if whole { Ok((song, kind)) } else { Err(dropped("the song came without its end")) }
+    }
+
     /// Fetches the bytes `from` to `to` of a song's file, both counted from 0 and both included. The file is
     /// as it is on the server, as with `stream`. Fewer bytes come back when the file ends before `to`.
     ///
@@ -755,6 +789,17 @@ fn not_a_refusal(response: &mut ureq::http::Response<ureq::Body>, if_empty: &str
         };
     }
     Ok(content_type)
+}
+
+/// True when the last page of an Ogg file is there, all of it, and says it is the last.
+fn ogg_is_whole(file: &[u8]) -> bool {
+    // A page is 65 307 bytes at the most: 27 of its head, up to 255 lengths, and what they add up to.
+    let tail = &file[file.len().saturating_sub(65_307)..];
+    (0..tail.len().saturating_sub(26)).rev().any(|at| {
+        let page = &tail[at..];
+        let Some(lengths) = page.starts_with(b"OggS").then(|| page.get(27..27 + usize::from(page[26]))).flatten() else { return false };
+        page[5] & 4 != 0 && page.len() == 27 + lengths.len() + lengths.iter().map(|length| usize::from(*length)).sum::<usize>()
+    })
 }
 
 /// Reads "bytes 100-299/5000": the first byte, the last, and the whole length when it is given ("*" when not).

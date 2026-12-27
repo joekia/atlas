@@ -275,6 +275,10 @@ fn main() {
             path if path.starts_with("/atlas/api/repair/") => Reply::file(call, "audio/flac", &files["s-4.flac"]),
             "/rest/ping" if call.param("u") == Some("wrong") => Reply::refused(40, "Wrong username or password"),
             "/rest/ping" | "/rest/scrobble" => Reply::ok(""),
+            "/rest/stream" if call.param("format") == Some("opus") => match found.and_then(|song| files.get(&format!("{}.opus", song.0)).or_else(|| files.get("s-6.opus"))) {
+                Some(file) => Reply::audio("audio/ogg", file.clone()),
+                None => Reply::refused(70, "Song not found"),
+            },
             "/rest/stream" => match found.and_then(|song| Some((song, files.get(&format!("{}.{}", song.0, song.8)).or_else(|| files.get("s-6.flac"))?))) {
                 Some((song, file)) => Reply::file(call, if song.8 == "mp3" { "audio/mpeg" } else { "audio/flac" }, file),
                 None => Reply::refused(70, "Song not found"),
