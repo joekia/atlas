@@ -196,8 +196,7 @@ function monthEnd(list, songs) {
     const rows = el("div", "tracks");
     rows.append(...all.map((song, at) => {
       const row = songRow(song, at + 1, `${song.heard} · ${song.artist}`, () => playSongs(all, at, FROM_MONTH));
-      // In the place of the key that adds it to any playlist.
-      row.lastElementChild.replaceWith(plusKey(song, list, () => row));
+      ownKey(row, plusKey(song, list, () => row));
       return row;
     }));
     end.replaceChildren(kindHead("Played most this month", `not in ${list.name} yet`), rows);

@@ -163,6 +163,12 @@ async function songRadio(song) {
 }
 let radioFor = null;
 
+// A row of `songRow` with a key of its own at its end, in place of the one that adds the song to any playlist.
+function ownKey(row, key) {
+  row.querySelector('[data-sign="listAdd"]').remove();
+  row.append(key);
+}
+
 // Something on show, or for the queue, is asked for: the light under the tabs runs until what this answers with is called.
 let asks = 0;
 function asking() {

@@ -709,8 +709,7 @@ async function playlistPlace(place, have) {
       out.textContent = "x";
       out.title = "Take out of the playlist";
       out.setAttribute("aria-label", out.title);
-      // In the place of the key that adds it to a playlist.
-      row.lastElementChild.replaceWith(out);
+      ownKey(row, out);
     }
     rows.append(row);
   });

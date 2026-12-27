@@ -2799,6 +2799,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await now();
   const before = await titles();
   await shot(page, "playlist");
+  const keysOf = (row) => row.evaluate((row) => [...row.querySelectorAll(".mini:not(.track-heart)")].map((key) => key.dataset.sign || key.textContent).join());
+  is("a song in it has the radio, and the X at its end in place of the key that adds it", (await keysOf(page.locator("#view .track").first())) === "playNext,playLast,radio,x");
   const grip = async (n) => (await page.locator("#view .grip").nth(n).boundingBox());
   const pull = async (from, to, after) => {
     const [a, b] = [await grip(from), await grip(to)];
@@ -3108,6 +3110,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("this month's own page ends with what was played most", await until(() => document.querySelectorAll(".month-end .track").length > 12) && (await names(".month-end .artist-kind h3")) === "played most this month" && (await page.locator(".month-end .track .mini[data-sign=more]").first().evaluate((key) => getComputedStyle(key).opacity)) === "1");
     await shot(page, "months-own");
     const before = await page.evaluate(() => [document.querySelectorAll(".tracks:not(.month-end *) .track").length, document.querySelectorAll(".month-end .track").length]);
+    is("a song offered there has the radio too, and the plus at its end", (await page.locator(".month-end .track").nth(3).evaluate((row) => [...row.querySelectorAll(".mini:not(.track-heart)")].map((key) => key.dataset.sign).join())) === "playNext,playLast,radio,more");
     await page.locator(".month-end .track").nth(3).hover();
     await page.locator(".month-end .track").nth(3).getByRole("button", { name: /^Add to Late night/ }).click();
     is("where a plus adds it", await until(([songs, more]) => document.querySelectorAll(".tracks:not(.month-end *) .track").length === songs + 1 && document.querySelectorAll(".month-end .track").length === more - 1, before));

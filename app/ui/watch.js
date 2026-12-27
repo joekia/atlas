@@ -17,6 +17,8 @@ const WATCH_ASKS = 5 * 60e3, WATCH_AGAIN = 60e3;
 // How long it takes to open and to close, how long the keys stay after the last move of the mouse, and how long a wait may
 // last before it is spoken of, in ms.
 const WATCH_OPENS = 560, WATCH_CLOSES = 420, WATCH_RESTS = 2600, WATCH_SLOW = 700;
+// How long the place of a song in its video is waited for, in ms.
+const WATCH_BESIDE = 1500;
 
 const watchBox = byId("watch"), watchFilm = byId("watch-film"), watchSeek = byId("watch-seek");
 // The songs that have one. `on` is what is on show: { song, video, from, row, at, music, serial }, `turn` counts the ones
@@ -165,10 +167,11 @@ async function openWatch(song, { from = null, video = null, row = null, at = 0 }
   tendSmalls();
 }
 
-// Where the video stands when its song is at `seconds`, or with `back` the other way round. Null when nobody knows.
+// Where the video stands when its song is at `seconds`, or with `back` the other way round. Null when nobody knows, or not
+// soon: neither the video nor the music waits for an Atlas that is slow to answer.
 async function besideWatch(song, seconds, back) {
   try {
-    return await tauri.core.invoke("video_beside", { id: song.id, seconds, back });
+    return await Promise.race([tauri.core.invoke("video_beside", { id: song.id, seconds, back }), roomPause(WATCH_BESIDE).then(() => null)]);
   } catch (why) {
     note(`video: where it is in "${song.title}" could not be asked: ${why}`);
     return null;
