@@ -149,7 +149,15 @@ impl Home {
                     Ok(Then::Stay)
                 })
             }
-            "player_press" => self.playing.key(&with.text("what")?, with.get("to")?),
+            "player_press" => {
+                let (what, to) = (with.text("what")?, with.get::<Option<f64>>("to")?);
+                let news = self.playing.key(&what, to)?;
+                if let ("volume", Some(percent)) = (what.as_str(), to) {
+                    // Rounded as the engine does it.
+                    self.loud.store(percent.clamp(0.0, 100.0).round() as u32, Ordering::SeqCst);
+                }
+                Ok(news)
+            }
             "player_shuffle" => match with.get("on")? {
                 Some(on) => self.playing.press(Press::Shuffle(on)),
                 None => self.playing.shuffle_on(),

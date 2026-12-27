@@ -1,7 +1,7 @@
 //! What a version of ATLAS holds while it runs, and how the parts are joined. See `lib.rs`.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -201,6 +201,17 @@ pub struct Home {
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
     pub(crate) deck: Arc<Deck>,
+    /// The volume in percent as it was last set, and as it stands in its file.
+    pub(crate) loud: AtomicU32,
+    loud_kept: AtomicU32,
+}
+
+/// What the volume is kept in for the next start. One that was never set is at full, as is one that can't be read.
+const LOUD: &str = "volume.json";
+
+fn loud(kept: Option<&str>) -> u32 {
+    let percent = kept.and_then(|text| serde_json::from_str::<Json>(text).ok()).and_then(|told| told["percent"].as_u64());
+    percent.and_then(|percent| u32::try_from(percent).ok()).filter(|percent| *percent <= 100).unwrap_or(100)
 }
 
 /// The sound device chosen in the app, by its name, or none for the system's own choice.
@@ -226,6 +237,7 @@ impl Home {
         let mut queue = Queue::new();
         queue.set_fit(auto.strength);
         queue.set_mixed(kept("mix.json").is_some_and(|text| mixing::read(&text)));
+        let loud = loud(kept(LOUD).as_deref());
         let room = kept("room.json").map(|text| room::Room::with(room::Setting::read(&text))).unwrap_or_default();
 
         let desk = Desk::new(COVERS_AT_ONCE);
@@ -270,6 +282,8 @@ impl Home {
         deck.tell_with(Box::new(move |played| drop(engines.send(played))));
         let playing = playing::Playing::new(Here(parts.clone()), deck.clone(), heard);
         let _ = parts.playing.set(Arc::downgrade(&playing));
+        // As loud as the last time, before the first song.
+        playing.volume(loud);
         playing.start();
 
         let cache = parts.places.cache.clone();
@@ -296,6 +310,8 @@ impl Home {
             parts,
             playing,
             deck,
+            loud: AtomicU32::new(loud),
+            loud_kept: AtomicU32::new(loud),
         });
         home.waveforms.open(&cache.join("waveforms-v1"), 64);
         home.looks.open(cache.join("looks-v1"));
@@ -309,7 +325,15 @@ impl Home {
         home
     }
 
-    /// Once a second, for as long as somebody has this: the queue is written down when it changed, and the sleep timer
+    /// The volume is written down when it was changed: not with each step of a turn of the dial.
+    fn keep_loud(&self) {
+        let loud = self.loud.load(Ordering::SeqCst);
+        if self.loud_kept.swap(loud, Ordering::SeqCst) != loud {
+            self.keep(LOUD, &json!({ "percent": loud }).to_string());
+        }
+    }
+
+    /// Once a second, for as long as somebody has this: the volume and the queue are written down when they changed, and the sleep timer
     /// hears what time it is.
     fn keep_queue(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
@@ -318,6 +342,7 @@ impl Home {
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let Some(home) = weak.upgrade() else { return };
+                home.keep_loud();
                 if home.parts.server().is_err() {
                     continue;
                 }
@@ -333,8 +358,9 @@ impl Home {
         });
     }
 
-    /// Writes the queue down as it stands. For when the app closes, or an iPhone puts it aside.
+    /// Writes the queue and the volume down as they stand. For when the app closes, or an iPhone puts it aside.
     pub fn save(&self) -> Result<(), String> {
+        self.keep_loud();
         self.parts.saved.save(&self.parts.queue).map_err(|why| format!("The queue could not be saved: {why}."))
     }
 

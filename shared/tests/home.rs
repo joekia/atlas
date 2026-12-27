@@ -381,3 +381,34 @@ fn the_silent_device_keeps_real_time() {
     assert!((music - time).abs() < 0.06, "{music} s of music in {time} s");
     assert_eq!(shown(&home)["signal"]["mode"], "Bit-perfect");
 }
+
+#[test]
+fn the_volume_is_there_the_next_time() {
+    let (folder, chain) = (Folder::new(), Chain::default());
+    let file = folder.0.join("settings/volume.json");
+    let percent = |home: &Arc<Home>| shown(home)["volume"]["percent"].clone();
+    {
+        let (home, _news) = home(&folder.0, &chain);
+        assert_eq!((percent(&home), file.exists()), (json!(100), false));
+        for to in [90.0, 71.0, 61.6] {
+            home.ask("player_press", json!({"what": "volume", "to": to})).unwrap();
+        }
+        // By itself, for an app that is cut off: nobody closes it here, and nobody is signed in.
+        until("the file", || std::fs::read_to_string(&file).is_ok_and(|text| text == "{\"percent\":62}"));
+        // And at once when the app closes.
+        home.ask("player_press", json!({"what": "volume", "to": 40})).unwrap();
+        home.save().unwrap();
+    }
+    {
+        let (home, _news) = home(&folder.0, &chain);
+        assert_eq!((percent(&home), &shown(&home)["volume"]["words"]), (json!(40), &json!("-23.9 dB")));
+        home.ask("player_press", json!({"what": "volume", "to": 0})).unwrap();
+        home.save().unwrap();
+    }
+    assert_eq!(percent(&home(&folder.0, &chain).0), 0);
+    // A file that says nothing of use is no reason for silence, or for more than full.
+    for text in ["", "{}", "{\"percent\":140}", "{\"percent\":\"40\"}", "[4"] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(percent(&home(&folder.0, &chain).0), 100, "{text}");
+    }
+}

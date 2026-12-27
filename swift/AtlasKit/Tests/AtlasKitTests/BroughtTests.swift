@@ -113,8 +113,14 @@ struct BroughtTests {
         // Where "Played most" stands.
         let frame = stage.window.frame, high = try #require(NSScreen.screens.first).frame.height
         wheel.location = CGPoint(x: frame.minX + 400, y: high - frame.maxY + 505)
-        stage.window.contentView?.hitTest(CGPoint(x: 400, y: 505))?.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
-        try await until("the page to move") { page.scrolled > 20 }
+        let turn = try #require(NSEvent(cgEvent: wheel))
+        // Once more now and then: on a busy Mac the page may not be laid out yet at the first.
+        var looks = 0
+        try await until("the page to move") {
+            if looks % 50 == 0 { stage.window.contentView?.hitTest(CGPoint(x: 400, y: 505))?.scrollWheel(with: turn) }
+            looks += 1
+            return page.scrolled > 20
+        }
     }
 
     @Test func missingSongsGoOnTheWishlistAndOff() async throws {

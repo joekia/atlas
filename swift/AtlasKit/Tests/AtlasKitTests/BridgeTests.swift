@@ -154,4 +154,19 @@ struct BridgeTests {
             #expect(player.at == at && player.second == Int(at))
         }
     }
+
+    /// Joey, Dec 26: the volume is what it was when ATLAS was last closed, before anything plays.
+    @Test func theVolumeIsThereTheNextTime() async throws {
+        let app = AppModel(engine: bench.engine)
+        await app.start()
+        #expect(app.player.shown.volume.percent == 100)
+        for loud in [80.0, 64, 50] { app.player.turn(to: loud) }
+        let until = ContinuousClock.now + .seconds(5)
+        while app.player.turns || app.player.shown.volume.words != "-18.1 dB", ContinuousClock.now < until { try await Task.sleep(for: .milliseconds(10)) }
+        app.leaves()
+        // Another start with the same folders.
+        let again = AppModel(engine: Engine(.init(settings: bench.folder.appending(path: "settings"), cache: bench.folder.appending(path: "cache-2"), version: "test", silent: true), keychain: bench.keychain))
+        await again.start()
+        #expect(again.player.shown.volume.percent == 50 && again.player.shown.volume.words == "-18.1 dB")
+    }
 }
