@@ -270,6 +270,56 @@ check("the picture of a file that went goes too", "0" * 20 + ".jpg" not in os.li
 
 av.subprocess, v.ffmpeg = kept_run, ""
 
+print("where the song is in its video")
+import random  # noqa: E402
+dice = random.Random(7)
+made = lambda seconds: [[dice.uniform(-1, 1) for _ in range(int(seconds * av.SYNC_RATE))] for _ in range(3)]
+piece = lambda bands, a, b: [one[int(a * av.SYNC_RATE):int(b * av.SYNC_RATE)] for one in bands]
+joined = lambda *parts: [sum((p[i] for p in parts), []) for i in range(3)]
+worse = lambda bands: [[x + dice.uniform(-.4, .4) for x in one] for one in bands]
+tune = made(120)
+check("the same all along", av.places(tune, worse(tune)) == [[0.0, 0.0]], av.places(tune, worse(tune)))
+got = av.places(tune, joined(made(31), worse(tune), made(20)))
+check("a beginning of its own", got == [[0.0, 31.0]], got)
+got = av.places(joined(made(4), tune), joined(worse(tune), made(9)))
+check("a song that begins before its video does", len(got) == 1 and abs(got[0][0] - got[0][1] - 4) < 0.01, got)
+got = av.places(tune, joined(worse(piece(tune, 0, 60)), made(25), worse(piece(tune, 60, 120))))
+check("a scene in the middle", len(got) == 2 and got[0] == [0.0, 0.0] and got[1][1] - got[1][0] == 25 and 54 <= got[1][0] <= 66, got)
+got = av.places(tune, joined(worse(piece(tune, 0, 48)), worse(piece(tune, 72, 120))))
+check("a verse that the video leaves out", len(got) == 2 and got[1][0] - got[1][1] == 24, got)
+got = av.places(joined(piece(tune, 0, 60), piece(tune, 0, 14), piece(tune, 74, 120)), worse(joined(piece(tune, 0, 60), made(14), piece(tune, 74, 120))))
+check("a chorus that comes twice doesn't send it back", got == [[0.0, 0.0]], got)
+beat = made(6)
+loop = joined(beat, beat, beat, beat, made(90))
+got = av.places(loop, worse(joined(made(0.5), loop)))
+check("nor does a beat that repeats", got == [[0.0, 0.5]], got)
+check("another recording is not found", av.places(tune, made(130)) == [] and av.places(tune, made(3)) == [])
+check("nor is one with hardly any of it", av.places(tune, joined(made(100), worse(piece(tune, 0, 24)))) == [])
+
+v.music = os.path.join(TMP, "music")
+pairs = v.pairs()
+check("without a list of the songs' files nothing is compared", pairs == {} and v.make_places() is False)
+with_one = sorted(k for k, rels in v.state()["songs"].items() if rels)
+os.makedirs(v.music, exist_ok=True)
+for k in with_one:
+    open(os.path.join(v.music, k + ".flac"), "w").close()
+json.dump({"songs": {k: {"path": k + ".flac"} for k in with_one}}, open(os.path.join(v.home, "songkeys.json"), "w"))
+asked, v.ffmpeg = [], sys.executable
+v.compare = lambda song, video: asked.append(os.path.basename(song)) or ([[0.0, 9.0]] if len(asked) > 1 else (_ for _ in ()).throw(RuntimeError("no sound in it")))
+one = lambda k: v.one(k)[1]["file"]["at"]
+check("not compared yet", one(with_one[0]) is None, one(with_one[0]))
+check("a few at a time", v.make_places(most=0) is False and not asked or len(with_one) > 0 and v.make_places(most=60) is False and len(asked) == len(with_one), (len(asked), len(with_one)))
+check("each song's place in its video is told, and one that can't be compared is not found", sorted(map(str, map(one, with_one))) == ["[[0.0, 9.0]]"] * (len(with_one) - 1) + ["[]"], list(map(one, with_one)))
+v.make_places()
+check("none is compared twice", len(asked) == len(with_one))
+w = av.Videos(v.home, v.folder, fold, lambda *a: None, sys.executable, v.music)
+check("also after a restart", w.make_places() is False and w.one(with_one[-1])[1]["file"]["at"] == one(with_one[-1]))
+with open(os.path.join(v.music, with_one[0] + ".flac"), "w") as f:
+    f.write("another file")
+v.make_places()
+check("a song whose file was replaced is compared again", len(asked) == len(with_one) + 1)
+v.ffmpeg = ""
+
 print("The list for the helper beside Vidarr")
 MB = "e21857d5-3256-4547-afb3-4b6ded592596"
 KEPT = [a[:] for a in ALBUMS]
