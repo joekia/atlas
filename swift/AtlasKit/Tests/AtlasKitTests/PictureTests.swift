@@ -15,8 +15,8 @@ final class Stage {
         self.init(view, size: size, buttons: buttons, front: front)
     }
 
-    /// Says that it is the window in front, and never is. In one that is not, macOS first asks the map's page whether it wants
-    /// the press, and drops it when the page is slow to answer.
+    /// Says that it is the window in front, and never is. In one that is not, macOS may first ask the map's page whether it wants
+    /// the press.
     private final class Front: NSWindow { override var isKeyWindow: Bool { true } }
 
     /// With `buttons` it has the Mac's own three, as the app's window has.

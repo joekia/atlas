@@ -52,7 +52,7 @@ private struct Inside: View {
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        let side = clamp(20, 0.03 * window.width, 48), rests = watch.isResting, told = watch.says != nil, lit = watch.film.isLit
+        let side = max(clamp(20, 0.03 * window.width, 48), edges.leading, edges.trailing), rests = watch.isResting, told = watch.says != nil, lit = watch.film.isLit
         ZStack {
             Color.black
             Light(watch: watch)

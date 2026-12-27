@@ -124,6 +124,8 @@ final class LightsView: PlatformView {
             (moves.fromValue, moves.toValue) = spot.back ? (at(0.1, 0.08, 1.1), at(-0.12, -0.09, 1)) : (at(-0.09, -0.07, 1), at(0.12, 0.1, 1.12))
             (moves.duration, moves.autoreverses, moves.repeatCount) = (spot.long, true, .infinity)
             moves.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            // iOS takes it away otherwise when the app is put aside.
+            moves.isRemovedOnCompletion = false
             // Light this soft needs no more, and the chip rests in between.
             moves.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 30)
             light.add(moves, forKey: "drift")

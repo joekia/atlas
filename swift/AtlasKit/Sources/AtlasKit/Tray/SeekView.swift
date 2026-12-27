@@ -148,11 +148,14 @@ extension LibraryModel {
 struct SeekView: View {
     let app: AppModel
     let page: SeekPage
+    /// What was typed over the words that were searched for.
+    @State private var typed: String?
     @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
 
     var body: some View {
         let told = page.told, room = cards.room, up = app.library.line.up
+        let words = Binding { typed ?? told.words ?? "" } set: { typed = $0 }
         VStack(alignment: .leading, spacing: 30) {
             let about = VStack(alignment: .leading, spacing: 10) {
                 BigName(words: told.words ?? "", size: clamp(34, 0.06 * room, 68))
@@ -162,9 +165,9 @@ struct SeekView: View {
             if room >= 620 {
                 HStack(alignment: .bottom, spacing: 24) {
                     about
-                    if up { SeekField(app: app, words: told.words ?? "").frame(width: 276) }
+                    if up { SeekField(app: app, words: words).frame(width: 276) }
                 }
-            } else { VStack(alignment: .leading, spacing: 16) { about; if up { SeekField(app: app, words: told.words ?? "").frame(maxWidth: 276) } } }
+            } else { VStack(alignment: .leading, spacing: 16) { about; if up { SeekField(app: app, words: words).frame(maxWidth: 276) } } }
             if page.isNone {
                 Text(told.running ? "Asking around. The first answers take a few seconds." : "Nobody who is on Soulseek just now has it. Fewer words find more, and it may be there tomorrow.").bodyText().foregroundStyle(palette.inkMuted).frame(maxWidth: 460, alignment: .leading)
             } else {
@@ -183,6 +186,7 @@ struct SeekView: View {
                 .onHover { page.isPointed = $0 }
             }
         }
+        .onChange(of: page.told.words) { typed = nil }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: page.told.running || page.later?.running == true ? .seconds(2) : .seconds(15), tolerance: .milliseconds(300))

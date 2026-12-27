@@ -112,8 +112,13 @@ final class KeyWatch {
         let key: WatchModel.Key? = switch event.code {
         case 53: .leave
         case _ where event.flags.contains(.option): nil
+        // On an iPad that would be ATLAS's own volume, for the songs after it too, and nothing there shows it or turns it back.
+        #if os(macOS)
         case 126: .louder(5)
         case 125: .louder(-5)
+        #else
+        case 126, 125: .other
+        #endif
         case 124: main ? .next : .seek(5)
         case 123: main ? .previous : .seek(-5)
         // These would do something to the page.

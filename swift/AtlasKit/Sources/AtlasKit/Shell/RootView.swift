@@ -18,7 +18,7 @@ public struct RootView: View {
     /// the page.
     private static func buttons(_ room: GeometryProxy, _ whole: CGSize) -> Double {
         guard UIDevice.current.userInterfaceIdiom == .pad, #available(iOS 26, *) else { return 0 }
-        let screen = UIScreen.main.bounds.size, corner = room.containerCornerInsets.topLeading.width
+        let screen = (Keyboard.window?.screen ?? .main).bounds.size, corner = room.containerCornerInsets.topLeading.width
         guard whole.width < screen.width - 1 || whole.height < screen.height - 1 else { return 0 }
         return max(0, corner - (whole.isSmall ? 16 : 24))
     }
@@ -57,6 +57,9 @@ public struct RootView: View {
             .environment(\.keyboard, keyboard.high)
             .onChange(of: edges.top, initial: true) { clocks[whole.width] = edges.top }
             .onChange(of: Self.buttons(room, whole), initial: true) { app.buttonsTake = $1 }
+            .onChange(of: whole.isSmall, initial: true) { app.isSmall = $1 }
+            // A telephone is held upright, but for what has all of the screen.
+            .onChange(of: app.watch.on != nil || app.room.isOver, initial: true) { Upright.turns(free: $1) }
             #endif
             .environment(\.palette, app.isLit ? .dressed : Palette())
             .environment(\.cards, Cards(window: size, sideIsOpen: app.sideIsOpen))
@@ -66,7 +69,7 @@ public struct RootView: View {
         .ignoresSafeArea()
         #else
         .ignoresSafeArea(.keyboard)
-        .background { Fingers { [weak app] in app?.room.touched = .now } }
+        .background { Fingers { [weak app] in app?.room.touched = .now } scrolls: { [weak app] in app?.room.touch() } points: { [weak app] in app?.room.points($0) } }
         // A video's and the picture's across the room is the whole screen.
         .statusBarHidden(app.screen.isOn || app.isBare || app.watch.on != nil)
         .persistentSystemOverlays(app.screen.isOn ? .hidden : .automatic)
@@ -136,7 +139,7 @@ struct SignedIn: View {
             }
             .padding(.horizontal, app.isBare ? 0 : edge)
             .padding(.bottom, max(deck, keyboard)) }
-            if app.mapIsOn, !app.isBare { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
+            if app.mapIsOn, !app.isBare, !window.isSmall { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
             // The map gets no press that was meant for the header or the bar.
             if app.mapIsOn, !app.isBare {
                 VStack(spacing: 0) {

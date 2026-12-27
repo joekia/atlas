@@ -71,8 +71,8 @@ final class MapModel: NSObject {
     /// `SmallFoot.high`. On a small screen the keys reach from edge to edge. And where there is no Esc, the line that says so is a key.
     private static let forTouch = """
         document.head.insertAdjacentHTML('beforeend', `<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>
-        @media (min-width: 600px) { :root { --header: max(clamp(64px, 9.1vh, 90px), calc(env(safe-area-inset-top) + 64px)); } }
-        @media (max-width: 599px) {
+        @media (min-width: \(Int(CGSize.folds))px) { :root { --header: max(clamp(64px, 9.1vh, 90px), calc(env(safe-area-inset-top) + 64px)); } }
+        @media (max-width: \(Int(CGSize.folds) - 1).98px) {
           :root { --header: calc(env(safe-area-inset-top) + 56px); --deck: calc(\(Int(SmallFoot.row + SmallFoot.tabs))px + max(0px, env(safe-area-inset-bottom) - 10px)); }
           .orbit-tools, .orbit-actions { left: 16px !important; right: 16px !important; justify-content: space-between; }
           .orbit-actions { justify-content: flex-start; gap: 7px !important; }
@@ -82,7 +82,7 @@ final class MapModel: NSObject {
         }
         .orbit-return { font-size: 0 !important; left: 50% !important; right: auto !important; transform: translateX(-50%); white-space: nowrap; bottom: 4px !important; padding: 9px 16px !important; pointer-events: auto !important; animation: none !important; opacity: .7; }
         .orbit-return::after { content: "Touch here to bring the rest back"; font-size: 12px; }
-        @media (max-width: 599px) { .orbit-return { bottom: 14px !important; } .orbit-return::after { font-size: 11px; } }
+        @media (max-width: \(Int(CGSize.folds) - 1).98px) { .orbit-return { bottom: 14px !important; } .orbit-return::after { font-size: 11px; } }
         </style>`);
         document.addEventListener('click', event => {
           if (event.target.closest?.('.orbit-return')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

@@ -53,6 +53,11 @@ private struct SmallSaid: View {
     let app: AppModel
     var body: some View {
         ZStack(alignment: .bottomLeading) { BarSaid(player: app.player); BarNews(app: app) }.padding(.horizontal, 16)
+            // What went wrong stays on the Mac's bar. Here it lies over the page, so it goes when it has been read.
+            .task(id: app.player.said.words) {
+                guard app.player.said.wrong, (try? await Task.sleep(for: .seconds(10))) != nil else { return }
+                app.player.say("", wrong: false)
+            }
     }
 }
 

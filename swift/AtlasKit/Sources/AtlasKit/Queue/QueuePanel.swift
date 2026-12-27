@@ -267,6 +267,9 @@ private struct DotsKey: View {
 
 private struct QueueList: View {
     let app: AppModel
+    #if os(iOS)
+    @GestureState private var pulls = false
+    #endif
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -300,6 +303,17 @@ private struct QueueList: View {
                 app.menu.close()
                 queue.pulls(from: $0.startLocation.y, to: $0.location.y)
             }.onEnded { _ in queue.letsGo() })
+            #else
+            // Held a moment first, or the list could not be scrolled.
+            .gesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("queue")))
+                .updating($pulls) { _, pulls, _ in pulls = true }
+                .onChanged {
+                    guard case .second(true, let drag?) = $0, queue.pull != nil || hypot(drag.translation.width, drag.translation.height) > 4 else { return }
+                    app.menu.close()
+                    queue.pulls(from: drag.startLocation.y, to: drag.location.y)
+                })
+            // Also when iOS takes the finger away from it.
+            .onChange(of: pulls) { if !pulls { queue.letsGo() } }
             #endif
         }
         .scrollPosition($queue.scroll)
@@ -353,7 +367,15 @@ private struct QueueRow: View {
 
     /// The keys come over how long it is when the row is pointed at.
     private var end: some View {
-        let shows = (hovered && !holds) || app.menu.key == id, time = song.seconds.map { $0 > 0 ? clock($0) : "" } ?? ""
+        let time = song.seconds.map { $0 > 0 ? clock($0) : "" } ?? ""
+        #if os(iOS)
+        // A finger points at nothing: the key is always there, and what the other one does is in its menu.
+        return HStack(spacing: 4) {
+            Text(time).data().foregroundStyle(palette.inkMuted).fixedSize()
+            SignKey(sign: "dots", words: "More · \(title)", on: app.menu.key == id, size: CGSize(width: 40, height: 44)) { app.openSongMenu(nth, at: id) }.opensMenu(app.menu, id).padding(.trailing, -12)
+        }
+        #else
+        let shows = (hovered && !holds) || app.menu.key == id
         return ZStack(alignment: .trailing) {
             Text(time).data().foregroundStyle(palette.inkMuted).opacity(shows ? 0 : 1)
             HStack(spacing: 0) {
@@ -364,6 +386,7 @@ private struct QueueRow: View {
         }
         .frame(width: 54, alignment: .trailing)
         .animation(.easeOut(duration: 0.12), value: shows)
+        #endif
     }
 
     var body: some View {

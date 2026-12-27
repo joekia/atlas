@@ -60,6 +60,8 @@ public final class AppModel {
     private(set) var side = Side.queue
     /// What stands in the place of the cover on a small screen's Now playing. None: the cover.
     private(set) var smallSide: Side?
+    /// The window is a small screen's. Told by the window itself; never on a Mac.
+    @ObservationIgnored var isSmall = false
     /// The map keeps apart from the other pages whether the side place is open beside it.
     private var besideMap = false
     private var besidePages = true
@@ -191,6 +193,17 @@ public final class AppModel {
         // A finger does not shake as a mouse does after the press that called it.
         room.times.grace = 0.5
         sound = PhoneSound(player: player, watch: watch) { [record] in record.note($0) }
+        // iOS may end an app that was put aside without a word. A pause from the locked screen comes after that.
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.leaves() } }
+        }
+        var goes = player.shown.goes
+        player.follows.append { [weak self] player in
+            defer { goes = player.shown.goes }
+            if goes, !player.shown.goes, Sight.shared.isOut { self?.engine.save() }
+        }
+        // Whoever comes back to ATLAS is here.
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.room.touched = .now } }
         #endif
         news.begins()
     }
@@ -300,6 +313,9 @@ public final class AppModel {
         guard !settings.isOpen else { return }
         closeNow()
         picks.close()
+        #if os(iOS)
+        Keyboard.endsTyping()
+        #endif
         settings.open(tab)
         queue.askAutoplay()
     }
@@ -307,6 +323,9 @@ public final class AppModel {
 
     public func openNow() {
         settings.shut()
+        #if os(iOS)
+        Keyboard.endsTyping()
+        #endif
         nowIsOpen = true
         if wearsColours, let song = player.song { askSinger(song) }
         lyrics.isOnShow = true
@@ -454,7 +473,7 @@ public final class AppModel {
             #if os(macOS)
             let types = screen.window?.firstResponder is NSText
             #else
-            let types = false
+            let types = Keyboard.types
             #endif
             return types || watch.on != nil || library.asks.now != nil || isBare || room.isOver || menu.key != nil || picks.page != nil
         }
@@ -464,6 +483,8 @@ public final class AppModel {
             // Nobody would notice: nothing was pressed, typed or scrolled just now.
             let lasts = [CGEventType.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel].map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
             guard NSEvent.pressedMouseButtons == 0, lasts > 1.5, screen.window?.occlusionState.contains(.visible) == true else { return false }
+            #else
+            guard Date.now.timeIntervalSince(room.touched) > 1.5, !Sight.shared.isOut else { return false }
             #endif
             return true
         }
@@ -494,6 +515,8 @@ public final class AppModel {
         news.doneTyping = { [weak self] in
             #if os(macOS)
             if let window = self?.screen.window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+            #else
+            Keyboard.endsTyping()
             #endif
         }
         news.goes = { [weak self] in self?.shows($0) }
@@ -515,7 +538,12 @@ public final class AppModel {
             if place == "wishlist" { library.trays.opensAt = .wanted }
             library.go(.inbox)
         case "now": if !nowIsOpen { openNow() }
-        case "song": if !isOn(.yours) { press(.yours) }
+        case "song":
+            // A small screen has it in the place of the cover.
+            if isSmall {
+                if !nowIsOpen { openNow() }
+                if smallSide != .yours { pressSmall(.yours) }
+            } else if !isOn(.yours) { press(.yours) }
         case "settings": openSettings()
         default: break
         }

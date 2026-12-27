@@ -220,6 +220,8 @@ enum Drift {
         both.animations = [go("transform.translation.x", across, size.width), go("transform.translation.y", down, isFlipped ? size.height : -size.height)]
         both.duration = round
         both.repeatCount = .infinity
+        // iOS takes it away otherwise when the app is put aside.
+        both.isRemovedOnCompletion = false
         // It moves by a point or two a second.
         both.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         layer.add(both, forKey: "drifts")
@@ -327,8 +329,11 @@ extension RoomHands: NSViewRepresentable {
 extension RoomHands: View { var body: some View { Color.clear.contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onEnded { _ in room.touch() }) } }
 
 /// Hears of every finger that comes down anywhere in the window, and takes nothing from whom it is meant for.
+/// A trackpad or a mouse on an iPad tells of itself apart from them: `scrolls` and `points`.
 struct Fingers: UIViewRepresentable {
     let down: () -> Void
+    var scrolls: () -> Void = {}
+    var points: (CGPoint) -> Void = { _ in }
 
     final class Hears: UIGestureRecognizer {
         var down: () -> Void = {}
@@ -337,12 +342,28 @@ struct Fingers: UIViewRepresentable {
             state = .failed
         }
     }
-    final class Joins: UIView {
+    final class Joins: UIView, UIGestureRecognizerDelegate {
         let hears = Hears()
+        var scrolls: () -> Void = {}
+        var points: (CGPoint) -> Void = { _ in }
+        private lazy var wheel = {
+            let wheel = UIPanGestureRecognizer(target: self, action: #selector(scrolled))
+            (wheel.allowedScrollTypesMask, wheel.allowedTouchTypes) = (.all, [])
+            return wheel
+        }()
+        private lazy var pointer = UIHoverGestureRecognizer(target: self, action: #selector(pointed))
+
+        @objc private func scrolled() { scrolls() }
+        @objc private func pointed(_ pointer: UIHoverGestureRecognizer) { if pointer.state == .began || pointer.state == .changed { points(pointer.location(in: nil)) } }
+        func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            hears.view?.removeGestureRecognizer(hears)
-            window?.addGestureRecognizer(hears)
+            for one in [hears, wheel, pointer] {
+                one.view?.removeGestureRecognizer(one)
+                if one !== hears { (one.cancelsTouchesInView, one.delegate) = (false, self) }
+                window?.addGestureRecognizer(one)
+            }
         }
     }
     func makeUIView(context: Context) -> Joins {
@@ -351,6 +372,6 @@ struct Fingers: UIViewRepresentable {
         (view.hears.cancelsTouchesInView, view.hears.delaysTouchesEnded) = (false, false)
         return view
     }
-    func updateUIView(_ view: Joins, context: Context) { view.hears.down = down }
+    func updateUIView(_ view: Joins, context: Context) { (view.hears.down, view.scrolls, view.points) = (down, scrolls, points) }
 }
 #endif

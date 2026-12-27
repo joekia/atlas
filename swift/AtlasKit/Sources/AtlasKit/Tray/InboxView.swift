@@ -4,6 +4,8 @@ import SwiftUI
 struct InboxView: View {
     let app: AppModel
     let page: TrayPage
+    /// What is typed in Soulseek's field: it stands in another place when the page gets narrower.
+    @State private var seeks = ""
     @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -46,10 +48,10 @@ struct InboxView: View {
             }
         }
         return Group {
-            if isSmall { VStack(alignment: .leading, spacing: 16) { if app.library.line.up { SeekField(app: app, words: "") }; Along(to: page.tab.name) { names } } } else {
+            if isSmall { VStack(alignment: .leading, spacing: 16) { if app.library.line.up { SeekField(app: app, words: $seeks) }; Along(to: page.tab.name) { names } } } else {
                 HStack(alignment: .bottom, spacing: 20) {
                     names.frame(maxWidth: .infinity, alignment: .leading)
-                    if app.library.line.up { SeekField(app: app, words: "").frame(width: isNarrow ? 190 : 250).padding(.bottom, 8) }
+                    if app.library.line.up { SeekField(app: app, words: $seeks).frame(width: isNarrow ? 190 : 250).padding(.bottom, 8) }
                 }
             }
         }
@@ -86,7 +88,7 @@ private struct TabName: View {
 
 struct SeekField: View {
     let app: AppModel
-    @State var words: String
+    @Binding var words: String
     var body: some View { AskField(words: $words, such: "Search Soulseek", name: "Search Soulseek", key: "Search Soulseek") { app.library.searchSoulseek(words) } }
 }
 

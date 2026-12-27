@@ -4,12 +4,15 @@ import WebKit
 /// The map over the whole window, under the header, the bar and the side place.
 struct MapView: View {
     let app: AppModel
+    @Environment(\.window) private var window
 
     var body: some View {
+        // On a small screen nothing stands beside it.
+        let side = app.sideIsOpen && !window.isSmall
         MapPage(map: app.map)
-            .onAppear { app.map.shows(true, side: app.sideIsOpen) }
+            .onAppear { app.map.shows(true, side: side) }
             .onDisappear { app.map.shows(false, side: false) }
-            .onChange(of: app.sideIsOpen) { app.map.gives(way: $1) }
+            .onChange(of: side) { app.map.gives(way: $1) }
             .onChange(of: app.library.line.up) { app.map.hear() }
             // What the app says is said where the map says its own.
             .onChange(of: app.library.said.words) { if !$1.isEmpty { app.map.says($1, wrong: app.library.said.wrong) } }

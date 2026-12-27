@@ -34,7 +34,11 @@ final class Keyboard {
         if now != high { withAnimation(.easeOut(duration: takes)) { high = now } }
     }
 
-    private static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
+    static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
+
+    /// A page that opens does not have the keyboard of the one before over it.
+    static func endsTyping() { window?.endEditing(true) }
+    static var types: Bool { let first = window?.first; return first is UITextField || first is UITextView }
 
     private static func showField() {
         guard let field = window.flatMap(typed) else { return }
@@ -48,6 +52,19 @@ final class Keyboard {
         if view.isFirstResponder { return view }
         for under in view.subviews { if let found = typed(under) { return found } }
         return nil
+    }
+}
+
+/// How the device may be held. An iPhone on its side is too low for the pages; a video and the picture across the room may lie there.
+@MainActor
+public enum Upright {
+    private static var isFree = false
+    public static var ways: UIInterfaceOrientationMask { UIDevice.current.userInterfaceIdiom == .pad ? .all : isFree ? .allButUpsideDown : .portrait }
+
+    static func turns(free: Bool) {
+        guard free != isFree else { return }
+        isFree = free
+        Keyboard.window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 }
 #endif

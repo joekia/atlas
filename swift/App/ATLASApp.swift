@@ -6,6 +6,8 @@ import SwiftUI
 struct ATLASApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
+    #else
+    @UIApplicationDelegateAdaptor(Delegate.self) private var delegate
     #endif
     @State private var app = Start.app()
 
@@ -53,5 +55,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         !reopens()
     }
     func applicationWillTerminate(_ note: Notification) { leaves() }
+}
+#else
+final class Delegate: NSObject, UIApplicationDelegate {
+    func application(_ app: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { Upright.ways }
 }
 #endif

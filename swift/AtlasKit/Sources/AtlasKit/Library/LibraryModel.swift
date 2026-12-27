@@ -182,7 +182,13 @@ final class LibraryModel {
         let next = OpenPage(place)
         // Another order or other words: what is on show stays until this one answers.
         if !keep, let here, here.place.isKin(place) { (next.content, next.title, next.lines) = (here.content, here.title, here.lines) }
-        if case .search = place {} else { typed = "" }
+        if case .search = place {} else {
+            typed = ""
+            #if os(iOS)
+            // A finger on a result does not take the keyboard from the field.
+            if keep { Keyboard.endsTyping() }
+            #endif
+        }
         if keep, let here, here.isDrawn { trail.append(here) }
         here = next
         ask(next)
