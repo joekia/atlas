@@ -7,6 +7,9 @@ struct Video: Decodable, Hashable, Sendable {
     var called: String?
     var seconds: Double?
     var width: Double?, height: Double?
+    /// How far into it the song begins, in seconds: many a video has an opening of its own. Atlas measures it by the sound of the
+    /// two. Where it is not known they are taken to begin together.
+    var lead: Double?
     var film: String { "/video/\(name)" }
     /// A picture of it.
     var still: String { "/video/\(name.replacing(/\.mp4$/, with: ".jpg"))" }
@@ -24,8 +27,8 @@ struct Clip: Decodable, Hashable, Sendable, Identifiable {
 /// menu. An artist's page has all of theirs in a row.
 ///
 /// A video grows out of the cover that was pressed, over the whole window, and goes back into it. The song stands still
-/// meanwhile, and goes on where it was after a video that was closed. One that was seen to its end counts as the song's
-/// end: the queue goes on with the next one.
+/// meanwhile. The video of the song that plays begins where the song is, and once it is closed the song goes on where the
+/// video was. One that was seen to its end counts as the song's end: the queue goes on with the next one.
 @MainActor @Observable
 final class WatchModel {
     struct Shown {
@@ -60,6 +63,8 @@ final class WatchModel {
         var rests = 2.6
         /// How long a wait may last before it is spoken of.
         var slow = 0.7
+        /// A song that has only just begun has its video from the beginning, with the opening it may have.
+        var fresh = 3.0
     }
     @ObservationIgnored var times = Times()
 
@@ -171,11 +176,12 @@ final class WatchModel {
         let line = player.lineup, serial = line.at.flatMap { line.serials.indices.contains($0) ? line.serials[$0] : nil }
         on = Shown(song: song, video: video, from: from, row: row, at: at, music: player.shown.goes, serial: serial, theirs: player.song?.id == song.id)
         note("video: \"\(song.title ?? "")\", \(Int(video.width ?? 0)) x \(Int(video.height ?? 0)), \(clock(video.seconds ?? 0))")
+        let place = player.at
         if player.shown.goes { player.press("stand") }
         self.from = isCalm ? nil : spots.place(from)
         grown = 0
         dress()
-        load()
+        load(at: on?.theirs == true ? Self.place(ofSong: place, in: video, fresh: times.fresh) : nil)
         wake()
         // The next picture has it at its beginning. From there it grows.
         try? await Task.sleep(for: .milliseconds(16))
@@ -192,7 +198,7 @@ final class WatchModel {
         guard let was = on, !closing else { return }
         closing = true
         turn += 1
-        let at = film.at, whole = screen.isOn
+        let at = film.at, whole = screen.isOn, wasSeen = film.isLit
         left = !over && at > 5 && at < film.length * 0.92 ? (was.video.name, at) : nil
         waitsNot()
         let quiet = Task { await fade() }
@@ -220,10 +226,29 @@ final class WatchModel {
         // The music goes on, when it was going: where it was, or with what comes after the song that was seen.
         let line = player.lineup, serial = line.at.flatMap { line.serials.indices.contains($0) ? line.serials[$0] : nil }
         let isToGoOn = shown.music && serial != nil && serial == shown.serial && !player.shown.goes
+        // Where the video was. One that was only looked into leaves the song where it is, and so does one that was not its own.
+        let isTheirs = shown.theirs && !shown.gone && serial != nil && serial == shown.serial && !player.shown.goes
+        let place = isTheirs && !over && wasSeen ? Self.place(ofVideo: at, was.video, in: player.shown.length) : nil
+        // Past the song's end there is only the video's own.
+        let isOver = over || place == .infinity
+        if let place, place.isFinite { player.jump(to: place) }
         if mayGoOn(isToGoOn), isToGoOn {
-            if over, shown.theirs { Task { await player.ask("queue_ended") } } else { player.press("go") }
+            if isOver, shown.theirs { Task { await player.ask("queue_ended") } } else { player.press("go") }
         }
         if whole { await window(false) }
+    }
+
+    /// Where a video begins for a song that is this far, in seconds. None for the beginning.
+    static func place(ofSong at: Double, in video: Video, fresh: Double) -> Double {
+        let to = at + (video.lead ?? 0), long = video.seconds ?? .infinity
+        return at < fresh || to < 0 || to > long - 5 ? 0 : to
+    }
+
+    /// Where a song goes on after its video was left at this place: at its beginning while the video's own opening ran, and
+    /// nowhere (infinite) once the song in it was over.
+    static func place(ofVideo at: Double, _ video: Video, in song: Double) -> Double {
+        let to = max(0, at - (video.lead ?? 0))
+        return song > 0 && to > song - 1 ? .infinity : to
     }
 
     /// Its sound goes softly.

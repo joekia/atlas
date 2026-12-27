@@ -62,7 +62,7 @@ struct WatchTests {
         try await until("the jump") { app.watch.film.at > 6 && app.watch.film.at < 8 }
         await app.watch.close()
         #expect(app.watch.on == nil && !app.watch.covers && !app.moving.allIsCovered && app.watch.film.length >= 0 && !app.watch.film.goes)
-        try await until("the song to go on") { app.player.shown.goes && app.player.song?.id == "s-1" }
+        try await until("the song to go on where the video was") { app.player.shown.goes && app.player.song?.id == "s-1" && app.player.at >= 5.9 && app.player.at < 9 }
         await app.watch.open(app.player.song!, from: "now")
         try await until("it to go on where it was") { plays(app) && app.watch.film.at >= 5.9 }
         await app.watch.close()
@@ -93,6 +93,41 @@ struct WatchTests {
         await app.watch.close()
         try await Task.sleep(for: .milliseconds(500))
         #expect(!app.player.shown.goes)
+        stage.settle()
+    }
+
+    /// Many a video has an opening of its own, and some go on after the song.
+    @Test func theSongAndItsVideoKeepTheirPlace() {
+        func video(_ lead: Double?, _ seconds: Double = 260) -> Video { .init(name: "a.mp4", seconds: seconds, lead: lead) }
+        let into = { WatchModel.place(ofSong: $0, in: $1, fresh: 3) }, back = { WatchModel.place(ofVideo: $0, $1, in: 200) }
+        #expect(into(60, video(nil)) == 60 && into(60, video(31.5)) == 91.5 && into(60, video(-4)) == 56)
+        #expect(into(1, video(31.5)) == 0, "One that has just begun has the opening too.")
+        #expect(into(3.5, video(-4)) == 0 && into(199, video(nil, 150)) == 0, "There is no such place in it.")
+        #expect(back(91.5, video(31.5)) == 60 && back(60, video(nil)) == 60)
+        #expect(back(12, video(31.5)) == 0, "The song had not begun.")
+        #expect(back(240, video(31.5)) == .infinity && back(230, video(31.5)) == 198.5)
+    }
+
+    @Test func theVideoBeginsWhereTheSongIs() async throws {
+        let server = try Server(videos: "s-1"), (app, stage) = try await open(server, ["s-1", "s-2"])
+        app.player.jump(to: 5)
+        try await until("the jump") { app.player.at >= 5 && app.player.shown.goes }
+        await app.watch.open(app.player.song!, from: "bar")
+        try await until("the video") { plays(app) }
+        #expect(app.watch.film.at >= 5 && app.watch.film.at < 8)
+        // A song that stands still goes to the place too, and stays quiet.
+        await app.watch.close()
+        try await until("the song") { app.player.shown.goes }
+        app.player.press("stand")
+        try await until("the pause") { !app.player.shown.goes }
+        await app.watch.open(app.player.song!, from: "bar")
+        try await until("the video") { plays(app) }
+        app.watch.jump(to: 9)
+        try await until("the place") { app.watch.film.at > 9 }
+        await app.watch.close()
+        try await until("the place in the song") { app.player.at >= 9 && app.player.at < 12 }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!app.player.shown.goes && app.player.song?.id == "s-1")
         stage.settle()
     }
 
