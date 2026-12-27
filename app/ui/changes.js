@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 72, "version": "0.4.0", "date": null, "name": "Song Radio",
+    "update": 72, "version": "0.4.0", "date": "2026-12-27", "name": "Song Radio",
     "new": [
       "Song Radio: the new key on every song, and a line in the queue's menu. The song plays and 25 like it follow, by genre, tempo and key. When it plays already, it plays on.",
       "A music video starts where its song is, and when you close it the song goes on where the video was. Atlas compares the sound of the two. When the video has another cut of the song, it starts at the beginning, as before.",
