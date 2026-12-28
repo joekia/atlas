@@ -253,6 +253,15 @@ impl<T: House> Playing<T> {
         self.answer(&mut self.held(), true)
     }
 
+    /// The player as it stands, for whoever only looks (`connect`). Nothing counts as told by it.
+    pub fn stands(&self) -> Json {
+        self.shows(&self.held())
+    }
+
+    pub(crate) fn house(&self) -> &T {
+        &self.house
+    }
+
     /// The lines of the record after the one with this number (`Player::lines`).
     pub fn lines(&self, since: u64) -> Json {
         self.held().player.lines(since)
@@ -417,6 +426,40 @@ impl<T: House> Playing<T> {
         if let Ok(news) = self.press(press) {
             self.house.tell(news);
         }
+    }
+
+    /// The same for a press on another device (`connect`).
+    pub fn from_afar(self: &Arc<Self>, press: Press) -> Result<(), String> {
+        self.note(&format!("connect: another device, {}", press.word()));
+        self.press(press).map(|news| self.house.tell(news))
+    }
+
+    /// The queue of another device takes this one's place, in the order it plays there, so with shuffle off. Its song goes on
+    /// from this place, in seconds, or waits there. Refused, with everything left as it was, when the queue can't hold it.
+    pub fn takes_over(self: &Arc<Self>, songs: &Json, at: usize, place: &Json, repeat: &str, seconds: f64, goes: bool) -> Result<(), String> {
+        let mut held = self.held();
+        let (before, was) = self.house.queue(|queue| (queue.serial(), queue.clone()));
+        let taken = self.house.queue(|queue| {
+            queue.shuffle(false, 1);
+            let took = queue.play(songs, at).and_then(|_| queue.repeat(repeat));
+            if took.is_err() {
+                *queue = was;
+                return took;
+            }
+            queue.come_from(place);
+            Ok(Then::Stay)
+        });
+        taken?;
+        held.player.note(format!("connect: the queue of another device is here, {} songs, from {seconds:.1} s", self.house.queue(|queue| queue.len())));
+        let todo = self.asks(&mut held.player, |player, here| {
+            player.took(here, Then::Stay, before);
+            if goes { player.play_from(here, seconds) } else { player.waits_at(seconds) }
+        });
+        self.does(&mut held.player, todo);
+        let news = self.answer(&mut held, true);
+        self.after(held, true);
+        self.house.tell(news);
+        Ok(())
     }
 
     /// Repeat goes round: off, all, one.

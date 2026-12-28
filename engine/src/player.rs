@@ -372,6 +372,14 @@ impl Player {
         vec![Do::AskLoved]
     }
 
+    /// The current song is another one, and waits at this place, in seconds, for a press on Play.
+    pub fn waits_at(&mut self, seconds: f64) -> Vec<Do> {
+        let mut todo = self.quiet();
+        self.resume = seconds.max(0.0);
+        todo.push(Do::AskLoved);
+        todo
+    }
+
     /// Nobody is signed in any more: nothing plays, and nothing is held.
     pub fn quiet(&mut self) -> Vec<Do> {
         let mut todo = Vec::new();
