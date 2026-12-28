@@ -118,6 +118,13 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 - **Still to come, in this order:** the app session publishes the second. Joey's GitHub key goes into Canary's Settings, and later into ATLAS'. ATLAS follows after Joey's GO, and not before Friday's release is out (Jan 1).
 - **Not tried:** the real GitHub, the real key, and an app that stands in Applications.
 
+## ATLAS Connect (begun Dec 28)
+
+See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on, build connect". The NAS first, then Windows and the Mac; iPhone and iPad when Joey asks.
+
+- **Drawn, waits for Joey's word:** `hub/connect-draft-dec-28/`. A sixth key on the bar opens Devices in the place of the queue. While another device is controlled, a strip over the bar says so, and the bar's keys work there.
+- **Waits for the app session:** the protocol and Atlas's side. Nothing is built on the Mac yet.
+
 ## The numbers
 
 **With a large library in both** (about 5,000 made-up songs, 640 albums), every screen built, today's app at Update 68. Dec 26, on battery, one app at a time, 20 seconds each, nobody at the Mac. Mine three rounds from 16:50, after a repair; today's four rounds from 16:03, and its library screen again in between mine:
