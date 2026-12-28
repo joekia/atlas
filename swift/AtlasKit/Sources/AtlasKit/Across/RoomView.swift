@@ -5,17 +5,21 @@ import SwiftUI
 struct RoomView: View {
     let app: AppModel
     @Environment(\.window) private var window
+    @Environment(\.edges) private var edges
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         let room = app.room
+        // An iPhone on its side has its camera in one of the ends: nothing stands there, and it is even on both.
+        let ends = window.width > window.height ? max(0, max(edges.leading, edges.trailing) - 0.045 * window.width) : 0
+        let stage = CGSize(width: window.width - 2 * ends, height: window.height)
         ZStack {
             if room.isOpen {
                 Color(0x050505)
                 if let dots = app.dots { FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes && !(room.filmIsLit && room.filmPlays), calm: calm).transition(.opacity) }
                 RoomFilm(app: app)
-                Drifts(calm: calm, size: window) { RoomStage(app: app, size: window).environment(\.window, window).environment(\.palette, palette) }
+                Drifts(calm: calm, size: window) { RoomStage(app: app, size: stage).environment(\.window, window).frame(width: window.width, height: window.height).environment(\.palette, palette) }
             }
         }
         .animation(calm ? nil : .easeInOut(duration: 1.4), value: app.dots == nil)
