@@ -23,5 +23,8 @@ atlas_desktop_client) was held against this module: 62 messages, all taken as th
 `tests/run.py` passes. In `tools/nas-check.sh` everything passes but `tests/navidrome/plays.sh`, which fails the same without this
 change: Navidrome 0.66.0 keeps "last played" as a number, and `settle` in `server/atlas_plays.py` compares it with the text from before.
 
+**Live (Dec 28).** Two made-up devices: a press on one reached the other in 3 ms, and a page of another site is refused. A device that
+says goodbye stays on the list for a week by name, so after a try like this restart Atlas, or Joey sees the made-up ones.
+
 **Undo.** `sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-connect1.sh`, then `python3 deploy/mark_installed.py connect1 --rolled-back`.
 The apps play on as before without it.
