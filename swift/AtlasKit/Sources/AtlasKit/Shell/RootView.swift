@@ -34,7 +34,13 @@ public struct RootView: View {
             // The clock goes for a video and for the map alone. What is under them keeps its place meanwhile.
             let edges = EdgeInsets(top: max(safe.top, clocks[wide] ?? 0), leading: safe.leading, bottom: safe.bottom, trailing: safe.trailing), whole = CGSize(width: wide, height: room.size.height + safe.top + safe.bottom)
             #endif
+            #if os(macOS)
             let size = app.screen.kept ?? whole
+            #else
+            // An iPhone on its side shows only what has the whole screen. The page under it stays as it is upright.
+            let lies = UIDevice.current.userInterfaceIdiom == .phone && whole.width > whole.height
+            let size = lies ? CGSize(width: whole.height, height: whole.width) : app.screen.kept ?? whole
+            #endif
             ZStack {
                 Color(0x050505)
                 switch app.stage {
@@ -57,9 +63,14 @@ public struct RootView: View {
             .environment(\.keyboard, keyboard.high)
             .onChange(of: edges.top, initial: true) { clocks[whole.width] = edges.top }
             .onChange(of: Self.buttons(room, whole), initial: true) { app.buttonsTake = $1 }
-            .onChange(of: whole.isSmall, initial: true) { app.isSmall = $1 }
+            .onChange(of: size.isSmall, initial: true) { app.isSmall = $1 }
+            .onChange(of: size.width <= 900, initial: true) { app.isUpright = $1 }
+            .sheet(isPresented: Binding { app.devicesAreUp } set: { app.devicesAreUp = $0 }) { DevicesSheet(app: app) }
             // A telephone is held upright, but for what has all of the screen.
-            .onChange(of: app.watch.on != nil || app.room.isOver, initial: true) { Upright.turns(free: $1) }
+            .onChange(of: app.mayLie, initial: true) { Upright.turns(free: $1) }
+            .onChange(of: lies, initial: true) { app.lays($1) }
+            .onChange(of: app.hasScreen) { if !$1 { app.screenIsFree() } }
+            .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in if UIDevice.current.orientation == .portrait { app.stands() } }
             #endif
             .environment(\.palette, app.isLit ? .dressed : Palette())
             .environment(\.cards, Cards(window: size, sideIsOpen: app.sideIsOpen))
@@ -98,8 +109,8 @@ struct SignedIn: View {
                 .frame(width: window.width, height: window.height)
                 // All of the window is a video's, or shows the song across the room: nothing here is drawn, and no key of the
                 // keyboard gets here.
-                .opacity(app.isCovered ? 0 : 1)
-                .disabled(app.isCovered)
+                .opacity(app.isCovered || app.isLaid ? 0 : 1)
+                .disabled(app.isCovered || app.isLaid)
                 .accessibilityHidden(app.watch.on != nil || app.room.isOpen)
                 .frame(width: whole.width, height: whole.height, alignment: .topLeading)
             WatchView(app: app).environment(\.window, whole)
@@ -110,19 +121,21 @@ struct SignedIn: View {
         .coordinateSpace(.named("window"))
         .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
         .onChange(of: app.moves, initial: true) { app.moving.follow(app.moves) }
-        .onChange(of: app.nowIsOpen, initial: true) { app.moving.pagesAreCovered = app.nowIsOpen }
+        .onChange(of: app.nowCovers, initial: true) { app.moving.pagesAreCovered = app.nowCovers }
     }
 
     private func page(_ deck: Double, _ head: Double, _ edge: Double) -> some View {
-        ZStack {
-            if app.nowIsOpen { Backdrop(app: app) }
+        let isSmall = window.isSmall, hasNow = app.nowIsOpen && !isSmall
+        return ZStack {
+            if hasNow { Backdrop(app: app) }
             if let light = app.litBy { SleeveLight(covers: app.covers, of: light.covers, tint: Binding { app.tint } set: { app.tint = $0 }).id(light.id).transition(.identity) }
-            if app.mapIsOn { MapView(app: app) }
+            if app.mapIsDrawn { MapView(app: app) }
             if let page = app.staged { ArtistStage(app: app, page: page).id(ObjectIdentifier(page)).transition(.identity) }
-            if window.isSmall, app.nowIsOpen { SmallNow(app: app).transition(.identity) } else { VStack(spacing: 0) {
+            if !isSmall || !app.nowCovers { VStack(spacing: 0) {
                 Group { if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
-                if app.mapIsOn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
-                    ZStack { if app.nowIsOpen { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                if app.mapIsDrawn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
+                    ZStack { if hasNow { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                        .offset(x: app.pulledBack)
                         .frame(maxWidth: window.isSmall ? window.width - 2 * edge : .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // In a narrow window it is under the page, and scrolls with it.
                     if window.width > 900 {
@@ -138,24 +151,40 @@ struct SignedIn: View {
                 .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen) }
             }
             .padding(.horizontal, app.isBare ? 0 : edge)
-            .padding(.bottom, max(deck, keyboard)) }
+            .padding(.bottom, isSmall ? 0 : max(deck, keyboard))
+            // The foot floats: the page goes on under it, and ends over it.
+            .safeAreaPadding(.bottom, isSmall ? max(deck, keyboard) : 0)
+            // Now playing may wear the artist's look over a page that does not.
+            .environment(\.palette, app.pageIsLit ? .dressed : Palette()) }
             if app.mapIsOn, !app.isBare, !window.isSmall { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
-            // The map gets no press that was meant for the header or the bar.
+            #if os(iOS)
+            if app.mapIsOn, !app.isBare {
+                MapKey(map: app.map).modifier(MapChrome(app: app))
+                    .padding(.trailing, (isSmall ? 16 : edge) + (app.sideIsOpen && !isSmall ? 352 : 0)).padding(.bottom, deck + 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+            #endif
+            // The map gets no press that was meant for the bar.
             if app.mapIsOn, !app.isBare {
                 VStack(spacing: 0) {
-                    BareRow(high: head).frame(height: head)
                     Spacer(minLength: 0).allowsHitTesting(false)
                     Color.clear.frame(height: deck).contentShape(.rect).onTapGesture {}
                 }
             }
-            if !app.isBare { NewsView(app: app, head: head, edge: edge).padding(.bottom, deck) }
-            if window.isSmall { if !app.isBare, !app.nowIsOpen { SmallFoot(app: app).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
+            if !app.isBare { NewsView(app: app, head: head, edge: edge).modifier(MapChrome(app: app, can: isSmall)).padding(.bottom, deck) }
+            if isSmall { if !app.isBare, !app.nowCovers { SmallFoot(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
             if app.picks.page != nil, !app.nowIsOpen {
                 PicksMenu(app: app, most: window.height - head - deck - 34)
                     .transition(calm ? .identity : .asymmetric(insertion: .offset(y: -6).combined(with: .opacity).animation(.easeOut(duration: 0.22)), removal: .identity))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, head + 14).padding(.trailing, edge)
             }
+            #if os(iOS)
+            if !app.nowIsOpen, !app.mapIsOn, app.library.canGoBack || app.settings.isOpen { BackPull(app: app).padding(.top, head).padding(.bottom, deck) }
+            QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14)
+            #endif
+            if isSmall, app.nowIsOpen { NowSheet(app: app).transition(.identity) }
+            CarryLayer(app: app)
             PopMenuView(menu: app.menu, foot: window.height - deck)
             AskView(asks: app.library.asks)
         }
@@ -201,6 +230,7 @@ struct SidePlace: View {
             case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
             case .credits: PeoplePanel(app: app)
             case .yours: YoursPanel(app: app)
+            case .devices: DevicesPanel(app: app)
             }
         }
         .environment(\.isOnPage, false)

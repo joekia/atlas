@@ -147,6 +147,18 @@ struct QueueTests {
         #expect(titles(app).prefix(3) == [were[0], were[2], were[1]])
     }
 
+    /// Song Radio of the song that plays: it plays on, and others follow it.
+    @Test func songRadioLinesUpSongsLikeIt() async throws {
+        let app = try await app()
+        let song = try #require(app.player.song), serial = app.queue.lineup.serials.first
+        app.player.jump(to: 5)
+        app.library.radio(song)
+        try await until("the radio") { app.queue.lineup.from?.kind == "radio" }
+        let songs = app.queue.lineup.songs
+        #expect(songs.first?.id == song.id && songs.count > 3 && app.player.song?.id == song.id && app.queue.lineup.serials.first == serial && app.player.at >= 4)
+        #expect(QueuePlan.name(app.queue.lineup.from) == "\(song.title ?? "") radio" && QueuePlan.place(app.queue.lineup.from) == nil)
+    }
+
     @Test func clearingCanBeTakenBack() async throws {
         let app = try await app(), were = titles(app)
         app.queue.clear()
@@ -161,7 +173,7 @@ struct QueueTests {
     @Test func theMenuPutsASongFirstAndTakesOneOut() async throws {
         let app = try await app(), were = titles(app), row = app.queue.plan.rowsToCome[4]
         app.openSongMenu(try #require(row.nth), at: row.id)
-        #expect(app.menu.rows.map(\.words) == ["Play next", "Go to the album", "Go to the artist", "Add to a playlist", "Take out of the queue"])
+        #expect(app.menu.rows.map(\.words) == ["Play next", "Go to the album", "Go to the artist", "Add to a playlist", "Song radio", "Take out of the queue"])
         app.menu.step(.press)
         try await until("the move") { titles(app).first == were[4] }
         app.queue.takeOut(1)

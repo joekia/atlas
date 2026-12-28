@@ -11,11 +11,13 @@
 //! Every call may wait for the network, so none belongs on a thread that draws.
 
 mod commands;
+mod connect;
 mod home;
 mod silent;
+pub mod update;
 
 pub use audio_probe::keys::Locker;
 pub use audio_probe::media::Answer;
-pub use commands::{ELSEWHERE, NAMES, WRITES};
+pub use commands::{ELSEWHERE, FIRST_HERE, NAMES, WRITES};
 pub use home::{Home, Places};
 pub use silent::Silent;

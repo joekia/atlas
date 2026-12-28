@@ -6,7 +6,14 @@ struct ListsView: View {
     let page: OpenPage
     let told: ListsPage
     let inside: String?
+    /// On the iPhone and the iPad they can be drawn small, and are at first.
+    #if os(iOS)
+    @AppStorage("lists-small") private var isSmall = true
+    #else
+    private let isSmall = false
+    #endif
     @Environment(\.cards) private var cards
+    @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -40,10 +47,21 @@ struct ListsView: View {
             KindHead(label: "Pinned", count: pins.count).padding(.top, 24)
             LazyVGrid(columns: cards.columns(cards.pin), alignment: .leading, spacing: 16) { ForEach(pins) { PinCard(app: app, list: $0) } }
         }
+        #if os(iOS)
+        if folder == nil, !told.lists.isEmpty || !told.folders.isEmpty {
+            HStack {
+                KindHead(label: "All playlists", count: told.lists.count - apart.count)
+                Spacer(minLength: 0)
+                HeadKey(sign: isSmall ? "large" : "small", words: isSmall ? "Show them larger" : "Show them smaller") { withAnimation(calm ? nil : .spring(duration: 0.4, bounce: 0.1)) { isSmall.toggle() } }
+            }
+            .padding(.top, 24)
+        }
+        #else
         if !apart.isEmpty, told.lists.count > apart.count || !told.folders.isEmpty { KindHead(label: "All playlists", count: told.lists.count - apart.count).padding(.top, 24) }
-        LazyVGrid(columns: cards.columns(cards.card), alignment: .leading, spacing: Cards.gap) {
-            ForEach(told.folders.filter { $0.parent == inside }) { FolderCard(app: app, folder: $0, told: told) }
-            ForEach(told.lists.filter { $0.folder == inside && !apart.contains($0.id) }) { ListSpot(app: app, list: $0, isPinned: told.pinned.contains($0.id)) }
+        #endif
+        LazyVGrid(columns: cards.columns(isSmall ? cards.small : cards.card), alignment: .leading, spacing: Cards.gap) {
+            ForEach(told.folders.filter { $0.parent == inside }) { FolderCard(app: app, folder: $0, told: told, isSmall: isSmall) }
+            ForEach(told.lists.filter { $0.folder == inside && !apart.contains($0.id) }) { ListSpot(app: app, list: $0, isPinned: told.pinned.contains($0.id), isSmall: isSmall) }
         }
     }
 }
@@ -123,16 +141,18 @@ private struct ListSpot: View {
     let app: AppModel
     let list: ListCard
     let isPinned: Bool
+    /// Its page has the pencil and the pin: a small cover has no room for them.
+    let isSmall: Bool
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         let library = app.library, title = name(list.name)
-        Button { library.go(.playlist(list.id)) } label: { CardWords(title: title, counted: list.counted, hovered: hovered) { Sleeve(app: app, cover: list.cover, turn: list.turn) } }
+        Button { library.go(.playlist(list.id)) } label: { CardWords(title: title, counted: list.counted, hovered: hovered, isSmall: isSmall) { Sleeve(app: app, cover: list.cover, turn: list.turn) } }
             .buttonStyle(Plain())
             .hand()
             .carried(library.carry, list.id, can: library.line.up) { library.put(list: list.id, in: $0) }
-            .overlay(alignment: .topTrailing) { CoverKeys(app: app, name: title, key: "list \(list.id)", shows: hovered, isPinned: isPinned, edits: { library.edits(list) }, pin: { library.pin(list, !isPinned) }).padding(6) }
+            .overlay(alignment: .topTrailing) { if !isSmall { CoverKeys(app: app, name: title, key: "list \(list.id)", shows: hovered, isPinned: isPinned, edits: { library.edits(list) }, pin: { library.pin(list, !isPinned) }).padding(6) } }
             .onHover { hovered = $0 }
     }
 }
@@ -142,21 +162,22 @@ private struct FolderCard: View {
     let app: AppModel
     let folder: Folder
     let told: ListsPage
+    let isSmall: Bool
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         let library = app.library, isOver = library.carry.over == folder.id
         Button { library.go(.folder(folder.id)) } label: {
-            CardWords(title: folder.name, counted: folder.counted, hovered: hovered) {
+            CardWords(title: folder.name, counted: folder.counted, hovered: hovered, isSmall: isSmall) {
                 Color.clear.aspectRatio(1, contentMode: .fit).overlay {
                     let held = folder.holds.compactMap { id in told.lists.first { $0.id == id } }
-                    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                    Grid(horizontalSpacing: isSmall ? 5 : 8, verticalSpacing: isSmall ? 5 : 8) {
                         ForEach([0, 2], id: \.self) { row in
                             GridRow { ForEach([row, row + 1], id: \.self) { at in if held.indices.contains(at) { Sleeve(app: app, cover: held[at].cover, turn: held[at].turn) } else { Color.clear.aspectRatio(1, contentMode: .fit) } } }
                         }
                     }
-                    .padding(13)
+                    .padding(isSmall ? 8 : 13)
                 }
                 .background(isOver ? palette.surface2 : .clear)
                 .overlay { Rectangle().strokeBorder(isOver ? palette.ink : palette.lineStrong) }
@@ -166,7 +187,7 @@ private struct FolderCard: View {
         .hand()
         .takesDrops(library.carry, folder.id)
         .carried(library.carry, folder.id, can: library.line.up) { library.put(folder: folder.id, in: $0) }
-        .overlay(alignment: .topTrailing) { CoverKeys(app: app, name: folder.name, key: "folder \(folder.id)", shows: hovered) { library.edits(folder, told.folders) }.padding(6) }
+        .overlay(alignment: .topTrailing) { if !isSmall { CoverKeys(app: app, name: folder.name, key: "folder \(folder.id)", shows: hovered) { library.edits(folder, told.folders) }.padding(6) } }
         .onHover { hovered = $0 }
     }
 }
@@ -174,13 +195,14 @@ private struct FolderCard: View {
 private struct CardWords<Top: View>: View {
     let title: String, counted: String
     let hovered: Bool
+    let isSmall: Bool
     @ViewBuilder let top: Top
     @Environment(\.palette) private var palette
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             top
-            Text(title).underline(hovered).type(.sansMedium, 14, line: 20).padding(.top, 4)
-            Text(counted).small().foregroundStyle(palette.inkMuted)
+            Text(title).underline(hovered).type(.sansMedium, isSmall ? 12 : 14, line: isSmall ? 16 : 20).padding(.top, isSmall ? 2 : 4)
+            Text(counted).type(.sans, isSmall ? 11 : 12, line: isSmall ? 14 : 16).foregroundStyle(palette.inkMuted)
         }
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -322,6 +344,7 @@ struct ListView: View {
                 HeadKey(sign: "edit", words: "Edit · \(title)") { app.menu.open(at: "edit", for: title, library.edits(list)) }.opensMenu(app.menu, "edit")
                 HeadKey(sign: "bin", words: "Delete · \(title)", isRed: true) { Task { await library.delete(told) } }
             }
+            if !songs.isEmpty { DownloadKey(app: app, kind: .playlist, id: list.id, name: title) { HeadKey(sign: $0.sign, words: "\($0.words) · \(title)", press: $1) } }
         }
         .padding(.top, 8)
     }

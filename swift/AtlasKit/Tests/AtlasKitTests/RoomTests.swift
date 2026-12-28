@@ -221,6 +221,43 @@ struct RoomTests {
         stage.settle()
     }
 
+    /// The song's own video, without its sound and in step with it. When it is over the cover or the artist has its place.
+    @Test func theSongsOwnVideoIsBehindItWhenItIsWanted() async throws {
+        let server = try Server(videos: "s-1"), (app, stage) = try await open(server, ["s-1", "s-2"]), room = app.room
+        try await until("who has one") { !app.watch.songs.isEmpty }
+        #expect(!room.withVideos)
+        app.openRoom()
+        try await until("it without the video") { isHere(app, "s-1") }
+        #expect(room.clip == nil && room.scene?.clip == nil)
+        room.touch()
+        try await until("the page") { isGone(app) }
+        await room.set { $0.shows = "videos" }
+        #expect(room.withVideos)
+        app.player.jump(to: 3)
+        try await until("the jump") { app.player.at >= 3 }
+        app.openRoom()
+        try await until("the video") { isHere(app, "s-1") && room.scene?.kind == .video && room.filmPlays }
+        let clip = try #require(room.clip)
+        #expect(room.film == nil && room.album == nil && clip.layer.player?.isMuted == true && !app.watch.covers)
+        try await until("the same place") { clip.goes && abs(clip.at - app.player.at) < 0.7 }
+        #expect(app.player.shown.goes)
+        try await Task.sleep(for: .milliseconds(1700))
+        try stage.keep("72 a video across the room")
+        // It stands when the song stands, and goes where the song goes.
+        app.player.press("stand")
+        try await until("it to stand") { !clip.goes }
+        app.player.press("go")
+        app.player.jump(to: 8)
+        try await until("it to follow") { clip.goes && clip.at >= 7.9 && abs(clip.at - app.player.at) < 0.7 }
+        // It is over after 12 seconds, and the song goes on.
+        app.player.jump(to: 20)
+        try await until("what comes after it") { isHere(app, "s-1") && room.scene?.kind != .video }
+        #expect(room.clip == nil && app.player.shown.goes)
+        room.touch()
+        try await until("the page again") { isGone(app) }
+        stage.settle()
+    }
+
     @Test func itDriftsAndFitsAnyScreen() throws {
         for size in [CGSize(width: 3840, height: 2160), CGSize(width: 2560, height: 1440), CGSize(width: 1512, height: 982), CGSize(width: 1280, height: 720), CGSize(width: 900, height: 600)] {
             for turned in [false, true] {
@@ -245,6 +282,31 @@ struct RoomTests {
         #expect(layer.animation(forKey: "drifts")?.duration == 230)
         Drift.put(on: layer, size: CGSize(width: 1280, height: 720), calm: true)
         #expect(layer.animation(forKey: "drifts") == nil)
+    }
+
+    /// An iPhone that is laid on its side while music plays shows the song across the room, until it stands again.
+    @Test func layingItDownCallsIt() async throws {
+        let server = try Server(), (app, _) = try await open(server, ["s-1"]), room = app.room
+        try await until("the song goes") { app.player.shown.goes }
+        #expect(app.mayLie && !app.isLaid)
+        app.lays(true)
+        #expect(app.isLaid && room.wanted && room.byHand)
+        try await until("it is there") { isHere(app, "s-1") }
+        app.lays(false)
+        #expect(!room.wanted)
+        try await until("it is gone") { isGone(app) }
+        #expect(app.mayLie, "It may be laid down again.")
+        // Sent away where it lies: the pages are upright, and stay so until the iPhone is.
+        app.lays(true)
+        try await until("it is there again") { isHere(app, "s-1") }
+        room.touch()
+        try await until("it is gone again") { isGone(app) }
+        app.screenIsFree()
+        #expect(app.staysUpright && !app.mayLie)
+        app.lays(false)
+        #expect(!app.mayLie && !room.wanted)
+        app.stands()
+        #expect(app.mayLie)
     }
 }
 #endif

@@ -5,17 +5,21 @@ import SwiftUI
 struct RoomView: View {
     let app: AppModel
     @Environment(\.window) private var window
+    @Environment(\.edges) private var edges
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         let room = app.room
+        // An iPhone on its side has its camera in one of the ends: nothing stands there, and it is even on both.
+        let ends = window.width > window.height ? max(0, max(edges.leading, edges.trailing) - 0.045 * window.width) : 0
+        let stage = CGSize(width: window.width - 2 * ends, height: window.height)
         ZStack {
             if room.isOpen {
                 Color(0x050505)
                 if let dots = app.dots { FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes && !(room.filmIsLit && room.filmPlays), calm: calm).transition(.opacity) }
                 RoomFilm(app: app)
-                Drifts(calm: calm, size: window) { RoomStage(app: app, size: window).environment(\.window, window).environment(\.palette, palette) }
+                Drifts(calm: calm, size: window) { RoomStage(app: app, size: stage).environment(\.window, window).frame(width: window.width, height: window.height).environment(\.palette, palette) }
             }
         }
         .animation(calm ? nil : .easeInOut(duration: 1.4), value: app.dots == nil)
@@ -30,7 +34,7 @@ struct RoomView: View {
     }
 }
 
-/// The artist's video over the whole screen, dark under the title and under the words.
+/// The artist's video or the song's own over the whole screen, dark under the title and under the words.
 private struct RoomFilm: View {
     let app: AppModel
     @Environment(\.window) private var window
@@ -38,9 +42,10 @@ private struct RoomFilm: View {
     var body: some View {
         let room = app.room, sings = room.scene?.sings == true, turned = room.isTurned, dark = { (one: Double) in Color(0x050505, one / 255) }
         ZStack {
-            if let film = room.film {
-                Film(file: film.file, wide: film.part.w ?? 16, high: film.part.h ?? 9, down: 0.3, goes: app.room.isOpen, begins: { room.filmBegins() }, fails: { room.filmFails(film.part.f) })
-                    .id(film.file)
+            if room.film != nil || room.clip != nil {
+                if let clip = room.clip { WatchPicture(film: clip).id(ObjectIdentifier(clip)) }
+                if let film = room.film { Film(file: film.file, wide: film.part.w ?? 16, high: film.part.h ?? 9, down: 0.3, goes: app.room.isOpen, begins: { room.filmBegins() }, fails: { room.filmFails(film.part.f) })
+                    .id(film.file) }
                 if sings, window.height > window.width {
                     // The words stand over all of it there.
                     LinearGradient(stops: [.init(color: dark(0x8c), location: 0), .init(color: dark(0x8c), location: 0.55), .init(color: dark(0xc7), location: 1)], startPoint: .top, endPoint: .bottom)
@@ -65,10 +70,10 @@ struct RoomStage: View {
         let room = app.room
         ZStack(alignment: .topLeading) {
             if let scene = room.scene {
-                let place = Places(size, sings: scene.sings, isFilm: scene.film != nil, turned: room.isTurned)
+                let place = Places(size, sings: scene.sings, isFilm: scene.isFilm, turned: room.isTurned)
                 if size.height > size.width {
                     tall(scene, place)
-                } else if scene.film != nil {
+                } else if scene.isFilm {
                     RoomText(scene: scene, size: size, width: place.song.width)
                         .frame(width: place.song.width, height: 0.92 * size.height, alignment: .bottomLeading)
                         .offset(x: place.song.minX)
@@ -100,13 +105,13 @@ struct RoomStage: View {
 
     /// On a tall screen they stand under each other: the song over the words, and turned round under them.
     private func tall(_ scene: RoomModel.Scene, _ place: Places) -> some View {
-        let isUnder = scene.film != nil || app.room.isTurned, gap = 0.026 * size.height
+        let isUnder = scene.isFilm || app.room.isTurned, gap = 0.026 * size.height
         return VStack(alignment: .leading, spacing: gap) {
-            if scene.film == nil, scene.sings || !isUnder { cover(place.cover) }
-            RoomText(scene: scene, size: CGSize(width: size.width, height: scene.sings || scene.film != nil ? size.height : 0.6 * size.height), width: place.song.width, isAlone: !scene.sings && scene.film == nil)
-            if scene.film == nil, !scene.sings, isUnder { cover(place.cover) }
+            if !scene.isFilm, scene.sings || !isUnder { cover(place.cover) }
+            RoomText(scene: scene, size: CGSize(width: size.width, height: scene.sings || scene.isFilm ? size.height : 0.6 * size.height), width: place.song.width, isAlone: !scene.sings && !scene.isFilm)
+            if !scene.isFilm, !scene.sings, isUnder { cover(place.cover) }
         }
-        .frame(width: place.song.width, height: place.song.height, alignment: scene.film == nil && !scene.sings ? .leading : isUnder ? .bottomLeading : .topLeading)
+        .frame(width: place.song.width, height: place.song.height, alignment: !scene.isFilm && !scene.sings ? .leading : isUnder ? .bottomLeading : .topLeading)
         .offset(x: place.song.minX, y: place.song.minY)
     }
 
@@ -177,7 +182,7 @@ private struct RoomText: View {
     @ViewBuilder private var title: some View {
         let set = Self.title(scene.title, face: scene.face, high: size.height, width: width, isAlone: isAlone)
         Lettering(lines: set.lines, size: set.size, line: set.line, tracking: set.tracking, width: width, face: scene.face)
-            .shadow(color: scene.film == nil ? .clear : Color(0, 0x99 / 255.0), radius: 0.015 * size.height)
+            .shadow(color: !scene.isFilm ? .clear : Color(0, 0x99 / 255.0), radius: 0.015 * size.height)
     }
 
     nonisolated static func title(_ title: String, face: NameFace, high: Double, width: Double, isAlone: Bool) -> (lines: [String], size: Double, line: Double, tracking: Double) {

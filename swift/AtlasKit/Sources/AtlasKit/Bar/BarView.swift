@@ -49,29 +49,31 @@ struct BarView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let sizes = BarSizes(window)
+        // Another device's, while that one is controlled from here.
+        let sizes = BarSizes(window), player = app.barPlayer, wave = app.connect.other == nil ? app.wave : app.connect.wave
         Row(share: sizes.share, gap: sizes.gap) {
             SongBlock(app: app, sizes: sizes)
-            Transport(player: app.player, sizes: sizes)
+            Transport(player: player, sizes: sizes)
             if sizes.isNarrow {
                 VStack(alignment: .leading, spacing: 5) {
-                    TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
-                    SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
+                    TimeBlock(player: player, wave: wave, gap: sizes.time)
+                    SignalPath(player: player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
                 }
             } else {
-                TimeBlock(player: app.player, wave: app.wave, gap: sizes.time)
-                SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
+                TimeBlock(player: player, wave: wave, gap: sizes.time)
+                SignalPath(player: player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
             }
             // An iPad has keys of its own for that.
             #if os(macOS)
-            Dial(player: app.player)
+            // How loud another device is stays with that device.
+            Dial(player: app.player).disabled(app.connect.other != nil).opacity(app.connect.other == nil ? 1 : 0.35)
             #endif
             SideKeys(app: app, sizes: sizes)
         }
         .frame(height: sizes.deck - 1)
         .padding(.top, 1)
         .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1) }
-        .overlay(alignment: .topLeading) { BarSaid(player: app.player).alignmentGuide(.top) { $0.height + 8 } }
+        .overlay(alignment: .topLeading) { BarSaid(player: player).alignmentGuide(.top) { $0.height + 8 } }
         // On the map it stands over the map's keys, which are in two rows when the queue leaves little room.
         .overlay(alignment: .topLeading) { BarNews(app: app).alignmentGuide(.top) { [over = app.mapIsOn ? app.sideIsOpen && window.width <= 1250 ? 104.0 : 64 : 8] in $0.height + over } }
         .foregroundStyle(palette.barInk)
@@ -105,14 +107,14 @@ private struct SongBlock: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let song = app.player.song, love = app.player.shown.keys.love
+        let held = app.connect.other != nil, player = app.barPlayer, song = player.song, love = player.shown.keys.love, cover = app.barSleeve
         HStack(spacing: sizes.inner) {
-            Button(action: app.toggleNow) { CoverView(covers: app.covers, path: app.barCover).overlay { if let album = song?.album_id, app.barCover != nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)).spot(app.watch.spots, "bar") }
+            Button { held ? app.press(.devices) : app.toggleNow() } label: { CoverView(covers: app.covers, path: cover).overlay { if let album = song?.album_id, cover != nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)).spot(app.watch.spots, "bar") }
                 .buttonStyle(Plain())
-                .overlay { if app.nowIsOpen { RoundedRectangle(cornerRadius: 5).inset(by: -2.5).stroke(palette.ink) } }
+                .overlay { if app.nowIsOpen, !held { RoundedRectangle(cornerRadius: 5).inset(by: -2.5).stroke(palette.ink) } }
                 .hand()
-                .help("Now playing and lyrics")
-                .accessibilityLabel("Now playing and lyrics")
+                .help(held ? "Devices" : "Now playing and lyrics")
+                .accessibilityLabel(held ? "Devices" : "Now playing and lyrics")
             HStack(spacing: sizes.inner - 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     LinkWords(words: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", can: song?.album_id != nil) { app.go(album: song?.album_id) }
@@ -128,11 +130,11 @@ private struct SongBlock: View {
                     .foregroundStyle(palette.barMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if app.watch.has(song), let song {
+                if !held, app.watch.has(song), let song {
                     SignKey(sign: "video", words: "Watch the video", size: sizes.small) { Task { await app.watch.open(song, from: "bar") } }
                         .transition(.opacity.animation(.easeOut(duration: 0.3)))
                 }
-                SignKey(sign: love.sign, words: love.words, can: love.can, size: sizes.small, press: app.player.pressLove)
+                SignKey(sign: love.sign, words: love.words, can: love.can, size: sizes.small, press: player.pressLove)
             }
         }
     }
@@ -221,32 +223,66 @@ struct SignalPath: View {
         .onHover { hovered = $0 }
         .hand()
         .help("Audio details")
+        .modifier(Hangs(open: $open, isAtLeft: isAtLeft, more: signal.more))
+    }
+
+    /// What it opens. On a small screen the system places it, so that all of it is on the screen and over the keys beside it.
+    private struct Hangs: ViewModifier {
+        @Binding var open: Bool
+        let isAtLeft: Bool, more: String
+        @Environment(\.palette) private var palette
+
+        func body(content: Content) -> some View {
+            #if os(iOS)
+            if isAtLeft {
+                content.popover(isPresented: $open, arrowEdge: .bottom) {
+                    words.frame(width: 290).padding(6).presentationCompactAdaptation(.popover).foregroundStyle(Palette().ink)
+                }
+            } else { hung(content) }
+            #else
+            hung(content)
+            #endif
+        }
+
+        private var words: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Signal path").label().foregroundStyle(palette.inkFaint)
+                Text(more).data().fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 270, alignment: .leading)
+            .padding(17)
+        }
+
+        private func hung(_ content: Content) -> some View { content
         .overlay(alignment: isAtLeft ? .topLeading : .topTrailing) {
             if open {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Signal path").label().foregroundStyle(palette.inkFaint)
-                    Text(signal.more).data().fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(width: 270, alignment: .leading)
-                .padding(17)
+                words
                 .background(Color(0x101215))
                 .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
                 .alignmentGuide(.top) { $0.height + 8 }
             }
         }
         .pressedOutside(open) { open = false }
+        }
     }
 }
 
 private struct SideKeys: View {
     let app: AppModel
     let sizes: BarSizes
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let words = app.sideWords
         HStack(spacing: sizes.side) {
-            ForEach(Side.allCases, id: \.self) { side in
+            ForEach(app.sides, id: \.self) { side in
                 SignKey(sign: side.sign, words: words[side] ?? "", on: app.isOn(side), size: sizes.sideKey) { app.press(side) }
+                    // Where the sound is, when it is not here.
+                    .overlay(alignment: .bottom) {
+                        if side == .devices, let place = app.barPlace {
+                            Text(place).type(.mono, 10, line: 12, tracking: 0.04).textCase(.uppercase).foregroundStyle(palette.barInk).lineLimit(1).frame(width: 104).offset(y: 14).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
             }
             // No window lies over another app's there.
             #if os(macOS)
@@ -259,13 +295,14 @@ private struct SideKeys: View {
 
 /// What the player says, over the bar.
 struct BarSaid: View {
-    let player: Player
+    let said: (words: String, wrong: Bool)
+    init(player: Player) { said = player.said }
+    init(said: (words: String, wrong: Bool)) { self.said = said }
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        let said = player.said
         ZStack {
             if !said.words.isEmpty {
                 Text(said.words).small().foregroundStyle(said.wrong ? palette.signal : palette.inkMuted)
@@ -287,17 +324,20 @@ struct CoverView: View {
     let covers: Covers
     let path: String?
     @State private var picture: CGImage?
+    @State private var got: String?
     @Environment(\.palette) private var palette
+    private struct Ask: Equatable { let path: String?, round: Int }
 
     var body: some View {
         ZStack {
             if let picture { Image(decorative: picture, scale: 1).resizable().interpolation(.high).scaledToFill() } else if path != nil { palette.surface2 } else { Color.clear }
         }
-        .task(id: path) {
-            guard let path else { return picture = nil }
-            if let here = covers.here(path) { return picture = here }
+        .task(id: Ask(path: path, round: covers.round)) {
+            guard let path else { return (picture, got) = (nil, nil) }
+            if picture != nil, got == path { return }
+            if let here = covers.here(path) { return (picture, got) = (here, path) }
             let found = await covers.picture(path)
-            if !Task.isCancelled { picture = found }
+            if !Task.isCancelled { (picture, got) = (found, path) }
         }
     }
 }

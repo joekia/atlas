@@ -57,7 +57,21 @@ struct SignKey: View {
 
 /// Only what it shows, without the system's own fading when it is pressed.
 struct Plain: ButtonStyle {
+    #if os(iOS)
+    /// What a finger presses gives way a little. The Mac has the pointer for that.
+    func makeBody(configuration: Configuration) -> some View { Given(isPressed: configuration.isPressed) { configuration.label } }
+
+    private struct Given<Label: View>: View {
+        let isPressed: Bool
+        @ViewBuilder let label: Label
+        @Environment(\.accessibilityReduceMotion) private var calm
+        var body: some View {
+            label.opacity(isPressed ? 0.72 : 1).scaleEffect(isPressed && !calm ? 0.975 : 1).animation(.spring(duration: isPressed ? 0.12 : 0.3, bounce: 0.2), value: isPressed)
+        }
+    }
+    #else
     func makeBody(configuration: Configuration) -> some View { configuration.label }
+    #endif
 }
 
 /// A word in brackets: [ Follow ].

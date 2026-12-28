@@ -1,0 +1,54 @@
+//! ATLAS Connect in the Swift app: this device beside the others (`audio_probe::connect`). It is asked by the names "connect",
+//! "connect_send", "connect_here", "connect_there" and "connect_name", and tells "connect" when the list changed.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use audio_probe::connect::{self, Connect};
+use audio_probe::system::Press;
+use serde_json::Value as Json;
+
+use crate::home::{Here, Home};
+
+pub(crate) type Connected = Arc<Connect<Here>>;
+
+impl connect::House for Here {
+    fn connected(&self, news: Json) {
+        self.0.tell("connect", &news);
+    }
+
+    fn video_takes(&self, press: Press) -> bool {
+        let Some(words) = press.for_video().filter(|_| self.0.watches.load(Ordering::SeqCst)) else { return false };
+        self.0.tell("video-press", &words);
+        true
+    }
+}
+
+impl Home {
+    /// Has this device seen by the others from now on. `kind` is `mac`, `iphone` or `ipad`, `computer` the name it has until it is
+    /// given another one. An app that does not call this stays by itself.
+    pub fn connect(&self, kind: &str, computer: &str) -> Result<(), String> {
+        let kind = ["mac", "iphone", "ipad"].into_iter().find(|known| *known == kind).ok_or("Connect does not know this kind of device.")?;
+        let connect = Connect::new(self.playing.clone(), &self.parts.places.settings.join("connect.json"), kind, computer)?;
+        if self.connect.set(connect.clone()).is_ok() {
+            connect.start();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn connected(&self) -> Result<&Connected, String> {
+        self.connect.get().ok_or_else(|| "Connect is not switched on.".to_string())
+    }
+
+    /// The app closes: the others see it as away at once. A second at the most.
+    pub fn connect_bye(&self) {
+        if let Some(connect) = self.connect.get() {
+            connect.bye();
+        }
+    }
+
+    /// Whether a music video is on show: it then takes what another device presses.
+    pub fn video_on(&self, on: bool) {
+        self.parts.watches.store(on, Ordering::SeqCst);
+    }
+}

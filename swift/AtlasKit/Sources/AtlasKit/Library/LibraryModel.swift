@@ -4,6 +4,9 @@ import SwiftUI
 /// One page, as it was drawn. It is kept for Back with all that is on it and where it was scrolled to.
 @MainActor @Observable
 final class OpenPage: Identifiable {
+    /// How one got here: a page comes from that side on the iPhone and the iPad.
+    enum Comes { case tab, deeper, back, stays }
+    @ObservationIgnored var comes = Comes.tab
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
         case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), map, later
@@ -29,6 +32,8 @@ final class OpenPage: Identifiable {
     var connected: [Connected] = []
     /// Their music videos, once they are known.
     var clips: [Clip] = []
+    /// The songs of an artist that stand first on their page on the iPhone and the iPad, once they are known.
+    var top: TopSongs?
     /// The two of the day, on Explore.
     var pair: Chain.Found?
     /// A look with all that has to be here before it is worn.
@@ -42,6 +47,8 @@ final class OpenPage: Identifiable {
     /// It is drawn, and what is on it is what its place names.
     @ObservationIgnored var isDrawn = false
     @ObservationIgnored var isStale = false
+    /// Explore is for one day.
+    @ObservationIgnored let day = ExplorePage.today()
     @ObservationIgnored var asks = 0
     var asksMore = false
     /// The places on the wishlist of all that was put there with one key, for its Undo.
@@ -52,6 +59,14 @@ final class OpenPage: Identifiable {
 
     init(_ place: Place) { self.place = place }
 
+    /// A new page with what was on this one, from its top.
+    func again() -> OpenPage {
+        let next = OpenPage(place)
+        (next.title, next.content, next.story, next.pair, next.dressed) = (title, content, story, pair, dressed)
+        (next.marks, next.empty, next.isDrawn) = (marks, empty, true)
+        return next
+    }
+
     /// Somebody to look at: a picture or a video behind an artist's name.
     var hasStage: Bool { if case .artist = content { look?.still != nil || look?.video != nil } else { false } }
 
@@ -61,6 +76,7 @@ final class OpenPage: Identifiable {
         case .library(let page): page.songs.most
         case .songs(let songs, _): songs
         case .album(let page): page.tracks
+        case .artist: top?.all.compactMap(\.song) ?? []
         case .mix(let page): page.mix
         case .favorites(let page): page.songs
         case .list(let page): page.tracks
@@ -95,6 +111,9 @@ final class LibraryModel {
 
     private(set) var here: OpenPage? { didSet { if here !== oldValue { moves() } } }
     private(set) var trail: [OpenPage] = []
+    /// The page of each tab and of each long list, as it was last on show. It is on show again at once when one comes back to
+    /// it, and what has changed since comes in after.
+    @ObservationIgnored private var kept: [Place: OpenPage] = [:]
     private(set) var said: (words: String, wrong: Bool) = ("", false)
     /// What is in the search field.
     var typed = "" { didSet { if typed != oldValue { typing() } } }
@@ -130,8 +149,14 @@ final class LibraryModel {
     /// What waits, wherever the app is.
     let trays: TrayModel
     let carry = Carry()
+    /// How many pages somebody waits for.
+    private var asked = 0
+    var isAsking: Bool { asked > 0 }
+    /// The playlists and folders that were moved since the app was opened, for the key that takes it back.
+    @ObservationIgnored var moved: [Moved] = []
+    @ObservationIgnored var takesBack = false
     /// The songs of the playlist that is on show, while they can be pulled.
-    @ObservationIgnored var pulls: Pulls?
+    var pulls: Pulls?
     /// The playlist that a cover is chosen for.
     var coverFor: String?
     var showsPhotos: Bool {
@@ -149,6 +174,7 @@ final class LibraryModel {
     /// Hearts that were pressed since a page was drawn, by the id of the song or the album.
     private(set) var loves: [String: Bool] = [:]
     private(set) var line = Line()
+    @ObservationIgnored private var radioFor: String?
 
     init(engine: Engine, player: Player, covers: Covers) {
         (self.engine, self.player, self.covers) = (engine, player, covers)
@@ -175,11 +201,15 @@ final class LibraryModel {
     func go(_ place: Place, keep: Bool = true) {
         leads()
         if let here, here.isDrawn, here.place == place {
+            #if os(iOS)
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .smooth(duration: 0.5)) { here.scroll.scrollTo(edge: .top) }
+            #else
             here.scroll.scrollTo(edge: .top)
+            #endif
             return refresh()
         }
         wait?.cancel()
-        let next = OpenPage(place)
+        let was = keep ? keeps(place) : nil, next = was ?? OpenPage(place)
         // Another order or other words: what is on show stays until this one answers.
         if !keep, let here, here.place.isKin(place) { (next.content, next.title, next.lines) = (here.content, here.title, here.lines) }
         if case .search = place {} else {
@@ -190,8 +220,33 @@ final class LibraryModel {
             #endif
         }
         if keep, let here, here.isDrawn { trail.append(here) }
+        next.comes = !keep ? .stays : place.tab?.place == place ? .tab : .deeper
         here = next
-        ask(next)
+        if was != nil { say(next.empty) }
+        ask(next, again: was != nil)
+    }
+
+    private func keeps(_ place: Place) -> OpenPage? {
+        guard let was = kept[place], was.content != nil, place != .explore || was.day == ExplorePage.today() else { return nil }
+        guard case .tray(let box)? = was.content else { return was.again() }
+        // The Inbox keeps itself up to date. The one that is there for Back stays as it is.
+        guard !trail.contains(where: { $0 === was }), was !== here else { return nil }
+        box.fresh(at: trays.opensAt ?? (trays.waits > 0 ? .waiting : nil))
+        return was.again()
+    }
+
+    /// Asks for the pages of the tabs that were not open yet, one after the other and without a word, so that the first press
+    /// on a tab shows it at once too.
+    func readies() async {
+        for place in [Place.library, .playlists, .explore, .favorites, .inbox] where kept[place] == nil {
+            guard line.up else { return }
+            // Another tab of the Inbox than Waiting would count as looked at.
+            if place == .inbox, trays.waits == 0 || trays.opensAt != nil { continue }
+            let page = OpenPage(place)
+            guard let made = try? await make(page, have: []), kept[place] == nil else { continue }
+            (page.title, page.content, page.empty, page.marks, page.isDrawn) = (made.title, made.content, made.empty, made.marks.compactMap(\.self), true)
+            kept[place] = page
+        }
     }
 
     /// Called by the player: to an album or an artist, unless that is on show.
@@ -205,6 +260,7 @@ final class LibraryModel {
         wait?.cancel()
         here?.asks += 1
         was.scroll = ScrollPosition(y: was.scrolled)
+        was.comes = .back
         here = was
         if case .search(let words) = was.place { typed = words } else { typed = "" }
         say("")
@@ -216,6 +272,9 @@ final class LibraryModel {
     }
 
     func say(_ words: String, wrong: Bool = false) { said = (words, wrong) }
+    /// Said about something that was done on a page that has something on it. On a small screen that stands over the foot for
+    /// a while: on the page it would push all of it down.
+    var isNote: Bool { !said.words.isEmpty && here?.content != nil && said.words != here?.empty }
 
     /// Asks again for what is on show. When nothing has changed, nothing is drawn again.
     func refresh(anew: Bool = false) {
@@ -232,13 +291,17 @@ final class LibraryModel {
     }
 
     /// What is kept for Back is asked for again once it is on show.
-    func stale(_ places: (Place) -> Bool) { for was in trail where places(was.place) { was.isStale = true } }
+    func stale(_ places: (Place) -> Bool) {
+        for was in trail where places(was.place) { was.isStale = true }
+        kept = kept.filter { !places($0.key) }
+    }
 
     /// A switch has changed what the playlists show. They are asked for whole, now or once one comes back to them: by its mark
     /// the page would be the same. Any other page stays as it is.
     private func listsChanged() {
         let isOne = { (page: OpenPage) in [.playlists, .folder].contains(page.place.kind) }
         for was in trail where isOne(was) { (was.isStale, was.marks) = (true, []) }
+        kept = kept.filter { !isOne($0.value) }
         if let here, isOne(here) { refresh(anew: true) }
     }
 
@@ -250,7 +313,7 @@ final class LibraryModel {
 
     /// The first page of the app, or all of it again after another sign-in.
     func open() {
-        trail = []
+        (trail, kept, moved) = ([], [:], [])
         here = nil
         go(Self.home)
         askKeys()
@@ -277,8 +340,11 @@ final class LibraryModel {
             return Task {}
         }
         let mine = page.asks, have = again ? page.marks : []
-        if !quiet { say(line.up ? page.place.waits : "Opening saved copy.") }
+        if !quiet { asked += 1 }
+        // Only on an empty page. Over one that is there the words would push all of it down, and let it jump back.
+        if !quiet, page.content == nil { say(line.up ? page.place.waits : "Opening saved copy.") }
         return Task {
+            defer { if !quiet { asked -= 1 } }
             do throws(Because) {
                 let made = try await make(page, have: have)
                 guard mine == page.asks, page === here else { return }
@@ -287,6 +353,7 @@ final class LibraryModel {
                 (page.title, page.content, page.empty, page.marks) = (made.title, made.content, made.empty, made.marks.compactMap(\.self))
                 if made.story != nil { page.story = made.story }
                 if case .search = page.place { page.lines = made.lines }
+                if page.place.stays { kept[page.place] = page }
                 say(made.empty)
                 markFiles()
             } catch {
@@ -381,7 +448,7 @@ final class LibraryModel {
             if page.place == .explore { askPair(for: page) }
             guard let told = got.page else { return nil }
             return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])
-        case .favorites:
+        case .favorites, .loved:
             let got: Marked<FavoritesPage> = try await engine.ask("favorites", ["have": had])
             guard let told = got.page else { return nil }
             return Made(title: "Favorites", content: .favorites(told), empty: told.isEmpty ? "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page." : "", marks: [got.mark])
@@ -586,12 +653,12 @@ final class LibraryModel {
 
     /// Something is loved now, or not any more. The page of what is loved is asked for again, now or once it is back.
     private func lovesChanged() {
-        for was in trail where was.place == .favorites { was.isStale = true }
-        if let here, here.place == .favorites, here.isDrawn { ask(here, again: true, quiet: true) }
+        for was in trail where [.favorites, .loved].contains(was.place) { was.isStale = true }
+        if let here, [.favorites, .loved].contains(here.place), here.isDrawn { ask(here, again: true, quiet: true) }
     }
 
     /// Album by album, a few asked for at a time.
-    private func songs(of albums: [Album]) async throws(Because) -> [Song] {
+    func songs(of albums: [Album]) async throws(Because) -> [Song] {
         var songs: [Song] = []
         for at in stride(from: 0, to: albums.count, by: 6) {
             let asked = albums[at..<min(at + 6, albums.count)].map { album in Task { () -> Result<Marked<AlbumPage>, Because> in
@@ -718,10 +785,28 @@ final class LibraryModel {
         }
     }
 
+    /// Song Radio: the song plays, or plays on, and songs like it take the place of what was lined up. One at a time.
+    func radio(_ song: Song) {
+        guard line.up, radioFor == nil else { return }
+        radioFor = song.id
+        let from = Lineup.From(kind: "radio", id: song.id, name: "\(name(song.title, or: "No title")) radio", cover: song.cover)
+        Task {
+            await player.ask("song_radio", ["id": .text(song.id), "from": .of(from)])
+            radioFor = nil
+        }
+    }
+
     /// Right after the current song, or at the end.
     func add(_ songs: [Song], next: Bool) {
         Task { if await adds(songs, next: next) { say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").") } }
     }
+
+    /// The same for a row that was pulled aside. One sign and two words over the foot say it, for a moment.
+    func queues(_ song: Song, next: Bool) {
+        Task { if await adds([song], next: next) { queued = Queued(sign: next ? "playNext" : "playLast", words: next ? "Playing next" : "Playing last") } }
+    }
+    struct Queued: Equatable { let id = UUID(); var sign: String; var words: String }
+    var queued: Queued?
 
     /// The same, and whether they were.
     func adds(_ songs: [Song], next: Bool) async -> Bool {
@@ -824,6 +909,7 @@ final class LibraryModel {
                 if line != told { line = told }
                 turn += 1
                 if told.up {
+                    covers.isUp(again: returned)
                     await trays.count()
                     await trays.lookForNews()
                 }

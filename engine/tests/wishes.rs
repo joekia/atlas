@@ -182,6 +182,24 @@ fn each_is_on_a_list_with_a_mark_for_how_it_stands() {
 }
 
 #[test]
+fn an_artist_s_best_known_songs_are_here_or_can_be_wanted() {
+    let (is, server, _folder, credits) = nas();
+    let top = |name: &str, album: &str| wishes::top(&server, &credits, name, &[album.to_string()]);
+    let told = top("Tall Houses", "al-1").unwrap();
+    let songs = told["songs"].as_array().unwrap();
+    assert_eq!(songs.len(), 3, "one that the library has no more is left out: {songs:?}");
+    assert_eq!((&songs[0]["song"]["id"], &songs[0]["song"]["album_id"]), (&json!("s-1"), &json!("al-1")));
+    assert_eq!(songs[1], json!({"release": {"id": id(12), "title": "Not here", "artist": "Tall Houses", "of": "Later", "kind": "song", "wanted": null}}));
+    assert_eq!((&songs[2]["release"]["id"], &songs[2]["release"]["wanted"]), (&Value::Null, &json!("w-9")));
+    // Without a token, and for an artist nobody knows, there is nothing to say. That it is busy is said.
+    assert_eq!((top("No Token", "al-4"), top("Mira Vale", "al-3")), (Ok(Value::Null), Ok(Value::Null)));
+    assert_eq!(top("Busy", "al-5"), Err("Atlas says: ListenBrainz is busy.".to_string()));
+    // The song goes on the wishlist as a song, with its album's name.
+    wishes::want(&server, &json!({"id": id(12), "title": "Not here", "artist": "Tall Houses", "album": "Later", "kind": "song", "source": "top-songs"})).unwrap();
+    assert_eq!(sent(&is), [json!({"action": "add", "kind": "song", "title": "Not here", "artist": "Tall Houses", "album": "Later", "mbid": id(12), "source": "top-songs"})]);
+}
+
+#[test]
 fn when_atlas_looked_is_said_in_words() {
     let mut all = all();
     for (ago, words) in [(60, "less than an hour ago"), (3700, "an hour ago"), (47 * 3600, "47 hours ago"), (3 * 86_400, "3 days ago")] {
@@ -200,7 +218,7 @@ fn nas() -> (FakeNavidrome, Server, Folder, Credits) {
             ("GET", "/atlas/api/wants") => Reply::json(&all()["wants"].to_string()),
             ("GET", "/atlas/api/credits") => Reply::json(
                 &json!({"v": 1, "people": [], "what": [], "albums": [], "songs": {},
-                    "artists": [{"id": id(77), "name": "Tall Houses", "albums": ["al-1", "al-2"]}, {"id": "vale", "name": "Mira Vale", "albums": ["al-3"]}]})
+                    "artists": [{"id": id(77), "name": "Tall Houses", "albums": ["al-1", "al-2"]}, {"id": "vale", "name": "Mira Vale", "albums": ["al-3"]}, {"id": id(78), "name": "No Token", "albums": ["al-4"]}, {"id": id(79), "name": "Busy", "albums": ["al-5"]}]})
                 .to_string(),
             ),
             ("GET", path) if path.contains("getArtists") => {
@@ -220,6 +238,20 @@ fn nas() -> (FakeNavidrome, Server, Folder, Credits) {
                     ]})
                     .to_string(),
                 )
+            }
+            ("GET", path) if path == format!("/atlas/api/topsongs/{}", id(77)) => Reply::json(
+                &json!({"artist": id(77), "at": 1, "songs": [
+                    {"mbid": id(11), "title": "Here", "artist": "Tall Houses", "album": "First", "ms": 200_000, "plays": 900, "nd": "s-1", "owned": "a", "ownedAlbum": "b", "wanted": null},
+                    {"mbid": id(12), "title": "Not here", "artist": "Tall Houses", "album": "Later", "ms": 1, "plays": 800, "nd": null, "owned": null, "ownedAlbum": null, "wanted": null},
+                    {"mbid": id(13), "title": "Gone since", "artist": "Tall Houses", "album": "", "ms": 1, "plays": 700, "nd": "s-gone", "owned": null, "ownedAlbum": null, "wanted": null},
+                    {"mbid": "no id", "title": "Wanted", "artist": "Tall Houses & Mira Vale", "album": "", "ms": 1, "plays": 600, "nd": null, "owned": null, "ownedAlbum": null, "wanted": "w-9"},
+                ]})
+                .to_string(),
+            ),
+            ("GET", path) if path == format!("/atlas/api/topsongs/{}", id(78)) => Reply::page(409, "application/json", br#"{"why":"token","error":"Atlas has no ListenBrainz token yet."}"#),
+            ("GET", path) if path == format!("/atlas/api/topsongs/{}", id(79)) => Reply::page(503, "application/json", br#"{"why":"later","error":"ListenBrainz is busy."}"#),
+            ("GET", path) if path.contains("getSong") && call.param("id").as_deref() == Some("s-1") => {
+                Reply::json(r#"{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"s-1","title":"Here","artist":"Tall Houses","artistId":"ar-1","album":"First","albumId":"al-1","duration":200}}}"#)
             }
             ("POST", "/atlas/api/wants") if said["title"] == "Full" => Reply::page(400, "application/json", br#"{"error":"the wishlist is full (5,000 items)"}"#),
             ("POST", "/atlas/api/wants") if said["action"] == "retry" => Reply::json(r#"{"ok":true,"msg":"deepcrate will look for another copy of Doomsday."}"#),
@@ -246,7 +278,7 @@ fn sent(is: &FakeNavidrome) -> Vec<Value> {
 fn atlas_is_asked_for_both_lists_and_who_is_in_the_library() {
     let (_is, server, _folder, credits) = nas();
     let all = wishes::ask(&server, &credits).unwrap();
-    assert_eq!(all["mine"], json!({id(77): "ar-1", "vale": null}));
+    assert_eq!(all["mine"], json!({id(77): "ar-1", id(78): null, id(79): null, "vale": null}));
     assert_eq!((all["releases"]["groups"].as_array().unwrap().len(), all["wants"]["items"].as_array().unwrap().len()), (19, 10));
 }
 

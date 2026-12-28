@@ -12,7 +12,8 @@ import UIKit
 /// screen on. "F" and a key on Now playing call it at once.
 ///
 /// There are two pictures: the cover, which moves where there is a moving one, on its own colours; and the artist's video
-/// over the whole screen. Nothing stands still long enough to burn into a television: all of it drifts, and each song has it
+/// over the whole screen. Where the listener wants it, a song's own music video stands in for both: without its sound, and in
+/// step with the song. Nothing stands still long enough to burn into a television: all of it drifts, and each song has it
 /// the other way round.
 @MainActor @Observable
 final class RoomModel {
@@ -37,7 +38,7 @@ final class RoomModel {
     /// How far the mouse is moved before it counts. A desk that is only leant on moves it by a point or two.
     static let nudge = 6.0
 
-    enum Kind: String { case cover, artist }
+    enum Kind: String { case cover, artist, video }
     /// What is on show for a song.
     struct Scene {
         let song: Song, kind: Kind
@@ -48,6 +49,9 @@ final class RoomModel {
         /// The name under the title, where the logo does not say it.
         let by: String?
         let film: Look.Part?
+        /// The song's own video.
+        var clip: Video?
+        var isFilm: Bool { film != nil || clip != nil }
     }
 
     @ObservationIgnored var times = Times()
@@ -64,6 +68,10 @@ final class RoomModel {
     private(set) var cover: CGImage?
     /// The artist's video, once all of it is here, and whether it plays.
     private(set) var film: (part: Look.Part, file: URL)?
+    /// The song's own video, in the place of the artist's.
+    private(set) var clip: WatchFilm?
+    /// Whether a song's own video is shown where there is one.
+    var withVideos: Bool { setting?.shows == "videos" }
     private(set) var filmIsLit = false
     private(set) var filmPlays = false
     /// What there is to tell, for the record.
@@ -84,6 +92,8 @@ final class RoomModel {
     @ObservationIgnored var looks: (Song) async -> (name: String, dressed: OpenPage.Dressed)? = { _ in nil }
     /// Whether an album has a cover that moves.
     @ObservationIgnored var moves: (String) -> Bool = { _ in false }
+    /// Whether a song has a video of its own.
+    @ObservationIgnored var hasVideo: (Song) -> Bool = { _ in false }
     /// Told when it has taken the page's place, and when the page has it again.
     @ObservationIgnored var covered: (Bool) -> Void = { _ in }
     /// The rule. The tests have their own.
@@ -107,7 +117,11 @@ final class RoomModel {
     @ObservationIgnored private var leaving: Task<Void, Never>?
     /// Artists' videos that can't be played.
     @ObservationIgnored private var broken: Set<String> = []
+    /// Songs whose own video was over or late. It has its turn again the next time.
+    @ObservationIgnored private var late: Set<String> = []
     @ObservationIgnored private var filming = 0
+    @ObservationIgnored private var steps: Task<Void, Never>?
+    @ObservationIgnored private var clipOf: (song: String, video: Video)?
     #if os(macOS)
     @ObservationIgnored private weak var focus: NSView?
     @ObservationIgnored private var hidesPointer = false
@@ -140,13 +154,16 @@ final class RoomModel {
     /// Whether it is on show, on its way, or only just gone. The page is not to be changed under anybody then.
     var isNear: Bool { isOver || Date.now.timeIntervalSince(ended) < 5 }
     /// The album whose cover is on show, for the one that moves.
-    var album: String? { cover == nil || scene?.film != nil ? nil : scene?.song.album_id }
+    var album: String? { cover == nil || scene?.isFilm == true ? nil : scene?.song.album_id }
 
     // MARK: The settings, and the rule
 
     func begins() {
         Task {
             do throws(Because) { setting = try await engine.ask("room") } catch { note(error.why) }
+            // It was a switch of its own in Canary for a day.
+            if UserDefaults.standard.string(forKey: "room-videos") == "on" { await set { $0.shows = "videos" } }
+            UserDefaults.standard.removeObject(forKey: "room-videos")
         }
         asking?.cancel()
         asking = Task { [weak self] in
@@ -320,6 +337,7 @@ final class RoomModel {
         if of != song.id {
             // Nothing of the scene before counts any more, also when its song comes straight back.
             (of, made, stood) = (song.id, "", .now)
+            late.remove(song.id)
             Task { await leaves() }
             withAnimation(isCalm ? nil : .easeIn(duration: 0.5)) { filmIsLit = false }
         }
@@ -333,23 +351,28 @@ final class RoomModel {
         await leaving?.value
         guard still() else { return }
         let look = found.look?.dressed.look
-        if kind?.of != song.id { kind = (song.id, picks(song, look)) }
+        var own: Video?
+        if withVideos, !isCalm, hasVideo(song), !broken.contains(song.id), !late.contains(song.id), kind?.of != song.id || kind?.is == .video {
+            do throws(Because) { own = try await engine.ask("video_of", ["id": .text(song.id)], as: Video?.self) } catch { note("a song's video could not be asked for: \(error.why)") }
+            guard still() else { return }
+        }
+        if kind?.of != song.id || (kind?.is == .video) != (own != nil) { kind = (song.id, own == nil ? picks(song, look) : .video) }
         let new = name(song)
         if new == made { return lights() }
         await leaves()
         guard still() else { return }
         let film = kind?.is == .artist ? look?.video : nil
-        let picture = film == nil ? await cover(of: song, mine) : nil
+        let picture = film == nil && own == nil ? await cover(of: song, mine) : nil
         guard still() else { return }
         let artist = found.look?.name, title = song.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title"
         let logo = found.look?.dressed.logo.flatMap { picture in look?.logo.map { (picture, $0) } }
         let by = song.artist.flatMap { $0.isEmpty || (logo != nil && $0 == artist) ? nil : $0 }
         made = new
-        scene = Scene(song: song, kind: film == nil ? .cover : .artist, sings: sings(song), title: title, face: found.look?.dressed.face ?? .own, logo: logo, by: by, film: film)
+        scene = Scene(song: song, kind: own != nil ? .video : film == nil ? .cover : .artist, sings: sings(song), title: title, face: found.look?.dressed.face ?? .own, logo: logo, by: by, film: film, clip: own)
         isTurned.toggle()
         stood = .now
         cover = picture
-        films(film)
+        if let own { plays(own, of: song) } else { films(film) }
         try? await Task.sleep(for: .milliseconds(32))
         if still() { lights() }
     }
@@ -440,7 +463,72 @@ final class RoomModel {
 
     private func filmAway() {
         filming += 1
-        (film, filmIsLit, filmPlays) = (nil, false, false)
+        steps?.cancel()
+        if let clip {
+            clip.away()
+            engine.videoOver()
+        }
+        (film, clip, clipOf, steps, filmIsLit, filmPlays) = (nil, nil, nil, nil, false, false)
+    }
+
+    // MARK: The song's own video
+
+    private func plays(_ video: Video, of song: Song) {
+        withAnimation(.easeInOut(duration: 1.4)) { filmIsLit = true }
+        if let clipOf, clipOf.song == song.id, clipOf.video.name == video.name { return }
+        filmAway()
+        let film = WatchFilm(engine, isQuiet: true), mine = filming
+        film.layer.videoGravity = .resizeAspectFill
+        film.turned = { [weak self, weak film] in if let self, mine == filming, film?.isLit == true { filmBegins() } }
+        film.failed = { [weak self] why in
+            guard let self, mine == filming else { return }
+            note("a song's video can't be played: \(why ?? "no reason given")")
+            broken.insert(song.id)
+            leavesTheVideo(song)
+        }
+        (clip, clipOf, filmIsLit) = (film, (song.id, video), true)
+        film.load(video.film, seconds: video.seconds ?? 0, from: video.place(ofSong: player.at) ?? 0)
+        steps = Task { [weak self] in
+            let until = Date.now.addingTimeInterval(self?.times.film ?? 0)
+            var jumped = Date.distantPast, last: Double?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self, mine == filming else { return }
+                if !filmPlays, player.shown.goes, Date.now > until {
+                    note("a song's video did not come in time")
+                    return leavesTheVideo(song)
+                }
+                guard player.song?.id == song.id else {
+                    film.pause()
+                    continue
+                }
+                guard let to = video.place(ofSong: player.at) else {
+                    // Another cut of the song: it plays from its beginning, round and round.
+                    player.shown.goes ? film.play() : film.pause()
+                    if film.length > 0, film.at > film.length - 0.4, Date.now.timeIntervalSince(jumped) > 3 { (jumped, _) = (.now, film.jump(to: 0)) }
+                    continue
+                }
+                if film.length > 0, to > film.length - 0.5 { return leavesTheVideo(song) }
+                // It stands on its first picture until the song is there, and when the song stands.
+                player.shown.goes && player.at >= video.begins ? film.play() : film.pause()
+                // In a part of the song that the video leaves out it plays on until the two meet again.
+                let goesAlong = last != to
+                last = to
+                // A jump over the line takes a while. It is not asked for another one before that.
+                if goesAlong, film.isLit, !film.waits, abs(film.at - to) > 0.6, Date.now.timeIntervalSince(jumped) > 3 {
+                    jumped = .now
+                    film.jump(to: to)
+                }
+            }
+        }
+    }
+
+    /// The cover or the artist has its place for the rest of this song.
+    private func leavesTheVideo(_ song: Song) {
+        guard isOpen, player.song?.id == song.id else { return filmAway() }
+        late.insert(song.id)
+        made = ""
+        dress()
     }
 
     // MARK: The record

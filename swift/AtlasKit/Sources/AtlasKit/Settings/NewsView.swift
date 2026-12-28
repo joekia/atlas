@@ -66,10 +66,10 @@ struct NewsView: View {
         .padding(.bottom, window.isSmall ? 10 : 0).padding(.top, window.isSmall ? 0 : edges.top)
         .frame(maxHeight: .infinity, alignment: window.isSmall ? .bottom : .center)
         .overlay(alignment: .bottom) { Rectangle().fill(Color(0xffffff, 0x2e / 255.0)).frame(height: 1) }
-        .contentShape(.rect)
         #if os(macOS)
-        .gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) })
-        .gesture(WindowDragGesture())
+        .background { WindowPlace() }
+        #else
+        .contentShape(.rect)
         #endif
     }
 

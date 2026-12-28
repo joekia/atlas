@@ -4,6 +4,8 @@ import SwiftUI
 /// What stands at the side. One of them at a time.
 enum Side: String, CaseIterable, Sendable {
     case lyrics, credits, yours, queue
+    /// Your devices. Last, and only where the engine knows of them (`AppModel.sides`).
+    case devices
     var sign: String { rawValue }
 }
 
@@ -33,10 +35,14 @@ public final class AppModel {
     let watch: WatchModel
     /// The dark, and the window as large as the screen.
     let screen = WholeScreen()
+    let downloads: Downloads
     /// The song across the room.
     let room: RoomModel
     /// The Settings, in the place of the library's page, and what happened.
     let settings: SettingsModel
+    public let updates: Updates
+    /// What your other devices play, and this one as their remote control.
+    let connect: ConnectModel
     let record = Record()
     /// The screen after an update.
     let news: NewsModel
@@ -57,11 +63,17 @@ public final class AppModel {
     private(set) var stage = Stage.starting("Checking the sign-in.")
     private(set) var session: Session?
     private(set) var nowIsOpen = false
+    /// On a small screen Now playing comes up over the page and is pulled down again: where it is.
+    let sheet = Sheet()
+    /// None of the page can be seen. While Now playing comes and goes, it can.
+    var nowCovers: Bool { nowIsOpen && !sheet.moves }
     private(set) var side = Side.queue
     /// What stands in the place of the cover on a small screen's Now playing. None: the cover.
     private(set) var smallSide: Side?
     /// The window is a small screen's. Told by the window itself; never on a Mac.
     @ObservationIgnored var isSmall = false
+    /// The side place stands at the end of the page (an iPad held upright). Devices come up as a sheet there, or nobody would see them.
+    @ObservationIgnored var isUpright = false
     /// The map keeps apart from the other pages whether the side place is open beside it.
     private var besideMap = false
     private var besidePages = true
@@ -112,9 +124,12 @@ public final class AppModel {
         map = MapModel(engine: engine, library: library, player: player)
         moving = MovingModel(engine: engine)
         watch = WatchModel(engine: engine, player: player, covers: covers, screen: screen)
+        downloads = Downloads(engine: engine)
         room = RoomModel(engine: engine, player: player, covers: covers, lyrics: lyrics, screen: screen)
         queue = QueueModel(player: player)
         settings = SettingsModel(engine: engine, player: player, record: record)
+        updates = Updates(engine: engine, record: record)
+        connect = ConnectModel(engine: engine)
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
@@ -126,6 +141,14 @@ public final class AppModel {
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         withLogo = UserDefaults.standard.string(forKey: "now-logo") == "on"
         player.follows.append { [weak self] _ in self?.songs() }
+        connect.tells = { [weak player] in player?.say($0, wrong: false, stays: 4000) }
+        var went = false
+        player.follows.append { [weak connect] player in
+            // Music that begins here is what the bar is for again.
+            if player.shown.goes, !went { connect?.back() }
+            went = player.shown.goes
+        }
+        player.began = { [weak connect] in connect?.back() }
         past.isUp = { [weak library] in library?.line.up ?? false }
         past.came = { [weak yours, weak library] in
             Task { await yours?.ask() }
@@ -155,6 +178,7 @@ public final class AppModel {
         watch.covered = { [weak self] on in
             // Whoever has watched a video to its end was here.
             if !on { self?.room.touched = .now }
+            self?.engine.videoOn(on)
             self?.lies()
         }
         room.covered = { [weak self] _ in self?.lies() }
@@ -170,6 +194,17 @@ public final class AppModel {
         }
         room.sleeps = { [weak player] in player?.lineup.sleep != nil }
         room.looks = { [weak library] in await library?.look(of: $0) }
+        downloads.say = { [weak library] in library?.say($0) }
+        downloads.changed = { [weak library] in library?.markFiles() }
+        downloads.asks = { [weak library, map] in
+            await map.opened()
+            return switch await library?.asks.ask(.either("You are on a Wi-Fi that ATLAS does not know yet. How should songs come here?", "FLAC, as they are", "Opus, a third of the data")) {
+            case .first: .raw
+            case .second: .small
+            default: nil
+            }
+        }
+        room.hasVideo = { [weak watch] in watch?.has($0) ?? false }
         room.moves = { [weak moving] in moving?.has($0) ?? false }
         watch.gone = { [weak library] song in withAnimation(.easeOut(duration: 0.3)) { library?.here?.clips.removeAll { $0.song.id == song } } }
     }
@@ -177,7 +212,13 @@ public final class AppModel {
     /// Joins the app to the second player, the keyboard and the system's media controls. Not for a window that is only a picture.
     public func join() {
         guard controls == nil else { return }
-        controls = SystemControls(player: player, covers: covers, watch: watch)
+        controls = SystemControls(player: player, covers: covers, watch: watch, moving: moving) { [weak self] in
+            #if os(iOS)
+            if case .wifi? = self?.downloads.reach { true } else { false }
+            #else
+            true
+            #endif
+        }
         other = OtherPlayer(player: player)
         #if os(macOS)
         // The mini player over it does not count: nobody sees the Inbox there.
@@ -202,6 +243,7 @@ public final class AppModel {
             defer { goes = player.shown.goes }
             if goes, !player.shown.goes, Sight.shared.isOut { self?.engine.save() }
         }
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [engine] _ in engine.connectBye() }
         // Whoever comes back to ATLAS is here.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.room.touched = .now } }
         #endif
@@ -212,6 +254,10 @@ public final class AppModel {
     public func leaves() {
         mini.leaves()
         engine.save()
+        #if os(macOS)
+        engine.connectBye()
+        engine.updateClose(again: updates.opensAgain)
+        #endif
     }
 
     /// Asks who is signed in, and hears the engine from then on.
@@ -224,11 +270,19 @@ public final class AppModel {
             for await news in told {
                 switch news {
                 case .player(let news): self?.player.took(news)
+                case .update(let stand): self?.updates.took(stand)
+                case .connect(let list): self?.connect.took(list)
+                case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
             }
         }
         await checkSession()
+        #if os(macOS)
+        // The window is there and says who is signed in, or asks: this version works.
+        engine.updateAlive()
+        await updates.ask()
+        #endif
     }
 
     func checkSession() async {
@@ -252,10 +306,22 @@ public final class AppModel {
         moving.begins()
         watch.begins()
         room.begins()
+        #if os(iOS)
+        Task { await downloads.begins() }
+        #endif
         stage = .signedIn
         await player.open()
         library.open()
+        Task { [connect] in await connect.ask() }
+        guard readies else { return }
+        Task { [weak library] in
+            // Once the first page and the song that is on have what they need.
+            try? await Task.sleep(for: .seconds(1.5))
+            await library?.readies()
+        }
     }
+    /// Whether the pages of the tabs are asked for before they are pressed. The app does, a test only where it is about that.
+    var readies = false
 
     /// The parts that go by which song is on: asked at each news, and done once a song.
     private func songs() {
@@ -321,7 +387,12 @@ public final class AppModel {
     }
     func toggleSettings() { settings.isOpen ? settings.shut() : openSettings() }
 
-    public func openNow() {
+    public func openNow() { openNow(held: false) }
+
+    /// Held: a finger pulls it up, and says where it is.
+    func openNow(held: Bool) {
+        if nowIsOpen, slides { if !held { sheet.rises() }; return }
+        if slides { sheet.comes(held: held) }
         settings.shut()
         #if os(iOS)
         Keyboard.endsTyping()
@@ -336,6 +407,27 @@ public final class AppModel {
     }
 
     func closeNow() {
+        guard nowIsOpen else { return }
+        if slides { sheet.leaves { [weak self] in self?.shutNow() } } else { shutNow() }
+    }
+
+    private var slides: Bool { isSmall && !moving.isCalm }
+
+    /// A finger on Now playing, or on the song at the foot, which is this far from where it began.
+    func pullNow(_ far: Double, of high: Double) {
+        guard slides, high > 0 else { return }
+        if !nowIsOpen { guard far < 0 else { return }; openNow(held: true) }
+        sheet.held(far / high)
+    }
+
+    /// The finger is lifted, and would have come this far with the speed it had. Without a small screen's motion it only opens or shuts.
+    func letNowGo(_ far: Double, bound: Double, of high: Double) {
+        guard slides else { return far > 60 ? closeNow() : far < -40 && !nowIsOpen ? openNow() : () }
+        guard nowIsOpen, sheet.isHeld else { return }
+        if sheet.staysDown(far, bound: bound, of: high) { closeNow() } else { sheet.rises() }
+    }
+
+    private func shutNow() {
         guard nowIsOpen else { return }
         nowIsOpen = false
         headIsAway = false
@@ -352,12 +444,14 @@ public final class AppModel {
     func go(artist id: String?) { if let id { library.goTo(.artist(id)) } }
 
     /// One page back. From Now playing it leaves that.
-    func back() { nowIsOpen ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
-    var canGoBack: Bool { library.canGoBack || nowIsOpen || settings.isOpen }
+    /// How far a finger has pulled the page aside, on its way back to the one before.
+    var pulledBack = 0.0
+    func back() { nowIsOpen && !sheet.isLeaving ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
+    var canGoBack: Bool { library.canGoBack || nowCovers || settings.isOpen }
 
     /// The cover whose light lies over the window, when it is an album's page that is on show.
     var litBy: (id: String, covers: [String])? {
-        guard !nowIsOpen, !settings.isOpen, let page = library.here else { return nil }
+        guard !nowCovers, !settings.isOpen, let page = library.here else { return nil }
         switch page.content {
         case .album(let album):
             let covers = Covers.forLight([album.cover])
@@ -383,9 +477,20 @@ public final class AppModel {
         return .init(place: .page, of: album.id, goes: true)
     }
     /// The page with an artist to look at behind it, while it is on show.
-    var staged: OpenPage? { nowIsOpen || settings.isOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
+    var staged: OpenPage? { nowCovers || settings.isOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
+    /// On a small screen an artist's page has only two keys over it: back, and more.
+    var artistOpen: (page: OpenPage, artist: ArtistPage)? {
+        #if os(iOS)
+        guard isSmall, !nowCovers, !settings.isOpen, let page = library.here, case .artist(let artist) = page.content else { return nil }
+        return (page, artist)
+        #else
+        nil
+        #endif
+    }
     /// On colour the greys of the other pages can't be read, and the thin lines are lost.
     var isLit: Bool { wearsColours || litBy != nil }
+    /// The same for the page. On a small screen Now playing lies over it, and may wear colours that the page does not.
+    var pageIsLit: Bool { isSmall ? litBy != nil : isLit }
     /// The colour of the light, for the main key of the page.
     var tint: Color?
 
@@ -405,6 +510,8 @@ public final class AppModel {
 
     /// The Orbits map has the window.
     var mapIsOn: Bool { !nowIsOpen && !settings.isOpen && library.here?.place == .orbits }
+    /// It is drawn, also while Now playing still slides over it.
+    var mapIsDrawn: Bool { !nowCovers && !settings.isOpen && library.here?.place == .orbits }
     /// Only the map is on show: no header, no bar and nothing beside it.
     var isBare: Bool { mapIsOn && map.isAlone }
 
@@ -413,11 +520,42 @@ public final class AppModel {
         nowIsOpen && side == .lyrics ? !sideIsOpen : sideIsOpen && self.side == side
     }
 
+    /// The keys of the side place. On Now playing the credits are in the song's menu, the three dots (Joey, Dec 28).
+    var sides: [Side] { Side.allCases.filter { $0 == .devices ? connect.isThere : $0 != .credits || !nowIsOpen } }
+    /// Song credits in that menu: on show, or put away again.
+    var creditsAreShown: Bool { isSmall ? smallSide == .credits : isOn(.credits) }
+    var creditsWords: String { creditsAreShown ? "Close Song credits" : "Song credits" }
+    func pressCredits() { isSmall ? pressSmall(.credits) : press(.credits) }
+    /// The menu of the song on Now playing, on the Mac. The iPhone and the iPad have the system's (`SongMore`).
+    func openNowMenu() {
+        guard let song = player.song else { return }
+        var rows: [PopMenu.Row] = []
+        if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
+        if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
+        rows.append(.init("credits", creditsWords) { self.pressCredits() })
+        menu.open(at: "now", for: "\"\(name(song.title, or: "No title"))\"", rows)
+    }
+    /// The player the bar stands for: this device's, or the one of a device that is controlled from here.
+    var barPlayer: Player { connect.other == nil ? player : connect.remote }
+    /// The cover of its song.
+    var barSleeve: String? { connect.other == nil ? barCover : Covers.path(connect.remote.song?.cover) }
+    /// What the key of the devices carries: the one that is controlled, or the speaker that was picked in Apple's list.
+    var barPlace: String? {
+        #if os(iOS)
+        connect.other?.called ?? SoundRoute.shared.name
+        #else
+        connect.other?.called
+        #endif
+    }
+    /// On an iPhone, and on an iPad held upright, Devices come up over what is on show.
+    var devicesAreUp = false
+
     var sideWords: [Side: String] {
         func words(_ side: Side, _ rests: String) -> String { isOn(side) ? "Back to the queue" : rests }
         return [
             .lyrics: nowIsOpen ? (isOn(.lyrics) ? "Show the queue beside the lyrics" : "Lyrics with nothing beside them") : words(.lyrics, "Lyrics"),
             .credits: words(.credits, "Who made this song"), .yours: words(.yours, "You and this song"), .queue: "Queue",
+            .devices: words(.devices, connect.other.map { "Devices. You control \($0.called)" } ?? "Devices"),
         ]
     }
 
@@ -433,6 +571,7 @@ public final class AppModel {
     }
 
     func press(_ side: Side) {
+        if side == .devices, isSmall || isUpright { return devicesAreUp.toggle() }
         if news.shut(), isOn(side) { return }
         if side == .queue {
             if isOn(.queue) { sideIsOpen = false } else { (self.side, sideIsOpen) = (.queue, true) }
@@ -455,6 +594,33 @@ public final class AppModel {
 
     /// The whole screen for the song that plays.
     func openRoom() { room.want(true, byHand: true) }
+
+    /// An iPhone on its side, where the pages have no room: while music plays it shows the song across the room.
+    private(set) var isLaid = false
+    /// That was sent away while it lay there, or could not come. The pages stand upright until the iPhone does.
+    private(set) var staysUpright = false
+    @ObservationIgnored private var cameLying = false
+    var hasScreen: Bool { watch.on != nil || room.isOver }
+    /// Whether the picture may turn with the iPhone.
+    var mayLie: Bool { hasScreen || (stage == .signedIn && player.shown.goes && player.song != nil && !staysUpright) }
+
+    func lays(_ now: Bool) {
+        guard now != isLaid else { return }
+        isLaid = now
+        if now {
+            guard !hasScreen else { return }
+            openRoom()
+            (cameLying, staysUpright) = (room.wanted, !room.wanted)
+        } else if cameLying {
+            cameLying = false
+            room.want(false)
+        }
+    }
+
+    /// Nothing has the whole screen any more.
+    func screenIsFree() { if isLaid { (staysUpright, cameLying) = (true, false) } }
+    /// The iPhone itself is upright again.
+    func stands() { if staysUpright { staysUpright = false } }
 
     /// All of the window is a video's, or the picture's across the room: what lies under it rests.
     var isCovered: Bool { watch.covers || room.isOpen }
@@ -551,6 +717,15 @@ public final class AppModel {
 
     private var wordsAreOnShow: Bool { nowIsOpen || room.isOpen || (side == .lyrics && sideIsOpen) }
 
+    /// Puts back what is in the hand: a song, a playlist or a folder. False when there is nothing.
+    func letsGo() -> Bool {
+        guard queue.pull != nil || library.pulls?.held != nil || library.carry.held != nil else { return false }
+        if queue.pull != nil { queue.cancelPull() }
+        library.pulls?.cancel()
+        library.carry.cancel()
+        return true
+    }
+
     /// One of the keys of the keyboard that work anywhere. False when it is none.
     func shortcut(_ key: Shortcut) -> Bool {
         guard stage == .signedIn else { return false }
@@ -560,12 +735,12 @@ public final class AppModel {
             return true
         }
         switch key {
-        case .play: player.press("play")
-        case .next: player.press("next")
-        case .previous: player.press("previous")
-        case .louder(let by): player.turn(to: player.shown.volume.percent + by)
-        case .seek(let by): player.jump(to: player.at + by)
-        case .love: player.pressLove()
+        case .play: barPlayer.press("play")
+        case .next: barPlayer.press("next")
+        case .previous: barPlayer.press("previous")
+        case .louder(let by): if connect.other == nil { player.turn(to: player.shown.volume.percent + by) }
+        case .seek(let by): barPlayer.jump(to: barPlayer.at + by)
+        case .love: if connect.other == nil { player.pressLove() }
         case .room: openRoom()
         case .back: back()
         case .refresh: settings.isOpen ? settings.askSound() : library.refresh()
@@ -578,16 +753,11 @@ public final class AppModel {
             if case .lines(let far) = by, queue.moveFocused(by: far < 0 ? -1 : 1) || library.pulls?.moveFocused(by: far < 0 ? -1 : 1) == true { return true }
             guard !nowIsOpen else { return false }
             scrolls = Scroll(number: (scrolls?.number ?? 0) + 1, by: by, high: pageIsHigh)
+        case .undo:
+            // Only where one sees it go back.
+            return library.carry.held == nil && library.pulls?.held == nil && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
         case .leave:
-            if queue.pull != nil {
-                queue.cancelPull()
-                return true
-            }
-            if library.pulls?.held != nil || library.carry.held != nil {
-                library.pulls?.cancel()
-                library.carry.cancel()
-                return true
-            }
+            if letsGo() { return true }
             if picks.page != nil, !nowIsOpen {
                 picks.close()
                 return true
@@ -607,7 +777,7 @@ public final class AppModel {
     }
 }
 
-enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, scroll(AppModel.Scroll.By) }
+enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, undo, scroll(AppModel.Scroll.By) }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable

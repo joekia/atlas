@@ -17,14 +17,22 @@ struct Header: View {
     /// On a small screen the tabs stand at the foot, and the search has the room.
     private var small: some View {
         HStack(spacing: 8) {
-            if app.canGoBack { key("back", "Back") { app.back() } }
-            if app.library.line.up { search.frame(maxWidth: .infinity) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
-            history
-            settings
+            if app.canGoBack { key("back", "Back") { app.back() }.background(Color(0x050505, app.artistOpen == nil ? 0 : 0x66 / 255.0), in: .rect(cornerRadius: 3)) }
+            if let artist = app.artistOpen {
+                if app.library.line.up { Spacer(minLength: 0) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
+                #if os(iOS)
+                ArtistMore(app: app, page: artist.page, artist: artist.artist)
+                #endif
+            } else {
+                if app.library.line.up { search.frame(maxWidth: .infinity) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
+                history
+                settings
+            }
         }
         .padding(.leading, app.buttonsTake)
         .frame(height: 56)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+        // Over an artist's picture the line comes once the page goes under it.
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).opacity(app.staged.map { $0.up < 24 } == true ? 0 : 1) }
         .padding(.top, edges.top)
         .onChange(of: app.searches) {
             #if os(macOS)
@@ -53,6 +61,7 @@ struct Header: View {
             // An iPad has its clock over it.
             .padding(.top, edges.top)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+            .overlay(alignment: .bottom) { Asking(isOn: library.isAsking) }
             .overlay(alignment: .bottom) {
                 ZStack { Rectangle().frame(width: 12, height: 1); Rectangle().frame(width: 1, height: 12) }.foregroundStyle(Color(0x898c90)).offset(y: 6)
             }
@@ -62,10 +71,11 @@ struct Header: View {
             .animation(calm ? nil : .easeOut(duration: 0.32), value: app.headIsAway)
             .allowsHitTesting(!app.headIsAway)
         }
-        .contentShape(.rect)
         #if os(macOS)
-        .gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) })
-        .gesture(WindowDragGesture())
+        // To the window's edges: the map gets no press that was meant for this row.
+        .background { WindowPlace().padding(.horizontal, -window.edge) }
+        #else
+        .contentShape(.rect)
         #endif
         .onHover { pointed = $0; if $0 { app.headIsAway = false } }
         #if os(iOS)
@@ -114,7 +124,7 @@ struct Header: View {
     private var search: some View {
         let library = app.library
         return HStack(spacing: 0) {
-            TextField("", text: Binding { library.typed } set: { library.typed = String($0.prefix(100)) }, prompt: Text("Search").foregroundStyle(app.isLit ? Color(0xe8e9eb) : palette.inkFaint))
+            TextField("", text: Binding { library.typed } set: { library.typed = String($0.prefix(100)) }, prompt: Text("Search").foregroundStyle(app.pageIsLit ? Color(0xe8e9eb) : palette.inkFaint))
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .font(Face.sans.font(window.isSmall ? 16 : 14))
@@ -144,7 +154,7 @@ struct TabKey: View {
     @Environment(\.window) private var window
 
     var body: some View {
-        let look = app.tabLook, on = !app.nowIsOpen && !app.settings.isOpen && app.library.here?.place.tab == tab
+        let look = app.tabLook, on = !app.nowCovers && !app.settings.isOpen && app.library.here?.place.tab == tab
         Button { app.library.go(tab.place) } label: {
             // Its sign, its name, or both: the sign over the name, or beside it in a very wide window.
             let wide = window.width, isBeside = look == .both && wide > 2100, dotIsLeft = !window.isSmall && (look == .names || isBeside)
@@ -157,10 +167,10 @@ struct TabKey: View {
                 case .both: if isBeside { HStack(spacing: 8) { SignView(name: tab.sign, size: 16); name } } else { VStack(spacing: 6) { SignView(name: tab.sign, size: window.isSmall ? 20 : 16); name } }
                 }
             }
-            .foregroundStyle(on || hovered ? .white : app.isLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
+            .foregroundStyle(on || hovered ? .white : app.pageIsLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
             .padding(.vertical, look == .both && !isBeside ? 6 : 12)
             .overlay(alignment: look == .names || isBeside ? .topTrailing : .top) { waiting(isAtEnd: look == .names || isBeside, by: look == .names ? 6 : 4) }
-            .overlay(alignment: dotIsLeft ? .leading : .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(x: dotIsLeft ? -11 : 0, y: dotIsLeft ? 0 : look == .icons ? -1 : 3) } }
+            .overlay(alignment: dotIsLeft ? .leading : .bottom) { if on, !window.isSmall { Circle().fill(.white).frame(width: 4, height: 4).offset(x: dotIsLeft ? -11 : 0, y: dotIsLeft ? 0 : look == .icons ? -1 : 3) } }
             .contentShape(.rect)
         }
         .buttonStyle(Plain())

@@ -16,7 +16,7 @@ use audio_probe::offline::Snapshots;
 use audio_probe::queue::{Queue, SavedQueue};
 use audio_probe::subsonic::Server;
 use audio_probe::waveform::Waveforms;
-use audio_probe::{credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
+use audio_probe::{downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
 use serde_json::{Value as Json, json};
 
 /// How many covers are asked of Navidrome at once. As in the Tauri app, which says why.
@@ -65,6 +65,8 @@ pub(crate) struct Parts {
     pub chosen: Chosen,
     /// Whether plays, hearts and changes to playlists go out to Navidrome and Atlas (`commands::WRITES`).
     pub reports: AtomicBool,
+    /// A music video is on show (`Home::video_on`).
+    pub watches: AtomicBool,
     playing: OnceLock<Weak<Playing>>,
 }
 
@@ -162,7 +164,7 @@ impl Parts {
 }
 
 /// The keychain a version brings, whichever it is.
-struct Chain(Box<dyn Locker + Send + Sync>);
+pub(crate) struct Chain(Box<dyn Locker + Send + Sync>);
 
 impl Locker for Chain {
     fn peek(&self, account: &str) -> Result<Option<String>, String> {
@@ -183,7 +185,9 @@ impl Locker for Chain {
 pub struct Home {
     pub(crate) parts: Arc<Parts>,
     pub(crate) playing: Arc<Playing>,
-    keys: Keys<Chain>,
+    /// This device among the others, once it was asked for (`Home::connect`).
+    pub(crate) connect: OnceLock<crate::connect::Connected>,
+    pub(crate) keys: Keys<Chain>,
     tries: Tries,
     pub(crate) listens: Arc<Listens>,
     pub(crate) waveforms: Waveforms,
@@ -198,12 +202,15 @@ pub struct Home {
     pub(crate) videos: Arc<videos::Videos>,
     pub(crate) history: history::History,
     pub(crate) picks: picks::Picks,
+    pub(crate) downloads: Arc<downloads::Downloads>,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
     pub(crate) deck: Arc<Deck>,
     /// The volume in percent as it was last set, and as it stands in its file.
     pub(crate) loud: AtomicU32,
     loud_kept: Mutex<u32>,
+    /// For an app that keeps itself up to date (`update`).
+    pub(crate) upkeep: OnceLock<crate::update::Upkeep>,
 }
 
 /// What the volume is kept in for the next start. One that was never set is at full, as is one that can't be read.
@@ -258,6 +265,7 @@ impl Home {
             chosen,
             // Off until it is asked for. A version that is being tried must not count a song a second time.
             reports: AtomicBool::new(false),
+            watches: AtomicBool::new(false),
             playing: OnceLock::new(),
             places,
         });
@@ -266,7 +274,9 @@ impl Home {
         deck.follow_with(Box::new(move |now| follows.follows(now)));
 
         // What was heard goes to Navidrome from a thread of its own, or nowhere while nothing is to be reported.
+        // One that can't be told now is kept: a phone plays its downloads without a connection.
         let listens = Arc::new(Listens::new());
+        listens.keep_in(&parts.places.settings.join("listens-kept.json"));
         let (signed, record) = (parts.clone(), Arc::downgrade(&deck));
         let heard = listens::follow(
             listens.clone(),
@@ -290,6 +300,7 @@ impl Home {
         let picks = picks::Picks::default();
         picks.open(parts.places.settings.join("picks"));
         let home = Arc::new(Home {
+            connect: OnceLock::new(),
             keys: Keys::new(Chain(keychain), true),
             tries: Tries::default(),
             listens,
@@ -305,6 +316,7 @@ impl Home {
             videos: Arc::default(),
             history: history::History::default(),
             picks,
+            downloads: Arc::default(),
             room: Mutex::new(room),
             awake: Awake::default(),
             parts,
@@ -312,6 +324,7 @@ impl Home {
             deck,
             loud: AtomicU32::new(loud),
             loud_kept: Mutex::new(loud),
+            upkeep: OnceLock::new(),
         });
         home.waveforms.open(&cache.join("waveforms-v1"), 64);
         home.looks.open(cache.join("looks-v1"));
@@ -336,6 +349,21 @@ impl Home {
         }
     }
 
+    /// Has Navidrome told of the plays that ended without a connection, once there is one.
+    fn tell_kept_listens(&self) {
+        let Ok(server) = self.parts.server() else { return };
+        if !self.parts.reports.load(Ordering::SeqCst) || !server.line().up || !self.listens.may_send(&server) {
+            return;
+        }
+        let (listens, deck) = (self.listens.clone(), Arc::downgrade(&self.deck));
+        std::thread::spawn(move || {
+            let (told, why) = listens.send_kept(&server);
+            if let Some(deck) = deck.upgrade() {
+                deck.say(&format!("listen: Navidrome was told of {told} kept from before. {}", why.unwrap_or_default()));
+            }
+        });
+    }
+
     /// Once a second, for as long as somebody has this: the volume and the queue are written down when they changed, and the sleep timer
     /// hears what time it is.
     fn keep_queue(self: &Arc<Self>) {
@@ -349,6 +377,7 @@ impl Home {
                 if home.parts.server().is_err() {
                     continue;
                 }
+                home.tell_kept_listens();
                 home.playing.lines_up(|queue| queue.look_at_clock(now().as_secs()));
                 match home.parts.saved.tick(&home.parts.queue) {
                     Err(why) if !reported => {

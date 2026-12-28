@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atlas_shared::{ELSEWHERE, NAMES, WRITES};
+use atlas_shared::{ELSEWHERE, FIRST_HERE, NAMES, WRITES};
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|why| panic!("{path}: {why}"))
@@ -40,7 +40,8 @@ fn every_command_of_the_other_app_is_answered_here_or_said_to_be_elsewhere() {
     assert!(theirs.len() > 130, "the list was read: {}", theirs.len());
     let ours: BTreeSet<String> = NAMES.iter().chain(ELSEWHERE.iter().map(|(name, _)| name)).map(ToString::to_string).collect();
     assert_eq!(theirs.difference(&ours).collect::<Vec<_>>(), Vec::<&String>::new(), "asked there and not known here");
-    assert_eq!(ours.difference(&theirs).collect::<Vec<_>>(), Vec::<&String>::new(), "known here and not asked there");
+    let first: BTreeSet<String> = FIRST_HERE.iter().map(ToString::to_string).collect();
+    assert_eq!(ours.difference(&theirs).cloned().collect::<BTreeSet<_>>(), first, "known here and not asked there");
     assert_eq!(NAMES.len() + ELSEWHERE.len(), ours.len(), "none is in both lists, or twice");
 }
 

@@ -7,6 +7,8 @@ final class Pulls {
     struct Line: Equatable { var row: Int, isUnder = false }
 
     private(set) var held: Int?
+    /// Where the hand is with it.
+    private(set) var at = CGPoint.zero
     private(set) var line: Line?
     /// The number that gets the keyboard next: the song that was moved with it.
     var wants: Int?
@@ -25,8 +27,9 @@ final class Pulls {
     @ObservationIgnored private var rolling: Task<Void, Never>?
     @ObservationIgnored private var letGo = false
 
-    func pulls(_ row: Int, to y: Double) {
+    func pulls(_ row: Int, to y: Double, x: Double = 0) {
         guard !letGo else { return }
+        at = CGPoint(x: x, y: y)
         if held == nil {
             (held, to) = (row, row)
             roll()
@@ -104,7 +107,7 @@ struct Grip: View {
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("window")).onChanged {
                 // The ring is for the keyboard.
                 focused = false
-                pulls.pulls(at, to: $0.location.y)
+                pulls.pulls(at, to: $0.location.y, x: $0.location.x)
             }.onEnded { _ in pulls.ends() }, isEnabled: can)
             .onChange(of: focused) { if focused { pulls.focused = at } else if pulls.focused == at { pulls.focused = nil } }
             .onChange(of: pulls.wants, initial: true) { if pulls.wants == at { (focused, pulls.wants) = (true, nil) } }
@@ -135,16 +138,23 @@ final class Carry {
     private(set) var held: String?
     /// The folder it is over. The top of it all has no name.
     private(set) var over: String?
+    /// Where the hand is with it.
+    private(set) var at = CGPoint.zero
+    /// The folders that were in sight when it was picked up. The others are offered at the foot of the page.
+    private(set) var seen: Set<String> = []
     /// Where each folder stands in the window.
     @ObservationIgnored var spots: [String: CGRect] = [:]
+    /// And where those stand that are offered at the foot.
+    @ObservationIgnored var offers: [String: CGRect] = [:]
     /// Where pages are on show. What is scrolled out of it can't be dropped on.
     @ObservationIgnored var room = CGRect.infinite
     @ObservationIgnored private var letGo = false
 
     func moves(_ id: String, to point: CGPoint) {
         guard !letGo else { return }
-        if held != id { held = id }
-        let found = room.contains(point) ? spots.first { $0.key != id && $0.value.contains(point) }?.key : nil
+        if held != id { (held, seen) = (id, Set(spots.filter { room.contains(CGPoint(x: $0.value.midX, y: $0.value.midY)) }.keys)) }
+        at = point
+        let found = offers.first { $0.value.contains(point) }?.key ?? (room.contains(point) ? spots.first { $0.key != id && $0.value.contains(point) }?.key : nil)
         if over != found { over = found }
     }
 
@@ -178,11 +188,99 @@ private struct Carried: ViewModifier {
             .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("window")).onChanged { carry.moves(id, to: $0.location) }.onEnded { _ in ends() }, isEnabled: can)
         #else
         content.opacity(carry.held == id ? 0.4 : 1)
-            .gesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("window"))).onChanged {
-                if case .second(true, let drag?) = $0 { carry.moves(id, to: drag.location) }
-            }.onEnded { _ in ends() }, isEnabled: can)
+            // Before the button it lies on, which would keep the finger to itself.
+            .gesture(HeldDrag(on: can, isFirst: true, space: .named("window"), moves: { carry.moves(id, to: $1) }, ends: ends))
+            .sensoryFeedback(.impact(weight: .medium), trigger: carry.held == id) { $1 }
+            .sensoryFeedback(.selection, trigger: carry.held == id ? carry.over : nil) { $1 != nil }
         #endif
     }
 
     private func ends() { if let over = carry.ends() { drop(over.isEmpty ? nil : over) } }
+}
+
+/// What is dragged goes along with the hand. The folders that are out of sight stand at the foot of the page meanwhile, so that
+/// nothing has to be scrolled to with a full hand.
+struct CarryLayer: View {
+    let app: AppModel
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        let carry = app.library.carry
+        ZStack(alignment: .topLeading) {
+            if let id = carry.held, case .lists(let told)? = app.library.here?.content {
+                let offered = told.offers(for: id, besides: carry.seen)
+                if !offered.isEmpty { Foot(carry: carry, offered: offered).transition(calm ? .identity : .offset(y: 8).combined(with: .opacity).animation(.easeOut(duration: 0.16))) }
+                let list = told.lists.first { $0.id == id }
+                InHand(app: app, title: list?.name ?? told.folders.first { $0.id == id }?.name ?? "", cover: list?.cover, turn: list?.turn, isFolder: list == nil) { carry.at }
+            } else if let pulls = app.library.pulls, let held = pulls.held, case .list(let told)? = app.library.here?.content, told.tracks.indices.contains(held) {
+                InHand(app: app, title: told.tracks[held].title ?? "", cover: told.tracks[held].cover) { pulls.at }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .animation(.easeOut(duration: 0.16), value: carry.held)
+    }
+
+    private struct InHand: View {
+        let app: AppModel
+        let title: String
+        var cover: String?, turn: String?
+        var isFolder = false
+        /// Read here alone, so that nothing else is made anew while the hand moves.
+        let spot: () -> CGPoint
+        @Environment(\.palette) private var palette
+        @Environment(\.window) private var window
+        var body: some View {
+            let at = spot()
+            HStack(spacing: 10) {
+                if isFolder { SignView(name: "folder", size: 20).frame(width: 56, height: 56).overlay { Rectangle().strokeBorder(palette.lineStrong) } } else { Sleeve(app: app, cover: cover, turn: turn).frame(width: 56, height: 56) }
+                Text(title.count > 28 ? title.prefix(27) + "…" : title).bodyText().lineLimit(1).fixedSize()
+            }
+            .padding(6).padding(.trailing, 8)
+            .background(Palette().surface1)
+            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            #if os(iOS)
+            // Over the finger, which hides what is under it, and never past the edge.
+            .frame(width: 280, alignment: .center)
+            .offset(x: min(max(at.x - 140, -20), max(0, window.width - 260)), y: at.y - 96)
+            #else
+            .offset(x: at.x + 12, y: at.y + 10)
+            #endif
+            .transition(.identity)
+        }
+    }
+
+    private struct Foot: View {
+        let carry: Carry
+        let offered: [ListsPage.Offer]
+        @Environment(\.palette) private var palette
+        var body: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Drop it in").label().foregroundStyle(palette.inkFaint)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(offered) { offer in
+                        let isOver = carry.over == offer.id
+                        HStack(spacing: 10) {
+                            SignView(name: offer.id.isEmpty ? "playlists" : "folder", size: 14)
+                            Text(offer.name).bodyText().lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(isOver ? palette.inkInverse : palette.ink)
+                        .padding(.horizontal, 12).frame(height: 44)
+                        .background(isOver ? palette.ink : .clear)
+                        .overlay { Rectangle().strokeBorder(isOver ? palette.ink : palette.lineStrong) }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { carry.offers[offer.id] = $0 }
+                        .onDisappear { carry.offers[offer.id] = nil }
+                    }
+                }
+            }
+            .padding(14)
+            .background(Palette().surface1)
+            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            .frame(width: max(0, carry.room.width - 16), height: max(0, carry.room.height - 12), alignment: .bottomLeading)
+            .offset(x: carry.room.minX, y: carry.room.minY)
+        }
+    }
 }

@@ -342,6 +342,8 @@ struct ConnectedPart: View {
     let app: AppModel
     let artist: ArtistPage
     let all: [Connected]
+    /// They stand in a row that is pushed sideways, each so wide.
+    var card: Double?
     @Environment(\.cards) private var cards
 
     var body: some View {
@@ -351,7 +353,20 @@ struct ConnectedPart: View {
                 Spacer(minLength: 0)
                 BracketKey(words: "With anyone else") { app.library.chain(from: artist) }
             }
-            LazyVGrid(columns: cards.columns(cards.photo), alignment: .leading, spacing: 28) {
+            #if os(iOS)
+            if let card { PushedRow {
+                ForEach(all) { other in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ArtistCard(app: app, artist: .init(id: other.id, name: other.name)).padding(.bottom, 9)
+                        ForEach(other.through.prefix(1)) { ByKey(app: app, person: $0) }
+                        let more = other.more + max(0, other.through.count - 1)
+                        if more > 0 { More(many: more) }
+                    }
+                    .frame(width: card)
+                }
+            } }
+            #endif
+            if card == nil { LazyVGrid(columns: cards.columns(cards.photo), alignment: .leading, spacing: 28) {
                 ForEach(all) { other in
                     VStack(alignment: .leading, spacing: 0) {
                         ArtistCard(app: app, artist: .init(id: other.id, name: other.name)).padding(.bottom, 9)
@@ -359,7 +374,7 @@ struct ConnectedPart: View {
                         if other.more > 0 { More(many: other.more) }
                     }
                 }
-            }
+            } }
         }
     }
 

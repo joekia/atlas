@@ -10,6 +10,25 @@ struct PageView: View {
     }
 }
 
+#if os(iOS)
+/// A page comes in once there is something on it: from the right one goes deeper, from the left one is back, and another tab
+/// comes up from below.
+private struct Coming: ViewModifier {
+    let from: OpenPage.Comes
+    let isHere: Bool
+    @State private var isIn = false
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    func body(content: Content) -> some View {
+        let away = !isIn && from != .stays
+        content
+            .opacity(away ? 0 : 1)
+            .offset(x: !away || calm ? 0 : from == .deeper ? 36 : from == .back ? -36 : 0, y: away && !calm && from == .tab ? 12 : 0)
+            .onChange(of: isHere, initial: true) { if isHere, !isIn { withAnimation(.smooth(duration: calm ? 0.16 : 0.3)) { isIn = true } } }
+    }
+}
+#endif
+
 private struct Opened: View {
     let app: AppModel
     @Bindable var page: OpenPage
@@ -21,8 +40,8 @@ private struct Opened: View {
         let said = app.library.said
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if page.place != .library, page.place != .inbox { Where(app: app, page: page) }
-                if !said.words.isEmpty { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
+                if page.place != .library, page.place != .inbox, !hidesWhere { Where(app: app, page: page) }
+                if !said.words.isEmpty, !window.isSmall || !app.library.isNote { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
                 content
                 if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
                 Color.clear.frame(height: 16)
@@ -30,6 +49,9 @@ private struct Opened: View {
             // From the top: lists that are not drawn whole only guess how high they are, and guess otherwise while the queue slides.
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .coordinateSpace(.named("page"))
+            #if os(iOS)
+            .modifier(Coming(from: page.comes, isHere: page.content != nil || !said.words.isEmpty))
+            #endif
         }
         .scrollPosition($page.scroll)
         .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) {
@@ -48,6 +70,15 @@ private struct Opened: View {
             if let id, case .success(let file) = chosen { Task { await app.library.send(cover: file, for: id) } }
         }
         .onChange(of: app.scrolls) { app.scrolls.map(scroll) }
+    }
+
+    /// An artist's picture has the room of the line that says where one is.
+    private var hidesWhere: Bool {
+        #if os(iOS)
+        if case .artist = page.content { true } else { false }
+        #else
+        false
+        #endif
     }
 
     @ViewBuilder private var content: some View {
@@ -71,8 +102,12 @@ private struct Opened: View {
         case .seek(let seek): SeekView(app: app, page: seek)
         case .review(let review): ReviewView(app: app, page: review)
         case .person(let person): PersonView(app: app, person: person)
-        case .favorites(let told): FavoritesView(app: app, page: page, told: told)
+        case .favorites(let told): if page.place == .loved { LovedList(app: app, told: told) } else { FavoritesView(app: app, page: page, told: told) }
+        #if os(iOS)
+        case .artist(let artist): ArtistTouch(app: app, page: page, artist: artist)
+        #else
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
+        #endif
         case .search(let found): FoundList(app: app, page: page, found: found)
         case .map, .later, nil: EmptyView()
         }
@@ -102,7 +137,7 @@ private struct Where: View {
         HStack(spacing: 8) {
             Text(page.title).label().foregroundStyle(palette.inkFaint)
             Spacer(minLength: 0)
-            if !kinds.isEmpty { BracketKey(words: "Show", on: isOpen) { isOpen.toggle() } }
+            if !kinds.isEmpty { BoxKey(sign: "sliders", words: "What this list shows", size: CGSize(width: 32, height: 32), on: isOpen) { isOpen.toggle() } }
         }
         .frame(minHeight: 32)
         .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: kinds).offset(y: 36).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }
