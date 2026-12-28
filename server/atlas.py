@@ -56,7 +56,7 @@ import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in 
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
 
-VERSION = "0.6.76"
+VERSION = "0.6.77"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -426,9 +426,8 @@ def read_navidrome():
             for r in con.execute("select id, path, album_id, mbz_recording_id from media_file" + where):
                 out["media"][r[0]] = (nfc(text(r[1])), r[2], text(r[3]).lower())
             try:
-                for r in con.execute("select item_id, sum(play_count), max(play_date) from annotation "
-                                     "where item_type = 'media_file' group by item_id"):
-                    out["plays"][r[0]] = (num(r[1], int), text(r[2])[:10])
+                for r in con.execute("select item_id, sum(play_count) from annotation where item_type = 'media_file' group by item_id"):
+                    out["plays"][r[0]] = num(r[1], int)
             except sqlite3.Error as e:
                 log("navidrome plays not read:", e)
             try:        # the key tag as Navidrome read it: it knows KEY as well as INITIALKEY, beets only the second
@@ -5495,7 +5494,7 @@ def _build():
         t = tracks[key]
         nd_to_track[ndid] = key
         t["nd"] = ndid
-        t["plays"] = nd["plays"].get(ndid, (0, ""))[0]
+        t["plays"] = nd["plays"].get(ndid, 0)
         if not t["own"] and nd["keys"].get(ndid):       # a key tag only Navidrome reads (KEY)
             t["own"], t["own_src"] = nd["keys"][ndid], ""
         if t["album"] and nd_album and not albums[t["album"]]["nd"]:

@@ -380,8 +380,9 @@ the normal way from then on.
   pass such plays on to ListenBrainz, so Doctor uses a client of its own, `atlas-history`, with "scrobble to external
   services" off, and checks that before every 50. Keep its name and User-Agent: with another one Navidrome makes a new
   client, switched on. Never two batches at once (`LEASE`, `TOO_OLD`), never one twice. The switch is on the History
-  page (`plays_off` in settings.json, `GET`/`POST api/plays`). The undo is `tools/nd_history.py`: Navidrome stopped, ask
-  Joey. Tests: `tests/test_nd_history.py`, `tests/navidrome/plays.sh` (a real one). docs/history/ndhistory1-NOTES.md.
+  page (`plays_off` in settings.json, `GET`/`POST api/plays`). Navidrome's database keeps its dates (`play_date`,
+  `created_at`...) as milliseconds since 0.66 and as text before: read one with `atlas_plays.when`, as our older records
+  still hold text (nddates1, 0.6.77). The undo is `tools/nd_history.py`: Navidrome stopped, ask Joey. Tests: `tests/test_nd_history.py`, `tests/navidrome/plays.sh` (a real one). docs/history/ndhistory1-NOTES.md.
 - **Folders of playlists (0.6.30, folders1):** Navidrome has none, so the desktop app makes them and Atlas keeps them in
   `atlas/playlist-folders.json`, served and saved whole by `GET`/`POST api/playlist-folders` (`folders_load`,
   `folders_save` in `server/atlas.py`). A save names the version it started from; an older one gets 409 and the newer

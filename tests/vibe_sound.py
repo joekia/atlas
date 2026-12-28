@@ -113,7 +113,8 @@ con = sqlite3.connect(ND)
 con.execute("create table annotation (user_id text, item_id text, item_type text, play_count integer, play_date datetime, rating integer, starred bool, starred_at datetime)")
 now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
 con.executemany("insert into annotation values ('u', ?, 'media_file', ?, ?, 0, ?, null)",
-                [("s%d" % n, 5 if n < 100 else 0, "2025-01-02 03:04:05.123456+00:00" if n < 50 else now, n % 10 == 0) for n in range(200)])
+                [("s%d" % n, 5 if n < 100 else 0, ("2025-01-02 03:04:05.123456+00:00", 1735787045123)[n % 4 > 1] if n < 50 else (now, int(time.time() * 1000))[n % 4 > 1],
+                  n % 10 == 0) for n in range(200)])               # text up to Navidrome 0.65, milliseconds since 0.66
 con.commit()
 con.close()
 vibe = V.Vibe(HOME, ND, lambda *a: told.append(" ".join(map(str, a))))
@@ -160,6 +161,7 @@ check("a woman sings: nobody known to be a man", 6 not in ask("a woman singing",
 check("each song's length: over 3 minutes is most of them", len(ask("sad, over 3 minutes")[1]) == 25 and ask("sad, over 3 minutes")[0]["parts"][1]["label"] == "Over 3 minutes")
 check("never heard", all(n >= 100 for n in ask("sad songs I've never heard")[1]))
 check("not heard for long", all(n < 50 for n in ask("sad songs I haven't heard in a while")[1]))
+check("when a song was last played is read in both of Navidrome's ways", {when for i, (_n, when, _l) in vibe.heard().items() if int(i[1:]) < 50} == {1735787045})
 check("loved", all(n % 10 == 0 for n in ask("songs I love")[1]) and ask("songs I love")[1])
 check("20 songs are 20", len(ask("20 sad songs")[1]) == 20)
 check("an hour is an hour", 3400 <= 200 * len(ask("an hour of sad songs")[1]) <= 3800)
