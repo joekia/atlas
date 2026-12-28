@@ -5,6 +5,8 @@ import SwiftUI
 final class Asks {
     enum Question {
         case name(title: String, value: String, words: String)
+        /// Something nobody is to read over a shoulder.
+        case secret(title: String, words: String)
         /// `warning` is what it is called when something is lost by it. Then the box is red.
         case sure(String, words: String, warning: String?)
         case folder(title: String, [Folder])
@@ -34,6 +36,10 @@ final class Asks {
 
     func name(_ title: String, _ value: String = "", words: String) async -> String? {
         if case .name(let name)? = await ask(.name(title: title, value: value, words: words)) { name } else { nil }
+    }
+
+    func secret(_ title: String, words: String) async -> String? {
+        if case .name(let secret)? = await ask(.secret(title: title, words: words)) { secret } else { nil }
     }
 
     func sure(_ question: String, words: String, warning: String? = nil) async -> Bool { await ask(.sure(question, words: words, warning: warning)) == .yes }
@@ -98,6 +104,13 @@ private struct Asked: View {
                 HStack(spacing: 8) { BracketKey(words: words) { named() }; cancel }
             }
             .onAppear { (typed, types) = (value, true) }
+        case .secret(let title, let words):
+            VStack(alignment: .leading, spacing: 12) {
+                label(title)
+                Field(text: $typed, isSecret: true).focused($types).onSubmit(named).accessibilityLabel(title)
+                HStack(spacing: 8) { BracketKey(words: words) { named() }; cancel }
+            }
+            .onAppear { types = true }
         case .sure(let words, let yes, let warning):
             VStack(alignment: .leading, spacing: warning == nil ? 12 : 16) {
                 if let warning {

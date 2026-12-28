@@ -1,6 +1,9 @@
 import Foundation
 import os
 import SwiftUI
+#if os(macOS)
+import AtlasBridge
+#endif
 #if os(iOS)
 import AVFAudio
 #endif
@@ -29,14 +32,26 @@ public enum Start {
         Bundle.main.url(forResource: "commit", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// When that commit was written, in milliseconds since 1970.
+    static var written: UInt64? { (Bundle.main.object(forInfoDictionaryKey: "ATLASWritten") as? String).flatMap(UInt64.init).map { $0 * 1000 } }
+
     /// The app as Joey uses it, or a trial of it when `ATLAS_TRY` has the address of the pretend server.
     public static func app() -> AppModel {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         #if DEBUG || ATLAS_TRIAL
         if let address = ProcessInfo.processInfo.environment["ATLAS_TRY"] { return trial(address, version) }
         #endif
+        #if os(macOS)
+        // A new version is asked whether it starts at all, before it takes the place of the one in use.
+        if CommandLine.arguments.contains("--starts") { exit(0) }
+        let itself = commit.map { Itself(app: name, commit: $0, written: written, bundle: Bundle.main.bundlePath, github: nil, signedBy: nil) }
+        if let itself, updateGoesBack(settings: URL.applicationSupportDirectory.appending(path: name).path(percentEncoded: false), commit: itself.commit, bundle: itself.bundle) { exit(0) }
+        #endif
         let engine = Engine(.init(settings: .applicationSupportDirectory.appending(path: name), cache: .cachesDirectory.appending(path: name), version: version), keychain: SystemKeychain(service: name))
         engine.report(changesTheLibrary)
+        #if os(macOS)
+        if let itself { engine.keepItself(itself) }
+        #endif
         let app = AppModel(engine: engine)
         app.readies = true
         return app
@@ -48,6 +63,16 @@ public enum Start {
     private static func trial(_ address: String, _ version: String) -> AppModel {
         let folder = ProcessInfo.processInfo.environment["ATLAS_TRY_FOLDER"].map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory.appending(path: "atlas-trial")
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
+        #if os(macOS)
+        if CommandLine.arguments.contains("--starts") { exit(0) }
+        // Updates from a pretend GitHub, signed with a key made for the trial.
+        if let commit, let github = ProcessInfo.processInfo.environment["ATLAS_TRY_FEED"], URL(string: github)?.host() == "127.0.0.1" {
+            if updateGoesBack(settings: folder.appending(path: "settings").path(percentEncoded: false), commit: commit, bundle: Bundle.main.bundlePath) { exit(0) }
+            // One that never gets as far as its window.
+            if ProcessInfo.processInfo.environment["ATLAS_TRY_BREAKS"] == commit { exit(1) }
+            engine.keepItself(Itself(app: "local.atlas.swift", commit: commit, written: written, bundle: Bundle.main.bundlePath, github: github, signedBy: ProcessInfo.processInfo.environment["ATLAS_TRY_FEED_KEY"]))
+        }
+        #endif
         if ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == "mute" { WatchFilm.isSilent = true }
         // To see changes arrive, at the pretend server on this Mac and nowhere else.
         engine.report(ProcessInfo.processInfo.environment["ATLAS_TRY_CHANGES"] != nil && URL(string: address)?.host() == "127.0.0.1")
@@ -137,6 +162,12 @@ public enum Start {
             case "unplug": tellSession(AVAudioSession.routeChangeNotification, [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
             #endif
             case "press": app.player.press(of)
+            #if os(macOS)
+            case "key": await app.updates.keep(key: of)
+            case "check": await app.updates.check()
+            case "restart": app.updates.restart()
+            case "quit": NSApplication.shared.terminate(nil)
+            #endif
             case "video": Task { if of == "off" { await app.watch.close() } else if let song: Song = try? await app.player.engine.ask("song", ["id": .text(of)]) { await app.watch.open(song, from: nil) } }
             case "menu": if let song = app.player.song { app.library.addToPlaylist([song]) }
             case let tab: if let tab = Tab(rawValue: tab) { app.library.goTo(tab.place) }

@@ -20,9 +20,11 @@ extension String {
 }
 
 /// What changed by itself on the Rust side.
-public enum Told: Sendable {
+enum Told: Sendable {
     case player(News)
     case autoplayFailed(String)
+    /// How the app's own updates stand.
+    case update(Updates.Stand)
 }
 
 /// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
@@ -42,7 +44,7 @@ public final class Engine: Sendable {
     }
 
     /// What changes by itself, in the order it was told. For one listener.
-    public let told: AsyncStream<Told>
+    let told: AsyncStream<Told>
 
     /// Where the files are that were fetched, and those the listener wants kept.
     let cache: URL, downloads: URL
@@ -112,6 +114,15 @@ public final class Engine: Sendable {
     /// Whether plays, hearts and changes to playlists go out. Off until it is switched on.
     public func report(_ on: Bool) { bridge.report(on: on) }
 
+    /// Has the app keep itself up to date from now on.
+    func keepItself(_ itself: Itself) { bridge.keepItself(itself: itself) }
+
+    /// This app works: it is far enough to show its window.
+    func updateAlive() { asks.async { [bridge] in bridge.updateAlive() } }
+
+    /// The very last thing: a new app that is ready takes this one's place. With `again` it then opens.
+    func updateClose(again: Bool) { bridge.updateClose(again: again) }
+
     /// Writes the queue down. For the last moment before the app goes, so it waits.
     public func save() { try? bridge.save() }
 
@@ -141,6 +152,7 @@ private final class Ear: Listener {
         switch name {
         case "player": if let news = try? JSONDecoder().decode(News.self, from: news) { tells.yield(.player(news)) }
         case "autoplay-failed": if let why = try? JSONDecoder().decode(String.self, from: news) { tells.yield(.autoplayFailed(why)) }
+        case "update": if let stand = try? JSONDecoder().decode(Updates.Stand.self, from: news) { tells.yield(.update(stand)) }
         default: break
         }
     }

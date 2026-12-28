@@ -38,6 +38,7 @@ public final class AppModel {
     let room: RoomModel
     /// The Settings, in the place of the library's page, and what happened.
     let settings: SettingsModel
+    public let updates: Updates
     let record = Record()
     /// The screen after an update.
     let news: NewsModel
@@ -121,6 +122,7 @@ public final class AppModel {
         room = RoomModel(engine: engine, player: player, covers: covers, lyrics: lyrics, screen: screen)
         queue = QueueModel(player: player)
         settings = SettingsModel(engine: engine, player: player, record: record)
+        updates = Updates(engine: engine, record: record)
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
@@ -235,6 +237,9 @@ public final class AppModel {
     public func leaves() {
         mini.leaves()
         engine.save()
+        #if os(macOS)
+        engine.updateClose(again: updates.opensAgain)
+        #endif
     }
 
     /// Asks who is signed in, and hears the engine from then on.
@@ -247,11 +252,17 @@ public final class AppModel {
             for await news in told {
                 switch news {
                 case .player(let news): self?.player.took(news)
+                case .update(let stand): self?.updates.took(stand)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
             }
         }
         await checkSession()
+        #if os(macOS)
+        // The window is there and says who is signed in, or asks: this version works.
+        engine.updateAlive()
+        await updates.ask()
+        #endif
     }
 
     func checkSession() async {

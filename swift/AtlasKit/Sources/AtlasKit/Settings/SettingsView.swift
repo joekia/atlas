@@ -411,7 +411,8 @@ private struct Drops: View {
                     VStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
                             DropLines(app: app, drop: now)
-                            Text(now.day).data().foregroundStyle(palette.inkMuted)
+                            Text(now.day + (Start.commit.map { " · built from \($0.prefix(7))" } ?? "")).data().foregroundStyle(palette.inkMuted)
+                            if app.updates.canCheck { BracketKey(words: "Check now") { Task { await app.updates.check() } } }
                         }
                         .padding(.horizontal, side + 1).padding(.top, isNarrow ? 12 : 16).padding(.bottom, isNarrow ? 13 : 17)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -454,8 +455,17 @@ private struct Drops: View {
         .accessibilityValue(open ? "open" : "shut")
     }
 
-    /// How updates stand. This app has no way of its own to get them yet.
-    private var stands: some View { Text(Start.commit.map { "\(Start.name == Start.canary ? "ATLAS Canary" : "ATLAS"), built on this Mac from \($0.prefix(7))." } ?? "This copy runs from the source code. Its updates come with git pull.").small().foregroundStyle(palette.inkMuted) }
+    /// How updates stand, and the key that puts a new one in place.
+    private var stands: some View {
+        let updates = app.updates
+        return VStack(alignment: wide > 720 ? .trailing : .leading, spacing: 8) {
+            Text(updates.words(Self.app)).small().foregroundStyle(updates.isWrong ? palette.signal : palette.inkMuted)
+            if updates.isReady { BracketKey(words: "Restart now") { updates.restart() } }
+            if let last = updates.stand.last_time { Text(last).small().foregroundStyle(palette.signal) }
+        }
+    }
+
+    private static var app: String { Start.name == Start.canary ? "ATLAS Canary" : "ATLAS" }
 
     /// The line at the left, at the foot and at the right: the one on top is the box's above it.
     private struct Frame: Shape {

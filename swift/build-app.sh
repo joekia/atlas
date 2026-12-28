@@ -22,7 +22,11 @@ APP="$OUT/$NAME.app"
 rm -rf "$APP"
 mv "$WORK/Build/Products/Release/$NAME.app" "$OUT/"   # not copied: the Mac would go on listing the second one
 if [ "$OUT" = build ]; then
-  if [ -n "${ATLAS_COMMIT:-}" ]; then echo "$ATLAS_COMMIT" > "$APP/Contents/Resources/commit.txt"; fi
+  if [ -n "${ATLAS_COMMIT:-}" ]; then
+    echo "$ATLAS_COMMIT" > "$APP/Contents/Resources/commit.txt"
+    plutil -replace ATLASCommit -string "$ATLAS_COMMIT" "$APP/Contents/Info.plist"
+    if WHEN="$(git show -s --format=%ct "$ATLAS_COMMIT" 2>/dev/null)"; then plutil -replace ATLASWritten -string "$WHEN" "$APP/Contents/Info.plist"; fi
+  fi
   WHO="$(security find-identity -v -p codesigning | awk '/Apple Development/ { print $2; exit }')"
   codesign --force --timestamp=none --sign "${WHO:--}" "$APP" 2>/dev/null
   codesign --verify --deep --strict "$APP"
