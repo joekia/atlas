@@ -5,205 +5,21 @@
 #![cfg(feature = "navidrome")]
 
 mod common;
+#[path = "common/table.rs"]
+mod table;
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use audio_probe::deck::{Deck, Follower, Played};
-use audio_probe::media::{Desk, Patience};
+use audio_probe::deck::Deck;
 use audio_probe::mixing::Has;
-use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
-use audio_probe::player::{OTHERS, Said};
-use audio_probe::playing::{House, Playing};
-use audio_probe::queue::Queue;
-use audio_probe::subsonic::Server;
+use audio_probe::player::OTHERS;
+use audio_probe::playing::Playing;
 use audio_probe::system::Press;
-use common::*;
 use serde_json::{Value as Json, json};
-
-// ---- A device that plays three seconds in less than one, or stands still
-
-#[derive(Clone, Default)]
-struct Speaker {
-    /// While true it takes nothing: a song stands where it is.
-    held: Arc<AtomicBool>,
-    /// While true it can't be opened.
-    refuses: Arc<AtomicBool>,
-}
-
-struct Output1 {
-    speaker: Speaker,
-    running: Option<(Arc<AtomicBool>, thread::JoinHandle<()>)>,
-}
-
-impl Output for Output1 {
-    fn name(&self) -> String {
-        "Pretend Solo".to_string()
-    }
-
-    fn offers(&self) -> Result<Vec<Offer>, String> {
-        Ok(vec![Offer { channels: 2, min_rate: 44_100, max_rate: 44_100, wire: Wire::F32 }])
-    }
-
-    fn start(&mut self, plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
-        self.stop();
-        if self.speaker.refuses.load(Ordering::SeqCst) {
-            return Err("the device is in use".to_string());
-        }
-        let (stop, held) = (Arc::new(AtomicBool::new(false)), self.speaker.held.clone());
-        let stopped = stop.clone();
-        let device = thread::spawn(move || {
-            let mut out = vec![0.0f32; 512];
-            while !stopped.load(Ordering::SeqCst) && !feed.is_played_out() {
-                if held.load(Ordering::SeqCst) || (feed.waiting() < out.len() && !feed.is_ending()) {
-                    thread::sleep(Duration::from_micros(200));
-                } else {
-                    feed.pull_f32(&mut out, Instant::now());
-                    // A song has to last longer than the time between two looks at the engine, as every real one does.
-                    thread::sleep(Duration::from_micros(1_200));
-                }
-            }
-        });
-        self.running = Some((stop, device));
-        Ok(Some(plan.rate))
-    }
-
-    fn stop(&mut self) {
-        if let Some((stop, device)) = self.running.take() {
-            stop.store(true, Ordering::SeqCst);
-            device.join().unwrap();
-        }
-    }
-}
-
-// ---- The app around it
-
-#[derive(Clone)]
-struct App {
-    queue: Arc<Mutex<Queue>>,
-    desk: Arc<Desk>,
-    server: Option<Arc<Server>>,
-    lined: Arc<AtomicUsize>,
-    news: Arc<Mutex<Vec<Json>>>,
-}
-
-impl Has for App {
-    fn queue<R>(&self, what: impl FnOnce(&mut Queue) -> R) -> R {
-        what(&mut self.queue.lock().unwrap())
-    }
-
-    fn desk(&self) -> Arc<Desk> {
-        self.desk.clone()
-    }
-
-    fn server(&self) -> Option<Arc<Server>> {
-        self.server.clone()
-    }
-}
-
-impl House for App {
-    fn lined_up(&self) {
-        self.lined.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn tell(&self, news: Json) {
-        self.news.lock().unwrap().push(news);
-    }
-}
-
-struct Table {
-    app: App,
-    playing: Arc<Playing<App>>,
-    speaker: Speaker,
-    heard: Receiver<Played>,
-}
-
-/// A song of three seconds. The name says which one it is.
-fn song(id: &str) -> Json {
-    json!({"id": id, "title": id.to_uppercase(), "artist": "Slowdive", "seconds": 3, "loved": false})
-}
-
-/// A Navidrome with songs whose names start with "s", which loves s-2 and takes every heart but that of "s-9". A song
-/// whose name starts with "x" is no music.
-fn navidrome() -> FakeNavidrome {
-    let file = plain_flac(&signal(16, 2, 3 * 44_100), 2, 4096).0;
-    let short = plain_flac(&signal(16, 2, 4_410), 2, 4096).0;
-    FakeNavidrome::start_with_open_lines(move |call| match (call.path.as_str(), call.param("id").unwrap_or("")) {
-        ("/rest/stream", "short-1") => Reply::file(call, "audio/flac", &short),
-        ("/rest/stream", id) if id.starts_with('s') => Reply::file(call, "audio/flac", &file),
-        ("/rest/stream", id) if id.starts_with('x') => Reply::file(call, "audio/flac", &noise(50_000, 3)),
-        ("/rest/getSong", id) => Reply::ok(&format!(r#""song":{{"id":"{id}","title":"{id}"{}}}"#, if id == "s-2" { r#","starred":"2026-12-13T10:00:00Z""# } else { "" })),
-        ("/rest/star" | "/rest/unstar", "s-9") => Reply::refused(70, "not found"),
-        ("/rest/star" | "/rest/unstar", _) => Reply::ok(""),
-        ("/atlas/api/songkeys", _) => Reply::json(r#"{"songs":{"s-1":{"use":"Am"},"s-2":{"use":"C"}}}"#),
-        _ => Reply::refused(70, "not found"),
-    })
-}
-
-/// The app with these songs in its queue, joined up as the real one is.
-fn table(navidrome: &FakeNavidrome, songs: &[&str]) -> Table {
-    let mut queue = Queue::new();
-    queue.play(&json!(songs.iter().map(|id| song(id)).collect::<Vec<_>>()), 0).unwrap();
-    let desk = Arc::new(Desk::new(3).patient(Patience { wait: Duration::from_millis(500), retry_first: Duration::from_millis(10), retry_longest: Duration::from_millis(40) }));
-    let server = Some(Arc::new(Server::new(&navidrome.base, "somebody", "sesame").unwrap()));
-    let app = App { queue: Arc::new(Mutex::new(queue)), desk, server, lined: Arc::default(), news: Arc::default() };
-    let speaker = Speaker::default();
-    let theirs = speaker.clone();
-    let deck = Arc::new(Deck::new(Box::new(move || Ok((Box::new(Output1 { speaker: theirs.clone(), running: None }) as Box<dyn Output>, None)))));
-    let follows = app.clone();
-    deck.follow_with(Box::new(move |now| {
-        let queue = follows.queue.lock().unwrap();
-        let (next, joined) = queue.follows_on(now)?;
-        let id = next["id"].as_str()?.to_string();
-        let stop = Arc::new(AtomicBool::new(false));
-        let reader = follows.desk.reader(follows.server.as_ref()?, &id, stop.clone());
-        Some(Follower { name: id, reader: Box::new(reader), stop, joined })
-    }));
-    let (sender, heard) = mpsc::channel();
-    let tells = sender.clone();
-    deck.tell_with(Box::new(move |played| drop(tells.send(played))));
-    Table { playing: Playing::new(app.clone(), deck, sender), app, speaker, heard }
-}
-
-impl Table {
-    fn shown(&self) -> Json {
-        self.playing.told()["player"].clone()
-    }
-
-    fn jump(&self, at: usize) -> Json {
-        self.playing.change(|queue| queue.jump(at)).unwrap()
-    }
-
-    /// Waits until something can be seen on the player, and gives up after ten seconds.
-    fn until(&self, what: &str, is_so: impl Fn(&Json) -> bool) -> Json {
-        let began = Instant::now();
-        loop {
-            let shown = self.shown();
-            if is_so(&shown) {
-                return shown;
-            }
-            assert!(began.elapsed() < Duration::from_secs(10), "waited ten seconds for {what}, and it is {shown}");
-            thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    fn started(&self) -> Vec<(u64, String)> {
-        self.heard.try_iter().filter_map(|played| if let Played::Started { play, song, .. } = played { Some((play, song)) } else { None }).collect()
-    }
-
-    fn lines(&self) -> String {
-        self.playing.lines(0)["lines"].as_array().unwrap().iter().map(|line| line.as_str().unwrap().to_string()).collect::<Vec<_>>().join("\n")
-    }
-
-    /// The other player says how it stands with the song it was given last.
-    fn other(&self, stands: &str, at: f64) -> Json {
-        let number = self.shown()["other"]["number"].as_u64().unwrap();
-        self.playing.other_says(&Said { number, stands: stands.to_string(), at, length: None, why: None })
-    }
-}
+use table::*;
 
 #[test]
 fn songs_play_one_after_the_other_and_what_changes_is_told() {

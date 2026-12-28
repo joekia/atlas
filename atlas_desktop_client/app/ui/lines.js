@@ -14,7 +14,7 @@ function markedLine(look, pieces) {
 }
 
 function foundLine({ song, line, sound, english, from }) {
-  const row = songOfAny(song, () => change(tauri.core.invoke("queue_hear", { song, seconds: from || 0 }))), said = el("div", "found-line");
+  const row = songOfAny(song, () => (farBack(), change(tauri.core.invoke("queue_hear", { song, seconds: from || 0 })))), said = el("div", "found-line");
   if (from !== null) said.append(el("span", "ma-data found-at", clock(Math.round(from))));
   said.append(markedLine("found-words", line));
   if (sound || english) said.append(markedLine("found-words found-under", sound || english));

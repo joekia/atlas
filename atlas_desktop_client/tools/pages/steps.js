@@ -76,7 +76,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     seen.push(at());
     await asked;
     seen.push(at());
-    await seekBy(5);
+    await jumpOnBar(timeOnBar().at + 5);
     return seen.join() === "1:12,1:12,1:12" && at() === "1:17";
   }));
   is("news that comes late is left out, and a queue that comes late is not", await page.evaluate(async () => {
@@ -98,7 +98,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const line = () => byId("bar-said").textContent, seen = [];
     window.FAKE_PLAYER({ says: { number: 1, words: "For a moment", wrong: false, stays: 300 } });
     seen.push(line());
-    await new Promise((done) => setTimeout(done, 1200));
+    // It fades, and that takes as long as the frames do on a busy NAS.
+    const from = performance.now();
+    while (line() && performance.now() - from < 8000) await new Promise((done) => setTimeout(done, 50));
     window.FAKE_PLAYER({ at: 9 });
     seen.push(line());
     window.FAKE_PLAYER({ says: { number: 2, words: "For good", wrong: true, stays: null } });
@@ -2330,7 +2332,40 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.click("#toggle-words");
     await page.waitForTimeout(500);
     is("there the Lyrics key leaves the lyrics alone", (await lit()) === "true,false,false" && !(await page.evaluate(() => byId("side").checkVisibility({ visibilityProperty: true }))));
-    await page.click("#toggle-people");
+    // On Now playing the credits are in the menu with the three dots, and not on the bar.
+    const menu = () => page.locator(".edit-menu .edit-row").allInnerTexts().then((rows) => rows.join(" | "));
+    await page.click("#now-more");
+    is("the three dots there lead to the artist, the album and the credits", (await menu()) === "Go to the artist | Go to the album | Song credits" && !(await page.locator("#toggle-people").isVisible()));
+    await shot(page, "now-more");
+    await page.locator(".edit-row", { hasText: "Song credits" }).click();
+    await page.waitForTimeout(500);
+    is("Song credits puts them beside the lyrics", (await shown(page, "people-box")) && (await shown(page, "words")));
+    await page.setViewportSize({ width: 900, height: 600 });
+    await page.waitForTimeout(400);
+    is("every key over the lyrics fits in the smallest window, with all of them there", await page.evaluate(() => {
+      const all = ["now-follow", "now-sound", "now-machine", "now-english"].map(byId), were = all.map((one) => one.hidden), words = byId("now-words").getBoundingClientRect();
+      for (const one of all) one.hidden = false;
+      const fits = [...document.querySelectorAll("#now-words > .line > *")].every((one) => one.getBoundingClientRect().right <= words.right + 1);
+      all.forEach((one, at) => (one.hidden = were[at]));
+      return fits;
+    }));
+    await page.setViewportSize(WIDE);
+    await page.waitForTimeout(300);
+    await page.click("#now-more");
+    is("and the menu can close them again", (await menu()).endsWith("Close Song credits"));
+    await page.locator(".edit-row", { hasText: "Close Song credits" }).click();
+    await page.waitForTimeout(500);
+    is("which it does", !(await shown(page, "people-box")));
+    await page.click("#now-more");
+    await page.locator(".edit-row", { hasText: "Go to the album" }).click();
+    is("Go to the album does that, and the credits have their key again", await until(() => !nowIsOpen() && here.kind === "album" && here.id === current().album_id && byId("toggle-people").checkVisibility() && byId("now-more").checkVisibility() === false));
+    await page.click("#open-now");
+    await page.click("#now-more");
+    await page.locator(".edit-row", { hasText: "Go to the artist" }).click();
+    is("and Go to the artist that", await until(() => !nowIsOpen() && here.kind === "artist" && here.id === current().artist_id));
+    await page.click("#open-now");
+    await page.click("#now-more");
+    await page.locator(".edit-row", { hasText: "Song credits" }).click();
     await page.waitForTimeout(500);
 
     // Everything of one person.
@@ -5219,4 +5254,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });
+  await require("./connect-steps.js")({ part, open, whole, is, shot });
 };
