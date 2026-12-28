@@ -8,7 +8,8 @@
 
 Atlas adds them by itself after each build (server/atlas_plays.py, doctor/doctor_plays.py). A batch's record is in
 atlas/nd-plays/<id>.json; the one from Dec 23, 2026 is in library-doctor/nd-history/. "Last played" goes back to what it
-was before the batch, unless something was played since. Stars and ratings are never touched.
+was before the batch, unless something was played since. Stars and ratings are never touched. A record from before
+Navidrome 0.66 has its dates as text; they go back as the milliseconds Navidrome keeps now.
 """
 import argparse
 import ast
@@ -105,8 +106,12 @@ def undo(atlas, db, path, really):
             n += 1
     for (kind, iid), less in took.items():
         was, then = (rec[x].get(kind + " " + iid) or [0, None] for x in ("was", "now"))
-        con.execute("update annotation set play_count = max(0, play_count - ?), play_date = case when play_date is ? then ? "
-                    "else play_date end where user_id=? and item_type=? and item_id=?", (less, then[1], was[1], uid, kind, iid))
+        row = con.execute("select play_date from annotation where user_id=? and item_type=? and item_id=?", (uid, kind, iid)).fetchone()
+        last = row[0] if row else None
+        if last is not None and atlas_plays.when(last) == atlas_plays.when(then[1]):      # nothing was played since
+            last = atlas_plays.when(was[1]) or None if isinstance(last, int) else was[1]
+        con.execute("update annotation set play_count = max(0, play_count - ?), play_date = ? "
+                    "where user_id=? and item_type=? and item_id=?", (less, last, uid, kind, iid))
     con.commit()
     con.execute("pragma wal_checkpoint(TRUNCATE)")
     con.close()

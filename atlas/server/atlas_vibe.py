@@ -1087,7 +1087,9 @@ class Vibe:
         """{song id: (plays, last played, loved)} from Navidrome's database, {} when it can't be read."""
         try:
             with closing(opened(self.nd_db)) as con:
-                rows = con.execute("select item_id, play_count, cast(strftime('%s', play_date) as integer), starred from annotation "
+                # Milliseconds since Navidrome 0.66, text before.
+                rows = con.execute("select item_id, play_count, case typeof(play_date) when 'integer' then play_date / 1000 "
+                                   "else cast(strftime('%s', play_date) as integer) end, starred from annotation "
                                    "where item_type = 'media_file'").fetchall()
         except Exception as e:
             self.log("vibe: Navidrome's plays couldn't be read:", type(e).__name__, e)

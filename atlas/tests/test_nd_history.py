@@ -4,12 +4,14 @@ undoes): no overlap, never the same batch twice, nothing sent on to ListenBrainz
   python3 tests/test_nd_history.py
 
 A fake Navidrome over HTTP counts plays the way 0.65 does (a scrobble adds one to the song, its album and its artists,
-writes a history row, and passes the play on only when that client's switch is on). tests/navidrome/plays.sh does it with
-a real one. Standard library only.
+writes a history row, and passes the play on only when that client's switch is on). It keeps "last played" as text, as
+Navidrome did up to 0.65, and is then done all over with milliseconds, as since 0.66 (--numbers). tests/navidrome/plays.sh
+does it with a real one. Standard library only.
 """
 import http.server
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -35,6 +37,16 @@ def check(name, cond, detail=""):
 
 
 T = 1600000000
+NUMBERS = "--numbers" in sys.argv
+LAST = 1796119200123 if NUMBERS else "2026-12-01 10:00:00.123+00:00"      # the same moment
+
+print("Navidrome's dates")
+check("text and milliseconds are the same moment, cut to the millisecond",
+      [N.when(v) for v in (1796119200123, "2026-12-01 10:00:00.123+00:00", "2026-12-01 10:00:00.123987654+00:00", "2026-12-01T10:00:00.123Z",
+                           "2026-12-01 05:00:00.123-05:00")] == [1796119200123] * 5)
+check("so are dates without a fraction, or with a short one", [N.when(v) for v in ("2026-12-01 10:00:00+00:00", "2026-12-01 10:00:00.5+00:00")] == [1796119200000, 1796119200500])
+check("no date, or none that can be read, is 0", [N.when(v) for v in (None, "", "yesterday")] == [0, 0, 0])
+
 print("Which plays to add")
 media = {k: (k + "-album", k, "Artist", "Album", "") for k in ("a", "b", "c")}
 P = lambda plays, counts=None, hist=None: N.plan(plays, media, {("media_file", k): (n, "") for k, n in (counts or {}).items()}, hist or {})
@@ -68,8 +80,8 @@ insert into user values ('u', 'someone');
 """)
 who = json.dumps({"artist": [{"id": "ar"}]})
 con.executemany("insert into media_file values (?, 'al', ?, 'Artist', 'Album', '', ?, 0)", [("a", "One", who), ("b", "Two", who)])
-con.executemany("insert into annotation values ('u', ?, ?, 1, '2026-12-01 10:00:00.123+00:00', ?, ?)",
-                [("a", "media_file", 5, 1), ("al", "album", 0, 0), ("ar", "artist", 0, 0)])
+con.executemany("insert into annotation values ('u', ?, ?, 1, ?, ?, ?)",
+                [("a", "media_file", LAST, 5, 1), ("al", "album", LAST, 0, 0), ("ar", "artist", LAST, 0, 0)])
 con.execute("insert into scrobbles (media_file_id, user_id, submission_time) values ('a', 'u', ?)", (T,))
 con.commit()
 con.close()
@@ -79,7 +91,7 @@ json.dump({"rec": {}, "at": {"artist|one": "k1", "artist|two": "k2"}, "nd": {"k1
 
 
 class Fake(http.server.BaseHTTPRequestHandler):
-    players, passed_on, stuck, down_after = {}, [], False, None
+    players, passed_on, stuck, down_after, numbers = {}, [], False, None, NUMBERS
 
     def answer(self, d):
         raw = json.dumps(d).encode()
@@ -107,10 +119,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
             c = sqlite3.connect(DB)
             for sid, ms in zip(q["id"], q["time"]):
                 ts = int(ms) // 1000
-                when = c.execute("select strftime('%Y-%m-%d %H:%M:%S+00:00', ?, 'unixepoch')", (ts,)).fetchone()[0]
+                when = ts * 1000 if Fake.numbers else c.execute("select strftime('%Y-%m-%d %H:%M:%S+00:00', ?, 'unixepoch')", (ts,)).fetchone()[0]
                 for kind, iid in (("media_file", sid), ("album", "al"), ("artist", "ar")):
                     c.execute("insert into annotation (user_id, item_id, item_type, play_count, play_date) values ('u', ?, ?, 1, ?) on conflict do "
-                              "update set play_count = play_count + 1, play_date = max(ifnull(play_date, ''), excluded.play_date)", (iid, kind, when))
+                              "update set play_count = play_count + 1, play_date = max(ifnull(play_date, excluded.play_date), excluded.play_date)", (iid, kind, when))
                 c.execute("insert into scrobbles (media_file_id, user_id, submission_time) values (?, 'u', ?)", (sid, ts))
                 if me["scrobbleEnabled"]:
                     self.passed_on.append(sid)
@@ -193,7 +205,7 @@ ann, rows = state()
 check("the plays are in, song, album and artist", d["state"] == "done" and [x[:3] for x in ann] == [
     ("album", "al", 3), ("artist", "ar", 3), ("media_file", "a", 2), ("media_file", "b", 1)], (d, ann))
 check("with their old dates", rows == [("a", T), ("a", T + 500), ("b", T + 900)], rows)
-check("last played, the star and the rating stay", ann[2][3:] == ("2026-12-01 10:00:00.123+00:00", 5, 1), ann)
+check("last played, the star and the rating stay", ann[2][3:] == (LAST, 5, 1), ann)
 check("nothing is passed on to ListenBrainz", not Fake.passed_on, Fake.passed_on)
 check("read back, and it adds up", not v["halted"] and not v["error"] and v["total"] == 2, v)
 second = v["last"]["record"]
@@ -239,10 +251,53 @@ check("its look writes nothing", state() == (ann, rows))
 r = tool("--undo", rec(second), "--apply")
 r2 = tool("--undo", rec(first), "--apply")
 check("puts everything back", state() == start, (state(), start, r.stdout + r.stderr + r2.stdout + r2.stderr))
+
+if not NUMBERS:
+    print("Navidrome is updated to 0.66 while a batch is out")
+    os.remove(os.path.join(TMP, "settings.json"))
+    shutil.rmtree(DIR)                            # nothing left of the batches above
+    os.remove(DONE)
+    v = atlas(built=20)
+    check("a batch is handed over, with the dates as text", v["sending"], v)
+    con = sqlite3.connect(DB)
+    con.create_function("cut", 1, lambda v: None if v is None else {LAST: 1796119200123}[v])
+    con.execute("update annotation set play_date = cut(play_date)")
+    con.commit()
+    con.close()
+    Fake.numbers, updated = True, state()
+    d = doctor()
+    v = atlas(built=20)
+    check("it is read back all the same", d["state"] == "done" and not v["halted"] and not v["error"] and not v["sending"], (d, v))
+    third = v["last"]["record"]
+    kept = N.load(rec(third))
+    check("its record has both kinds", kept["done"] and kept["was"]["media_file a"][1] == LAST and kept["now"]["media_file a"][1] == 1796119200123, kept)
+    json.dump({"plays_off": True}, open(os.path.join(TMP, "settings.json"), "w"))
+    after = state()
+    tool("--undo", rec(third), "--apply")
+    check("the undo puts back milliseconds, never text", state() == updated, (state(), updated))
+    con = sqlite3.connect(DB)                     # once more, as if it had been read back before the update
+    con.execute("delete from annotation")
+    con.executemany("insert into annotation values ('u', ?, ?, ?, ?, ?, ?)", [(i, kind, n, date, r, s) for kind, i, n, date, r, s in after[0]])
+    con.execute("delete from scrobbles")
+    con.executemany("insert into scrobbles (media_file_id, user_id, submission_time) values (?, 'u', ?)", after[1])
+    con.commit()
+    con.close()
+    for k in ("media_file a", "album al", "artist ar"):
+        kept["now"][k][1] = "2026-12-01 10:00:00.123456789+00:00"
+        kept["was"][k][1] = "2026-11-30 10:00:00.999999999+00:00"
+    N.save(rec(third), kept)
+    tool("--undo", rec(third), "--apply")
+    check("also from a record that is all text", [x[3] for x in state()[0]] == [1796032800999] * 3, state())
+
 for i in range(5):
     N.backup(DB, DIR, "2099%d" % i)
 check("only the last few copies are kept", len([f for f in os.listdir(DIR) if f.endswith(".db")]) == N.KEEP)
 srv.shutdown()
 
+if not NUMBERS:
+    print("\nAll of it again, with milliseconds as since Navidrome 0.66")
+    again = subprocess.run([sys.executable, os.path.abspath(__file__), "--numbers"], capture_output=True, text=True)
+    print("\n".join(x for x in (again.stdout + again.stderr).splitlines() if not x.startswith("  ok")))
+    check("it passes with those too", again.returncode == 0)
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)

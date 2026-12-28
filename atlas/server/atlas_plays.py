@@ -20,14 +20,17 @@ import bisect
 import glob
 import json
 import os
+import re
 import sqlite3
 import time
 import urllib.parse
 from collections import Counter, defaultdict
+from datetime import datetime
 
 SAME_PLAY = 30
 LEASE = 1800
 KEEP = 3
+DATE = re.compile(r"(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)?")
 
 
 def load(path):
@@ -60,6 +63,20 @@ def listens_by_song(rows, m, fold, norm_title):
         else:
             outside += 1
     return plays, outside
+
+
+def when(v):
+    """One of Navidrome's dates in milliseconds, 0 for none. Since 0.66 it keeps them like that. Before, and in our records
+    from then, they are text ("2026-12-01 10:00:00.123987654+00:00"), which its update cut to the millisecond. The seconds of a
+    play (submission_time) were always a number and stay seconds."""
+    if isinstance(v, (int, float)):
+        return int(v)
+    m = DATE.fullmatch(v or "")
+    if not m:
+        return 0
+    day, clock, part, zone = m.groups()
+    whole = datetime.fromisoformat("%sT%s%s" % (day, clock, zone if zone and zone != "Z" else "+00:00"))
+    return int(whole.timestamp()) * 1000 + int(((part or "") + "000")[:3])
 
 
 def opened(db):
@@ -206,7 +223,7 @@ def settle(folder, db, st, rec, done, log, now):
             bad = bad or "a play Doctor sent isn't there"
     for mid, n in into.items():
         was, is_now = rec["was"].get("media_file " + mid) or [0, None], counts.get(("media_file", mid), (0, None))
-        if is_now[0] < was[0] + n or (is_now[1] or "") < (was[1] or ""):
+        if is_now[0] < was[0] + n or when(is_now[1]) < when(was[1]):
             bad = bad or "a count or a last played date is lower than it should be"
     total = sum(into.values())
     if rec.get("id"):
