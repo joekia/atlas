@@ -2,13 +2,28 @@ import ImageIO
 import SwiftUI
 
 /// The pictures of covers, read off the main thread and kept while there is room.
-@MainActor
+@MainActor @Observable
 final class Covers {
     final class Kept { let picture: CGImage; init(_ picture: CGImage) { self.picture = picture } }
 
-    private let engine: Engine
-    private let kept = NSCache<NSString, Kept>()
-    private var asked: [String: Task<CGImage?, Never>] = [:]
+    @ObservationIgnored private let engine: Engine
+    @ObservationIgnored private let kept = NSCache<NSString, Kept>()
+    @ObservationIgnored private var asked: [String: Task<CGImage?, Never>] = [:]
+    /// Those that did not come: how often each was asked for, and when it may be again. At the start, and on the way, the server is
+    /// often not there yet, and the song at the foot would stay without its cover until the next one.
+    @ObservationIgnored private var missed: [String: (times: Int, next: ContinuousClock.Instant)] = [:]
+    /// Goes up when those that are missing may be asked for again.
+    private(set) var round = 0
+
+    /// Navidrome can be reached. After a while without it all are asked for again, otherwise each a few times, at longer and longer waits.
+    func isUp(again: Bool, now: ContinuousClock.Instant = .now) {
+        if again { for path in missed.keys { missed[path] = (0, now) } }
+        if missed.values.contains(where: { $0.times < 6 && $0.next <= now }) { round += 1 }
+    }
+    private func misses(_ path: String) {
+        let times = (missed[path]?.times ?? 0) + 1
+        missed[path] = (times, .now + .seconds(1 << times))
+    }
 
     init(engine: Engine) {
         self.engine = engine
@@ -29,8 +44,9 @@ final class Covers {
         let name = most == 4096 ? path : "\(path)#\(most)"
         if let picture = here(name) { return picture }
         if let task = asked[name] { return await task.value }
-        let task = Task { [engine] () -> CGImage? in
-            guard let answer = try? await engine.media(path) else { return nil }
+        let task = Task { () -> CGImage? in
+            guard let answer = try? await engine.media(path) else { misses(path); return nil }
+            missed[path] = nil
             return await Self.read(answer.body, most: most)
         }
         asked[name] = task

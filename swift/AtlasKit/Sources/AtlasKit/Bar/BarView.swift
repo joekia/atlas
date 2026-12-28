@@ -288,17 +288,20 @@ struct CoverView: View {
     let covers: Covers
     let path: String?
     @State private var picture: CGImage?
+    @State private var got: String?
     @Environment(\.palette) private var palette
+    private struct Ask: Equatable { let path: String?, round: Int }
 
     var body: some View {
         ZStack {
             if let picture { Image(decorative: picture, scale: 1).resizable().interpolation(.high).scaledToFill() } else if path != nil { palette.surface2 } else { Color.clear }
         }
-        .task(id: path) {
-            guard let path else { return picture = nil }
-            if let here = covers.here(path) { return picture = here }
+        .task(id: Ask(path: path, round: covers.round)) {
+            guard let path else { return (picture, got) = (nil, nil) }
+            if picture != nil, got == path { return }
+            if let here = covers.here(path) { return (picture, got) = (here, path) }
             let found = await covers.picture(path)
-            if !Task.isCancelled { picture = found }
+            if !Task.isCancelled { (picture, got) = (found, path) }
         }
     }
 }

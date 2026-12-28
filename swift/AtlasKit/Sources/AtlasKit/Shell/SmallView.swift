@@ -64,7 +64,7 @@ struct SmallFoot: View {
     }
 }
 
-private extension View {
+extension View {
     /// Glass over the page. Before iOS 26 it is the older blur.
     @ViewBuilder func floats(round: Double) -> some View {
         let shape = RoundedRectangle(cornerRadius: round, style: .continuous)
@@ -155,6 +155,9 @@ struct SmallNow: View {
             SignKey(sign: "back", words: "Close Now playing", size: Self.key, icon: 18, rests: palette.ink, press: app.closeNow).rotationEffect(.degrees(-90)).padding(.leading, app.buttonsTake - 12)
             Spacer()
             if app.player.song != nil { SignKey(sign: "look", words: app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, size: Self.key, rests: palette.ink, press: app.turnLook) }
+            #if os(iOS)
+            if let song = app.player.song { SongMore(app: app, song: song, size: Self.key) }
+            #endif
             SignKey(sign: "screen", words: "Across the room: the whole screen", size: Self.key, rests: palette.ink, press: app.openRoom).padding(.trailing, -12)
         }
         .frame(height: 48)

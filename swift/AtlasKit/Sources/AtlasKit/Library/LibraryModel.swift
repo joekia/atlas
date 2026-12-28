@@ -899,6 +899,7 @@ final class LibraryModel {
                 if line != told { line = told }
                 turn += 1
                 if told.up {
+                    covers.isUp(again: returned)
                     await trays.count()
                     await trays.lookForNews()
                 }
