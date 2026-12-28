@@ -4,6 +4,9 @@ import SwiftUI
 /// One page, as it was drawn. It is kept for Back with all that is on it and where it was scrolled to.
 @MainActor @Observable
 final class OpenPage: Identifiable {
+    /// How one got here: a page comes from that side on the iPhone and the iPad.
+    enum Comes { case tab, deeper, back, stays }
+    @ObservationIgnored var comes = Comes.tab
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
         case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), map, later
@@ -214,6 +217,7 @@ final class LibraryModel {
             #endif
         }
         if keep, let here, here.isDrawn { trail.append(here) }
+        next.comes = !keep ? .stays : place.tab?.place == place ? .tab : .deeper
         here = next
         if was != nil { say(next.empty) }
         ask(next, again: was != nil)
@@ -253,6 +257,7 @@ final class LibraryModel {
         wait?.cancel()
         here?.asks += 1
         was.scroll = ScrollPosition(y: was.scrolled)
+        was.comes = .back
         here = was
         if case .search(let words) = was.place { typed = words } else { typed = "" }
         say("")

@@ -10,6 +10,25 @@ struct PageView: View {
     }
 }
 
+#if os(iOS)
+/// A page comes in once there is something on it: from the right one goes deeper, from the left one is back, and another tab
+/// comes up from below.
+private struct Coming: ViewModifier {
+    let from: OpenPage.Comes
+    let isHere: Bool
+    @State private var isIn = false
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    func body(content: Content) -> some View {
+        let away = !isIn && from != .stays
+        content
+            .opacity(away ? 0 : 1)
+            .offset(x: !away || calm ? 0 : from == .deeper ? 36 : from == .back ? -36 : 0, y: away && !calm && from == .tab ? 12 : 0)
+            .onChange(of: isHere, initial: true) { if isHere, !isIn { withAnimation(.smooth(duration: calm ? 0.16 : 0.3)) { isIn = true } } }
+    }
+}
+#endif
+
 private struct Opened: View {
     let app: AppModel
     @Bindable var page: OpenPage
@@ -30,6 +49,9 @@ private struct Opened: View {
             // From the top: lists that are not drawn whole only guess how high they are, and guess otherwise while the queue slides.
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .coordinateSpace(.named("page"))
+            #if os(iOS)
+            .modifier(Coming(from: page.comes, isHere: page.content != nil || !said.words.isEmpty))
+            #endif
         }
         .scrollPosition($page.scroll)
         .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) {

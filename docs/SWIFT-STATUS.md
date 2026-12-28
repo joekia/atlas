@@ -72,7 +72,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Settings, Downloads: the answer for this Wi-Fi, downloading over cellular (off), how much is here, and Take off.
   - The bar says "Opus 48 kHz, not bit-perfect" for them. A FLAC that is already on the device plays as FLAC, on cellular too.
   - Not proven: that Joey's Navidrome sends Opus at 320 when it is asked, and how long the first song takes on cellular. An Opus song comes whole before it starts, as Navidrome can't say how long it will be; the next one is fetched ahead. Downloading goes on only while ATLAS is open or plays.
-- **iPhone and iPad, batch 2** (Joey, Dec 27), begun. In, and tried in the simulator (iPhone 18 Pro) with the pretend server:
+- **iPhone and iPad, batch 2, and what of batch 3 needed no draft** (Joey, Dec 27). In, and tried in the simulator (iPhone 18 Pro) with the pretend server:
   - Pulling a song to the right adds it to the queue, pulling it further makes it the next one. To the left it gets a heart (`Look/Swipes.swift`).
   - A press on the tab one is on glides to the top.
   - On the iPhone what is said about something that was done stands over the foot for a while, and no longer pushes the page down.
@@ -84,6 +84,8 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - A playlist or a folder that is held can be carried into a folder. It never worked on a touch screen before: the button under the finger kept it.
   - The intro: the iPhone starts black (it was white), and the map's opening plays with nothing over it. Header, foot, news and the question about the Wi-Fi wait for its end.
   - Covers that move do so on the lock screen too, over all of it (iOS 26 and later). iOS takes only 3:4, so the copy for it is marked to show the middle (`Moving/Tall.swift`): an eighth of the cover is lost at each side. Nothing is encoded anew. The large video over Wi-Fi, the small one over cellular, and only when iOS asks for it.
+  - Motion: a page comes in from the right when one goes deeper, from the left when one goes back, and from below on another tab. What is pressed gives way a little. With Reduce Motion pages only fade in.
+  - **Waits for Joey's word:** two drafts, sent Dec 27: the artist page, and Orbits on a small screen (no frame, its settings behind one key at the bottom right).
   - The heart on the lock screen: built, not seen. The simulator does not draw those keys.
   - **For Joey:** hearts do nothing on the iPhone and the iPad yet. They say "This version is being tried, and changes nothing in your library yet", as Joey's word of Dec 26 was for the Mac only.
 - **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:
@@ -94,9 +96,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - What is built stays out of the Mac's list of apps (`swift/forget-builds.sh`, called by the builds). Joey's search showed ATLAS six times and more, most of it builds of mine.
 - **The swap in Applications is done** (Joey, Dec 27, with `swift/release.sh`; ATLAS and Canary at `03a6850`). `swift/install-mac.sh` does it: today's ATLAS is moved to "ATLAS (before Swift).app" and stays whole; `--back` turns it round. Neither app may be open, and it checks that: today's puts a waiting update in its place as it closes. The first time it copies autoplay, mixing, the sound's way out, the daily mix, pins and what was picked for artists out of today's folder, where this one has none of its own. Tried on copies, there and back; today's app and its data came out the same, byte for byte. **After the swap never run `tools/package-mac.sh --install`:** it replaces whatever is at `/Applications/ATLAS.app`, and that is this one then.
 - **What today's app does and this one does not** (counted, not from memory: every command and every setting of today's pages is in this one, but for these): it updates itself; it gets the Friday ideas by itself, so "On this day" (Jan 1) and each one after has to be built here too. The settings kept by today's pages (what lists show, the tabs, the look of Now playing) are not carried over. Not tried here: the Scarlett.
-- **Waits for Joey's GO or NO GO on `be15fea`:** the thin light under the tabs while Navidrome is asked (after 350 ms, gone with the answer), which the changelog of 72 names and the Mac app does not have. Asked for by the main chat on Dec 27, in the place of other words. Only if weekly use is under 89%. Settled with the main chat, unless Joey says otherwise:
-  - On a GO: `be15fea` is released as tried, and the light comes with the next update. Only the words of the changelog may differ: without the light's line, with the Mac's own pieces, agreed with the app session. The words are built into the app, so that is one commit on top of `be15fea` that touches the two `changes.js` only, through `swift/canary.sh` and then `swift/release.sh`.
-  - On a NO GO: the light and the words go into the repaired 72.
+- **Update 72 is released on the Mac** (Dec 27, `50c50f6`): Song Radio, with the light under the tabs. The one before is kept for `swift/release.sh --back`.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
 
 ## The numbers
