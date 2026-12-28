@@ -20,7 +20,8 @@ const CHANGES = [
     ],
     "better": [
       "Check for Updates in the ATLAS menu looks at once.",
-      "The Roadmap in Settings says what is made now, what is next and what comes later. Each Friday idea has its day."
+      "The Roadmap in Settings says what is made now, what is next and what comes later. Each Friday idea has its day.",
+      "The album cover in Now playing has slightly round corners."
     ]
   }
 ];

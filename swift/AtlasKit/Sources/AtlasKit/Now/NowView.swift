@@ -21,6 +21,9 @@ struct NowView: View {
     }
 }
 
+/// The large cover's corners are a little round, on every device (Joey, Dec 28).
+enum NowCover { static let round = 6.0 }
+
 struct NowSong<Beside: View>: View {
     let app: AppModel
     let width: Double
@@ -40,7 +43,7 @@ struct NowSong<Beside: View>: View {
         let text = high == nil ? clamp(96, 0.19 * window.height, 172) : 112
         let cover = high.map { max(0, min(width, $0 - text - 18 - 16)) } ?? max(0, min(width, 0.53 * window.height, window.height - BarSizes(window).deck - text - 170))
         VStack(alignment: .leading, spacing: 18) {
-            Button { app.go(album: song?.album_id) } label: { BigCover(covers: app.covers, cover: song?.cover).overlay { MovingHere(app: app, place: .now) }.clipped().glides(in: glides).frame(width: cover, height: cover) }
+            Button { app.go(album: song?.album_id) } label: { BigCover(covers: app.covers, cover: song?.cover).overlay { MovingHere(app: app, place: .now) }.clipShape(.rect(cornerRadius: NowCover.round)).glides(in: glides).frame(width: cover, height: cover) }
                 .buttonStyle(Plain())
                 .disabled(song?.album_id == nil)
                 .hand(song?.album_id != nil)
