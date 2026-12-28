@@ -81,7 +81,7 @@ public final class Player {
         if let elsewhere { return await elsewhere(what, with) }
         do throws(Because) {
             took(try await engine.ask(what, with))
-            if ["queue_play", "queue_jump"].contains(what) { began() }
+            if ["queue_play", "queue_jump", "queue_hear", "song_radio"].contains(what) { began() }
             return true
         } catch {
             say(error.why, wrong: true)

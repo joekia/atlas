@@ -66,6 +66,30 @@ struct ConnectTests {
         #expect(app.sides.last == .devices && app.sideWords[.devices] == "Devices")
     }
 
+    /// However music is put on here, the bar is this device's again, also while other music plays here already.
+    @Test func everyWayToPutMusicOnBringsTheBarBack() async throws {
+        let server = try Server(), app = AppModel(engine: bench.engine)
+        #expect(try await bench.signIn(server).signed_in)
+        await app.start()
+        let song: Song = try await bench.engine.ask("song", ["id": "s-1"]), next: Song = try await bench.engine.ask("song", ["id": "s-2"])
+        #expect(await app.player.play([song, next], at: 0))
+        #expect(app.player.shown.goes)
+        for (what, with) in [("queue_play", ["songs": .of([song, next]), "at": 0, "from": .none]), ("queue_jump", ["at": 1]), ("queue_hear", ["song": .of(next), "seconds": 0]),
+                             ("song_radio", ["id": "s-1", "from": .of(Lineup.From(kind: "radio", id: "s-1", name: "radio"))])] as [(String, Json)] {
+            app.connect.took(told())
+            app.connect.control("pc")
+            #expect(app.barPlayer === app.connect.remote, "\(what)")
+            #expect(await app.player.ask(what, with), "\(what): \(app.player.said.words)")
+            #expect(app.barPlayer === app.player, "\(what)")
+        }
+        // What only lines songs up is no reason.
+        app.connect.took(told())
+        app.connect.control("pc")
+        #expect(await app.player.ask("queue_add", ["songs": .of([song]), "next": true]))
+        #expect(app.barPlayer === app.connect.remote)
+        withExtendedLifetime(server) {}
+    }
+
     /// Where the side place would stand at the end of a page, or there is none, Devices come up as a sheet, and the place stays as it is.
     @Test func onAnIPhoneAndAnUprightIPadTheyComeUp() async throws {
         let app = AppModel(engine: bench.engine)
