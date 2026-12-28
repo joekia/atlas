@@ -72,8 +72,8 @@ const NOW = {
 // What comes after that, beside the Friday ideas.
 const NEXT = [
   {
-    name: "Your devices know each other",
-    what: "What plays on one shows on the others, and you can control it from there. After that AirPlay, on Apple's devices first and on Windows last.",
+    name: "Your iPhone and iPad join your devices",
+    what: "The PC and the Mac show each other what plays, and one controls the other. The iPhone and iPad come next. After that AirPlay, on Apple's devices first and on Windows last.",
     draw({ covers }) {
       const view = roadmapView("devices", covers.slice(4, 5));
       view.append(roadmapScreen("mac", covers[4] || covers[0]), roadmapScreen("tablet", covers[4] || covers[0]), roadmapScreen("phone", covers[4] || covers[0]));

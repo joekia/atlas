@@ -435,8 +435,21 @@ async function nowLook(song) {
   return { artist, look: await artistLook(artist) };
 }
 
-// The key for plain or not.
+// Where the song leads, and who made it (Joey, Dec 28, 2026: "where there's a meatball menu icon for album/artist/song
+// credits"). The credits' own key on the bar is not there meanwhile (side.js).
+function nowMenu() {
+  const song = nowFor, rows = [];
+  if (!song) return;
+  if (song.artist_id) rows.push(["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]);
+  if (song.album_id) rows.push(["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]);
+  rows.push(["credits", peopleOnShow() ? "Close Song credits" : "Song credits", () => byId("toggle-people").click()]);
+  openEdit(byId("now-more"), `"${song.title || "No title"}"`, rows);
+}
+
+// The key for plain or not, and the one with the three dots.
 function drawNowKey(song) {
+  byId("now-more").hidden = !song;
+  if (song) buttonIcon(byId("now-more"), "dots", `More · ${song.title || "No title"}`);
   const key = byId("now-look");
   key.hidden = !song;
   buttonIcon(key, "look", nowPlain ? "Dress it in the artist's look" : "The artist's look is on. Press to have it plain");
@@ -491,3 +504,4 @@ function setNowPlain(plain) {
 }
 
 byId("now-look").addEventListener("click", () => setNowPlain(!nowPlain));
+byId("now-more").addEventListener("click", nowMenu);

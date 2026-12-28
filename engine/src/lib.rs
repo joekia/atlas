@@ -24,6 +24,9 @@ pub mod badge;
 pub mod kept;
 #[cfg(feature = "navidrome")]
 pub mod keys;
+/// ATLAS Connect: which device plays what, controlling one from another, and "play here". Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod connect;
 /// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod listens;

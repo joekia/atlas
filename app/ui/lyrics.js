@@ -254,7 +254,8 @@ function wordsRest() {
 
 // This file is read before the player's own (`app.js`), which calls into it from its first lines. So the
 // keys are found the long way here: the short one is the player's.
-document.getElementById("open-now").addEventListener("click", openNow);
+// Under the cover of another device's song is that device (connect.js).
+document.getElementById("open-now").addEventListener("click", () => (farHeld() && !nowIsOpen() ? byId("toggle-devices").click() : openNow()));
 document.getElementById("words").addEventListener("wheel", wordsPulled, { passive: true });
 document.getElementById("words").addEventListener("pointermove", wordsPoint);
 document.getElementById("words").addEventListener("pointerleave", wordsRest);
