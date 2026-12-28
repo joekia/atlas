@@ -459,6 +459,11 @@ impl Queue {
         Ok(Then::Stay)
     }
 
+    /// Where the songs were played from, or null (`come_from`).
+    pub fn from(&self) -> &Json {
+        &self.from
+    }
+
     /// Says where the songs that were just played come from: `{kind, id, name, cover}`, with a kind from
     /// `PLACES`. Anything else is taken as not known.
     pub fn come_from(&mut self, place: &Json) {
