@@ -132,7 +132,9 @@ fn the_whole_file_and_the_small_one_are_never_mixed_up() {
     let (folder, line) = (Folder::new(), Arc::<Line>::default());
     let navidrome = navidrome(&line);
     let (server, desk) = (server(&navidrome), desk(&folder));
+    assert!(!desk.comes_small(&server, "s-1"), "nobody chose");
     desk.come_small(Some(&server), true);
+    assert!(desk.comes_small(&server, "s-1"), "it is said before the first of it has come");
     assert!(plays(&desk, &server, "s-1") == *SMALL);
     until("the small one on disk", || desk.song_on_disk(&server, "s-1"));
     // The small one is on the disk. On a line that costs nothing the whole file is fetched all the same.
@@ -144,6 +146,7 @@ fn the_whole_file_and_the_small_one_are_never_mixed_up() {
     assert!(plays(&desk, &server, "s-3") == *WHOLE);
     desk.come_small(Some(&server), true);
     let asked = line.small.load(Ordering::SeqCst);
+    assert!(!desk.comes_small(&server, "s-1") && desk.comes_small(&server, "s-4"));
     assert!(plays(&desk, &server, "s-1") == *WHOLE);
     assert_eq!(line.small.load(Ordering::SeqCst), asked);
 }

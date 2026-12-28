@@ -220,7 +220,16 @@ impl<T: House> Playing<T> {
 
     fn shows(&self, held: &Held) -> Json {
         let up = self.house.server().is_none_or(|server| server.line().up);
-        self.house.queue(|queue| held.player.shown(&Here { now: Instant::now(), queue, reach: &|_| true }, up))
+        let mut shown = self.house.queue(|queue| held.player.shown(&Here { now: Instant::now(), queue, reach: &|_| true }, up));
+        // Until the engine has said what it plays, the line says what will come, which is not always the file as it is.
+        if shown["signal"]["mode"] == "Source" {
+            if let (Some(server), Some(id)) = (self.house.server(), shown["song"]["id"].as_str()) {
+                if self.house.desk().comes_small(&server, id) {
+                    shown["signal"] = bar::signal_small(shown["song"]["readout"].as_str());
+                }
+            }
+        }
+        shown
     }
 
     /// An answer, or news: how the player stands, with the queue when that changed.

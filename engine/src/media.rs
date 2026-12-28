@@ -764,6 +764,12 @@ impl Desk {
         }
     }
 
+    /// Whether a song comes made small when it is played now, or came that way if it plays already. False where nobody chose.
+    pub fn comes_small(&self, server: &Server, id: &str) -> bool {
+        let shelf = self.shelf();
+        shelf.small.is_some() && is_small(&shelf.named(server, id))
+    }
+
     /// Has a folder for what the listener wants kept on this device. Nothing in it is thrown out to make room.
     pub fn keep_downloads(&self, dir: &Path) {
         let disk = Disk::open(dir, u64::MAX);
