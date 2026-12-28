@@ -166,10 +166,15 @@ final class MapModel: NSObject {
         hasOpened = true
         #if os(macOS)
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        #else
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         #endif
         chrome = 0
         limits()
     }
+
+    /// Once the opening is over: a question waits for it.
+    func opened() async { while chrome < 1, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) } }
 
     private func limits() {
         limit?.cancel()

@@ -178,8 +178,9 @@ public final class AppModel {
         room.looks = { [weak library] in await library?.look(of: $0) }
         downloads.say = { [weak library] in library?.say($0) }
         downloads.changed = { [weak library] in library?.markFiles() }
-        downloads.asks = { [weak library] in
-            switch await library?.asks.ask(.either("You are on a Wi-Fi that ATLAS does not know yet. How should songs come here?", "FLAC, as they are", "Opus, a third of the data")) {
+        downloads.asks = { [weak library, map] in
+            await map.opened()
+            return switch await library?.asks.ask(.either("You are on a Wi-Fi that ATLAS does not know yet. How should songs come here?", "FLAC, as they are", "Opus, a third of the data")) {
             case .first: .raw
             case .second: .small
             default: nil
@@ -193,7 +194,13 @@ public final class AppModel {
     /// Joins the app to the second player, the keyboard and the system's media controls. Not for a window that is only a picture.
     public func join() {
         guard controls == nil else { return }
-        controls = SystemControls(player: player, covers: covers, watch: watch)
+        controls = SystemControls(player: player, covers: covers, watch: watch, moving: moving) { [weak self] in
+            #if os(iOS)
+            if case .wifi? = self?.downloads.reach { true } else { false }
+            #else
+            true
+            #endif
+        }
         other = OtherPlayer(player: player)
         #if os(macOS)
         // The mini player over it does not count: nobody sees the Inbox there.

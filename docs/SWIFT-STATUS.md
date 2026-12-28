@@ -82,6 +82,8 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - The band of Favorites is one key that opens all of its songs as a list (`Place.loved`). Its own three keys stay.
   - Playlists are drawn small, three beside each other, and a key beside "All playlists" makes them large again. The app keeps the choice. Small ones have no pencil and no pin: those are on the playlist's page.
   - A playlist or a folder that is held can be carried into a folder. It never worked on a touch screen before: the button under the finger kept it.
+  - The intro: the iPhone starts black (it was white), and the map's opening plays with nothing over it. Header, foot, news and the question about the Wi-Fi wait for its end.
+  - Covers that move do so on the lock screen too, over all of it (iOS 26 and later). iOS takes only 3:4, so the copy for it is marked to show the middle (`Moving/Tall.swift`): an eighth of the cover is lost at each side. Nothing is encoded anew. The large video over Wi-Fi, the small one over cellular, and only when iOS asks for it.
   - The heart on the lock screen: built, not seen. The simulator does not draw those keys.
   - **For Joey:** hearts do nothing on the iPhone and the iPad yet. They say "This version is being tried, and changes nothing in your library yet", as Joey's word of Dec 26 was for the Mac only.
 - **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:

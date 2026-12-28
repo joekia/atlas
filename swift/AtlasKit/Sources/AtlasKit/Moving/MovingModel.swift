@@ -290,6 +290,24 @@ final class MovingModel {
     @ObservationIgnored var pagesAreCovered = false { didSet { if pagesAreCovered != oldValue { tendSoon() } } }
     @ObservationIgnored var allIsCovered = false { didSet { if allIsCovered != oldValue { tendSoon() } } }
 
+    /// The same, asked for when it is not known yet.
+    func knows(_ album: String) async -> Bool {
+        if albums == nil { await whoMoves() }
+        // Somebody else may have asked already.
+        for _ in 0..<100 where albums == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        return has(album)
+    }
+
+    /// The video for the lock screen, 3:4. The small one where there is no large one, or it can't be had.
+    func tall(of album: String, large: Bool) async -> URL? {
+        for what in large ? ["moving_cover", "moving_small"] : ["moving_small"] {
+            guard case .file(let name) = await ask(what, ["id": .text(album)]) else { continue }
+            let file = folder.appending(path: name), to = engine.cache.appending(path: what == "moving_cover" ? "moving-tall" : "moving-tall-small")
+            do { return try await Task.detached { try Tall.copy(of: file, in: to) }.value } catch { note("lock screen: \((error as? Because)?.why ?? error.localizedDescription)") }
+        }
+        return nil
+    }
+
     /// Whether an album has a cover that moves, as far as that is known.
     func has(_ album: String) -> Bool { albums?.contains(album) ?? false }
 

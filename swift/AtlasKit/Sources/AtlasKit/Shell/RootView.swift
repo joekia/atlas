@@ -161,8 +161,8 @@ struct SignedIn: View {
                     Color.clear.frame(height: deck).contentShape(.rect).onTapGesture {}
                 }
             }
-            if !app.isBare { NewsView(app: app, head: head, edge: edge).padding(.bottom, deck) }
-            if isSmall { if !app.isBare, !app.nowCovers { SmallFoot(app: app).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
+            if !app.isBare { NewsView(app: app, head: head, edge: edge).modifier(MapChrome(app: app, can: isSmall)).padding(.bottom, deck) }
+            if isSmall { if !app.isBare, !app.nowCovers { SmallFoot(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
             if app.picks.page != nil, !app.nowIsOpen {
                 PicksMenu(app: app, most: window.height - head - deck - 34)
                     .transition(calm ? .identity : .asymmetric(insertion: .offset(y: -6).combined(with: .opacity).animation(.easeOut(duration: 0.22)), removal: .identity))
