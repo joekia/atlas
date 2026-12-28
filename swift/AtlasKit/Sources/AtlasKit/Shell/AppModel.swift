@@ -513,6 +513,33 @@ public final class AppModel {
     /// The whole screen for the song that plays.
     func openRoom() { room.want(true, byHand: true) }
 
+    /// An iPhone on its side, where the pages have no room: while music plays it shows the song across the room.
+    private(set) var isLaid = false
+    /// That was sent away while it lay there, or could not come. The pages stand upright until the iPhone does.
+    private(set) var staysUpright = false
+    @ObservationIgnored private var cameLying = false
+    var hasScreen: Bool { watch.on != nil || room.isOver }
+    /// Whether the picture may turn with the iPhone.
+    var mayLie: Bool { hasScreen || (stage == .signedIn && player.shown.goes && player.song != nil && !staysUpright) }
+
+    func lays(_ now: Bool) {
+        guard now != isLaid else { return }
+        isLaid = now
+        if now {
+            guard !hasScreen else { return }
+            openRoom()
+            (cameLying, staysUpright) = (room.wanted, !room.wanted)
+        } else if cameLying {
+            cameLying = false
+            room.want(false)
+        }
+    }
+
+    /// Nothing has the whole screen any more.
+    func screenIsFree() { if isLaid { (staysUpright, cameLying) = (true, false) } }
+    /// The iPhone itself is upright again.
+    func stands() { if staysUpright { staysUpright = false } }
+
     /// All of the window is a video's, or the picture's across the room: what lies under it rests.
     var isCovered: Bool { watch.covers || room.isOpen }
     private func lies() {

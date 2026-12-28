@@ -283,5 +283,30 @@ struct RoomTests {
         Drift.put(on: layer, size: CGSize(width: 1280, height: 720), calm: true)
         #expect(layer.animation(forKey: "drifts") == nil)
     }
+
+    /// An iPhone that is laid on its side while music plays shows the song across the room, until it stands again.
+    @Test func layingItDownCallsIt() async throws {
+        let server = try Server(), (app, _) = try await open(server, ["s-1"]), room = app.room
+        try await until("the song goes") { app.player.shown.goes }
+        #expect(app.mayLie && !app.isLaid)
+        app.lays(true)
+        #expect(app.isLaid && room.wanted && room.byHand)
+        try await until("it is there") { isHere(app, "s-1") }
+        app.lays(false)
+        #expect(!room.wanted)
+        try await until("it is gone") { isGone(app) }
+        #expect(app.mayLie, "It may be laid down again.")
+        // Sent away where it lies: the pages are upright, and stay so until the iPhone is.
+        app.lays(true)
+        try await until("it is there again") { isHere(app, "s-1") }
+        room.touch()
+        try await until("it is gone again") { isGone(app) }
+        app.screenIsFree()
+        #expect(app.staysUpright && !app.mayLie)
+        app.lays(false)
+        #expect(!app.mayLie && !room.wanted)
+        app.stands()
+        #expect(app.mayLie)
+    }
 }
 #endif

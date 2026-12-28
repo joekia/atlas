@@ -34,7 +34,13 @@ public struct RootView: View {
             // The clock goes for a video and for the map alone. What is under them keeps its place meanwhile.
             let edges = EdgeInsets(top: max(safe.top, clocks[wide] ?? 0), leading: safe.leading, bottom: safe.bottom, trailing: safe.trailing), whole = CGSize(width: wide, height: room.size.height + safe.top + safe.bottom)
             #endif
+            #if os(macOS)
             let size = app.screen.kept ?? whole
+            #else
+            // An iPhone on its side shows only what has the whole screen. The page under it stays as it is upright.
+            let lies = UIDevice.current.userInterfaceIdiom == .phone && whole.width > whole.height
+            let size = lies ? CGSize(width: whole.height, height: whole.width) : app.screen.kept ?? whole
+            #endif
             ZStack {
                 Color(0x050505)
                 switch app.stage {
@@ -57,9 +63,12 @@ public struct RootView: View {
             .environment(\.keyboard, keyboard.high)
             .onChange(of: edges.top, initial: true) { clocks[whole.width] = edges.top }
             .onChange(of: Self.buttons(room, whole), initial: true) { app.buttonsTake = $1 }
-            .onChange(of: whole.isSmall, initial: true) { app.isSmall = $1 }
+            .onChange(of: size.isSmall, initial: true) { app.isSmall = $1 }
             // A telephone is held upright, but for what has all of the screen.
-            .onChange(of: app.watch.on != nil || app.room.isOver, initial: true) { Upright.turns(free: $1) }
+            .onChange(of: app.mayLie, initial: true) { Upright.turns(free: $1) }
+            .onChange(of: lies, initial: true) { app.lays($1) }
+            .onChange(of: app.hasScreen) { if !$1 { app.screenIsFree() } }
+            .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in if UIDevice.current.orientation == .portrait { app.stands() } }
             #endif
             .environment(\.palette, app.isLit ? .dressed : Palette())
             .environment(\.cards, Cards(window: size, sideIsOpen: app.sideIsOpen))
@@ -98,8 +107,8 @@ struct SignedIn: View {
                 .frame(width: window.width, height: window.height)
                 // All of the window is a video's, or shows the song across the room: nothing here is drawn, and no key of the
                 // keyboard gets here.
-                .opacity(app.isCovered ? 0 : 1)
-                .disabled(app.isCovered)
+                .opacity(app.isCovered || app.isLaid ? 0 : 1)
+                .disabled(app.isCovered || app.isLaid)
                 .accessibilityHidden(app.watch.on != nil || app.room.isOpen)
                 .frame(width: whole.width, height: whole.height, alignment: .topLeading)
             WatchView(app: app).environment(\.window, whole)
