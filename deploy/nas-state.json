@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "videosync1",
+  "release": "topsongs1",
   "installed": "2026-12-27",
   "versions": {
-    "atlas_server": "0.6.74",
+    "atlas_server": "0.6.75",
     "atlas_app": "0.6.70",
     "doctor": "2.25.0",
     "inbox": "2.17.0",
     "intake": "2.7"
   },
   "files": {
-    "scripts/atlas.py": "e08b14aabf92b713e6b4bd576c784483a4489b0d3b7f9b3fd8942e38740b9749",
+    "scripts/atlas.py": "d27a8567f25796600ffe022badbf98e120e1e61423f0417a0cf893a8bc7a63bd",
     "scripts/library_doctor.py": "59c232c1631ebea9288edf0f41ea3d367b20094c0de39c24b17ba8064c737b06",
     "scripts/doctor_inbox.py": "8152fe99616f43bad10da4819752369a755c4329728d87a7dd1aed1598333515",
     "scripts/doctor_intake.py": "bac1d573356a4021f9743f95f1f4c7b4d728634f8333cf4ecc03c52a6809924e",
@@ -37,7 +37,8 @@
     "scripts/atlas_words.py": "767cba0b442144a11f49777fa61190c875c4b8639bf04a8177e82acbf902ed31",
     "scripts/atlas_repair.py": "17d28175d898d7372302cda1e10818ebed0fb5c930c725083f7cdf0dad4e8a55",
     "scripts/doctor_repair.py": "89e57b1094d19301ae37a8cfa9dcc199725489b4ff596fbc095222486e86826b",
-    "scripts/atlas_english.py": "107ac61eba7c7f768242fd0743f715974b24b87f26d203152610921afacc18ac"
+    "scripts/atlas_english.py": "107ac61eba7c7f768242fd0743f715974b24b87f26d203152610921afacc18ac",
+    "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff"
   },
   "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
   "history": [
@@ -1030,6 +1031,14 @@
       "commit": "636e61215244e4d3f88079dd18700309cafa9f34",
       "sha256": "fdbc241c30bbeace0028316acd64e1e117c2526ecf9b2df5079d8e43cd762ae7",
       "note": "Where each song is in its music video, for the player apps"
+    },
+    {
+      "release": "topsongs1",
+      "action": "installed",
+      "date": "2026-12-27",
+      "commit": "84d463d669cd2aa398bcf6199f4250b88009a4a0",
+      "sha256": "232fab84aaef3baac08f2db58240f2db486917519d2ee3e36571d9a90edd0f47",
+      "note": "An artist's best known songs, for the iPhone's artist page"
     }
   ]
 }
