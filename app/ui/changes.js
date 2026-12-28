@@ -14,6 +14,13 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 74, "version": "0.4.0", "date": null, "name": "A softer cover on Now playing",
+    "new": [],
+    "better": [
+      "The large cover on Now playing has slightly round corners, also when it moves."
+    ]
+  },
+  {
     "update": 73, "version": "0.4.0", "date": "2026-12-27", "name": "The Roadmap, brought up to date",
     "new": [],
     "better": [

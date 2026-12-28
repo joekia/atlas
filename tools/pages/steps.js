@@ -3246,6 +3246,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("Now playing stands still while the music is paused, and so does the page under it", await still());
     await page.evaluate(() => { window.GOING = true; drawBar(); });
     is("it moves while the music plays, and only there", await moves("#now-album"));
+    is("its corners are slightly round, moving and still, and it is the only cover with such corners", await page.evaluate(() => {
+      const round = (one) => getComputedStyle(one).borderRadius;
+      return [...document.querySelectorAll("#now-album, #now-album > *")].every((one) => round(one) === "6px") && [...document.querySelectorAll(".cover")].every((one) => one.closest("#now-album") || round(one) !== "6px");
+    }));
     await shot(page, "moving-now");
     const asked = await page.evaluate(() => window.ASKED_MOVING.length);
     await page.evaluate(() => { window.MARKED = document.querySelector(".moving"); nowSong({ ...queue.songs[1], id: "s-42", cover: "c-42", album_id: "al-3" }); drawBar(); });

@@ -21,7 +21,7 @@ The following rules and [tokens](tokens.json) describe the earlier desktop clien
 - **Ground.** `ground` (#050505) everywhere. Panels step up to `surface-1`, hovers and the player to `surface-2`. No gradients in the chrome.
 - **Ink.** `ink` is bone white, not pure white. Secondary text is `ink-muted`; mono labels and coordinates are `ink-faint`, on `ground` or `surface-1` only.
 - **Lines, not boxes.** Structure comes from 1px `line` hairlines: frames around panels, rules between rows, corner ticks. No cards with fills, no left-border cards. Controls that must be seen use `line-strong`.
-- **Square by default.** `radius-0` for frames, rows and art in lists. Two exceptions: the floating player (`radius-player`) and pill buttons (`radius-pill`).
+- **Square by default.** `radius-0` for frames, rows and art in lists. Three exceptions: the floating player (`radius-player`), pill buttons (`radius-pill`) and the large cover on Now playing (`radius-cover`, 6 px, on every device: Joey, Dec 28, 2026, "can we round the album covers in now playing just a small amount?").
 - **One shadow.** `shadow-float`, on the floating player and the mini player only.
 - **State colours.** `bitperfect` (cyan) means untouched audio. `lab` (olive) means Audio Lab is changing the sound. `signal` (red) means live: now playing, recording, errors. They appear as dots, 1px marks and short mono words, never as large fills, and never as button colours.
 
