@@ -35,7 +35,7 @@ struct SmallFoot: View {
             .frame(height: Self.row)
             .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1) }
             .overlay(alignment: .top) { HowFar(player: app.player, ink: palette.ink).frame(height: 1).accessibilityHidden(true) }
-            .highPriorityGesture(DragGesture(minimumDistance: 24).onEnded { if $0.translation.height < -40 { app.openNow() } })
+            .pullsNow(app)
             HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0).frame(maxWidth: .infinity) } }
                 .padding(.horizontal, 6)
                 .frame(height: Self.tabs)
@@ -73,6 +73,8 @@ struct SmallNow: View {
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
     @Environment(\.edges) private var edges
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @Namespace private var cover
     static let key = CGSize(width: 44, height: 44)
 
     var body: some View {
@@ -80,11 +82,11 @@ struct SmallNow: View {
         VStack(spacing: 0) {
             head
             if let side = app.smallSide {
-                if let song { short(song).padding(.bottom, 14) }
+                if let song { short(song).pullsNow(app).padding(.bottom, 14) }
                 Group { if side == .lyrics { LyricsPane(app: app) } else { SidePlace(app: app) } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
-            } else { SmallSong(app: app).frame(maxHeight: .infinity) }
+            } else { SmallSong(app: app, cover: cover).frame(maxHeight: .infinity) }
             VStack(spacing: 10) {
                 TimeBlock(player: app.player, wave: app.wave, gap: 6, isStacked: true)
                 Transport(player: app.player, sizes: BarSizes(window), isLarge: true)
@@ -101,6 +103,7 @@ struct SmallNow: View {
             .monospacedDigit()
             .overlay(alignment: .topLeading) { BarSaid(player: app.player).alignmentGuide(.top) { $0.height + 8 } }
         }
+        .animation(calm ? nil : .spring(duration: 0.42, bounce: 0.08), value: app.smallSide)
         .padding(.horizontal, 24)
         .padding(.top, edges.top).padding(.bottom, max(12, edges.bottom))
     }
@@ -124,14 +127,14 @@ struct SmallNow: View {
         }
         .frame(height: 48)
         .contentShape(.rect)
-        .highPriorityGesture(DragGesture(minimumDistance: 24).onEnded { if $0.translation.height > 60 { app.closeNow() } })
+        .pullsNow(app)
     }
 
     /// The song in one row, over what stands in the place of its cover.
     private func short(_ song: Song) -> some View {
         Button { app.pressSmall(nil) } label: {
             HStack(spacing: 12) {
-                CoverView(covers: app.covers, path: app.barCover).frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 3))
+                CoverView(covers: app.covers, path: app.barCover).clipShape(.rect(cornerRadius: 3)).glides(in: cover).frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name(song.title, or: "No title")).type(.sansSemi, 16, line: 20)
                     Text([song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sans, 13, line: 17).foregroundStyle(palette.barMuted)
@@ -149,17 +152,18 @@ struct SmallNow: View {
 /// The cover as large as there is room for, and under it the title, who it is by, and its heart.
 private struct SmallSong: View {
     let app: AppModel
+    let cover: Namespace.ID
 
     var body: some View {
         let love = app.player.shown.keys.love
         GeometryReader { room in
-            NowSong(app: app, width: room.size.width, high: room.size.height)
+            NowSong(app: app, width: room.size.width, high: room.size.height, glides: cover)
                 .overlay(alignment: .bottomTrailing) {
                     SignKey(sign: love.sign, words: love.words, can: love.can, size: SmallNow.key, icon: 20, press: app.player.pressLove).padding(.trailing, -12)
                 }
                 .frame(width: room.size.width, height: room.size.height)
         }
         .contentShape(.rect)
-        .highPriorityGesture(DragGesture(minimumDistance: 24).onEnded { if $0.translation.height > 80, abs($0.translation.width) < 80 { app.closeNow() } })
+        .pullsNow(app)
     }
 }

@@ -99,5 +99,37 @@ struct SmallTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(app.library.here?.place == .library, "The cover was not pressed.")
     }
+
+    /// Now playing goes with the finger, and the page is there under it. Thrown or pulled far it goes, else it is back.
+    @Test func nowPlayingIsPulledDownAndUp() async throws {
+        let (app, stage) = try await open()
+        app.library.go(.library)
+        try await until("the page") { app.library.here?.content != nil }
+        app.isSmall = true
+        app.openNow()
+        #expect(app.nowIsOpen && !app.nowCovers, "The page is seen until it is up.")
+        try await until("it is up") { app.nowCovers && app.sheet.far == 0 }
+        app.pullNow(200, of: 800)
+        #expect(app.sheet.far == 0.25 && !app.nowCovers)
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("small-now-pulled")
+        app.letNowGo(200, bound: 210, of: 800)
+        try await until("it is back") { app.nowCovers && app.sheet.far == 0 }
+        #expect(app.nowIsOpen)
+        app.pullNow(100, of: 800)
+        app.letNowGo(100, bound: 600, of: 800)
+        try await until("it was thrown down") { !app.nowIsOpen && !app.sheet.moves }
+        app.pullNow(-300, of: 800)
+        #expect(app.nowIsOpen && app.sheet.far == 0.625)
+        app.letNowGo(-300, bound: -320, of: 800)
+        try await until("it was pulled up") { app.nowCovers }
+        // What is pressed while it goes counts.
+        app.closeNow()
+        app.openNow()
+        try await until("up after all") { app.nowCovers && app.sheet.far == 0 }
+        app.library.go(.playlists)
+        try await until("the other page") { !app.nowIsOpen && app.library.here?.place == .playlists }
+        stage.settle()
+    }
 }
 #endif

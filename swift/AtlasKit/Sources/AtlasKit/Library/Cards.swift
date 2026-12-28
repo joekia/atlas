@@ -228,7 +228,7 @@ struct SongRow: View {
         return VStack(spacing: 2) {
             Columns(gap: look == .album ? 4 : 12) {
                 if look == .album {
-                    Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
+                    Text(number).font(isPlaying && app.pageIsLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
                 } else if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : hovered ? palette.ink : palette.inkMuted) } else if look == .numbered { Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted).frame(width: 28, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
                 VStack(alignment: .leading, spacing: 0) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))

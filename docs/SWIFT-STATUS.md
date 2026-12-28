@@ -76,6 +76,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Pulling a song to the right adds it to the queue, pulling it further makes it the next one. To the left it gets a heart (`Look/Swipes.swift`).
   - A press on the tab one is on glides to the top.
   - On the iPhone what is said about something that was done stands over the foot for a while, and no longer pushes the page down.
+  - Now playing comes up over the page, goes with the finger and is thrown down (`Shell/Sheet.swift`). The large cover glides into the short row when the queue or the words take its place. With Reduce Motion it opens and shuts as before.
   - The heart on the lock screen: built, not seen. The simulator does not draw those keys.
   - **For Joey:** hearts do nothing on the iPhone and the iPad yet. They say "This version is being tried, and changes nothing in your library yet", as Joey's word of Dec 26 was for the Mac only.
 - **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:

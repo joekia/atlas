@@ -58,6 +58,10 @@ public final class AppModel {
     private(set) var stage = Stage.starting("Checking the sign-in.")
     private(set) var session: Session?
     private(set) var nowIsOpen = false
+    /// On a small screen Now playing comes up over the page and is pulled down again: where it is.
+    let sheet = Sheet()
+    /// None of the page can be seen. While Now playing comes and goes, it can.
+    var nowCovers: Bool { nowIsOpen && !sheet.moves }
     private(set) var side = Side.queue
     /// What stands in the place of the cover on a small screen's Now playing. None: the cover.
     private(set) var smallSide: Side?
@@ -344,7 +348,12 @@ public final class AppModel {
     }
     func toggleSettings() { settings.isOpen ? settings.shut() : openSettings() }
 
-    public func openNow() {
+    public func openNow() { openNow(held: false) }
+
+    /// Held: a finger pulls it up, and says where it is.
+    func openNow(held: Bool) {
+        if nowIsOpen, slides { if !held { sheet.rises() }; return }
+        if slides { sheet.comes(held: held) }
         settings.shut()
         #if os(iOS)
         Keyboard.endsTyping()
@@ -359,6 +368,27 @@ public final class AppModel {
     }
 
     func closeNow() {
+        guard nowIsOpen else { return }
+        if slides { sheet.leaves { [weak self] in self?.shutNow() } } else { shutNow() }
+    }
+
+    private var slides: Bool { isSmall && !moving.isCalm }
+
+    /// A finger on Now playing, or on the song at the foot, which is this far from where it began.
+    func pullNow(_ far: Double, of high: Double) {
+        guard slides, high > 0 else { return }
+        if !nowIsOpen { guard far < 0 else { return }; openNow(held: true) }
+        sheet.held(far / high)
+    }
+
+    /// The finger is lifted, and would have come this far with the speed it had. Without a small screen's motion it only opens or shuts.
+    func letNowGo(_ far: Double, bound: Double, of high: Double) {
+        guard slides else { return far > 60 ? closeNow() : far < -40 && !nowIsOpen ? openNow() : () }
+        guard nowIsOpen, sheet.isHeld else { return }
+        if sheet.staysDown(far, bound: bound, of: high) { closeNow() } else { sheet.rises() }
+    }
+
+    private func shutNow() {
         guard nowIsOpen else { return }
         nowIsOpen = false
         headIsAway = false
@@ -375,12 +405,12 @@ public final class AppModel {
     func go(artist id: String?) { if let id { library.goTo(.artist(id)) } }
 
     /// One page back. From Now playing it leaves that.
-    func back() { nowIsOpen ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
-    var canGoBack: Bool { library.canGoBack || nowIsOpen || settings.isOpen }
+    func back() { nowIsOpen && !sheet.isLeaving ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
+    var canGoBack: Bool { library.canGoBack || nowCovers || settings.isOpen }
 
     /// The cover whose light lies over the window, when it is an album's page that is on show.
     var litBy: (id: String, covers: [String])? {
-        guard !nowIsOpen, !settings.isOpen, let page = library.here else { return nil }
+        guard !nowCovers, !settings.isOpen, let page = library.here else { return nil }
         switch page.content {
         case .album(let album):
             let covers = Covers.forLight([album.cover])
@@ -406,9 +436,11 @@ public final class AppModel {
         return .init(place: .page, of: album.id, goes: true)
     }
     /// The page with an artist to look at behind it, while it is on show.
-    var staged: OpenPage? { nowIsOpen || settings.isOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
+    var staged: OpenPage? { nowCovers || settings.isOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
     /// On colour the greys of the other pages can't be read, and the thin lines are lost.
     var isLit: Bool { wearsColours || litBy != nil }
+    /// The same for the page. On a small screen Now playing lies over it, and may wear colours that the page does not.
+    var pageIsLit: Bool { isSmall ? litBy != nil : isLit }
     /// The colour of the light, for the main key of the page.
     var tint: Color?
 
@@ -428,6 +460,8 @@ public final class AppModel {
 
     /// The Orbits map has the window.
     var mapIsOn: Bool { !nowIsOpen && !settings.isOpen && library.here?.place == .orbits }
+    /// It is drawn, also while Now playing still slides over it.
+    var mapIsDrawn: Bool { !nowCovers && !settings.isOpen && library.here?.place == .orbits }
     /// Only the map is on show: no header, no bar and nothing beside it.
     var isBare: Bool { mapIsOn && map.isAlone }
 

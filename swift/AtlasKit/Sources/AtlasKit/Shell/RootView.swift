@@ -110,19 +110,20 @@ struct SignedIn: View {
         .coordinateSpace(.named("window"))
         .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
         .onChange(of: app.moves, initial: true) { app.moving.follow(app.moves) }
-        .onChange(of: app.nowIsOpen, initial: true) { app.moving.pagesAreCovered = app.nowIsOpen }
+        .onChange(of: app.nowCovers, initial: true) { app.moving.pagesAreCovered = app.nowCovers }
     }
 
     private func page(_ deck: Double, _ head: Double, _ edge: Double) -> some View {
-        ZStack {
-            if app.nowIsOpen { Backdrop(app: app) }
+        let isSmall = window.isSmall, hasNow = app.nowIsOpen && !isSmall
+        return ZStack {
+            if hasNow { Backdrop(app: app) }
             if let light = app.litBy { SleeveLight(covers: app.covers, of: light.covers, tint: Binding { app.tint } set: { app.tint = $0 }).id(light.id).transition(.identity) }
-            if app.mapIsOn { MapView(app: app) }
+            if app.mapIsDrawn { MapView(app: app) }
             if let page = app.staged { ArtistStage(app: app, page: page).id(ObjectIdentifier(page)).transition(.identity) }
-            if window.isSmall, app.nowIsOpen { SmallNow(app: app).transition(.identity) } else { VStack(spacing: 0) {
+            if !isSmall || !app.nowCovers { VStack(spacing: 0) {
                 Group { if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
-                if app.mapIsOn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
-                    ZStack { if app.nowIsOpen { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                if app.mapIsDrawn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
+                    ZStack { if hasNow { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
                         .frame(maxWidth: window.isSmall ? window.width - 2 * edge : .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // In a narrow window it is under the page, and scrolls with it.
                     if window.width > 900 {
@@ -138,7 +139,9 @@ struct SignedIn: View {
                 .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen) }
             }
             .padding(.horizontal, app.isBare ? 0 : edge)
-            .padding(.bottom, max(deck, keyboard)) }
+            .padding(.bottom, max(deck, keyboard))
+            // Now playing may wear the artist's look over a page that does not.
+            .environment(\.palette, app.pageIsLit ? .dressed : Palette()) }
             if app.mapIsOn, !app.isBare, !window.isSmall { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
             // The map gets no press that was meant for the bar.
             if app.mapIsOn, !app.isBare {
@@ -148,13 +151,14 @@ struct SignedIn: View {
                 }
             }
             if !app.isBare { NewsView(app: app, head: head, edge: edge).padding(.bottom, deck) }
-            if window.isSmall { if !app.isBare, !app.nowIsOpen { SmallFoot(app: app).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
+            if isSmall { if !app.isBare, !app.nowCovers { SmallFoot(app: app).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
             if app.picks.page != nil, !app.nowIsOpen {
                 PicksMenu(app: app, most: window.height - head - deck - 34)
                     .transition(calm ? .identity : .asymmetric(insertion: .offset(y: -6).combined(with: .opacity).animation(.easeOut(duration: 0.22)), removal: .identity))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, head + 14).padding(.trailing, edge)
             }
+            if isSmall, app.nowIsOpen { NowSheet(app: app).transition(.identity) }
             CarryLayer(app: app)
             PopMenuView(menu: app.menu, foot: window.height - deck)
             AskView(asks: app.library.asks)

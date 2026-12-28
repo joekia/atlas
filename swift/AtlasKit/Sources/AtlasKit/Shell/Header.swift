@@ -116,7 +116,7 @@ struct Header: View {
     private var search: some View {
         let library = app.library
         return HStack(spacing: 0) {
-            TextField("", text: Binding { library.typed } set: { library.typed = String($0.prefix(100)) }, prompt: Text("Search").foregroundStyle(app.isLit ? Color(0xe8e9eb) : palette.inkFaint))
+            TextField("", text: Binding { library.typed } set: { library.typed = String($0.prefix(100)) }, prompt: Text("Search").foregroundStyle(app.pageIsLit ? Color(0xe8e9eb) : palette.inkFaint))
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .font(Face.sans.font(window.isSmall ? 16 : 14))
@@ -146,7 +146,7 @@ struct TabKey: View {
     @Environment(\.window) private var window
 
     var body: some View {
-        let look = app.tabLook, on = !app.nowIsOpen && !app.settings.isOpen && app.library.here?.place.tab == tab
+        let look = app.tabLook, on = !app.nowCovers && !app.settings.isOpen && app.library.here?.place.tab == tab
         Button { app.library.go(tab.place) } label: {
             // Its sign, its name, or both: the sign over the name, or beside it in a very wide window.
             let wide = window.width, isBeside = look == .both && wide > 2100, dotIsLeft = !window.isSmall && (look == .names || isBeside)
@@ -159,7 +159,7 @@ struct TabKey: View {
                 case .both: if isBeside { HStack(spacing: 8) { SignView(name: tab.sign, size: 16); name } } else { VStack(spacing: 6) { SignView(name: tab.sign, size: window.isSmall ? 20 : 16); name } }
                 }
             }
-            .foregroundStyle(on || hovered ? .white : app.isLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
+            .foregroundStyle(on || hovered ? .white : app.pageIsLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
             .padding(.vertical, look == .both && !isBeside ? 6 : 12)
             .overlay(alignment: look == .names || isBeside ? .topTrailing : .top) { waiting(isAtEnd: look == .names || isBeside, by: look == .names ? 6 : 4) }
             .overlay(alignment: dotIsLeft ? .leading : .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(x: dotIsLeft ? -11 : 0, y: dotIsLeft ? 0 : look == .icons ? -1 : 3) } }
