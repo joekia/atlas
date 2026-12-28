@@ -1,6 +1,6 @@
 # ATLAS in Swift: how it stands
 
-Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 27, 2026.
+Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 28, 2026.
 
 ## Where it is
 
@@ -104,6 +104,17 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **Update 72 is released on the Mac** (Dec 27, `50c50f6`): Song Radio, with the light under the tabs. The one before is kept for `swift/release.sh --back`.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
 
+## The Mac's app updates itself (Dec 28)
+
+Built and tried on this Mac, and not switched on: nothing is published for it yet.
+
+- **How it goes.** Every 15 minutes ATLAS asks GitHub, on a branch of its own (`mac`, Canary `mac-canary`). What is new was signed on the NAS. The app fetches it, looks that it is whole, ours, from the commit that was published, and that it starts at all. It takes the old one's place when ATLAS closes, or on "Restart now" in Settings. It never closes ATLAS by itself.
+- **When a new one does not work:** after two starts that never came to its window, the third brings the one before back, and that new one is not fetched again.
+- **No GitHub Mac build is needed.** `swift/canary.sh` builds both apps on this Mac and packs them for the NAS (`swift/pack-update.sh`), 14 MB each. So this Mac has to be on when an update is built.
+- **Tried:** `shared/tests/update.rs`, and a real, signed trial app against a pretend GitHub: the old one closed, the new one opened by itself, a broken one gave way, and it was not fetched again.
+- **Still to come:** the NAS's side in `tools/publish.py` (the app session builds it after Dec 29, 11 PM). Then one install by hand, because the ATLAS that is in Applications does not have this yet. Then Joey's GitHub key in Settings, once in ATLAS and once in Canary.
+- **Not tried:** the real GitHub, the real key, and an app that stands in Applications.
+
 ## The numbers
 
 **With a large library in both** (about 5,000 made-up songs, 640 albums), every screen built, today's app at Update 68. Dec 26, on battery, one app at a time, 20 seconds each, nobody at the Mac. Mine three rounds from 16:50, after a repair; today's four rounds from 16:03, and its library screen again in between mine:
@@ -193,7 +204,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 4. **To know: the Mac asked something** while I started the simulator on Dec 26, a little after 13:11. I could not see what, and pressed nothing.
 5. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
 6. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
-7. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+7. **To know, nothing to do.** The app is signed with the certificate Xcode made on this Mac, so the Mac does not ask about the keychain after each new build. It is the same certificate that lets the app update itself.
 
 ## For the engine
 
@@ -209,6 +220,8 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 **An artist's best known songs, commit `bab5696`** (`engine/` only; the command `artist_top` is in `shared/`, among `FIRST_HERE`). `wishes::top` and one test. Today's app does not ask for it.
 
 **Plays without a connection, commit `1e07322`** (`engine/` only; `shared/` switches it on). `Listens::keep_in`, `may_send`, `send_kept`, `Server::last_played`, `days::moment`, and four tests. Today's app never calls `keep_in`, so it does as before: a listen that can't be told is tried again while its song plays, and is lost after that.
+
+**Update channels for the Mac's app in Swift, commit `912b6b6`** (`engine/` only). `Channel::Mac` and `MacCanary` with branches of their own, no pages allowed for those two and `index.html` still asked of the others, and `Updates::written_at`: an app put in place by hand that is newer than what is published stays. Today's app never calls that, and its channels are as they were. All 1012 pass. Not run here: the Windows build and its trial.
 
 To know:
 

@@ -399,7 +399,7 @@ private struct Drops: View {
                     } else {
                         HStack(spacing: 16) {
                             line(now, gap: 24).padding(.leading, 24).padding(.vertical, 16)
-                            stands.multilineTextAlignment(.trailing).frame(width: 210, alignment: .trailing)
+                            stands.multilineTextAlignment(.trailing).padding(.vertical, 12).frame(width: 210, alignment: .trailing)
                         }
                         .padding(.trailing, 24)
                     }

@@ -65,6 +65,7 @@ public enum Start {
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
         #if os(macOS)
         if CommandLine.arguments.contains("--starts") { exit(0) }
+        if ProcessInfo.processInfo.environment["ATLAS_TRY_BEHIND"] != nil { Task { await behind() } }
         // Updates from a pretend GitHub, signed with a key made for the trial.
         if let commit, let github = ProcessInfo.processInfo.environment["ATLAS_TRY_FEED"], URL(string: github)?.host() == "127.0.0.1" {
             if updateGoesBack(settings: folder.appending(path: "settings").path(percentEncoded: false), commit: commit, bundle: Bundle.main.bundlePath) { exit(0) }
@@ -193,12 +194,21 @@ public enum Start {
     #if os(macOS)
     private static var frames: Frames?
 
+    /// Keeps the app's windows behind the wallpaper, where they are in nobody's way, and the app out of the Dock.
+    private static func behind() async {
+        for _ in 0..<600 {
+            NSApplication.shared.setActivationPolicy(.accessory)
+            for window in NSApplication.shared.windows { window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1) }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     /// Twice a second, whether the window is on show and the song goes: a line for each, with the time.
     private static func tell(_ app: AppModel, _ file: String) async {
         var said = ""
         while !Task.isCancelled {
             let seen = NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) }
-            said += "\(Date.now.timeIntervalSince1970) \(seen ? 1 : 0) \(app.player.shown.goes ? 1 : 0) \(Glass.shared?.drawn ?? 0)\n"
+            said += "\(Date.now.timeIntervalSince1970) \(seen ? 1 : 0) \(app.player.shown.goes ? 1 : 0) \(Glass.shared?.drawn ?? 0) \(app.updates.stand.state)\n"
             try? said.write(toFile: file, atomically: true, encoding: .utf8)
             try? await Task.sleep(for: .milliseconds(500))
         }
