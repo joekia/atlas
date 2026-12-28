@@ -393,6 +393,7 @@ private struct QueueRow: View {
         .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 16))
         .opacity(isBefore ? 0.62 : 1)
         .background(ground.shadow(color: isHeld ? .black.opacity(0xaa / 255.0) : .clear, radius: isHeld ? 11 : 0, y: isHeld ? 6 : 0))
+        .swipedOut(can: !holds) { app.queue.takeOut(nth) }
         .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(who(song)), number \(nth + 1)")

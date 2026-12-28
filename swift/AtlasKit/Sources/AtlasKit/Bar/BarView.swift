@@ -221,20 +221,47 @@ struct SignalPath: View {
         .onHover { hovered = $0 }
         .hand()
         .help("Audio details")
+        .modifier(Hangs(open: $open, isAtLeft: isAtLeft, more: signal.more))
+    }
+
+    /// What it opens. On a small screen the system places it, so that all of it is on the screen and over the keys beside it.
+    private struct Hangs: ViewModifier {
+        @Binding var open: Bool
+        let isAtLeft: Bool, more: String
+        @Environment(\.palette) private var palette
+
+        func body(content: Content) -> some View {
+            #if os(iOS)
+            if isAtLeft {
+                content.popover(isPresented: $open, arrowEdge: .bottom) {
+                    words.frame(width: 290).padding(6).presentationCompactAdaptation(.popover).foregroundStyle(Palette().ink)
+                }
+            } else { hung(content) }
+            #else
+            hung(content)
+            #endif
+        }
+
+        private var words: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Signal path").label().foregroundStyle(palette.inkFaint)
+                Text(more).data().fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 270, alignment: .leading)
+            .padding(17)
+        }
+
+        private func hung(_ content: Content) -> some View { content
         .overlay(alignment: isAtLeft ? .topLeading : .topTrailing) {
             if open {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Signal path").label().foregroundStyle(palette.inkFaint)
-                    Text(signal.more).data().fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(width: 270, alignment: .leading)
-                .padding(17)
+                words
                 .background(Color(0x101215))
                 .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
                 .alignmentGuide(.top) { $0.height + 8 }
             }
         }
         .pressedOutside(open) { open = false }
+        }
     }
 }
 

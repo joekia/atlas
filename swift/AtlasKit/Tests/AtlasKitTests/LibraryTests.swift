@@ -96,10 +96,10 @@ struct LibraryTests {
 
     /// On the iPhone and the iPad a song is pulled aside: right for the queue, left for its heart.
     @Test func aRowIsPulledFarEnoughOrNotAtAll() {
-        #expect(Swipe(far: 0).does == nil && Swipe(far: 30).does == .queue && Swipe(far: -30).does == .love)
-        #expect(!Swipe(far: Swipe.far(71)).isEnough && Swipe(far: Swipe.far(72)).isEnough && Swipe(far: Swipe.far(-80)).isEnough)
-        #expect(Swipe(far: Swipe.far(149)).does == .queue && Swipe(far: Swipe.far(150)).does == .next)
-        #expect(Swipe.far(40) == 40 && Swipe.far(600) < 190 && Swipe.far(-400) > -112)
+        #expect(Swipe(far: 0).does == nil && Swipe(far: 30).does == .keys && Swipe(far: -30).does == .love)
+        #expect(!Swipe(far: Swipe.far(55)).isEnough && Swipe(far: Swipe.far(56)).isEnough && !Swipe(far: Swipe.far(-71)).isEnough && Swipe(far: Swipe.far(-80)).isEnough)
+        #expect(Swipe(far: Swipe.rests).does == .keys && Swipe(far: Swipe.far(235)).does == .keys && Swipe(far: Swipe.far(236)).does == .next)
+        #expect(Swipe.far(40) == 40 && Swipe.far(600) < 277 && Swipe.far(-400) > -112)
         #expect(Swipe.isMeant(CGPoint(x: 300, y: 60), from: 200, in: 400) && !Swipe.isMeant(CGPoint(x: 300, y: 280), from: 200, in: 400))
         #expect(!Swipe.isMeant(CGPoint(x: 300, y: 0), from: 8, in: 400), "The edge is iOS's.")
     }

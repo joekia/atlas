@@ -133,6 +133,7 @@ struct SignedIn: View {
                 Group { if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
                 if app.mapIsDrawn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
                     ZStack { if hasNow { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                        .offset(x: app.pulledBack)
                         .frame(maxWidth: window.isSmall ? window.width - 2 * edge : .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // In a narrow window it is under the page, and scrolls with it.
                     if window.width > 900 {
@@ -169,6 +170,10 @@ struct SignedIn: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, head + 14).padding(.trailing, edge)
             }
+            #if os(iOS)
+            if !app.nowIsOpen, !app.mapIsOn, app.library.canGoBack || app.settings.isOpen { BackPull(app: app).padding(.top, head).padding(.bottom, deck) }
+            QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14)
+            #endif
             if isSmall, app.nowIsOpen { NowSheet(app: app).transition(.identity) }
             CarryLayer(app: app)
             PopMenuView(menu: app.menu, foot: window.height - deck)

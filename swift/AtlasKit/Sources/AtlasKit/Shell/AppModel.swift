@@ -412,6 +412,8 @@ public final class AppModel {
     func go(artist id: String?) { if let id { library.goTo(.artist(id)) } }
 
     /// One page back. From Now playing it leaves that.
+    /// How far a finger has pulled the page aside, on its way back to the one before.
+    var pulledBack = 0.0
     func back() { nowIsOpen && !sheet.isLeaving ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
     var canGoBack: Bool { library.canGoBack || nowCovers || settings.isOpen }
 

@@ -798,6 +798,13 @@ final class LibraryModel {
         Task { if await adds(songs, next: next) { say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").") } }
     }
 
+    /// The same for a row that was pulled aside. One sign and two words over the foot say it, for a moment.
+    func queues(_ song: Song, next: Bool) {
+        Task { if await adds([song], next: next) { queued = Queued(sign: next ? "playNext" : "playLast", words: next ? "Playing next" : "Playing last") } }
+    }
+    struct Queued: Equatable { let id = UUID(); var sign: String; var words: String }
+    var queued: Queued?
+
     /// The same, and whether they were.
     func adds(_ songs: [Song], next: Bool) async -> Bool {
         let songs = line.up ? songs : await savedSongs(songs)

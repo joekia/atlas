@@ -121,7 +121,7 @@ struct SmallNow: View {
             } else { SmallSong(app: app, cover: cover).frame(maxHeight: .infinity) }
             VStack(spacing: 10) {
                 TimeBlock(player: app.player, wave: app.wave, gap: 6, isStacked: true)
-                Transport(player: app.player, sizes: BarSizes(window), isLarge: true)
+                Transport(player: app.player, sizes: BarSizes(window), isLarge: true).pullsNow(app)
                 HStack(spacing: 0) {
                     SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 }, isAtLeft: true)
                     Spacer(minLength: 8)
@@ -129,6 +129,7 @@ struct SmallNow: View {
                         SignKey(sign: side.sign, words: Self.words(side), on: app.smallSide == side, size: Self.key, icon: 18) { app.pressSmall(side) }
                     }
                 }
+                .pullsNow(app)
             }
             .padding(.top, 12)
             .foregroundStyle(palette.barInk)
@@ -138,6 +139,8 @@ struct SmallNow: View {
         .animation(calm ? nil : .spring(duration: 0.42, bounce: 0.08), value: app.smallSide)
         .padding(.horizontal, 24)
         .padding(.top, edges.top).padding(.bottom, max(12, edges.bottom))
+        // Wherever nothing else takes the finger.
+        .background { Color.clear.contentShape(.rect).pullsNow(app) }
     }
 
     private static func words(_ side: Side) -> String {
@@ -192,10 +195,9 @@ private struct SmallSong: View {
     var body: some View {
         let love = app.player.shown.keys.love
         GeometryReader { room in
-            NowSong(app: app, width: room.size.width, high: room.size.height, glides: cover)
-                .overlay(alignment: .bottomTrailing) {
-                    SignKey(sign: love.sign, words: love.words, can: love.can, size: SmallNow.key, icon: 20, press: app.player.pressLove).padding(.trailing, -12)
-                }
+            NowSong(app: app, width: room.size.width, high: room.size.height, glides: cover) {
+                SignKey(sign: love.sign, words: love.words, can: love.can, size: SmallNow.key, icon: 22, rests: Palette().ink, press: app.player.pressLove).padding(.trailing, -10)
+            }
                 .frame(width: room.size.width, height: room.size.height)
         }
         .contentShape(.rect)

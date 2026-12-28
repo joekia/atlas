@@ -175,7 +175,7 @@ struct SongRow: View {
     var body: some View {
         let library = app.library
         Group { if window.isSmall { small } else { wide } }
-            .swiped(can: library.line.up, isLoved: library.isLoved(song.id, song.loved), queue: { library.add([song], next: $0) }, love: { library.love(song) })
+            .swiped(can: library.line.up, isLoved: library.isLoved(song.id, song.loved), queue: { library.queues(song, next: $0) }, love: { library.love(song) })
     }
 
     /// Where nothing can be pointed at, the keys of a row are in the menu at its end, and who it is by stands under the title.

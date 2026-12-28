@@ -11,7 +11,7 @@ struct NowView: View {
             let side = clamp(18, 0.03 * window.width, 48), gap = clamp(24, 0.04 * window.width, 72)
             let free = max(0, room.size.width - 2 * side - gap), left = free * 4 / 9, high = max(0, room.size.height - 40)
             HStack(spacing: gap) {
-                NowSong(app: app, width: left).frame(width: left).frame(maxHeight: high)
+                NowSong(app: app, width: left) {}.frame(width: left).frame(maxHeight: high)
                 LyricsPane(app: app).frame(width: free * 5 / 9).frame(maxHeight: high)
             }
             .padding(.horizontal, side)
@@ -21,13 +21,15 @@ struct NowView: View {
     }
 }
 
-struct NowSong: View {
+struct NowSong<Beside: View>: View {
     let app: AppModel
     let width: Double
     /// All the room it has, on a small screen: there the cover takes what the words leave.
     var high: Double?
     /// There the cover glides into the short row, and back.
     var glides: Namespace.ID?
+    /// There its heart stands at the end of the title's line.
+    @ViewBuilder var beside: () -> Beside
     @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
     @State private var isIn = false
@@ -48,7 +50,7 @@ struct NowSong: View {
                     if app.watch.has(song), let song { NowWatchKey { Task { await app.watch.open(song, from: "now") } }.padding(14).transition(.opacity.animation(.easeOut(duration: 0.3))) }
                 }
             VStack(alignment: .leading, spacing: dressed ? clamp(8, 0.015 * window.height, 16) : 8) {
-                NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: width, high: window.height, face: singer?.dressed.face ?? .own)
+                NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: high == nil ? width : width - 46, high: window.height, face: singer?.dressed.face ?? .own)
                 if let logo, let w = logo.1.w, let h = logo.1.h, w > 0, h > 0 {
                     let wide = w / h, long = min(0.5 * width, 0.046 * window.height * wide, 0.052 * window.height * wide.squareRoot())
                     Button { app.go(artist: song?.artist_id) } label: { Image(decorative: logo.0, scale: 1).renderingMode(logo.1.white == true ? .template : .original).resizable().interpolation(.high).frame(width: long, height: long / wide).foregroundStyle(.white) }
@@ -58,6 +60,7 @@ struct NowSong: View {
                 if let song { By(app: app, song: song, dressed: dressed, saysArtist: logo == nil || song.artist != singer?.name) }
             }
             .frame(maxWidth: .infinity, minHeight: text, alignment: .topLeading)
+            .overlay(alignment: .topTrailing, content: beside)
             .id([song?.id, singer?.wears, logo == nil ? "" : "logo"])
             .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.32)), removal: .opacity.animation(.linear(duration: 0.2))))
         }
