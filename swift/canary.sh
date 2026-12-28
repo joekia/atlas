@@ -5,11 +5,13 @@
 #   swift/canary.sh COMMIT     another commit or branch
 #   swift/canary.sh --quiet [COMMIT]   the same, for a session that works by itself: it opens nothing, and leaves a Canary that is open alone
 # It is built from a folder of its own (canary.noindex/source), so nothing half done gets in. ATLAS is built from the same commit at
-# the same time and kept ready: swift/release.sh puts that one into Applications once Canary was found good.
+# the same time and kept ready: swift/release.sh puts that one into Applications once Canary was found good. Both are packed for the
+# NAS as well (pack-update.sh), which signs and publishes them for the apps that update themselves: that waits for a GO.
 set -euo pipefail
 cd "$(dirname "$0")"
 APPS="${ATLAS_APPS:-/Applications}" KEEP="${ATLAS_KEEP:-$PWD/canary.noindex}"
 SOURCE="$PWD/canary.noindex/source" PLACE="$APPS/ATLAS Canary.app" NEXT="$APPS/.ATLAS-Canary-next.app" WAS="$APPS/.ATLAS-Canary-was.app"
+NAS="${ATLAS_FOR_MAC:-/Volumes/documents/code/atlas_app/atlas-for-mac}"
 QUIET=
 if [ "${1:-}" = --quiet ]; then QUIET=1; shift; fi
 say() { echo "canary: $*"; }
@@ -46,6 +48,10 @@ else
   mv "$NEXT" "$PLACE" || { [ ! -e "$WAS" ] || mv "$WAS" "$PLACE"; stop "it could not be put in place. All is as it was"; }
   rm -rf "$WAS"
   mkdir -p "$KEEP/ready"
+  # The folder is the app session's, on the NAS. Without it nothing is packed, and Canary is as good.
+  if [ -d "$NAS" ]; then
+    ./pack-update.sh "$COMMIT" "$SOURCE/swift/build/ATLAS.app" "$NEW" "$NAS" || say "it could not be packed for the NAS. Canary itself is fine"
+  fi
   rm -rf "$KEEP/ready"/ATLAS.* "$NEW"
   mv "$SOURCE/swift/build/ATLAS.app" "$KEEP/ready/ATLAS.kept"   # by another ending, or the search shows ATLAS twice
   ./forget-builds.sh
