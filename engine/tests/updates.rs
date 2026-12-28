@@ -413,6 +413,51 @@ fn atlas_and_canary_never_take_each_others_updates() {
     assert!(updates::read(&world.envelope(&update), &world.key(), Channel::Release).unwrap_err().contains("another app"));
 }
 
+/// What is published for the Mac's app in Swift: no pages, and an app that goes by its commit.
+fn swift(world: &World, number: u64, commit: &str, made: &str, zip: &[u8]) -> Value {
+    world.put("mac", "ATLAS.zip", zip);
+    json!({"app": "local.atlas.swift", "format": 1, "number": number, "made": made, "commit": commit, "title": "", "native": commit, "pages": {},
+        "mac": {"branch": "mac", "path": "ATLAS.zip", "sha256": sum(zip)}})
+}
+
+#[test]
+fn the_macs_app_in_swift_takes_whole_apps_from_a_branch_of_its_own() {
+    assert_eq!((Channel::of("local.atlas.swift"), Channel::of("local.atlas.swift.canary")), (Channel::Mac, Channel::MacCanary));
+    let world = World::new("swift");
+    let open = |written| Updates::open_on(Computer::Mac, Channel::Mac, Some("c-1"), &world.key(), &world.dir, Box::new(|_| None)).written_at(written);
+    let app = open(None);
+    // The commit it is: nothing to do.
+    world.put("mac", "update.json", &world.envelope(&swift(&world, 1, "c-1", "2026-12-28T10:00:00-05:00", b"one")));
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.told(true)["state"].clone(), app.arrived()), (json!("current"), None));
+    let next = world.envelope(&swift(&world, 2, "c-2", "2026-12-28T12:00:00-05:00", b"two"));
+    world.put("mac", "update.json", &next);
+    app.look(&world.feed(), &quiet).unwrap();
+    let arrived = app.arrived().unwrap();
+    assert_eq!((fs::read(&arrived.zip).unwrap(), arrived.native.as_str()), (b"two".to_vec(), "c-2"));
+    // One that was put in place by hand and written after that was published stays. One written before it does not.
+    let by_hand = open(updates_moment("2026-12-28T12:00:01-05:00"));
+    by_hand.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((by_hand.arrived(), by_hand.told(true)["state"].clone()), (None, json!("current")));
+    let older = open(updates_moment("2026-12-28T11:59:59-05:00"));
+    older.look(&world.feed(), &quiet).unwrap();
+    assert!(older.arrived().is_some());
+    // The others want pages, and this one takes none. Nor does Canary take it.
+    assert!(updates::read(&next, &world.key(), Channel::MacCanary).unwrap_err().contains("another app"));
+    let mut with_pages = swift(&world, 3, "c-3", "2026-12-28T13:00:00-05:00", b"three");
+    with_pages["pages"] = json!({"index.html": sum(b"x")});
+    assert!(updates::read(&world.envelope(&with_pages), &world.key(), Channel::Mac).unwrap_err().contains("not whole"));
+    let mut without = world.update(4, NATIVE, &[]);
+    without["mac"] = Value::Null;
+    assert!(updates::read(&world.envelope(&without), &world.key(), Channel::Release).unwrap_err().contains("not whole"));
+}
+
+fn updates_moment(words: &str) -> Option<u64> {
+    let time = audio_probe::days::moment(words);
+    assert!(time.is_some());
+    time
+}
+
 #[test]
 fn an_update_for_another_app_or_written_another_way_is_refused() {
     let world = World::new("format");

@@ -26,20 +26,25 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::browse::Json;
+use crate::days;
 use crate::subsonic;
 
 /// The two apps that stand side by side: ATLAS, and ATLAS Canary, which gets what is new first, for Joey to try (Dec 27, 2026).
-/// Each has a branch of its own, and takes only updates that name it. So neither can ever become the other.
+/// Each has a branch of its own, and takes only updates that name it. So neither can ever become the other. The two for the
+/// Mac that are made in Swift (`swift/`) have no pages: what is new for them is always a whole app, and its Rust side goes by the
+/// commit the app was built from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
     Release,
     Canary,
+    Mac,
+    MacCanary,
 }
 
 impl Channel {
     /// The one an app with this identifier takes. Whatever is not Canary is ATLAS.
     pub fn of(identifier: &str) -> Channel {
-        if identifier == Channel::Canary.app() { Channel::Canary } else { Channel::Release }
+        [Channel::Canary, Channel::Mac, Channel::MacCanary].into_iter().find(|channel| identifier == channel.app()).unwrap_or(Channel::Release)
     }
 
     /// The app its updates name.
@@ -47,7 +52,13 @@ impl Channel {
         match self {
             Channel::Release => "local.atlas.desktop",
             Channel::Canary => "local.atlas.canary",
+            Channel::Mac => "local.atlas.swift",
+            Channel::MacCanary => "local.atlas.swift.canary",
         }
+    }
+
+    fn has_pages(self) -> bool {
+        matches!(self, Channel::Release | Channel::Canary)
     }
 
     /// The branch on GitHub its updates are on.
@@ -55,6 +66,8 @@ impl Channel {
         match self {
             Channel::Release => "updates",
             Channel::Canary => "canary",
+            Channel::Mac => "mac",
+            Channel::MacCanary => "mac-canary",
         }
     }
 }
@@ -136,7 +149,7 @@ pub fn read(envelope: &[u8], key: &[u8], channel: Channel) -> Result<Update, Str
         return Err("The update on GitHub is for another app.".to_string());
     }
     let sums = update.pages.values().chain([&update.mac, &update.windows].into_iter().flatten().map(|app| &app.sha256));
-    if !update.pages.keys().all(|name| plain(name)) || !sums.into_iter().all(|sum| is_sum(sum)) || !update.pages.contains_key("index.html") {
+    if !update.pages.keys().all(|name| plain(name)) || !sums.into_iter().all(|sum| is_sum(sum)) || update.pages.contains_key("index.html") != channel.has_pages() {
         return Err("The update on GitHub is not whole.".to_string());
     }
     Ok(update)
@@ -338,10 +351,19 @@ pub struct Updates {
     key: Vec<u8>,
     dir: PathBuf,
     own: Own,
+    /// When what this app was built from was written, in milliseconds since 1970, where it is known.
+    written: Option<u64>,
     inner: Mutex<Inner>,
 }
 
 impl Updates {
+    /// Says when what this app was built from was written. An app that was published before that is left alone: this one was put
+    /// in place by hand since, and is newer.
+    pub fn written_at(mut self, time: Option<u64>) -> Updates {
+        self.written = time;
+        self
+    }
+
     /// `dir` is a folder of its own. The newest pages in it are read, and checked as they were when they came:
     /// the ones that arrived last time and were not shown yet, or else the ones that were.
     pub fn open(channel: Channel, native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
@@ -350,7 +372,7 @@ impl Updates {
 
     /// As `open`, on a computer of that kind.
     pub fn open_on(computer: Computer, channel: Channel, native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
-        let updates = Updates { native: native.map(str::to_string), channel, computer, key: key.to_vec(), dir: dir.to_path_buf(), own, inner: Mutex::default() };
+        let updates = Updates { native: native.map(str::to_string), channel, computer, key: key.to_vec(), dir: dir.to_path_buf(), own, written: None, inner: Mutex::default() };
         if updates.native.is_none() {
             return updates;
         }
@@ -449,6 +471,8 @@ impl Updates {
             if !self.inner().kept.bad.contains(&format!("pages {}", update.number)) {
                 next = self.pages(feed, &update, envelope, on_show.as_ref(), tell)?;
             }
+        } else if self.written.zip(days::moment(&update.made)).is_some_and(|(written, made)| written > made) {
+            // Newer than what is published.
         } else if !self.inner().kept.bad.contains(&format!("app {}", update.native)) {
             let built = match self.computer {
                 Computer::Mac => &update.mac,
