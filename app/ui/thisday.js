@@ -79,11 +79,21 @@ async function fillThisDay(place) {
   }
 }
 
-// New listens came in (history.js). An answer from before they did is none any more. Where Back leads to it is put right
-// as well.
+// New listens came in (history.js). An answer from before they did is none any more. An Explore that is drawn and out of
+// sight, behind Back or behind its tab (`drawn` in library.js), is put right as well.
 function thisDayAgain() {
   thisDayAsked = null;
-  for (const place of [here, ...trail.map((was) => was.place)]) if (place && place.thisDay) place.thisDay.comes = fillThisDay(place);
+  for (const place of new Set([here, ...drawn().map((was) => was.place)])) if (place && place.thisDay) place.thisDay.comes = fillThisDay(place);
+}
+
+// Explore is put back as it was left (`stood` in library.js). A card that came late stands at its end, and goes to its own
+// place under the mix now, while nobody sees the page.
+function thisDayUp(was) {
+  const { place } = was;
+  if (!place.thisDayLast || place.thisDay.card.hidden) return;
+  place.thisDayLast = false;
+  const others = was.nodes.filter((one) => one !== place.thisDay.card);
+  was.nodes = [...others.slice(0, 2), place.thisDay.card, ...others.slice(2)];
 }
 
 // Only when it says something else than before is it drawn, and only what is not as it was. Another day comes in while the
@@ -269,12 +279,12 @@ async function thisDaySongs(one, does, done) {
 
 // ---- Another day
 
-// The mix and this are a day's. Where Explore is on show as the day turns, it asks again. Where Back leads to it, what was
-// yesterday's goes, and it asks again once it is on show.
+// The mix and this are a day's. Where Explore is on show as the day turns, it asks again. Where it is out of sight,
+// what was yesterday's goes, and it asks again once it is on show. (The one on show may be among those that were left.)
 function lookWhatDayItIs() {
   const isOld = (place) => place && place.askedOn && place.askedOn !== today();
-  for (const { place } of trail) {
-    if (!isOld(place)) continue;
+  for (const { place } of drawn()) {
+    if (place === here || !isOld(place)) continue;
     place.stale = true;
     place.thisDay.card.classList.add("is-old");
   }

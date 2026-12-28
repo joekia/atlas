@@ -1,0 +1,116 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+/* The app's folder: every file in it belongs to the app. */
+		A70000000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		A70000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ATLAS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A70000000000000000000003 = {isa = PBXGroup; children = (A70000000000000000000001, A70000000000000000000004); sourceTree = "<group>"; };
+		A70000000000000000000004 = {isa = PBXGroup; children = (A70000000000000000000002); name = Products; sourceTree = "<group>"; };
+		A70000000000000000000005 = {isa = XCLocalSwiftPackageReference; relativePath = AtlasKit; };
+		A70000000000000000000006 = {isa = XCSwiftPackageProductDependency; productName = AtlasKit; };
+		A70000000000000000000007 = {isa = PBXBuildFile; productRef = A70000000000000000000006; };
+		A70000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A70000000000000000000007); runOnlyForDeploymentPostprocessing = 0; };
+		A70000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A7000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A7000000000000000000000B = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A7000000000000000000000E;
+			buildPhases = (A70000000000000000000009, A70000000000000000000008, A7000000000000000000000A);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A70000000000000000000001);
+			name = ATLAS;
+			packageProductDependencies = (A70000000000000000000006);
+			productName = ATLAS;
+			productReference = A70000000000000000000002;
+			productType = "com.apple.product-type.application";
+		};
+		A7000000000000000000000C = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2730; };
+			buildConfigurationList = A7000000000000000000000D;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = A70000000000000000000003;
+			packageReferences = (A70000000000000000000005);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A70000000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A7000000000000000000000B);
+		};
+		A7000000000000000000000D = {isa = XCConfigurationList; buildConfigurations = (A70000000000000000000010, A70000000000000000000011); defaultConfigurationName = Release; };
+		A7000000000000000000000E = {isa = XCConfigurationList; buildConfigurations = (A70000000000000000000012, A70000000000000000000013); defaultConfigurationName = Release; };
+		A70000000000000000000010 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			ALWAYS_SEARCH_USER_PATHS = NO; ONLY_ACTIVE_ARCH = YES; ENABLE_TESTABILITY = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; DEBUG_INFORMATION_FORMAT = dwarf;
+		}; };
+		A70000000000000000000011 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			ALWAYS_SEARCH_USER_PATHS = NO; ONLY_ACTIVE_ARCH = YES; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+		}; };
+		A70000000000000000000012 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			ARCHS = arm64;
+			ASSETCATALOG_COMPILER_APPICON_NAME = "$(ATLAS_ICON)";
+			ATLAS_ICON = AppIcon;
+			ATLAS_ID = local.atlas.swift;
+			ATLAS_NAME = ATLAS;
+			CODE_SIGN_STYLE = Automatic;
+			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+			CURRENT_PROJECT_VERSION = 1;
+			ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			GENERATE_INFOPLIST_FILE = YES;
+			INFOPLIST_KEY_CFBundleDisplayName = "$(ATLAS_NAME)";
+			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+			INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ATLAS connects to your own music server to browse and play your library.";
+			"INFOPLIST_FILE[sdk=iphone*]" = "iPhone-Info.plist";
+			"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+			IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+			"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+			"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = "@executable_path/Frameworks";
+			MACOSX_DEPLOYMENT_TARGET = 15.0;
+			MARKETING_VERSION = 0.1.0;
+			PRODUCT_BUNDLE_IDENTIFIER = "$(ATLAS_ID)";
+			PRODUCT_MODULE_NAME = ATLASStart;
+			PRODUCT_NAME = "$(ATLAS_NAME)";
+			SDKROOT = auto;
+			SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+			SUPPORTS_MACCATALYST = NO;
+			SWIFT_VERSION = 6.0;
+			TARGETED_DEVICE_FAMILY = "1,2";
+		}; };
+		A70000000000000000000013 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			ARCHS = arm64;
+			ASSETCATALOG_COMPILER_APPICON_NAME = "$(ATLAS_ICON)";
+			ATLAS_ICON = AppIcon;
+			ATLAS_ID = local.atlas.swift;
+			ATLAS_NAME = ATLAS;
+			CODE_SIGN_STYLE = Automatic;
+			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+			CURRENT_PROJECT_VERSION = 1;
+			ENABLE_USER_SCRIPT_SANDBOXING = YES;
+			GENERATE_INFOPLIST_FILE = YES;
+			INFOPLIST_KEY_CFBundleDisplayName = "$(ATLAS_NAME)";
+			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+			INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ATLAS connects to your own music server to browse and play your library.";
+			"INFOPLIST_FILE[sdk=iphone*]" = "iPhone-Info.plist";
+			"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
+			IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+			"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+			"LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]" = "@executable_path/Frameworks";
+			MACOSX_DEPLOYMENT_TARGET = 15.0;
+			MARKETING_VERSION = 0.1.0;
+			PRODUCT_BUNDLE_IDENTIFIER = "$(ATLAS_ID)";
+			PRODUCT_MODULE_NAME = ATLASStart;
+			PRODUCT_NAME = "$(ATLAS_NAME)";
+			SDKROOT = auto;
+			SUPPORTED_PLATFORMS = "macosx iphoneos iphonesimulator";
+			SUPPORTS_MACCATALYST = NO;
+			SWIFT_VERSION = 6.0;
+			TARGETED_DEVICE_FAMILY = "1,2";
+		}; };
+	};
+	rootObject = A7000000000000000000000C;
+}

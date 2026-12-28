@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="chain.css">
   <link rel="stylesheet" href="smart.css">
   <link rel="stylesheet" href="absent.css">
+  <link rel="stylesheet" href="carry.css">
   <link rel="stylesheet" href="imports.css">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="thisday.css">
@@ -74,6 +75,7 @@
     </section>
 
     <header class="top" id="top" hidden>
+      <i class="asking" id="asking" aria-hidden="true"></i>
       <div class="identity">
         <button class="ma-icon" id="back" type="button" disabled aria-label="Back" title="Back"></button>
       </div>
@@ -101,7 +103,7 @@
     <section class="library" id="library" hidden>
       <div class="line where" id="where-line">
         <p class="ma-label" id="where"></p>
-        <button class="ma-btn" id="shows" type="button" aria-expanded="false" aria-controls="shows-menu">Show</button>
+        <button class="ma-icon" id="shows" type="button" aria-expanded="false" aria-controls="shows-menu"></button>
         <div class="menu" id="shows-menu" hidden></div>
       </div>
       <p class="body" id="library-said"></p>
@@ -375,6 +377,7 @@
   <script src="app.js"></script>
   <script src="grids.js"></script>
   <script src="side.js"></script>
+  <script src="carry.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>
   <script src="colours.js"></script>

@@ -28,8 +28,37 @@ use serde_json::json;
 use crate::browse::Json;
 use crate::subsonic;
 
-/// The app an update must name, so that something else signed with the same key is not taken for one.
-pub const APP: &str = "local.atlas.desktop";
+/// The two apps that stand side by side: ATLAS, and ATLAS Canary, which gets what is new first, for Joey to try (Dec 27, 2026).
+/// Each has a branch of its own, and takes only updates that name it. So neither can ever become the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    Release,
+    Canary,
+}
+
+impl Channel {
+    /// The one an app with this identifier takes. Whatever is not Canary is ATLAS.
+    pub fn of(identifier: &str) -> Channel {
+        if identifier == Channel::Canary.app() { Channel::Canary } else { Channel::Release }
+    }
+
+    /// The app its updates name.
+    pub fn app(self) -> &'static str {
+        match self {
+            Channel::Release => "local.atlas.desktop",
+            Channel::Canary => "local.atlas.canary",
+        }
+    }
+
+    /// The branch on GitHub its updates are on.
+    pub fn branch(self) -> &'static str {
+        match self {
+            Channel::Release => "updates",
+            Channel::Canary => "canary",
+        }
+    }
+}
+
 /// The way `update.json` is written. An app that meets a later one says that it can't read it.
 const FORMAT: u64 = 1;
 /// How long new pages have to say that they work.
@@ -88,8 +117,8 @@ struct Envelope {
     signature: String,
 }
 
-/// Reads `update.json`. An error is a sentence for the settings.
-pub fn read(envelope: &[u8], key: &[u8]) -> Result<Update, String> {
+/// Reads the `update.json` of this channel. An error is a sentence for the settings.
+pub fn read(envelope: &[u8], key: &[u8], channel: Channel) -> Result<Update, String> {
     let not_one = |_| "What GitHub holds is not an update.".to_string();
     let envelope: Envelope = serde_json::from_slice(envelope).map_err(not_one)?;
     let signed = unhex(&envelope.signature)
@@ -103,7 +132,7 @@ pub fn read(envelope: &[u8], key: &[u8]) -> Result<Update, String> {
         return Err("The update on GitHub is written in a way this app does not know. Install the newest app by hand.".to_string());
     }
     let update: Update = serde_json::from_value(words).map_err(not_one)?;
-    if update.app != APP {
+    if update.app != channel.app() {
         return Err("The update on GitHub is for another app.".to_string());
     }
     let sums = update.pages.values().chain([&update.mac, &update.windows].into_iter().flatten().map(|app| &app.sha256));
@@ -304,6 +333,7 @@ pub type Own = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 pub struct Updates {
     /// The Rust side this app was built from. None for a run from the source code, which takes no updates.
     native: Option<String>,
+    channel: Channel,
     computer: Computer,
     key: Vec<u8>,
     dir: PathBuf,
@@ -314,13 +344,13 @@ pub struct Updates {
 impl Updates {
     /// `dir` is a folder of its own. The newest pages in it are read, and checked as they were when they came:
     /// the ones that arrived last time and were not shown yet, or else the ones that were.
-    pub fn open(native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
-        Updates::open_on(Computer::THIS, native, key, dir, own)
+    pub fn open(channel: Channel, native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
+        Updates::open_on(Computer::THIS, channel, native, key, dir, own)
     }
 
     /// As `open`, on a computer of that kind.
-    pub fn open_on(computer: Computer, native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
-        let updates = Updates { native: native.map(str::to_string), computer, key: key.to_vec(), dir: dir.to_path_buf(), own, inner: Mutex::default() };
+    pub fn open_on(computer: Computer, channel: Channel, native: Option<&str>, key: &[u8], dir: &Path, own: Own) -> Updates {
+        let updates = Updates { native: native.map(str::to_string), channel, computer, key: key.to_vec(), dir: dir.to_path_buf(), own, inner: Mutex::default() };
         if updates.native.is_none() {
             return updates;
         }
@@ -354,7 +384,7 @@ impl Updates {
 
     /// Pages kept from an earlier run: still for this app, still signed, and every file as it should be.
     fn from_disk(&self, envelope: Vec<u8>) -> Option<Pages> {
-        let update = read(&envelope, &self.key).ok()?;
+        let update = read(&envelope, &self.key, self.channel).ok()?;
         if Some(&update.native) != self.native.as_ref() {
             return None;
         }
@@ -407,8 +437,8 @@ impl Updates {
             let inner = self.inner();
             (inner.mark.clone(), inner.on_show.clone(), inner.kept.seen)
         };
-        let Some((envelope, mark)) = feed.file("updates", "update.json", mark.as_deref(), MOST_WORDS)? else { return Ok(false) };
-        let update = read(&envelope, &self.key).map_err(Trouble::Wrong)?;
+        let Some((envelope, mark)) = feed.file(self.channel.branch(), "update.json", mark.as_deref(), MOST_WORDS)? else { return Ok(false) };
+        let update = read(&envelope, &self.key, self.channel).map_err(Trouble::Wrong)?;
         if update.number < seen {
             return Err(Trouble::Wrong(format!("GitHub holds update {}, older than update {seen}, which this app has seen. It was left alone.", update.number)));
         }
@@ -456,7 +486,7 @@ impl Updates {
                 Some(bytes) => bytes,
                 None => {
                     self.fetching(tell);
-                    let bytes = feed.exact("updates", &format!("files/{sha256}"), sha256, MOST_FILE)?;
+                    let bytes = feed.exact(self.channel.branch(), &format!("files/{sha256}"), sha256, MOST_FILE)?;
                     self.write(&Path::new("files").join(sha256), &bytes);
                     bytes
                 }

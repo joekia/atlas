@@ -13,7 +13,7 @@ function today() {
 }
 
 function askExplore(have, again = false) {
-  return tauri.core.invoke("explore", { day: today(), again, have });
+  return tauri.core.invoke("explore", { day: today(), again, have, saved: false });
 }
 
 // Makes another mix for today, and shows it.
@@ -24,7 +24,7 @@ async function anotherMix(event) {
   try {
     await askExplore(null, true);
     // Explore may lie under the mix's own page. It shows the new mix when it comes back.
-    trail.filter((was) => was.place.kind === "explore" || was.place.kind === "mix").forEach((was) => (was.place.stale = true));
+    stales("explore", "mix");
     refresh();
   } catch (why) {
     said("library-said", String(why), true);
@@ -83,7 +83,7 @@ function mixHead(page, whole) {
 async function explorePlace(place, have) {
   // Asked for beside it, and not waited for.
   const thisDay = thisDayCard(place), on = today();
-  const got = await askExplore(have ? have[0] : null);
+  const got = await atHand(place, { day: on, again: false }, have);
   // Only now: a new day whose answer failed is asked for again (thisday.js).
   place.askedOn = on;
   if (got.same) {
@@ -102,10 +102,10 @@ async function explorePlace(place, have) {
   }
   nodes.push(...pair);
   // It is there before the albums, unless the listens still have to come from Atlas. Then it goes to the end, where it
-  // pushes nothing away when it comes, and stays there for as long as this page does.
+  // pushes nothing away when it comes, and stays there until Explore is left and opened again (`thisDayUp`).
   if (place.day !== got.page.day) Object.assign(place, { day: got.page.day, thisDayLast: thisDay.hidden });
   nodes.splice(place.thisDayLast ? nodes.length : 2, 0, thisDay);
-  return { title: "Explore", nodes, empty: "", marks: [got.mark] };
+  return { title: "Explore", nodes, empty: "", marks: [got.mark], saved: got.saved };
 }
 
 async function mixPlace(place, have) {

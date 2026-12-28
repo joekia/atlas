@@ -1,0 +1,3 @@
+# Keep the engine and app pins in sync. tools/rust-image.sh uses both for the NAS.
+[toolchain]
+channel = "1.100.1"

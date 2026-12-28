@@ -1,0 +1,210 @@
+import SwiftUI
+
+struct FavoritesPage: Decodable, Sendable {
+    var songs: [Song]
+    var seconds: Double?
+    var albums: [Album]
+    var artists: [Artist]
+
+    var isEmpty: Bool { songs.isEmpty && albums.isEmpty && artists.isEmpty }
+    static let from = Lineup.From(kind: "favorites", name: "Favorites")
+}
+
+/// Favorites: every song that is loved in one wide band, and under it the albums and the artists (`docs/swift/screens.md`,
+/// section 12).
+struct FavoritesView: View {
+    let app: AppModel
+    let page: OpenPage
+    let told: FavoritesPage
+    @Environment(\.cards) private var cards
+
+    var body: some View {
+        if !told.songs.isEmpty { LovedSongs(app: app, told: told) }
+        if !told.albums.isEmpty || !told.artists.isEmpty {
+            // In a narrow place one under the other.
+            let isNarrow = cards.room <= 680, sides = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24)) : AnyLayout(HStackLayout(alignment: .top, spacing: 36))
+            sides {
+                column("Albums", told.albums.count, "None yet. An album has a heart on its page.") {
+                    LazyVGrid(columns: cards.columns(cards.half, in: cards.halfRoom), alignment: .leading, spacing: 20) { ForEach(told.albums) { AlbumCard(app: app, album: $0) } }
+                }
+                column("Artists", told.artists.count, "None yet. An artist has a heart on their page.") {
+                    LazyVStack(spacing: 14) { ForEach(told.artists) { LovedArtist(app: app, page: page, artist: $0) } }
+                }
+            }
+            .padding(.top, 16)
+        }
+    }
+
+    private func column(_ label: String, _ count: Int, _ none: String, @ViewBuilder _ all: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            KindHead(label: label, count: count)
+            if count > 0 { all() } else { Text(none).small().foregroundStyle(Palette().inkMuted) }
+        }
+        .frame(width: cards.halfRoom, alignment: .leading)
+    }
+}
+
+/// What kind of things stands under it, and how many.
+struct KindHead: View {
+    let label: String
+    var count = 0
+    /// In the place of the number.
+    var words: String?
+    @Environment(\.window) private var window
+
+    var body: some View {
+        let size = clamp(24, 0.02 * window.width, 36)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+            Text(words ?? "\(count)").data()
+        }
+    }
+}
+
+/// Every song that is loved, side by side, in the light of their covers. They are scrolled sideways, and the page is not.
+private struct LovedSongs: View {
+    let app: AppModel
+    let told: FavoritesPage
+    @State private var tint: Color?
+    @Environment(\.window) private var window
+
+    var body: some View {
+        let library = app.library, songs = told.songs, side = clamp(18, 0.02 * window.width, 28), size = clamp(56, 0.08 * window.width, 128)
+        VStack(alignment: .leading, spacing: 22) {
+            Beside(gap: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Favorites").type(.display, size, line: 0.86 * size).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).padding(.leading, -0.02 * size).fixedSize().accessibilityAddTraits(.isHeader)
+                    Text([plural(songs.count, "song", "songs"), told.seconds.flatMap { $0 > 0 ? longClock($0) : nil }, "every song you love"].compactMap(\.self).joined(separator: " // ")).data().foregroundStyle(Palette.dressed.inkMuted)
+                }
+                if !window.isSmall { Spacer(minLength: 0) }
+                HStack(spacing: 12) {
+                    PageKey(sign: "play", words: "Play · Favorites", tint: tint, main: true) { library.play(songs, at: 0, from: FavoritesPage.from) }
+                    PageKey(sign: "shuffle", words: "Shuffle · Favorites") { library.shuffle(songs, from: FavoritesPage.from) }
+                    PageKey(sign: "playLast", words: "Play Last · Favorites") { library.add(songs, next: false) }
+                }
+            }
+            .padding(.trailing, side)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { at, song in
+                        LovedSong(app: app, song: song, wide: clamp(108, 0.094 * window.width, 148)) {
+                            if !library.line.up, !library.saved.contains(song.id) { library.say("This song needs a connection.") } else { library.play(songs, at: at, from: FavoritesPage.from) }
+                        }
+                    }
+                }
+                .padding(.trailing, 72)
+            }
+            .scrollIndicators(.never)
+            .fixedSize(horizontal: false, vertical: true)
+            .mask { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 90) } }
+        }
+        .padding(EdgeInsets(top: side + 1, leading: side + 1, bottom: clamp(16, 0.016 * window.width, 22) + 2, trailing: 1))
+        .background { BoxLight(covers: app.covers, of: lights, tint: $tint).padding(1) }
+        .overlay { Rectangle().strokeBorder(Palette.dressed.line).allowsHitTesting(false) }
+        .environment(\.palette, .dressed)
+        .clipped()
+    }
+
+    /// How many covers the band's colours are taken from.
+    private var lights: [String] {
+        var all: [String] = []
+        for case let cover? in told.songs.map(\.cover) where !cover.isEmpty && !all.contains(cover) { all.append(cover) }
+        return Array(all.prefix(8))
+    }
+}
+
+private struct LovedSong: View {
+    let app: AppModel
+    let song: Song
+    let wide: Double
+    let press: () -> Void
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let title = name(song.title, or: "No title")
+        Button(action: press) {
+            VStack(alignment: .leading, spacing: 4) {
+                Sleeve(app: app, cover: song.cover, of: song.album_id)
+                Text(title).underline(hovered).type(.sansMedium, 14, line: 20).padding(.top, 4)
+                Text(song.artist ?? "").small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)
+            }
+            .lineLimit(1)
+            .frame(width: wide, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+        .help("Play \"\(title)\"")
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// An artist who is loved: a wide photo with the logo or the name on it. Without a photo, the colours of the covers. Both are
+/// asked for once the row comes near.
+private struct LovedArtist: View {
+    let app: AppModel
+    let page: OpenPage
+    let artist: Artist
+    @State private var still: CGImage?
+    @State private var hovered = false
+    @Environment(\.window) private var window
+    @Environment(\.cards) private var cards
+
+    var body: some View {
+        let dress = page.dressed[artist.id], wide = cards.halfRoom, high = clamp(132, 0.12 * window.width, 184)
+        Button { app.library.go(.artist(artist.id)) } label: {
+            ZStack(alignment: .bottomLeading) {
+                Color(0x0e0e0e)
+                if let dress, dress.look?.still == nil { BoxLight(covers: app.covers, of: dress.look?.lights(dress.albums) ?? Covers.forLight(dress.albums.map(\.cover))) }
+                if let still { Fitted(picture: still, box: CGSize(width: wide, height: high), down: 0.26).transition(.opacity) }
+                words(dress, wide)
+                    // A shade as wide as they are, which fades out beside them. The rest of the photo stays as it is.
+                    .background {
+                        if dress?.look?.still != nil {
+                            GeometryReader { room in
+                                let whole = room.size.width + 318
+                                LinearGradient(stops: [.init(color: Color(0x050505, 0xd1 / 255.0), location: 0), .init(color: Color(0x050505, 0xa8 / 255.0), location: (whole - 300) / whole), .init(color: Color(0x050505, 0), location: 1)], startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: whole, height: room.size.height + 214).offset(x: -18, y: -200)
+                            }
+                        }
+                    }
+                    .padding(.leading, 18).padding(.bottom, 14)
+            }
+            .frame(width: wide, height: high, alignment: .bottomLeading)
+            .clipped()
+            .overlay { if hovered { Rectangle().strokeBorder(Color(0xffffff, 0x7a / 255.0)) } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+        .accessibilityLabel(name(artist.name))
+        .task(id: page.dressed[artist.id] == nil) { await app.library.dressLoved(artist, on: page) }
+        .task(id: dress?.look?.still) {
+            guard let path = dress?.look?.still?.path else { return still = nil }
+            let picture = await app.covers.picture(path, most: 1600)
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.6)) { still = picture } }
+        }
+    }
+
+    @ViewBuilder private func words(_ dress: OpenPage.Dressed?, _ wide: Double) -> some View {
+        let releases = artist.albums.flatMap { $0 > 0 ? plural($0, "release", "releases") : nil }, who = name(artist.name)
+        VStack(alignment: .leading, spacing: 10) {
+            if let logo = dress?.logo, let part = dress?.look?.logo, let w = part.w, let h = part.h, w > 0, h > 0 {
+                let shape = w / h, size = min(0.64 * wide, 72 * shape, 78 * shape.squareRoot())
+                Image(decorative: logo, scale: 1).renderingMode(part.white == true ? .template : .original).resizable().interpolation(.high).foregroundStyle(.white).frame(width: size, height: size / shape)
+                // Not every logo can be read as a name.
+                Text([who, releases].compactMap(\.self).joined(separator: " // ")).data().foregroundStyle(Palette.dressed.inkMuted)
+            } else {
+                let face = dress?.face ?? .own, size = max(24, min(1.5 * wide / max(6, face.letters(who)), 52))
+                Text(face.caps ? who.uppercased() : who).font(Font(face.make(size))).foregroundStyle(Color(0xf6f6f4)).frame(height: 0.95 * size)
+                if let releases { Text(releases).data().foregroundStyle(Palette.dressed.inkMuted) }
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: wide - 36, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: true)
+    }
+}

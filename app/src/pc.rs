@@ -17,12 +17,16 @@ use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject};
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::Win32::UI::Shell::{DefSubclassProc, IShellLinkW, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink};
-use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, RegisterWindowMessageW};
-use windows::core::{HSTRING, Interface, factory, w};
+use windows::Win32::UI::Shell::{DefSubclassProc, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink};
+use windows::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
+};
+use windows::core::{HSTRING, Interface, PCWSTR, factory, w};
 
 /// Says who this program is. Before its first window: the taskbar goes by it too.
 pub fn name(id: &str) {
@@ -90,7 +94,8 @@ pub fn start_menu(id: &str) -> Result<PathBuf, String> {
     let menu = std::env::var_os("APPDATA").map(PathBuf::from).ok_or("Windows does not say where the Start menu is")?.join(r"Microsoft\Windows\Start Menu\Programs");
     let program = std::env::current_exe().map_err(|why| why.to_string())?;
     std::fs::create_dir_all(&menu).map_err(|why| why.to_string())?;
-    let entry = menu.join("ATLAS.lnk");
+    // Under the program's own name: "ATLAS", or "ATLAS Canary" beside it.
+    let entry = menu.join(program.file_name().unwrap_or_default()).with_extension("lnk");
     write_entry(&entry, &program, id).map_err(|why| why.to_string())?;
     Ok(entry)
 }
@@ -110,13 +115,43 @@ fn write_entry(entry: &Path, program: &Path, id: &str) -> windows::core::Result<
     }
 }
 
-/// Round corners for the mini player, which has no title bar. Windows 11 cuts them as it does those of every window, by 8
-/// points, and what the page draws there is as round (mini.css). Windows 10 has none, and says no.
+/// Round corners for the mini player, which has no title bar and no frame. Windows 11 cuts them as it does those of every
+/// window, by 8 points, and gives the window its shadow with them. The page fills its corners up to the end (mini.css).
+/// Windows 10 has none, and says no.
 pub fn round_corners(window: &tauri::WebviewWindow) {
     if let Ok(above) = window.hwnd() {
         let round = DWMWCP_ROUND;
-        let _ = unsafe { DwmSetWindowAttribute(above, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size_of_val(&round) as u32) };
+        if let Err(why) = unsafe { DwmSetWindowAttribute(above, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size_of_val(&round) as u32) } {
+            eprintln!("The mini player keeps its corners: {why}");
+        }
     }
+}
+
+/// The number ATLAS's icon has inside ATLAS.exe (tauri-build).
+const ICON: usize = 32512;
+
+/// Gives the window its icon in the two sizes this screen asks for, for the taskbar and for the lists of windows. Tauri gives
+/// it the largest one only, which Windows makes smaller itself: the small ones, drawn for their size, would never be seen.
+pub fn icons(window: &tauri::WebviewWindow) {
+    let Ok(own) = window.hwnd() else { return };
+    unsafe {
+        let Ok(program) = GetModuleHandleW(None) else { return };
+        let sharp = GetDpiForWindow(own);
+        for (kind, side) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let side = GetSystemMetricsForDpi(side, sharp);
+            match LoadImageW(Some(program.into()), PCWSTR(ICON as *const u16), IMAGE_ICON, side, side, LR_DEFAULTCOLOR) {
+                Ok(icon) => {
+                    SendMessageW(own, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
+                }
+                Err(why) => eprintln!("The window keeps the icon it has: {why}"),
+            }
+        }
+    }
+}
+
+/// Has Windows look at the programs' icons again, after an update. It keeps the old one for the Start menu otherwise.
+pub fn icons_anew() {
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }
 
 /// The number on the icon, kept because Windows forgets it: a window that is put out of sight loses its button on the taskbar,

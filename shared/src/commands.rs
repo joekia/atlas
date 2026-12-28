@@ -1,0 +1,496 @@
+//! Everything a screen can ask, by the names the pages of the Tauri app use. Each name does here what the function of that
+//! name does in `app/src/main.rs`, where it is described.
+
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+
+use audio_probe::autoplay::Setting;
+use audio_probe::player::Said;
+use audio_probe::queue::{Queue, Then};
+use audio_probe::subsonic::Server;
+use audio_probe::system::Press;
+use audio_probe::{
+    absent, atlas, awake, browse, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, photos, picks, pins, playlists,
+    room, rules, sound, vibe, wishes,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value as Json, json};
+
+use crate::home::{Home, listed, lock, now, seed};
+
+/// Every name `Home::ask` answers to.
+pub const NAMES: &[&str] = &[
+    "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_videos", "artists", "autoplay",
+    "autoplay_set", "available", "chain", "chain_ends", "connected", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "folder_rename", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
+    "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
+    "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
+    "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_put", "playlist_remove", "playlist_rename", "playlists", "queue", "queue_add", "queue_clear",
+    "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
+    "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "songs",
+    "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "vibe", "vibe_ready", "video_of", "video_songs",
+    "video_trouble", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
+];
+
+/// What the Tauri app answers to and this does not: a window's own affair, or bytes, which go another way.
+pub const ELSEWHERE: &[(&str, &str)] = &[
+    ("badge", "the number on the Dock's icon is the version's to set"),
+    ("cover_bytes", "`Home::media` gives the bytes"),
+    ("pick_bytes", "`Home::media` gives the bytes"),
+    ("pick_file", "`Home::keep_pick` takes the bytes"),
+    ("mini", "a window"),
+    ("mini_back", "a window"),
+    ("mini_pin", "a window"),
+    ("mini_pinned", "a window"),
+    ("mini_toggle", "a window"),
+    ("mini_turn", "a window"),
+    ("room_whole", "a window"),
+    ("video_shown", "a window; `Home::video_over` is the engine's part of it"),
+    ("window_drag", "a window"),
+    ("window_row", "a window"),
+    ("window_key", "a window, on Windows"),
+    ("window_keys", "a window, on Windows"),
+    ("window_snaps", "a window, on Windows"),
+    ("sound_alone", "exclusive mode, which only Windows has"),
+    ("window_twice", "a window"),
+    ("update", "today's app updates itself from GitHub; the Swift app does not yet"),
+    ("update_alive", "as above"),
+    ("update_check", "as above"),
+    ("update_key", "as above"),
+    ("update_restart", "as above"),
+    ("update_show", "as above"),
+];
+
+/// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
+/// told either: a version that is being built or tried leaves the library as it is.
+pub const WRITES: &[&str] = &[
+    "fixes_tell", "folder_delete", "folder_make", "folder_move", "folder_rename", "history_look", "imports_back", "imports_bring", "imports_delete", "inbox_tell", "love", "love_mark", "love_song",
+    "month_make", "playlist_add", "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_put", "playlist_remove", "playlist_rename", "release_ignore", "releases_look",
+    "rules_save", "soulseek_change", "soulseek_clear", "soulseek_search", "soulseek_take", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove",
+];
+
+const LEAVES_IT: &str = "This version is being tried, and changes nothing in your library yet.";
+
+type Answer = Result<Json, String>;
+
+/// What came with a question, by name.
+struct With(Json);
+
+impl With {
+    /// Left out and null are the same.
+    fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
+        serde_json::from_value(self.0[name].clone()).map_err(|why| format!("\"{name}\" is not what was expected: {why}."))
+    }
+
+    fn text(&self, name: &str) -> Result<String, String> {
+        self.get(name)
+    }
+}
+
+fn yes(done: Result<(), String>) -> Answer {
+    done.map(|()| Json::Null)
+}
+
+impl Home {
+    /// Answers what a screen asks. An error is a sentence to show. It may wait for the network.
+    pub fn ask(self: &Arc<Self>, what: &str, with: Json) -> Answer {
+        if WRITES.contains(&what) && !self.parts.reports.load(Ordering::SeqCst) {
+            return Err(LEAVES_IT.to_string());
+        }
+        if !NAMES.contains(&what) {
+            return Err(format!("Nothing here is called \"{what}\"."));
+        }
+        self.of_the_player(what, &With(with))
+    }
+
+    /// The queue and the player's keys.
+    fn of_the_player(self: &Arc<Self>, what: &str, with: &With) -> Answer {
+        let change = |what: &dyn Fn(&mut Queue) -> Result<Then, String>| self.playing.change(what);
+        match what {
+            "queue" => Ok(self.playing.told()),
+            "queue_play" => {
+                let (songs, at, from) = (with.get::<Json>("songs")?, with.get("at")?, with.get::<Json>("from")?);
+                change(&|queue| {
+                    let then = queue.play(&songs, at)?;
+                    queue.come_from(&from);
+                    Ok(then)
+                })
+            }
+            "queue_move" => {
+                let (at, to) = (with.get("at")?, with.get("to")?);
+                change(&|queue| queue.shift(at, to))
+            }
+            "queue_clear_rest" => change(&Queue::clear_rest),
+            "queue_undo_clear" => change(&Queue::undo_clear),
+            "queue_sleep" => {
+                let minutes = with.get("minutes")?;
+                change(&|queue| queue.sleep(minutes, now().as_secs()))
+            }
+            "queue_add" => {
+                let (songs, next) = (with.get::<Json>("songs")?, with.get("next")?);
+                change(&|queue| queue.add(&songs, next))
+            }
+            "queue_jump" => {
+                let at = with.get("at")?;
+                change(&|queue| queue.jump(at))
+            }
+            "queue_remove" => {
+                let at = with.get("at")?;
+                change(&|queue| queue.remove(at))
+            }
+            "queue_clear" => change(&|queue| Ok(queue.clear())),
+            "queue_ended" => change(&|queue| Ok(queue.ended())),
+            "queue_hear" => self.playing.hear(&with.get("song")?, with.get("seconds")?),
+            "queue_mix" => {
+                let on = with.get("on")?;
+                self.keep("mix.json", &mixing::keep(on));
+                change(&|queue| {
+                    queue.set_mixed(on);
+                    Ok(Then::Stay)
+                })
+            }
+            "player_press" => {
+                let (what, to) = (with.text("what")?, with.get::<Option<f64>>("to")?);
+                let news = self.playing.key(&what, to)?;
+                if let ("volume", Some(percent)) = (what.as_str(), to) {
+                    // Rounded as the engine does it.
+                    self.loud.store(percent.clamp(0.0, 100.0).round() as u32, Ordering::SeqCst);
+                }
+                Ok(news)
+            }
+            "player_shuffle" => match with.get("on")? {
+                Some(on) => self.playing.press(Press::Shuffle(on)),
+                None => self.playing.shuffle_on(),
+            },
+            "player_other" => Ok(self.playing.other_says(&with.get::<Said>("said")?)),
+            "player_switch" => Ok(self.playing.switch(with.get("engine")?)),
+            "player_lines" => Ok(self.playing.lines(with.get("since")?)),
+            "love" => self.playing.love(),
+            "love_song" => self.playing.love_song(&with.text("id")?, with.get("on")?),
+            _ => self.of_this_computer(what, with),
+        }
+    }
+
+    /// Signing in, the settings, and what is known without asking Navidrome.
+    fn of_this_computer(self: &Arc<Self>, what: &str, with: &With) -> Answer {
+        let places = &self.parts.places;
+        match what {
+            "about" => Ok(json!({"name": places.client, "version": places.version, "system": std::env::consts::OS})),
+            "session" => Ok(self.session()),
+            "sign_in" => self.sign_in(&with.text("address")?, &with.text("user")?, &with.text("password")?),
+            "autoplay" => Ok(lock(&self.parts.auto).told()),
+            "autoplay_set" => {
+                let setting = Setting::new(with.get("on")?, with.get("strength")?);
+                *lock(&self.parts.auto) = setting;
+                lock(&self.parts.queue).set_fit(setting.strength);
+                self.keep("autoplay.json", &setting.keep());
+                self.parts.top_up();
+                Ok(setting.told())
+            }
+            "sound_out" => Ok(sound::devices(listed(), lock(&self.parts.chosen).clone().as_deref())),
+            "sound_pick" => {
+                let name = with.get::<Option<String>>("name")?.filter(|name| !name.is_empty() && name.len() <= 500);
+                lock(&self.parts.chosen).clone_from(&name);
+                self.deck.chosen_anew();
+                self.keep("sound-out.json", &sound::keep(name.as_deref(), None));
+                Ok(sound::devices(listed(), name.as_deref()))
+            }
+            "room" => Ok(lock(&self.room).setting.told()),
+            "room_set" => {
+                let setting = room::Setting::new(with.get("on")?, with.get("minutes")?, &with.text("shows")?);
+                lock(&self.room).setting = setting;
+                self.keep("room.json", &setting.keep());
+                Ok(setting.told())
+            }
+            "room_ask" => {
+                // Whether the window is in front is the version's to know.
+                let machine = room::Machine { still: awake::still(), front: with.get("front")?, plugged: awake::plugged() };
+                let (does, keeps) = lock(&self.room).ask(std::time::Instant::now(), &with.get::<room::Page>("told")?, &machine);
+                self.awake.keep(keeps);
+                Ok(does.word().into())
+            }
+            "playlist_pin" => yes(pins::set(&self.pins_file(), &with.text("id")?, with.get("on")?)),
+            "artist_pick" => yes(self.picks.set(&with.text("id")?, &with.get("pick")?)),
+            "pick_fonts" => self.picks.fonts(),
+            "pick_font_drop" => yes(self.picks.drop_font(&with.text("file")?)),
+            "video_trouble" => Ok(self.videos.trouble().into()),
+            "moving_far" => Ok(json!(self.moving.far())),
+            _ => {
+                let server = self.parts.server()?;
+                self.of_the_library(what, with, &server)
+            }
+        }
+    }
+
+    /// What Navidrome and Atlas are asked for.
+    fn of_the_library(self: &Arc<Self>, what: &str, with: &With, server: &Arc<Server>) -> Answer {
+        let (pages, desk) = (&self.parts.pages, &self.parts.desk);
+        let have = with.0["have"].as_str();
+        // A page that has something on show sends its mark, and is told `{same: true}` when nothing has changed.
+        let page = |key: &str, load: &dyn Fn() -> Answer| browse::unless_had(pages.page(server, key, load), have);
+        // An album that was opened before is there offline.
+        let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+        let artists = || pages.page(server, "artists", || browse::artists(server));
+        match what {
+            "artists" => page("artists", &|| browse::artists(server)),
+            "artist" => {
+                let id = with.text("id")?;
+                page(&format!("artist/{id}"), &|| browse::artist(server, &id))
+            }
+            "library" => page("library", &|| library::page(server)),
+            "albums" => {
+                let (order, from) = (with.text("order")?, with.get("from")?);
+                pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)).and_then(|all| browse::unless_had(Ok(all), None))
+            }
+            "albums_again" => {
+                let (order, have) = (with.text("order")?, with.get::<Vec<String>>("have")?);
+                browse::check_albums(&have, |from| pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)))
+            }
+            "album" => {
+                let id = with.text("id")?;
+                browse::unless_had(album(&id), have)
+            }
+            "songs" => {
+                let (order, from) = (with.text("order")?, with.get("from")?);
+                page(&format!("songs/{order}/{from}"), &|| browse::songs(server, &order, from))
+            }
+            "song" => browse::song(server, &with.text("id")?),
+            "song_keys" => atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect()),
+            "search" => browse::unless_had(browse::search(server, &with.text("words")?), have),
+            "search_lines" => Ok(lines::found(server, &with.text("words")?, with.get::<Option<String>>("all")?.as_deref())),
+            "line" => Ok(browse::line(server)),
+            "look" => Ok(media::describe(&media::answer(server, &with.text("path")?, None)).into()),
+            "available" => Ok(with.get::<Vec<String>>("ids")?.into_iter().filter(|id| desk.song_on_disk(server, id)).collect()),
+            "lyrics" => {
+                let id = with.text("id")?;
+                pages.page(server, &format!("lyrics/{id}"), || lyrics::page(server, &id)).map(|read| lyrics::shown(&read))
+            }
+            "waveform" => Ok(self.waveforms.of(desk, server, &with.text("id")?)),
+            "orbit_library" => audio_probe::orbits::answer(pages, server, have, with.get("saved")?),
+            "explore" => {
+                let (day, again) = (with.text("day")?, with.get("again")?);
+                page("explore", &|| daily::page(server, &self.parts.places.settings.join("daily-mix.json"), &day, again, seed()))
+            }
+            "month_played" => {
+                let (month, since) = (with.text("month")?, with.get("since")?);
+                browse::unless_had(pages.page(server, &format!("month/{month}"), || months::played(server, since)), None)
+            }
+            "month_make" => months::make(server, &with.text("month")?, &with.get::<Vec<String>>("songs")?),
+            "vibe_ready" => vibe::ready(server),
+            "vibe" => vibe::songs(server, &with.text("words")?, &with.get::<Vec<String>>("off")?, &with.get::<Vec<String>>("seen")?),
+            "favorites" => page("favorites", &|| loved::page(server)),
+            "love_mark" => loved::mark(server, &with.text("kind")?, &with.text("id")?, with.get("on")?),
+            "video_songs" => self.videos.songs(server),
+            "video_of" => self.videos.of(server, &with.text("id")?),
+            "artist_videos" => self.videos.of_artist(server, &with.text("id")?),
+            "video_wrong" => self.videos.wrong(server, &with.text("id")?, &with.text("name")?, with.get("wrong")?),
+            "moving_albums" => self.moving.albums(server),
+            "moving_small" => self.moving.small(server, desk, &with.text("id")?).map(Json::from),
+            "moving_cover" => self.moving.of(server, desk, &with.text("id")?).map(Json::from),
+            "moving_anew" => self.moving.anew(server, desk, &with.text("file")?).map(Json::from),
+            "look_bring" => yes(self.looks.bring(server, desk, &with.text("file")?)),
+            "artist_look" => self.artist_look(server, with),
+            "artist_photos" => self.artist_photos(server),
+            "album_story" => self.stories.album(server, &with.text("id")?),
+            "artist_story" => self.stories.artist(server, &with.text("name")?, &with.get::<Vec<String>>("albums")?),
+            "who_made" => self.credits.song(server, &with.text("id")?),
+            "person" => {
+                let id = with.text("id")?;
+                page(&format!("person/{id}"), &|| self.credits.person(server, &id))
+            }
+            "chain" => {
+                let ask = credits::Ask { from: with.get("from")?, to: with.get("to")?, seen: with.get("seen")?, luck: with.get("luck")?, whole: with.get("whole")? };
+                self.credits.chain(server, &artists()?, &ask, &album)
+            }
+            "chain_ends" => self.credits.chain_ends(server, &artists()?, with.get::<Option<String>>("other")?.as_deref()),
+            "connected" => {
+                let (id, name, albums) = (with.text("id")?, with.text("name")?, with.get::<Vec<String>>("albums")?);
+                pages.page(server, &format!("connected/{id}"), || self.credits.connected(server, &name, &albums))
+            }
+            _ => self.of_the_lists(what, with, server),
+        }
+    }
+
+    /// Playlists, what was listened to, and new music.
+    fn of_the_lists(self: &Arc<Self>, what: &str, with: &With, server: &Arc<Server>) -> Answer {
+        let pages = &self.parts.pages;
+        let have = with.0["have"].as_str();
+        let ids = || with.get::<Vec<String>>("ids");
+        let songs = || with.get::<Vec<String>>("songs");
+        let day = || Ok::<_, String>(wishes::Now { time: with.get("now")?, ahead: with.get("ahead")? });
+        match what {
+            "playlists" => {
+                let (audiomuse, pins) = (with.get("audiomuse")?, self.pinned());
+                let shelf = pages.page(server, "playlists", || playlists::shelf(server));
+                browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse, &pins)), have)
+            }
+            "playlist" => {
+                let id = with.text("id")?;
+                let list = pages.page(server, &format!("playlist/{id}"), || playlists::one(server, &id));
+                let told = list.map(|mut list| {
+                    list["pinned"] = self.pinned().contains(&id).into();
+                    list
+                });
+                browse::unless_had(told, have)
+            }
+            "playlist_make" => playlists::make(server, &with.text("name")?, &songs()?),
+            "playlist_rename" => playlists::rename(server, &with.text("id")?, &with.text("name")?),
+            "playlist_delete" => {
+                let id = with.text("id")?;
+                let done = playlists::delete(server, &id)?;
+                // Its pin goes with it. One that stays shows nowhere.
+                let _ = pins::set(&self.pins_file(), &id, false);
+                Ok(done)
+            }
+            "playlist_add" => playlists::add(server, &with.text("id")?, &songs()?),
+            "playlist_remove" => playlists::remove(server, &with.text("id")?, with.get("at")?, &with.text("song")?),
+            "playlist_move" => playlists::shift(server, &with.text("id")?, with.get("at")?, &with.text("song")?, with.get("to")?),
+            "playlist_cover" => playlists::cover(server, &with.text("id")?, with.get::<Option<Vec<u8>>>("picture")?.as_deref()),
+            "playlist_put" => folders::put(server, &with.text("id")?, with.get::<Option<String>>("folder")?.as_deref()),
+            "folder_make" => folders::make(server, &with.text("name")?, with.get::<Option<String>>("parent")?.as_deref()),
+            "folder_rename" => folders::rename(server, &with.text("id")?, &with.text("name")?),
+            "folder_move" => folders::shift(server, &with.text("id")?, with.get::<Option<String>>("parent")?.as_deref()),
+            "folder_delete" => folders::delete(server, &with.text("id")?),
+            "imports" => browse::unless_had(imports::waiting(server), have),
+            "imports_one" => imports::one(server, &with.text("id")?),
+            "imports_bring" => imports::bring(server, &ids()?),
+            "imports_delete" => imports::delete(server, &ids()?),
+            "imports_back" => imports::put_back(server, &ids()?),
+            "rules_open" => {
+                self.shelf.forget();
+                let (shelf, warm) = (self.shelf.clone(), server.clone());
+                std::thread::spawn(move || shelf.warm(&warm));
+                rules::open(server, with.get::<Option<String>>("id")?.as_deref())
+            }
+            "rules_try" => rules::tried(server, &self.shelf, &with.get("draft")?, i64::try_from(now().as_secs()).unwrap_or(0)),
+            "rules_offer" => rules::offers(server, &self.shelf, &with.text("about")?, &with.text("typed")?, with.get::<Option<String>>("but")?.as_deref()),
+            "rules_save" => {
+                let (id, folder) = (with.get::<Option<String>>("id")?, with.get::<Option<String>>("folder")?);
+                let made = rules::save(server, id.as_deref(), &with.text("name")?, &with.get("draft")?, &with.get("was")?)?;
+                if let Some(folder) = folder.filter(|_| id.is_none()) {
+                    // Without Atlas it stands at the top.
+                    let _ = folders::put(server, made["id"].as_str().unwrap_or_default(), Some(&folder));
+                }
+                Ok(made)
+            }
+            "history" => self.history.page(server, &question(with)?),
+            "history_more" => self.history.more(server, &question(with)?, with.get("from")?),
+            "history_look" => self.history.look(server),
+            "history_songs" => {
+                let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+                match with.get("at")? {
+                    Some(at) => self.history.sitting(server, at, &album),
+                    None => self.history.songs(server, &with.get::<Option<Vec<String>>>("ids")?.unwrap_or_default(), &album),
+                }
+            }
+            "song_past" => {
+                let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);
+                let before = self.listens.before(&id);
+                self.history.song(server, &history::Song { id, title, artist, album }, with.get("now")?, &days::Zone::new(with.get("zone")?), before)
+            }
+            "wishes" => {
+                let day = day()?;
+                // What is kept for when there is no connection is what Atlas said, not the words for the day it was.
+                browse::unless_had(pages.page(server, "wishes", || wishes::ask(server, &self.credits)).map(|all| wishes::told(&all, day)), have)
+            }
+            "artist_missing" => {
+                let (id, name, albums) = (with.text("id")?, with.text("name")?, with.get::<Vec<String>>("albums")?);
+                pages.page(server, &format!("missing/{id}"), || wishes::missing(server, &self.credits, &name, &albums))
+            }
+            "want_add" => wishes::want(server, &with.get("what")?),
+            "want_remove" => wishes::unwant(server, &with.text("id")?),
+            "want_all" => absent::want_all(server, &with.text("list")?),
+            "want_none" => absent::unwant_all(server, &ids()?),
+            "want_hand_over" => wishes::hand_over(server, &with.text("id")?, with.get("mine")?),
+            "want_again" => wishes::try_again(server, &with.text("id")?),
+            "release_ignore" => wishes::ignore(server, &with.get("what")?, with.get("on")?),
+            "releases_look" => wishes::look_again(server),
+            "inbox" => {
+                let day = day()?;
+                browse::unless_had(self.inbox.ask(server).map(|all| inbox::told(&all, day)), have)
+            }
+            "inbox_count" => inbox::count(server),
+            "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?), have),
+            "inbox_tell" => self.inbox.tell(server, &with.get("what")?),
+            "fixes" => {
+                let day = day()?;
+                browse::unless_had(self.fixes.ask(server).map(|all| fixes::told(&all, day)), have)
+            }
+            "fixes_count" => self.fixes.count(server),
+            "fixes_tell" => self.fixes.tell(server, &with.get("what")?).inspect(|answer| self.playing.swapped(&answer["swapped"])),
+            "fixes_song" => fixes::hear(server, &with.get("song")?),
+            "soulseek_search" => inbox::search(server, &with.get("what")?),
+            "soulseek_found" => browse::unless_had(inbox::found(server, &with.text("id")?), have),
+            "soulseek_folder" => inbox::folder(server, &with.text("user")?, &with.text("dir")?),
+            "soulseek_take" => inbox::take(server, &with.text("user")?, &with.text("dir")?, &with.text("search")?, with.get("whole")?),
+            "soulseek_change" => inbox::change(server, &with.text("act")?, &with.text("user")?, &with.text("dir")?),
+            "soulseek_clear" => inbox::clear(server, &with.text("what")?),
+            _ => Err(format!("Nothing here answers to \"{what}\".")),
+        }
+    }
+
+    fn pins_file(&self) -> std::path::PathBuf {
+        self.parts.places.settings.join("pins.json")
+    }
+
+    /// The pinned playlists, for a page that is there without them too.
+    fn pinned(&self) -> Vec<String> {
+        pins::read(&self.pins_file()).unwrap_or_else(|why| {
+            eprintln!("{why}");
+            Vec::new()
+        })
+    }
+
+    /// What Atlas found for an artist's page, and over it what is picked by hand.
+    fn artist_look(&self, server: &Server, with: &With) -> Answer {
+        let pick = self.picks.of(&with.text("id")?).unwrap_or_else(|why| {
+            eprintln!("{why}");
+            Json::Null
+        });
+        match self.looks.of(server, &with.text("name")?, &with.get::<Vec<String>>("albums")?) {
+            Ok(look) => Ok(picks::dress(&look, &pick)),
+            // The pick is here, whether Atlas can be asked or not.
+            Err(why) if pick.as_object().is_some_and(|parts| !parts.is_empty()) => {
+                eprintln!("{why}");
+                Ok(picks::dress(&Json::Null, &pick))
+            }
+            Err(why) => Err(why),
+        }
+    }
+
+    /// What stands for each artist on the Artists tab. The small photos are then brought in quietly, one after the other.
+    fn artist_photos(&self, server: &Arc<Server>) -> Answer {
+        static BRINGING: Mutex<()> = Mutex::new(());
+        let mut all = self.parts.pages.page(server, "artist-photos", || photos::of_all(server, &self.looks))?;
+        let files = photos::files(&all);
+        photos::picked(&mut all, &self.picks.all().unwrap_or_default());
+        let (server, looks, desk) = (server.clone(), self.looks.clone(), self.parts.desk.clone());
+        std::thread::spawn(move || {
+            // One round at a time, and none without the line.
+            let Ok(_mine) = BRINGING.try_lock() else { return };
+            for file in files {
+                if let Err(why) = looks.bring(&server, &desk, &file) {
+                    eprintln!("Photos of the artists: {why}");
+                    if !server.line().up {
+                        return;
+                    }
+                }
+            }
+        });
+        Ok(all)
+    }
+
+    /// Keeps a font or a picture that was chosen by hand, from its bytes.
+    pub fn keep_pick(&self, font: bool, name: &str, bytes: &[u8]) -> Answer {
+        self.picks.keep(font, name, bytes)
+    }
+
+    /// No music video is on show any more: nothing more of it is fetched.
+    pub fn video_over(&self) {
+        self.videos.over();
+    }
+}
+
+fn question(with: &With) -> Result<history::Question, String> {
+    Ok(history::Question { typed: with.text("typed")?, now: with.get("now")?, zone: days::Zone::new(with.get("zone")?), year: with.get("year")? })
+}

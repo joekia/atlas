@@ -1,0 +1,14 @@
+/* What is picked up, beside the pointer, and the folders at the foot of the page while it is (carry.js). */
+.in-hand { position: fixed; z-index: 60; top: 0; left: 0; display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; background: var(--surface-1); border: 1px solid var(--line-strong); font-size: 15px; line-height: 22px; white-space: nowrap; pointer-events: none; }
+.in-hand-cover { flex: none; width: 56px; height: 56px; }
+.in-hand-sign { display: grid; place-items: center; border: 1px solid var(--line-strong); box-sizing: border-box; }
+.carry-foot { position: fixed; z-index: 50; box-sizing: border-box; padding: 14px; background: var(--surface-1); border: 1px solid var(--line-strong); }
+.carry-offers { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; margin-top: 10px; max-height: 40vh; overflow: hidden; }
+.carry-offer { display: flex; align-items: center; gap: 10px; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); box-sizing: border-box; }
+.carry-offer svg { flex: none; }
+.carry-offer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.carry-offer.is-over { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+@media (prefers-reduced-motion: no-preference) {
+  .carry-foot { animation: carry-foot 160ms ease-out; }
+}
+@keyframes carry-foot { from { opacity: 0; translate: 0 8px; } }

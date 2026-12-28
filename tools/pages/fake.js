@@ -201,8 +201,8 @@
     const ready = page.waiting.filter((one) => one.state === "ready" && !one.doing);
     if (page.inbox_why) return { ...page, waiting: [], came: [], out: [], ready: [], count: null, days: null };
     const those = page.waiting.filter((one) => !one.doing), of = (...states) => those.filter((one) => states.includes(one.state)).length;
-    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"]];
-    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty"].includes(one.state)).length, ready: ready.length } };
+    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"], [page.waiting.filter((one) => one.state === "coming" && one.doing).length, "being checked"]];
+    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty", "coming"].includes(one.state)).length, ready: ready.length } };
   };
   const copy = (n, quality, more = {}) => ({ user: `peer${n}`, dir: `share\\Tall Houses\\${n}`, title: `Paper Lanterns${n % 3 ? "" : " (Deluxe Edition) [24-96]"}`, parent: "Tall Houses", quality, fine: quality.includes("24/"), facts: "11 songs · 42:10 · 412 MB", line: n % 4 ? "Free now · 2.1 MB/s" : "12 people in line · 640 KB/s",
     free: n % 4 > 0, state: null, songs: 11, files: 12, order: { quality: 40 - n, size: n, speed: (n * 7) % 40 }, list: many(11, (at) => ({ name: `${String(at + 1).padStart(2, "0")} Song ${at + 1}.flac`, size: "38 MB", time: "3:41" })), ...more });
@@ -322,7 +322,7 @@
   // A rule in words, about as the Rust side says it.
   const ruleSaid = (rule) => rule.words && rule.kept ? rule.words : { loved: "Loved", playcount: "Never played" }[rule.field] || (rule.field === "year" ? rule.values.join(" to ") : `${rule.field.charAt(0).toUpperCase()}${rule.field.slice(1)} ${rule.values.join(rule.values[1] === "months" ? " " : " or ")}`);
   const count = (list) => list.tracks.forEach((one, at) => (one.at = at + 1));
-  const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360 });
+  const clip = (n) => ({ name: `${window.FAKE_TROUBLE ? "dead" : String(n).repeat(4)}0000000000000000.mp4`, called: `Video ${n}.mp4`, seconds: 12, width: 640, height: 360, at: window.FAKE_BESIDE === undefined ? [] : [[0, window.FAKE_BESIDE]] });
   // What the editor of smart playlists offers, a copy of `rules::offered`. The numbers name the ways a rule can go.
   const WAYS = [
     [["is", "is", "some"], ["isnot", "isn't", "some"], ["contains", "contains", "some"], ["notcontains", "doesn't contain", "some"]],
@@ -400,6 +400,8 @@
     // said to be wrong leaves another in its place when `FAKE_OTHER_VIDEO` says so.
     video_songs: () => (window.FAKE_VIDEOS || []).map((n) => `s-${n}`),
     video_of: ({ id }) => ((window.FAKE_VIDEOS || []).includes(Number(id.slice(2))) ? clip(Number(id.slice(2))) : null),
+    // `FAKE_BESIDE`: so many seconds the video has before its song begins. Without it the two were not found in each other.
+    video_beside: ({ seconds, back }) => (window.FAKE_BESIDE === undefined || (!back && seconds + window.FAKE_BESIDE > 11) ? null : Math.max(0, seconds + (back ? -1 : 1) * window.FAKE_BESIDE)),
     artist_videos: () => (window.FAKE_VIDEOS || []).map((n) => ({ song: song(n), video: clip(n) })),
     video_wrong: ({ id, name, wrong }) => {
       (window.ASKED_WRONG ||= []).push([id, name, wrong]);
@@ -485,6 +487,14 @@
       if (what.act === "undo") Object.assign(tray.came.find((one) => one.id === what.id), { undo: false, doing: "Putting it back in the Inbox" });
       if (what.act === "restore") tray.out = tray.out.filter((one) => one.id !== what.id);
       return { said: { ready: "Importing 1…", look: "Looking it up with that search…" }[what.act] || "" };
+    },
+    // Song Radio: the song, and 25 others after it. The one that plays keeps its number.
+    song_radio: async ({ id, from }) => {
+      if (window.FAKE_SLOW_RADIO) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_RADIO));
+      if (window.FAKE_NO_RADIO) throw window.FAKE_NO_RADIO;
+      const same = queue.songs[queue.at] && queue.songs[queue.at].id === id ? [queue.songs[queue.at], queue.serials[queue.at]] : null;
+      lineUp([same || [{ ...song(7), id }, 900], ...many(25, (n) => [{ ...song(40 + n), id: `r-${n}` }, 901 + n])], { at: 0, from });
+      return answer();
     },
     // Nothing is added unless a step wants to see it there.
     queue_add: ({ songs, next }) => {
@@ -634,9 +644,9 @@
       return { ...marked(songs), mark: saved ? "saved" : "m", ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
-    // Navidrome is asked three times for it, so it takes a little longer than what is on this computer.
-    explore: async ({ day, again, have }) => {
-      if (!window.FAKE_FAST_EXPLORE) await new Promise((done) => setTimeout(done, 15));
+    // Navidrome is asked three times for it, so it takes a little longer than what is on this computer (`saved`).
+    explore: async ({ day, again, have, saved }) => {
+      if (!saved && !window.FAKE_FAST_EXPLORE) await new Promise((done) => setTimeout(done, 15));
       if (window.FAKE_NO_EXPLORE) throw window.FAKE_NO_EXPLORE;
       mixes += again ? 1 : 0;
       const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
@@ -955,7 +965,13 @@
           }
           throw `The pretend Rust side has no "${name}".`;
         }
-        return answers[name](args || {}, options);
+        // What this computer has of a page: nothing, or with `FAKE_AT_HAND` what there is, from before. The map has its own.
+        const kept = args && args.saved && name !== "orbit_library";
+        if (kept && !window.FAKE_AT_HAND) return null;
+        // `FAKE_FAR`: Navidrome and Atlas take so many ms for the pages of the tabs.
+        if (!kept && window.FAKE_FAR && ["explore", "library", "playlists", "favorites", "inbox", "history"].includes(name)) await new Promise((done) => setTimeout(done, window.FAKE_FAR));
+        const got = await answers[name](args || {}, options);
+        return kept ? { ...got, mark: "from before" } : got;
       },
     },
     event: {

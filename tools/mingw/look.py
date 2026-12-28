@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Looks through a finished ATLAS.exe before anybody gets it: tools/mingw/look.py <ATLAS.exe> <Rust side> <version>
+"""Looks through a finished ATLAS.exe, or ATLAS Canary.exe, before anybody gets it: tools/mingw/look.py <ATLAS.exe> <Rust side> <version>
 
 A program names the libraries it wants. One that Windows 11 does not have (MinGW's own, or the web view's loader) would keep
 ATLAS from starting on the PC, though it starts here."""
+import os
 import struct
 import sys
 
@@ -57,6 +58,9 @@ def main(path, native, version):
             wrong.append(f"it has no {what}")
     if version.encode("utf-16-le") not in held:
         wrong.append(f"it does not say that it is version {version}")
+    # Its name in the Properties. One in the place of the other would share its settings and take its updates.
+    if ("ATLAS Canary".encode("utf-16-le") in held) != (os.path.basename(path) == "ATLAS Canary.exe"):
+        wrong.append("it is ATLAS under the name of ATLAS Canary, or the other way round")
     if native.encode() not in held:
         wrong.append(f"it was not built from the Rust side {native}")
     # What tools/nas-try-windows.sh builds in, for trying only.

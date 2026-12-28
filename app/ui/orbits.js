@@ -22,16 +22,8 @@ function awaitOpening(on) {
 // Only a complete, account-scoped library response may become a map. The
 // recording object goes straight back to the same commands used by Songs.
 async function orbitPlace(place, have) {
-  // A tour through the tabs should not allocate a new copy of the full
-  // library on each visit. Refresh and reconnect still ask for changes.
-  if (!have) {
-    const prior = trail.findLast(entry => entry.place.kind === "orbits" && !entry.place.stale);
-    if (prior) place.camera = prior.place.camera;
-    if (prior?.nodes?.[0]?.isConnected === false) {
-      return { title: "Orbits", nodes: prior.nodes, marks: prior.place.marks, empty: "", saved: prior.place.saved };
-    }
-    if (!sessionStorage.getItem(MAP_OPENED) && !isCalm()) awaitOpening(true);
-  }
+  // (a map that was left stands there still: `stoodAs` in library.js)
+  if (!have && !sessionStorage.getItem(MAP_OPENED) && !isCalm()) awaitOpening(true);
   // The map opens from what this computer has of it, at once. What is new is asked for behind it (`go` in
   // library.js). (Joey, Dec 25: "It took 35 seconds to load": it stood empty until Navidrome had told of every song.)
   let got = null, saved = false;

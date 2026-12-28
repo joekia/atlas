@@ -14,6 +14,46 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 72, "version": "0.4.0", "date": "2026-12-27", "name": "Song Radio",
+    "new": [
+      "Song Radio: the new key on every song, and a line in the queue's menu. The song plays and 25 like it follow, by genre, tempo and key. When it plays already, it plays on.",
+      "A music video starts where its song is, and when you close it the song goes on where the video was. Atlas compares the sound of the two. When the video has another cut of the song, it starts at the beginning, as before.",
+      "Across the room can play a song's music video as its picture, without the video's sound and in step with the song. You switch it on in Settings.",
+      "A playlist, a folder or a song in a playlist goes along with the pointer as a small cover when you pick it up. Folders that are out of sight stand at the foot of the page meanwhile. Escape voids the move, and Ctrl+Z, or Command+Z on a Mac, takes back the last one."
+    ],
+    "better": [
+      "A tab opens at once, as you left it. What is new is asked for behind it.",
+      "The music is back without a gap when you close a music video.",
+      "Settings is a cog now, and what a list shows has the two sliders in place of the word Show.",
+      "Asking a page again no longer pushes it down. A thin light under the tabs runs until the answer is there."
+    ]
+  },
+  {
+    "update": 71, "version": "0.4.0", "date": "2026-12-27", "name": "Round corners",
+    "new": [],
+    "better": [
+      "On Windows the icon has round corners, so it no longer stands on the taskbar as a hard black square."
+    ]
+  },
+  {
+    "update": 70, "version": "0.4.0", "date": "2026-12-26", "name": "A new icon",
+    "new": [
+      "ATLAS has an icon of its own: a ring of songs around a volume knob, which points to the one that is followed. It is drawn anew for the small sizes."
+    ],
+    "better": []
+  },
+  {
+    "update": 69, "version": "0.4.0", "date": "2026-12-26", "name": "ATLAS for Windows",
+    "new": [
+      "ATLAS runs on Windows 11 too. It is the same app as on the Mac, and it updates itself in the same way.",
+      "ATLAS starts as loud as you left it. Until now every start was at full volume."
+    ],
+    "better": [
+      "A finished download stands in the Inbox right away. Until now it took about two minutes, and the Inbox said that nothing waits.",
+      "Now playing asks less of the processor."
+    ]
+  },
+  {
     "update": 68, "version": "0.4.0", "date": "2026-12-26", "name": "Find a song by what it means",
     "new": [
       "Search a word or a line in English, and songs in Japanese, Russian and other languages that mean it are found too. They stand under \"In other languages\", each with its line and the English."

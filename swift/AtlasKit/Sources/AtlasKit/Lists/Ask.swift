@@ -1,0 +1,189 @@
+import SwiftUI
+
+/// The box that asks something: a name, a yes, a folder, or which playlist. One at a time, and everything else waits.
+@MainActor @Observable
+final class Asks {
+    enum Question {
+        case name(title: String, value: String, words: String)
+        /// `warning` is what it is called when something is lost by it. Then the box is red.
+        case sure(String, words: String, warning: String?)
+        case folder(title: String, [Folder])
+        case songs(Int, [ListCard])
+    }
+    enum Answer: Equatable { case name(String), yes, folder(String?), list(id: String, name: String), make(String) }
+
+    private(set) var now: Question?
+    /// Goes up with each question, so that a box never opens with what was typed in the one before.
+    private(set) var turn = 0
+    @ObservationIgnored private var waits: CheckedContinuation<Answer?, Never>?
+
+    /// None when the box was put away.
+    func ask(_ question: Question) async -> Answer? {
+        answer(nil)
+        (now, turn) = (question, turn + 1)
+        return await withCheckedContinuation { waits = $0 }
+    }
+
+    func answer(_ answer: Answer?) {
+        let waited = waits
+        (waits, now) = (nil, nil)
+        waited?.resume(returning: answer)
+    }
+
+    func name(_ title: String, _ value: String = "", words: String) async -> String? {
+        if case .name(let name)? = await ask(.name(title: title, value: value, words: words)) { name } else { nil }
+    }
+
+    func sure(_ question: String, words: String, warning: String? = nil) async -> Bool { await ask(.sure(question, words: words, warning: warning)) == .yes }
+
+    /// The playlists whose name has these words in it.
+    nonisolated static func found(_ lists: [ListCard], _ words: String) -> [ListCard] {
+        let wanted = words.trimmingCharacters(in: .whitespaces).lowercased()
+        return wanted.isEmpty ? lists : lists.filter { $0.name.lowercased().contains(wanted) }
+    }
+
+    /// What Enter takes: the only one found, or the one with just that name.
+    nonisolated static func one(_ lists: [ListCard], _ words: String) -> ListCard? {
+        let wanted = words.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !wanted.isEmpty else { return nil }
+        let found = found(lists, words)
+        return found.count == 1 ? found[0] : found.first { $0.name.lowercased() == wanted }
+    }
+}
+
+/// Lies over the whole window. A press outside the box puts it away.
+struct AskView: View {
+    let asks: Asks
+    @Environment(\.keyboard) private var keyboard
+    @Environment(\.edges) private var edges
+
+    var body: some View {
+        if let question = asks.now {
+            ZStack {
+                Color(0x050505, 0.62).contentShape(.rect).onTapGesture { asks.answer(nil) }.accessibilityHidden(true)
+                Asked(asks: asks, question: question)
+                    .id(asks.turn)
+                    .frame(maxWidth: 386)
+                    .padding(17)
+                    .background(Palette().surface1)
+                    .overlay { Rectangle().strokeBorder(isRed(question) ? Palette().signal : Palette().lineStrong) }
+                    .contentShape(.rect)
+                    .padding(24)
+                    .padding(.top, edges.top).padding(.bottom, keyboard)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+            }
+            .environment(\.palette, Palette())
+        }
+    }
+
+    private func isRed(_ question: Asks.Question) -> Bool { if case .sure(_, _, _?) = question { true } else { false } }
+}
+
+private struct Asked: View {
+    let asks: Asks
+    let question: Asks.Question
+    @State private var typed = ""
+    @FocusState private var types: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        switch question {
+        case .name(let title, let value, let words):
+            VStack(alignment: .leading, spacing: 12) {
+                label(title)
+                field(title) { named() }
+                HStack(spacing: 8) { BracketKey(words: words) { named() }; cancel }
+            }
+            .onAppear { (typed, types) = (value, true) }
+        case .sure(let words, let yes, let warning):
+            VStack(alignment: .leading, spacing: warning == nil ? 12 : 16) {
+                if let warning {
+                    HStack(spacing: 10) { SignView(name: "warning", size: 18); Text(warning).label() }.foregroundStyle(palette.signal)
+                }
+                Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) { BracketKey(words: yes, isRed: warning != nil) { asks.answer(.yes) }; cancel }
+            }
+        case .folder(let title, let folders):
+            VStack(alignment: .leading, spacing: 12) {
+                label(title)
+                Rows(many: folders.count + 1) {
+                    AskRow(words: "Not in a folder") { asks.answer(.folder(nil)) }
+                    ForEach(folders) { folder in AskRow(words: folder.name, deep: folder.depth) { asks.answer(.folder(folder.id)) } }
+                }
+                cancel
+            }
+        case .songs(let many, let lists):
+            let found = Asks.found(lists, typed), new = typed.trimmingCharacters(in: .whitespaces)
+            VStack(alignment: .leading, spacing: 12) {
+                label("Add \(plural(many, "song", "songs")) to")
+                field("Find one, or name a new one", hint: true) { if let one = Asks.one(lists, typed) { asks.answer(.list(id: one.id, name: one.name)) } }
+                Rows(many: found.count) { ForEach(found) { list in AskRow(words: name(list.name), count: list.songs) { asks.answer(.list(id: list.id, name: list.name)) } } }
+                HStack(spacing: 8) {
+                    BracketKey(words: new.isEmpty ? "New playlist" : "New: \(new)", can: !new.isEmpty, shrinks: true) { asks.answer(.make(typed)) }
+                    cancel
+                }
+            }
+            .onAppear { types = true }
+        }
+    }
+
+    private var cancel: some View { BracketKey(words: "Cancel") { asks.answer(nil) } }
+    private func label(_ words: String) -> some View { Text(words).label().foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader) }
+    private func named() { if !typed.trimmingCharacters(in: .whitespaces).isEmpty { asks.answer(.name(typed)) } }
+
+    private func field(_ words: String, hint: Bool = false, _ enter: @escaping () -> Void) -> some View {
+        TextField("", text: Binding { typed } set: { typed = String($0.prefix(200)) }, prompt: hint ? Text(words).foregroundStyle(palette.inkFaint) : nil)
+            .textFieldStyle(.plain)
+            .autocorrectionDisabled()
+            .font(Face.mono.font(12))
+            .foregroundStyle(palette.ink)
+            .focused($types)
+            .onSubmit(enter)
+            .padding(.horizontal, 13)
+            .frame(height: 34)
+            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            .overlay { if types { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+            .accessibilityLabel(words)
+    }
+}
+
+/// Up to 320 high, and then they scroll.
+private struct Rows<All: View>: View {
+    let many: Int
+    @ViewBuilder let all: All
+    var body: some View {
+        ScrollView { LazyVStack(spacing: 0) { all } }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: min(320, Double(many) * 37))
+            .overlay(alignment: .top) { Rectangle().fill(Palette().line).frame(height: 1).offset(y: -1) }
+            .padding(.top, 1)
+    }
+}
+
+private struct AskRow: View {
+    let words: String
+    var count: Int?
+    var deep: Int?
+    let press: () -> Void
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button(action: press) {
+            HStack(alignment: .top, spacing: 12) {
+                Text(words).bodyText().lineLimit(1)
+                Spacer(minLength: 0)
+                if let count { Text("\(count)").data().foregroundStyle(palette.inkFaint) }
+            }
+            .padding(EdgeInsets(top: 8, leading: deep.map { $0 > 0 ? 8 + 16 * Double(min($0, 5)) : 8 } ?? 8, bottom: 8, trailing: 8))
+            .background(hovered ? palette.surface2 : .clear)
+            .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
+            .padding(.bottom, 1)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Plain())
+        .onHover { hovered = $0 }
+        .hand()
+    }
+}

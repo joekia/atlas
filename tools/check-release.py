@@ -4,7 +4,7 @@ this and a home folder of its own. Sends nothing, installs nothing, and takes we
 
     python3 tools/check-release.py
 """
-import atexit, contextlib, datetime, fcntl, hashlib, importlib.util, io, json, os, plistlib, shutil, signal, subprocess, sys, tempfile, time, types, zipfile
+import atexit, contextlib, datetime, fcntl, hashlib, importlib.util, io, json, os, shutil, signal, subprocess, sys, tempfile, time, types, zipfile
 
 sys.dont_write_bytecode = True
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -20,6 +20,27 @@ os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 DOCKER = os.path.join(TMP, "docker")
 with open(DOCKER, "w") as file:
     file.write('echo "$*" >> "$0.asked"\n[ "$1" != ps ] || { cat "$0.there" 2>/dev/null; rm -f "$0.there"; }\n')
+
+
+# A pretend build of the app for Windows, and a pretend look at it. It writes down what was in the engine it was built from.
+# With a file in its home it fails, hangs, or packs something that is not right.
+BUILD_WINDOWS = """HERE="$(cd "$(dirname "$0")/.." && pwd)"
+[ ! -f "$HOME/windows-fails" ] || { echo "building"; echo "the disk is full"; exit 1; }
+[ ! -f "$HOME/windows-hangs" ] || sleep 60
+name="$(python3 -B "$HERE/tools/native-id.py" HEAD)"
+[ ! -f "$HOME/windows-wrong" ] || name=other
+cat "$HERE/engine/src/lib.rs" >> "$HOME/windows-built"
+program=ATLAS.exe
+[ "${ATLAS_CHANNEL:-}" != canary ] || program="ATLAS Canary.exe"
+[ ! -f "$HOME/windows-other" ] || program="ATLAS Canary.exe"
+basename "$ATLAS_CARGO_CACHE" > "$HOME/windows-cache"
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").writestr(sys.argv[3], "MZ " + sys.argv[2])' "$1" "$name" "$program"
+"""
+LOOK = """import sys
+held = open(sys.argv[1], "rb").read()
+if held != f"MZ {sys.argv[2]}".encode() or sys.argv[3] != "0.1.0":
+    sys.exit("look: it was built from another Rust side")
+"""
 
 
 def check(what, good, got=""):
@@ -86,6 +107,7 @@ def first_home():
         git(part, "init", "-q", "-b", "main")
     commit(atlas, {"server/a.py": "one\n"}, "Atlas starts")
     tools = {f"tools/{name}": read(ROOT, f"tools/{name}") for name in ("publish.py", "release.py", "mirror.py", "native-id.py", "github/mac-app.yml")}
+    tools.update({"tools/nas-build-windows.sh": BUILD_WINDOWS, "tools/mingw/look.py": LOOK})
     commit(live, {**tools, ".gitignore": "*.log\n", "app/ui/index.html": "one\n", "app/ui/other.js": "one\n", "app/ui/news.js": news(), "app/ui/changes.js": changes(), "engine/src/lib.rs": "one\n",
                   "app/tauri.conf.json": '{"version": "0.1.0"}\n', "app/update-key.pub": public + "\n"}, "Desktop starts")
     # Two ideas, the second built on the first, as the plan has it.
@@ -115,7 +137,7 @@ class Place:
         os.environ["HOME"] = self.home
         os.environ.pop("XDG_CONFIG_HOME", None)
         self.release, self.publish = self.load("release"), self.load("publish")
-        self.release.DOCKER = ["sh", DOCKER]
+        self.release.DOCKER = self.publish.DOCKER = ["sh", DOCKER]
         self.release.CALM_WITHIN = 0        # this NAS may be busy just now
         self.sent, self.answers, self.commits = [], [], []
         self.pushes, copy = [], self.publish.copy
@@ -138,8 +160,7 @@ class Place:
         def pretend(what):
             self.sent.append(what[:what.index("--commit")])
             self.commits.append(what[what.index("--commit") + 1])
-            ended, said, *asked = self.answers.pop(0) if self.answers else (0, "out")
-            return ended, said, bool(asked)
+            return self.answers.pop(0) if self.answers else (0, "out")
         clock = datetime.datetime.fromisoformat(f"{day}T{hour:02}:00:03")
         return self.release.Releases(lambda: clock, [["sh", "-c", words] for words in checks or ["true"]], self.release.publish if really else pretend)
 
@@ -165,16 +186,14 @@ class Place:
         """A commit on main with these entries in the changelog."""
         return commit(self.live, {**files, "app/ui/changes.js": changes(*drops)}, message)
 
-    # publish.py itself, with its waiting taken out: `meanwhile` is what happens at each sleep
+    # publish.py itself, with its waiting taken out: `meanwhile` is what happens while the app for Windows is built. With nothing said
+    # it is the way past the Canary
 
-    def run_publish(self, *what, meanwhile=lambda turn: None):
-        turns = []
-
-        def sleep(seconds):
-            turns.append(seconds)
-            meanwhile(len(turns))
-        self.publish.time = types.SimpleNamespace(sleep=sleep, strftime=time.strftime, time=time.time)
-        self.publish.LONGEST = 5 * self.publish.EVERY
+    def run_publish(self, *what, meanwhile=lambda: None):
+        what = what or ("--untried",)
+        self.publish.time = types.SimpleNamespace(sleep=lambda seconds: None, strftime=time.strftime, time=time.time)
+        build = self.publish.build_for_windows
+        self.publish.build_for_windows = lambda *which: (build(*which), meanwhile())[0]
         said, code, before = io.StringIO(), 0, sys.argv
         sys.argv = ["publish.py", *what]
         try:
@@ -183,25 +202,12 @@ class Place:
         except SystemExit as end:
             code = end.code
         finally:
-            sys.argv = before
+            sys.argv, self.publish.build_for_windows = before, build
         return code or 0, said.getvalue()
 
-    def update(self):
-        held = git(self.github, "show", "updates:update.json", fails=True)
+    def update(self, branch="updates"):
+        held = git(self.github, "show", f"{branch}:update.json", fails=True)
         return json.loads(json.loads(held)["update"]) if held else None
-
-    def build_app(self, commit="HEAD"):
-        """What GitHub's Mac does: an app with this Rust side's name in it, on the branch mac-build."""
-        name = self.publish.native.native_id(git(self.live, "rev-parse", commit))
-        work = tempfile.mkdtemp(dir=self.home)
-        with zipfile.ZipFile(os.path.join(work, f"ATLAS-{name}.zip"), "w") as pack:
-            pack.writestr("ATLAS.app/Contents/Info.plist", plistlib.dumps({"CFBundleIdentifier": "local.atlas.desktop", "CFBundleShortVersionString": "0.1.0"}))
-            pack.writestr("ATLAS.app/Contents/MacOS/ATLAS", bytes.fromhex("cffaedfe0c000001") + name.encode())
-        write(work, "build.json", json.dumps({"native": name, "path": f"ATLAS-{name}.zip"}))
-        git(work, "init", "-q", "-b", "mac-build")
-        git(work, "add", ".")
-        git(work, "commit", "-q", "-m", f"Built in {work}")
-        git(work, "push", "-q", "--force", self.github, "mac-build")
 
 
 first_home()
@@ -257,7 +263,7 @@ loose = ("app/ui/other.js", "docs/new.md", "x.log", "engine/src/lib.rs")
 before = {name: (read(the.live, name), os.stat(os.path.join(the.live, name)).st_mtime_ns) for name in loose}
 seen = os.path.join(the.home, "seen")
 good, said = the.one(checks=[f'pwd > {seen}; echo "$ATLAS_CARGO_CACHE" >> {seen}; cat app/ui/other.js app/ui/one.js >> {seen}; git status --porcelain >> {seen}', "[ engine/src/lib.rs -nt /proc/self ]"])
-check("release 1 goes out", good and the.sent == [["--release", "1", "--github"]] and "Release 1, Idea 1, is out" in said, said)
+check("release 1 goes out", good and the.sent == [["--release", "1"]] and "Release 1, Idea 1, is out" in said, said)
 check("main is one merge of the recorded commit and the newest main", git(the.live, "log", "-1", "--format=%P", "main").split() == [start, recorded])
 check("  so what came on the branch later is not in it", not os.path.exists(os.path.join(the.live, "app/ui/late.js")) and os.path.exists(os.path.join(the.live, "app/ui/one.js")))
 check("the checks ran in a worktree of its own, on the merge, with a build folder of their own", read(the.home, "seen").split("\n") == [os.path.join(the.home, "atlas-ideas/friday"), os.path.join(the.home, ".cache/atlas-ideas"), "two", "one", ""], read(the.home, "seen"))
@@ -269,7 +275,7 @@ check("the worktree is gone", the.tidy())
 check("the next one does not go on the same Friday", the.one(hour=11) == (True, None) and the.one(hour=19) == (True, None) and len(the.sent) == 1)
 check("nor on the Saturday", the.one(SAT) == (True, None))
 good, said = the.one(NEXT)
-check("release 2 goes the next Friday, on top of the first", good and the.sent[1:] == [["--release", "2", "--github"]] and [one["date"] for one in the.publish.read_news(read(the.live, "app/ui/news.js"))] == [NEXT, FRI], said)
+check("release 2 goes the next Friday, on top of the first", good and the.sent[1:] == [["--release", "2"]] and [one["date"] for one in the.publish.read_news(read(the.live, "app/ui/news.js"))] == [NEXT, FRI], said)
 check("the state has it", the.state()["released"] == {"release": 2, "day": NEXT} and not the.state()["ready"] and not the.state()["under_way"])
 try:
     the.releases().ready(2, "ideas/02")
@@ -293,7 +299,7 @@ check("  and the state says when the next one is due", the.releases("2027-01-29"
 good, said = the.one("2027-01-22", checks=["false"])
 check("a check that fails on Jan 22: it is tried again on Feb 5", not good and "again on Friday, Feb 05" in said and the.one("2027-01-29") == (True, None), said)
 check("  the state says so as well, on that very day", "The next one is due on Friday, Feb 05." in the.releases("2027-01-22", hour=11).told())
-check("  and on Feb 5 it goes", the.one("2027-02-05")[0] and the.sent == [["--release", "1", "--github"]])
+check("  and on Feb 5 it goes", the.one("2027-02-05")[0] and the.sent == [["--release", "1"]])
 the = Place("cleaning-22").set_out(1)
 check("Jan 22 has one, and the state says today until it is out", "The next one is due on Friday, Jan 22." in the.releases("2027-01-22", hour=9).told() and the.one("2027-01-22")[0] and len(the.sent) == 1)
 check("  with nothing ready it names no day", not any("due" in line for line in the.releases("2027-01-22", hour=11).told()))
@@ -301,11 +307,6 @@ the = Place("cleaning-late").set_out(1)
 the.answers = [(1, "the network")]
 the.one("2027-01-22")
 check("a release that is in main and not out yet is finished on that Friday too", the.one("2027-01-29")[0] and len(the.sent) == 2 and the.state()["released"] == {"release": 1, "day": "2027-01-29"})
-the = Place("cleaning-no-app").set_out(1)
-the.answers = [(the.publish.NO_MAC, "no Mac")] * 3
-for day in ("2027-01-22", "2027-01-23", "2027-01-24"):
-    good, said = the.one(day)
-check("three times without an app: it is asked again on Feb 5, not on the Friday between", "again on Feb 05" in said and the.one("2027-01-29") == (True, None) and len(the.sent) == 3, said)
 
 print("-- a try without consequences")
 the = Place("dry").set_out(1)
@@ -326,7 +327,7 @@ check("  what it said is kept, and no further check ran", "this is wrong" in rea
 check("  it had two goes, and no more", read(the.home, "goes") == "go\ngo\n")
 check("  it is in the state", the.state()["said"]["good"] is False and any("NOT WELL" in line for line in the.releases().told()))
 check("  not tried again in an hour, nor on Saturday", the.one(hour=11) == (True, None) and the.one(SAT) == (True, None) and "did not pass" in the.state()["said"]["said"])
-check("  but the next Friday", the.one(NEXT)[0] and the.sent == [["--release", "1", "--github"]])
+check("  but the next Friday", the.one(NEXT)[0] and the.sent == [["--release", "1"]])
 the = Place("busy").set_out(1)
 good, said = the.one(checks=[f"touch {the.home}/before", f"test -e {the.home}/been || {{ touch {the.home}/been; echo too slow; exit 1; }}", f"touch {the.home}/further"])
 check("a check that passes at the second go: the release goes out, and the state names the check", good and len(the.sent) == 1 and "is out. It took a second go of" in said and said == the.state()["said"]["said"] and os.path.exists(os.path.join(the.home, "further")), said)
@@ -411,38 +412,21 @@ check("  an hour later it goes", the.one(hour=11)[0])
 
 print("-- main has it, but it is not out")
 the = Place("unfinished").set_out(1, 2)
-the.answers = [(1, "the network"), (1, "the network"), (the.publish.NO_MAC, "no Mac"), (the.publish.NO_MAC, "no Mac"), (0, "out")]
+the.answers = [(1, "the network"), (1, "the network"), (1, "the app for Windows could not be built: the disk is full"), (0, "out")]
 good, said = the.one(hour=19)
 moved = the.main()
 check("publishing fails at the network: it says so", not good and "not out yet: the network" in said and the.state()["under_way"]["release"] == 1, said)
 the.one(hour=20)
 check("  it goes on in an hour, also outside the window, and merges nothing again", len(the.sent) == 2 and the.main() == moved)
 good, said = the.one(SAT, hour=8)
-check("no Mac free: it says when it asks again", not good and "Jan 03" in said, said)
-check("  not in an hour", the.one(SAT, hour=11) == (True, None) and len(the.sent) == 3)
-the.one("2027-01-03")
-check("  the next day it asks again", the.sent[3] == ["--release", "1", "--github", "--again"])
+check("no app for Windows: it says why, and tries again in an hour", not good and "not out yet: the app for Windows could not be built: the disk is full" in said and the.state()["under_way"] and len(the.sent) == 3, said)
 the.releases().switch(False)
-check("  switched off, it waits", the.one(NEXT, hour=9) == (True, None) and len(the.sent) == 4)
+check("  switched off, it waits", the.one(NEXT, hour=9) == (True, None) and len(the.sent) == 3)
 the.releases().switch(True)
 good, said = the.one(NEXT, hour=10)
-check("  and the day after that, until it is out", good and the.sent[4][-1] == "--again" and the.main() == moved and the.state()["released"] == {"release": 1, "day": NEXT}, said)
-check("a release that got out on this Friday is this Friday's: the next idea does not go an hour later", the.one(NEXT, hour=11) == (True, None) and len(the.sent) == 5)
-check("  but the Friday after", the.one("2027-01-15")[0] and the.sent[5] == ["--release", "2", "--github"])
-
-the = Place("asking").set_out(1)
-NO_APP = (the.publish.NO_MAC, "no app", "asked")
-the.answers = [NO_APP, (1, "a blip"), (1, "a blip", "asked"), (1, "a blip"), NO_APP, NO_APP, NO_APP]
-the.one()
-for hour in (10, 11, 12, 13):
-    good, said = the.one(SAT, hour=hour)
-check("the next day's ask is made once: a blip after it does not end the build that runs", [what[3:] for what in the.sent] == [[], ["--again"], ["--again"], [], []], the.sent)
-check("  no app a second time: asked again tomorrow", "Jan 03" in said and "look at" not in said, said)
-good, said = the.one("2027-01-03")
-check("three times without an app: it says that somebody has to look, and asks on Fridays only", "somebody has to look" in said and "Jan 08" in said and the.one("2027-01-04") == the.one("2027-01-07") == (True, None), said)
-the.releases().switch(True)
-the.one("2027-01-07", hour=11)
-check("  --on has it go on within the hour", len(the.sent) == 7 and the.sent[-1][-1] == "--again", the.sent)
+check("  switched on, it goes on until it is out", good and len(the.sent) == 4 and the.main() == moved and the.state()["released"] == {"release": 1, "day": NEXT}, said)
+check("a release that got out on this Friday is this Friday's: the next idea does not go an hour later", the.one(NEXT, hour=11) == (True, None) and len(the.sent) == 4)
+check("  but the Friday after", the.one("2027-01-15")[0] and the.sent[4] == ["--release", "2"])
 
 the = Place("on-top").set_out(1)
 the.answers = [(1, "the network")]
@@ -676,7 +660,7 @@ check("a pass that systemd ends says so in the state, and leaves nothing behind"
 
 print("-- publish.py")
 the = Place("publish")
-for what, words, wanted in (("no release", ["--release", "1"], "has no release"), ("no entry in the changelog", [], "has no update in it"), ("--ready without one", ["--ready"], "Write one on top"), ("--again without --github", ["--again"], "goes with --github")):
+for what, words, wanted in (("no release", ["--release", "1"], "has no release"), ("no entry in the changelog", [], "has no update in it"), ("--ready without one", ["--ready"], "Write one on top"), ("no word of where it goes", ["--commit", "x"], "say what goes out"), ("a Canary without an entry", ["--canary"], "has no update in it"), ("a GO to no Canary", ["--go", "1"], "no Canary 1")):
     code, said = the.run_publish(*words)
     check(f"refused: {what}", code and wanted in said and not the.update(), said)
 for what, held, wanted in (("another number", news(entry(2, FRI), entry(1, FRI)), "is release 2, not release 1"), ("no date", news(entry(1)), "no date"), ("a file that cannot be read", "const NEWS = [,];\n", "cannot be read")):
@@ -686,9 +670,8 @@ for what, held, wanted in (("another number", news(entry(2, FRI), entry(1, FRI))
         check(f"refused{', with --try' if more else ''}: {what}", code == 1 and wanted in said and not the.update() and not os.path.exists(os.path.join(the.home, "try")), said)
 for what, held in (("one that is still open", drop(1)), ("one with another number", drop(3, FRI)), ("one of another version", {**drop(1, FRI), "version": "0.2.0"})):
     the.gathered({"app/ui/news.js": news(entry(1, FRI))}, "Gathered", held)
-    for more in ([], ["--github"]):
-        code, said = the.run_publish(*more)
-        check(f"refused{', before a Mac is asked for' if more else ''}: {what} in the changelog", code == 1 and "the changelog is not ready" in said and not the.update() and not the.pushes, said)
+    code, said = the.run_publish()
+    check(f"refused: {what} in the changelog", code == 1 and "the changelog is not ready" in said and not the.update(), said)
 commit(the.live, {"app/ui/changes.js": "const CHANGES = [,];\n"}, "Slip")
 check("  and one that cannot be read", the.run_publish()[0] == 1 and not the.update())
 the.gathered({}, "Gathered", drop(9, name="A drop"))
@@ -699,21 +682,11 @@ code, said = the.run_publish("--release", "1", "--try", os.path.join(the.home, "
 check("--release with --try makes it in a folder and sends nothing", code == 0 and json.loads(json.loads(read(the.home, "try/update.json"))["update"])["title"] == "A drop" and not the.update(), said)
 
 code, said = the.run_publish()
-check("without --github: the title is the changelog's, and the Mac is asked of Joey", code == 0 and the.update()["title"] == "A drop" and the.update()["mac"] is None and "package-mac.sh --install" in said and not the.pushes, said)
+check("the title is the changelog's, no Mac is asked for anything, and there is no app for one", code == 0 and the.update()["title"] == "A drop" and the.update()["mac"] is None and the.update()["windows"] and not the.pushes and git(the.github, "for-each-ref", "--format=%(refname:short)", "refs/heads").split() == ["main", "updates", "windows-build"], said)
 code, said = the.run_publish()
 check("  a second time there is nothing to send", code == 0 and "nothing has changed" in said and the.update()["number"] == 1, said)
-code, said = the.run_publish("--release", "1", "--github")
-wanted = git(the.github, "rev-parse", "main")
-there, gone = ("-q", "origin", f"{wanted}:refs/heads/build-mac"), ("-q", "origin", ":refs/heads/build-mac")
-check("no Mac free: it asked once, waited and ends with a code of its own", code == the.publish.NO_MAC and the.pushes == [there] and git(the.github, "rev-parse", "build-mac") == wanted and "90 minutes" in said, said)
-code, said = the.run_publish("--release", "1", "--github")
-check("  asked in the same way again, nothing is pushed", code == the.publish.NO_MAC and the.pushes == [there] and "asked for this app before" in said, said)
-others = git(the.github, "for-each-ref", "--format=%(refname) %(objectname)")
-code, said = the.run_publish("--release", "1", "--github", "--again", meanwhile=lambda turn: turn == 2 and the.build_app())
-check("  with --again that one branch goes and comes back, and the app that is built then is out", code == 0 and the.pushes == [there, gone, there] and the.update()["mac"] and the.update()["number"] == 2, said)
-check("  and nothing else on GitHub was touched", [line for line in git(the.github, "for-each-ref", "--format=%(refname) %(objectname)").split("\n") if "mac-build" not in line and "updates" not in line] == [line for line in others.split("\n") if "updates" not in line])
-code, said = the.run_publish("--release", "1", "--github")
-check("a release that is out is not sent twice", code == 0 and "release 1 is out" in said and the.update()["number"] == 2, said)
+code, said = the.run_publish("--release", "1")
+check("a release that is out is not sent twice", code == 0 and "release 1 is out" in said and the.update()["number"] == 1, said)
 held = the.update()
 signature = json.loads(git(the.github, "show", "updates:update.json"))
 write(the.home, "said", signature["update"])
@@ -722,36 +695,134 @@ with open(os.path.join(the.home, "signed"), "wb") as file:
 check("what is on GitHub is signed with the key", subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-inkey", f"{the.home}/.config/atlas-desktop-client/update-key.pem", "-in", f"{the.home}/said", "-sigfile", f"{the.home}/signed"], capture_output=True).returncode == 0)
 check("  and each page is there under the name of what is in it", all(hashlib.sha256(subprocess.run(["git", "-C", the.github, "show", f"updates:files/{name}"], capture_output=True).stdout).hexdigest() == name for name in held["pages"].values()))
 
-print("-- a session publishes while the release waits for a Mac")
+print("-- the app for Windows")
+the = Place("windows")
+built = lambda: read(the.home, "windows-built").split() if os.path.exists(os.path.join(the.home, "windows-built")) else []
+on_github = lambda name: subprocess.run(["git", "-C", the.github, "show", f"windows-build:{name}"], capture_output=True).stdout
+the.gathered({}, "First", drop(1, FRI))
+name = the.publish.native.native_id(git(the.live, "rev-parse", "HEAD"))
+code, said = the.run_publish()
+now = the.update()
+check("it is built here and goes out in the same update", code == 0 and built() == ["one"] and now["number"] == 1 and now["windows"] == {"branch": "windows-build", "path": f"ATLAS-windows-{name}.zip", "sha256": hashlib.sha256(on_github(f"ATLAS-windows-{name}.zip")).hexdigest()}, said)
+check("  it is all there is on its branch", git(the.github, "ls-tree", "-r", "--name-only", "windows-build").split() == [f"ATLAS-windows-{name}.zip", "build.json"] and git(the.github, "rev-list", "--count", "windows-build") == "1")
+check("  with a folder of its own for cargo, and nothing is left of its checkout", read(the.home, "windows-cache") == "made\n" and not os.path.exists(os.path.join(the.publish.FOR_WINDOWS, "work")) and len(git(the.live, "worktree", "list").split("\n")) == 1)
+the.gathered({"app/ui/other.js": "two\n"}, "Pages", drop(2, FRI))
+code, said = the.run_publish()
+check("new pages for the same app: it is not built again, and goes along", code == 0 and built() == ["one"] and the.update()["number"] == 2 and the.update()["windows"] == now["windows"], said)
+
+the.gathered({"engine/src/lib.rs": "two\n"}, "Rust", drop(3, FRI))
+was = the.update()
+for what, more, wanted in (("windows-fails", {}, "the disk is full"), ("windows-wrong", {}, "built from another Rust side"), ("windows-other", {}, "something beside ATLAS.exe"), ("windows-hangs", {"WINDOWS_TAKES": 1}, "not built after")):
+    write(the.home, what, "")
+    took, the.publish.WINDOWS_TAKES = the.publish.WINDOWS_TAKES, more.get("WINDOWS_TAKES", the.publish.WINDOWS_TAKES)
+    began = time.time()
+    code, said = the.run_publish()
+    the.publish.WINDOWS_TAKES = took
+    os.remove(os.path.join(the.home, what))
+    check(f"{dict(zip(('windows-fails', 'windows-wrong', 'windows-other', 'windows-hangs'), ('it cannot be built', '  it was built from something else', '  it is the other app', '  it hangs, and is ended')))[what]}: nothing goes out, and this says why", code == 1 and wanted in said and "Nothing was sent" in said and the.update() == was and time.time() - began < 30, said)
+check("  and what still builds in a container is ended there", f"ps -q --filter label=atlas={the.publish.FOR_WINDOWS}/work" in read(TMP, "docker.asked"))
+on_branch = []
+put, the.publish.put = the.publish.put, lambda *what: (on_branch.append((git(the.github, "ls-tree", "--name-only", "windows-build").split(), the.update()["windows"]["path"])), put(*what))
+code, said = the.run_publish()
+the.publish.put = put
+check("the new one goes out, and until then the old one is still there, as the update on GitHub names it", code == 0 and the.update()["number"] == 3 and on_branch[0][1] == was["windows"]["path"] and {on_branch[0][1], the.update()["windows"]["path"]} < set(on_branch[0][0]) and on_branch[0][1] != the.update()["windows"]["path"], (on_branch, said))
+the.gathered({"engine/src/lib.rs": "four\n"}, "Rust", drop(4, FRI))
+put = the.publish.put_for_windows
+the.publish.put_for_windows = lambda *what: the.publish.stop("git went wrong")
+code, said = the.run_publish()
+the.publish.put_for_windows = put
+check("a step that fails on the way to GitHub: nothing goes out", code == 1 and "git went wrong" in said and the.update()["number"] == 3, said)
+with open(os.path.join(the.publish.FOR_WINDOWS, "lock"), "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    code, said = the.run_publish()
+check("two never build it at once", code == 1 and "somebody else is building" in said and the.update()["number"] == 3, said)
+os.makedirs(os.path.join(the.publish.FOR_WINDOWS, "work/left"))
+code, said = the.run_publish()
+check("what a build that was cut off left behind is no trouble", code == 0 and the.update()["number"] == 4 and built()[-1] == "four", said)
+work = tempfile.mkdtemp(dir=the.home)
+write(work, "build.json", json.dumps({"native": the.publish.native.native_id(git(the.live, "rev-parse", "HEAD")), "path": the.update()["windows"]["path"]}))
+write(work, the.update()["windows"]["path"], "no zip")
+git(work, "init", "-q", "-b", "windows-build")
+git(work, "add", ".")
+git(work, "commit", "-q", "-m", "Not from here")
+git(work, "push", "-q", "--force", the.github, "windows-build")
+the.publish.built_for_windows.cache_clear()
+was = the.update()["windows"]
+code, said = the.run_publish()
+check("one on GitHub that is not right is never signed: it is built again", "is not right: it cannot be unpacked" in said and the.update()["windows"]["path"] == was["path"] and hashlib.sha256(on_github(was["path"])).hexdigest() == the.update()["windows"]["sha256"], said)
+
+print("-- ATLAS Canary, and a GO")
+DAY = time.strftime("%Y-%m-%d")
+the = Place("canary")
+the.gathered({}, "First", drop(1, FRI))
+the.run_publish()
+released = the.update()
+code, said = the.run_publish("--canary")
+check("with nothing open in the changelog there is no Canary", code == 1 and "nothing open" in said and not the.update("canary"), said)
+the.gathered({"engine/src/lib.rs": "two\n", "app/ui/other.js": "tried\n"}, "New", drop(2, name="Something new"), drop(1, FRI))
+code, said = the.run_publish("--canary")
+canary, went = the.update("canary"), the.main()
+check("a Canary is an app of its own, on branches of its own, numbered by itself", code == 0 and "Canary 1 is out: Something new" in said and (canary["app"], canary["number"], canary["commit"]) == ("local.atlas.canary", 1, went[:7]) and canary["windows"]["branch"] == "canary-build" and canary["windows"]["path"].startswith("ATLAS-Canary-windows-"), said)
+check("  ATLAS has nothing of it", the.update() == released and released["app"] == "local.atlas.desktop" and git(the.github, "ls-tree", "--name-only", "windows-build").split()[0] == released["windows"]["path"])
+later = [drop(3, name="Not tried yet"), drop(2, name="Something new"), drop(1, FRI)]
+the.gathered({"engine/src/lib.rs": "three\n", "app/ui/other.js": "not tried\n"}, "Newer", *later)
+code, said = the.run_publish("--go", "1")
+now, entries = the.update(), lambda: the.publish.read_changes(read(the.live, "app/ui/changes.js"))
+check("GO: the very commit that was tried goes out as ATLAS, though main has moved on", code == 0 and "update 2 is out: Something new" in said and (now["app"], now["number"], now["commit"], now["native"]) == ("local.atlas.desktop", 2, went[:7], canary["native"]) and now["pages"]["other.js"] == hashlib.sha256(b"tried\n").hexdigest() and now["windows"]["branch"] == "windows-build", said)
+sent = the.publish.read_changes(git(the.github, "show", f"updates:files/{now['pages']['changes.js']}") + "\n")
+check("  with its number and day in the changelog it brings", sent == [drop(2, DAY, "Something new"), drop(1, FRI)], sent)
+check("  main's gets them too, and what came after stays open on top", entries() == [later[0], drop(2, DAY, "Something new"), drop(1, FRI)] and "Commit that" in said, entries())
+git(the.live, "commit", "-qam", "Update 2")
+code, said = the.run_publish("--go", "1")
+check("  the same GO again sends nothing", code == 0 and "it is out, as update 2" in said and the.update() == now, said)
+code, said = the.run_publish("--canary")
+check("the next Canary is number 2, with what is new since", code == 0 and the.update("canary")["number"] == 2 and the.update("canary")["title"] == "Not tried yet" and the.update() == now, said)
+the.gathered({}, "Changed since", drop(3, name="Another name"), *entries()[1:])
+code, said = the.run_publish("--go", "2")
+check("the entry was changed after the Canary: it goes out as it was tried, and main's is left to be written by hand", code == 0 and the.update()["title"] == "Not tried yet" and "BY HAND" in said and entries()[0]["name"] == "Another name", said)
+git(the.live, "checkout", "-q", "-b", "next")
+on_branch = the.gathered({"app/ui/other.js": "no GO yet\n"}, "On its branch", drop(4, name="On its branch"), *entries())
+git(the.live, "checkout", "-q", "main")
+code, said = the.run_publish("--canary", "next")
+check("what has no GO yet goes to Canary from its branch, and main has nothing of it", code == 0 and the.update("canary")["commit"] == git(the.live, "rev-parse", "next")[:7] and the.update()["number"] == 3 and entries()[0]["name"] == "Another name", said)
+code, said = the.run_publish("--go", "3")
+check("  a GO before the branch is in main sends nothing", code == 1 and "Bring its branch into main first" in said and the.update()["number"] == 3, said)
+the.gathered({"app/ui/news.js": news(entry(1, FRI))}, "Release 1: Idea 1", drop(4, FRI, "Idea 1"), *entries()[1:])
+code, said = the.run_publish("--release", "1")
+check("Friday goes out meanwhile, without it", code == 0 and the.update()["number"] == 4 and the.update()["pages"]["other.js"] != hashlib.sha256(b"no GO yet\n").hexdigest(), said)
+code, said = the.run_publish("--canary", "next")
+check("  a branch without what is in main is no Canary", code == 1 and "Bring main into it first" in said and the.update("canary")["number"] == 3, said)
+friday = the.update()
+git(the.live, "merge", "-q", "-X", "ours", "-m", "In", "next")
+code, said = the.run_publish("--go", "3")
+check("  nor may the old Canary take Friday's out of ATLAS again", code == 1 and "would take it out of ATLAS" in said and the.update() == friday, said)
+code, said = the.run_publish("--release", "1")
+code, said = (code, said) if "is out" not in said else the.run_publish()
+check("and with a Canary in main that has no GO, nothing goes out of main", code == 1 and "Joey has not said GO to that" in said and the.update() == friday, said)
+git(the.live, "checkout", "-q", "--orphan", "elsewhere")
+git(the.live, "commit", "-qm", "Another history")
+git(the.live, "branch", "-qM", "main")
+code, said = the.run_publish("--go", "1")
+check("a commit that is not in main any more is not sent", code == 1 and the.update()["number"] == 4, said)
+
+print("-- a session publishes while the release's app is built")
 session = """import importlib.util, sys
 spec = importlib.util.spec_from_file_location("publish", sys.argv[1]); it = importlib.util.module_from_spec(spec); spec.loader.exec_module(it)
-sys.argv = ["publish.py", *sys.argv[2:]]; it.main()"""
+sys.argv = ["publish.py", *sys.argv[2:]]; it.FOR_WINDOWS += "-session"; it.main()"""
+the = Place("session")
+the.gathered({"app/ui/news.js": news(entry(1, FRI)), "engine/src/lib.rs": "two\n"}, "Release 1: Idea 1", drop(1, FRI, "Idea 1"))
 
 
-def fix_goes_out(the, with_app):
-    def meanwhile(turn):
-        if turn == 2:
-            the.gathered({"app/ui/other.js": "a small fix\n"}, "A small fix", drop(1, FRI, "A small fix"))
-            if with_app:
-                the.build_app()
-            # In a process of its own, as a session does: it can only do so if the lock is free now.
-            subprocess.run([sys.executable, "-B", "-c", session, f"{the.live}/tools/publish.py"], check=True, capture_output=True, timeout=20)
-    return meanwhile
+def fix_goes_out():
+    the.gathered({"app/ui/other.js": "a small fix\n"}, "A small fix", drop(1, FRI, "A small fix"))
+    # In a process of its own, as a session does: it can only do so if the lock is free now.
+    subprocess.run([sys.executable, "-B", "-c", session, f"{the.live}/tools/publish.py", "--untried"], check=True, capture_output=True, timeout=60)
 
 
-for with_app in (False, True):
-    the = Place(f"session-{with_app}")
-    the.gathered({"app/ui/news.js": news(entry(1, FRI)), "engine/src/lib.rs": "two\n"}, "Release 1: Idea 1", drop(1, FRI, "Idea 1"))
-    code, said = the.run_publish("--release", "1", "--github", meanwhile=fix_goes_out(the, with_app))
-    now = the.update()
-    check(f"the fix is out {'with' if with_app else 'without'} the app: older pages do not go over it", now["title"] == "A small fix" and now["number"] == 1 and now["commit"] == git(the.live, "rev-parse", "HEAD")[:7], said)
-    if with_app:
-        check("  it has the release in it, so that is done", code == 0 and "release 1 is out" in said, said)
-    else:
-        check("  the one that waited stops and says so", code == 1 and "A small fix" in said, said)
-        code, said = the.run_publish("--release", "1", "--github", meanwhile=lambda turn: the.build_app())
-        now = the.update()
-        check("  an hour later the release goes out, with the fix and the app", code == 0 and now["title"] == "A small fix" and now["mac"] and now["pages"]["other.js"] == hashlib.sha256(b"a small fix\n").hexdigest(), said)
+code, said = the.run_publish("--release", "1", meanwhile=fix_goes_out)
+now = the.update()
+check("the fix is out: older pages do not go over it", now["title"] == "A small fix" and now["number"] == 1 and now["commit"] == git(the.live, "rev-parse", "HEAD")[:7], said)
+check("  it has the release in it, so that is done", code == 0 and "release 1 is out" in said, said)
 
 print("-- what is gathered while a release waits")
 OLD, OPEN = drop(0, "2026-12-25", "Older"), {**drop(9, name="Small things"), "new": ["A."], "better": ["B."]}
@@ -769,7 +840,7 @@ check("a release joins what was gathered: it leads, with its name and its line f
 
 the = Place("on-top-entry").set_out(1)
 the.gathered({}, "Older", OLD)
-the.answers = [(the.publish.NO_MAC, "no Mac")]
+the.answers = [(1, "the network")]
 the.one()
 first, top = held(the), {**OPEN, "new": ["Later."]}
 later = the.gathered({"app/ui/other.js": "later\n"}, "Later", top, *first)
@@ -792,83 +863,35 @@ moved = the.main()
 check("  else the two become one drop, which the release leads, with a commit on main", git(the.live, "rev-parse", "main~1") == later and git(the.live, "diff", "--name-only", later, "main") == "app/ui/changes.js" and held(the) == [{**first[0], "date": SAT, "new": ["What it does.", "Later."], "better": ["B."]}, OLD] and git(the.live, "status", "--porcelain") == "", held(the))
 check("  and that very commit is what goes out, an hour later too, with nothing written again", the.commits[1] == moved and the.one(SAT, hour=15)[0] and the.commits[2] == the.main() == moved, the.commits)
 
-print("-- GitHub builds no app, and Joey does")
-the = Place("by-hand").set_out(1)
-git(the.live, "checkout", "-q", "ideas/01")
-commit(the.live, {"engine/src/lib.rs": "two\n"}, "Rust too")
-git(the.live, "checkout", "-q", "main")
-the.releases().ready(1, "ideas/01")
-
-
-def refused_by_hand():
-    try:
-        the.releases().by_hand()
-    except the.release.Refused as why:
-        return str(why)
-
-
-check("--by-hand with nothing under way is refused", "no release" in (refused_by_hand() or ""))
-the.answers = [(the.publish.NO_MAC, "no Mac")]
-the.one()
-told_now = "\n".join(the.releases().told())
-check("no app from GitHub: the state says to ask Joey, and how it goes on", all(part in told_now for part in ("NOT WELL", "free minutes", "ASK JOEY", "tools/publish.py", "--by-hand", "Jan 02")), told_now)
-check("  nothing was sent by itself", not the.update())
-check("  --by-hand before the pages are out is refused", "not out yet" in (refused_by_hand() or "") and the.state()["under_way"])
-code, said = the.run_publish()
-check("  on Joey's yes publish.py sends the pages, and prints the command for the Mac", code == 0 and "package-mac.sh --install" in said and the.update()["title"] == "Idea 1" and the.update()["mac"] is None, said)
-commit(the.live, {"docs/notes.md": "words\n"}, "Words")
-the.build_app()
-code, said = the.run_publish("--release", "1", "--github")
-check("  should GitHub build it after all, it goes out too, also under newer words", code == 0 and the.update()["mac"] and the.update()["number"] == 2, said)
-with open(the.releases().path("pass.lock"), "w") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    check("  --by-hand waits for a pass that is at work", "a pass is at work" in (refused_by_hand() or ""))
-check("  after that it counts as out, and the next idea may go", the.releases().by_hand() == (1, "Idea 1") and the.state()["released"]["release"] == 1 and not the.state()["under_way"] and "ASK JOEY" not in "\n".join(the.releases().told()))
-
-print("-- switched off while it waits for a Mac")
+print("-- switched off while its app is built")
 the = Place("off-waiting").set_out(1)
 the.gathered({"app/ui/news.js": news(entry(1, FRI)), "engine/src/lib.rs": "two\n"}, "Release 1: Idea 1", drop(1, FRI, "Idea 1"))
 switch = os.path.join(the.home, "atlas-ideas/releases.json")
-
-
-def off_then_built(turn):
-    if turn == 2:
-        the.releases().switch(False)
-        the.build_app()
-
-
-code, said = the.run_publish("--release", "1", "--github", "--switch", switch, meanwhile=off_then_built)
-check("the app that comes then is not sent, nor anything else", code == the.publish.SWITCHED_OFF and not the.update() and the.publish.WAITING in said, said)
+code, said = the.run_publish("--release", "1", "--switch", switch, meanwhile=lambda: the.releases().switch(False))
+check("the app that was built then is not sent, nor anything else", code == the.publish.SWITCHED_OFF and not the.update(), said)
 the.releases().switch(True)
-code, said = the.run_publish("--release", "1", "--github", "--switch", switch)
-check("  switched on again, it goes out as one update", code == 0 and the.update()["mac"] and the.update()["number"] == 1, said)
-code, said = the.run_publish("--release", "1", "--github", "--commit", git(the.live, "rev-parse", "HEAD~1"))
+code, said = the.run_publish("--release", "1", "--switch", switch)
+check("  switched on again, it goes out as one update", code == 0 and the.update()["windows"] and the.update()["number"] == 1, said)
+code, said = the.run_publish("--release", "1", "--commit", git(the.live, "rev-parse", "HEAD~1"))
 check("--commit: another newest commit than that is not sent", code == 1 and "Nothing was sent" in said, said)
 the = Place("off-told").set_out(1)
-the.answers = [(the.publish.SWITCHED_OFF, "off", "asked")]
+the.answers = [(the.publish.SWITCHED_OFF, "off")]
 good, said = the.one()
 check("the state says that it was switched off, and that --on goes on with it", not good and "switched off before it was out" in said and the.state()["under_way"]["release"] == 1, said)
 
 print("-- what a killed git leaves in the feed's copy")
 the = Place("left-behind").set_out(1)
-the.build_app()
 the.gathered({"app/ui/other.js": "a small fix\n"}, "A small fix", drop(1, FRI))
 the.run_publish()
-the.build_app()     # another commit on mac-build, so that it has to be fetched
-locks = [os.path.join(the.publish.FEED, ".git", name) for name in ("shallow.lock", "index.lock")]
+locks = [os.path.join(the.publish.RELEASE.feed, ".git", name) for name in ("shallow.lock", "index.lock")]
 for lock in locks:
     write(the.home, lock, "")
 good, said = the.one(really=True)
 check("a git that may still be at work: nothing is sent, and the state names the file", not good and "index.lock" in said, said)
-for lock in locks[1:]:
-    os.remove(lock)
-good, said = the.one(hour=11, really=True)
-check("  also when only the new app cannot be fetched: that is no Mac that was busy", not good and "shallow.lock" in said and not the.state()["under_way"]["no_app"], said)
-write(the.home, locks[1], "")
 for lock in locks:
     os.utime(lock, (time.time() - 3600,) * 2)
-good, said = the.one(hour=12, really=True)
-check("  an hour later they are taken away, and it goes out", good and the.update()["title"] == "Idea 1" and the.update()["mac"] and not any(map(os.path.exists, locks)), said)
+good, said = the.one(hour=11, really=True)
+check("  an hour later they are taken away, and it goes out", good and the.update()["title"] == "Idea 1" and the.update()["windows"] and not any(map(os.path.exists, locks)), said)
 
 the = Place("locked")
 the.gathered({}, "First", drop(1, FRI))
@@ -881,14 +904,12 @@ check("  after that it is free", the.run_publish()[0] == 0 and the.update()["num
 
 print("-- all of it together, with the real publish.py and mirror.py")
 the = Place("whole").set_out(1)
-the.build_app()
 good, said = the.one(really=True)
 now = the.update()
-check("a Friday from the merge to GitHub", good and now and now["title"] == "Idea 1" and now["mac"] and now["commit"] == the.main()[:7], said)
+check("a Friday from the merge to GitHub", good and now and now["title"] == "Idea 1" and now["windows"] and now["commit"] == the.main()[:7], said)
 check("  GitHub's main holds the same", git(the.github, "rev-parse", "main:atlas_desktop_client") == git(the.live, "rev-parse", "main^{tree}"))
 
 the = Place("whole-undone").set_out(1)
-the.build_app()
 the.publish.run(sys.executable, "-B", f"{the.live}/tools/mirror.py")
 the.answers = [(1, "the network")]
 the.one()

@@ -44,7 +44,8 @@
 .is-ready .tray-state::before { background: currentColor; }
 .tray-state:empty { display: none; }
 .tray-title { font: 600 17px/21px var(--font-sans); color: #f6f6f4; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.tray-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tray-cover:disabled, .tray-title:disabled { cursor: default; }
+.tray-title:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
 .tray-artist { margin: 0; font-size: 14px; line-height: 19px; color: #e8e9eb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tray-artist:empty { display: none; }
 .tray-words .ma-data { color: var(--ink-muted); line-height: 17px; }
@@ -192,3 +193,5 @@ button.tray-load-title[aria-expanded="true"]::after { transform: rotate(-135deg)
   .box-head .past-views { flex: 1 0 100%; order: 1; }
   .box-head .past-ask { flex: 1 1 100%; padding: 0; }
 }
+/* The page has just been opened, and nothing of its tab is known yet. */
+.tray.is-unasked > .tray-panel { visibility: hidden; }

@@ -319,7 +319,15 @@ async function inboxPlace(place, have) {
   fixesCounted = 0;
   if (trayWaits > 0) box.count("waiting", trayWaits);
   for (const name of more) askBox(place, name);
-  await askBox(place, first);
-  box.news(newsWaits > 0);
-  return { title: "", nodes: [box.root], empty: "", marks: ["inbox"] };
+  // The page and its tabs stand there at once. What is on the open one comes when it is answered.
+  const made = { title: "", nodes: [box.root], empty: waitingFor(place), marks: ["inbox"] }, done = asking();
+  box.root.classList.add("is-unasked");
+  askBox(place, first).then(() => {
+    done();
+    box.root.classList.remove("is-unasked");
+    box.news(newsWaits > 0);
+    made.empty = place.empty = "";
+    if (here === place && shown) said("library-said", "", false);
+  });
+  return made;
 }

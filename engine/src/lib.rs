@@ -72,6 +72,11 @@ mod english;
 /// A sound device that ATLAS has to itself. Only on Windows.
 #[cfg(target_os = "windows")]
 pub mod exclusive;
+/// When a phone's sound rests, and when it is started again.
+pub mod rests;
+/// Talking to the sound of an iPhone or an iPad.
+#[cfg(target_os = "ios")]
+pub mod phone;
 /// Talking to a real sound device. Only on the Mac and on Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod output;
@@ -122,6 +127,9 @@ pub mod smart;
 /// A song read from the store, for a decoder. Needs the Navidrome client, as the store does.
 #[cfg(feature = "navidrome")]
 pub mod reader;
+/// Song Radio: a song, and songs like it after it. Needs the Navidrome client, which asks for them.
+#[cfg(feature = "navidrome")]
+pub mod radio;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;
@@ -138,6 +146,9 @@ pub mod subsonic;
 /// What the player bar says. Needs the JSON library.
 #[cfg(feature = "navidrome")]
 pub mod bar;
+/// How loud it was when ATLAS was last open. Needs the JSON library.
+#[cfg(feature = "navidrome")]
+pub mod loud;
 /// The player: which song plays, who plays it, and what each key does.
 #[cfg(feature = "navidrome")]
 pub mod player;

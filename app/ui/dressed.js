@@ -44,6 +44,8 @@ function moveOnce(node, frames, duration, easing) {
 // That Apple Music makes its own this way, from the picture and not from a few colours picked out of it, is described
 // in https://www.aadishv.dev/music (Joey, Dec 22). The way is from there, the code is not.
 const FLOW_WIDE = 96, FLOW_HIGH = 60;
+// How long each one stands, in ms: two frames of a screen that has 60 a second.
+const FLOW_STANDS = 30;
 // How long the colours of one song take to become those of the next, and how long it takes to come to rest, in ms.
 const FLOW_CHANGE = 1400, FLOW_REST = 1600;
 // How fast it all goes: 1 is lively.
@@ -107,14 +109,15 @@ function wearable(dots, main) {
 
 // Makes a grid of numbers soft, along its rows or down its columns: each dot becomes what those around it are like.
 function soften(from, to, count, length, step, next) {
-  const wide = 2 * FLOW_SOFT + 1;
+  const wide = 2 * FLOW_SOFT + 1, reach = FLOW_SOFT * step, inner = length - FLOW_SOFT - 1;
   for (let row = 0; row < count; row += 1) {
     const first = row * next, last = first + (length - 1) * step;
     let sum = 0;
     for (let at = -FLOW_SOFT; at <= FLOW_SOFT; at += 1) sum += from[first + Math.max(0, at) * step];
-    for (let at = 0; at < length; at += 1) {
-      to[first + at * step] = sum / wide;
-      sum += from[Math.min(last, first + (at + FLOW_SOFT + 1) * step)] - from[Math.max(first, first + (at - FLOW_SOFT) * step)];
+    // Its two ends have the dot at the edge for what is not there.
+    for (let at = 0, dot = first; at < length; at += 1, dot += step) {
+      to[dot] = sum / wide;
+      sum += from[at < inner ? dot + reach + step : last] - from[at > FLOW_SOFT ? dot - reach : first];
     }
   }
 }
@@ -192,7 +195,12 @@ function flowGlass() {
     // Dec 25, 2026: no dot differs by more than its grain). On a whole large screen four times as many are a lot of work.
     const [wide, high] = [innerWidth, innerHeight];
     if (canvas.width !== wide || canvas.height !== high) Object.assign(canvas, { width: wide, height: high });
-    flow.parts.forEach((part, at) => part.forEach((much, dot) => (dots[dot * 4 + at] = much)));
+    const [lights, as, bs] = flow.parts;
+    for (let dot = 0, at = 0; at < dots.length; dot += 1, at += 4) {
+      dots[at] = lights[dot];
+      dots[at + 1] = as[dot];
+      dots[at + 2] = bs[dot];
+    }
     chip.viewport(0, 0, wide, high);
     chip.uniform2f(size, wide, high);
     chip.texSubImage2D(chip.TEXTURE_2D, 0, 0, 0, FLOW_WIDE, FLOW_HIGH, chip.RGBA, chip.FLOAT, dots);
@@ -215,36 +223,45 @@ flow.canvas.addEventListener("webglcontextrestored", () => {
 function drawFlow() {
   flow.parts ||= [0, 1, 2].map(() => new Float32Array(FLOW_WIDE * FLOW_HIGH));
   flow.spare ||= new Float32Array(FLOW_WIDE * FLOW_HIGH);
-  const t = flow.at, cover = flowCover(), turn = 2 * Math.PI, high = innerHeight / innerWidth || 0.625, { parts, spare } = flow;
-  const layers = LAYERS.map(([half, spin, away, round, start]) => {
+  const t = flow.at, cover = flowCover(), turn = 2 * Math.PI, high = innerHeight / innerWidth || 0.625, { parts, spare } = flow, [lights, as, bs] = parts;
+  // Each layer's five numbers, one after another: this runs thirty times a second, over every dot.
+  const many = LAYERS.length, layers = new Float64Array(many * 5);
+  LAYERS.forEach(([half, spin, away, round, start], at) => {
     const angle = turn * (spin * t + start), path = turn * (round * t + start);
-    return { x: away * Math.cos(path), y: away * high * 1.3 * Math.sin(path), cos: Math.cos(angle) / half, sin: Math.sin(angle) / half, under: !away };
+    layers.set([away * Math.cos(path), away * high * 1.3 * Math.sin(path), Math.cos(angle) / half, Math.sin(angle) / half, away ? 0 : 1], at * 5);
   });
   // It is wound up and let go again, slowly, so that it never comes round to the same picture.
-  const wound = turn * WHIRL * (1 + 0.3 * Math.sin(0.11 * t));
-  const middle = [0.1 * Math.sin(0.07 * t + 1), 0.1 * high * Math.sin(0.09 * t)];
+  const wound = turn * WHIRL * (1 + 0.3 * Math.sin(0.11 * t)), most = COVER_DOTS - 1.001, line = 3 * COVER_DOTS;
+  const middleX = 0.1 * Math.sin(0.07 * t + 1), middleY = 0.1 * high * Math.sin(0.09 * t);
   for (let row = 0, dot = 0; row < FLOW_HIGH; row += 1) {
-    const down = ((row + 0.5) / FLOW_HIGH - 0.5) * high - middle[1];
+    const down = ((row + 0.5) / FLOW_HIGH - 0.5) * high - middleY;
     for (let column = 0; column < FLOW_WIDE; column += 1, dot += 1) {
-      const across = (column + 0.5) / FLOW_WIDE - 0.5 - middle[0];
-      const near = Math.max(0, 1 - Math.hypot(across, down) / WHIRL_REACH), angle = wound * near * near, cos = Math.cos(angle), sin = Math.sin(angle);
-      const x = across * cos - down * sin + middle[0], y = across * sin + down * cos + middle[1];
-      let [light, a, b] = [0, 0, 0];
-      for (const one of layers) {
-        const left = x - one.x, top = y - one.y, u = left * one.cos + top * one.sin, v = top * one.cos - left * one.sin;
-        const much = one.under ? 1 : 1 - soft((Math.hypot(u, v) - 0.5) / 0.6);
-        if (!much) continue;
+      const across = (column + 0.5) / FLOW_WIDE - 0.5 - middleX;
+      const near = Math.max(0, 1 - Math.sqrt(across * across + down * down) / WHIRL_REACH), angle = wound * near * near, cos = Math.cos(angle), sin = Math.sin(angle);
+      const x = across * cos - down * sin + middleX, y = across * sin + down * cos + middleY;
+      let light = 0, a = 0, b = 0;
+      for (let one = 0; one < many * 5; one += 5) {
+        const left = x - layers[one], top = y - layers[one + 1], u = left * layers[one + 2] + top * layers[one + 3], v = top * layers[one + 2] - left * layers[one + 3];
+        let much = 1;
+        if (!layers[one + 4]) {
+          const far = u * u + v * v;
+          if (far >= 1.21) continue;
+          if (far > 0.25) {
+            const part = (Math.sqrt(far) - 0.5) / 0.6;
+            much = 1 - part * part * (3 - 2 * part);
+          }
+        }
         // The dot of the cover that lies here, between the four around it.
-        const h = Math.min(COVER_DOTS - 1.001, Math.max(0, (u * 0.5 + 0.5) * COVER_DOTS - 0.5)), k = Math.min(COVER_DOTS - 1.001, Math.max(0, (v * 0.5 + 0.5) * COVER_DOTS - 0.5));
-        const at = 3 * ((k | 0) * COVER_DOTS + (h | 0)), right = h % 1, low = k % 1, below = at + 3 * COVER_DOTS;
-        const [p, q, r, s] = [(1 - right) * (1 - low), right * (1 - low), (1 - right) * low, right * low];
+        const h = Math.min(most, Math.max(0, (u * 0.5 + 0.5) * COVER_DOTS - 0.5)), k = Math.min(most, Math.max(0, (v * 0.5 + 0.5) * COVER_DOTS - 0.5));
+        const at = 3 * ((k | 0) * COVER_DOTS + (h | 0)), right = h - (h | 0), low = k - (k | 0), below = at + line;
+        const p = (1 - right) * (1 - low), q = right * (1 - low), r = (1 - right) * low, s = right * low;
         light += (cover[at] * p + cover[at + 3] * q + cover[below] * r + cover[below + 3] * s - light) * much;
         a += (cover[at + 1] * p + cover[at + 4] * q + cover[below + 1] * r + cover[below + 4] * s - a) * much;
         b += (cover[at + 2] * p + cover[at + 5] * q + cover[below + 2] * r + cover[below + 5] * s - b) * much;
       }
-      parts[0][dot] = light;
-      parts[1][dot] = a;
-      parts[2][dot] = b;
+      lights[dot] = light;
+      as[dot] = a;
+      bs[dot] = b;
     }
   }
   for (const part of parts) {
@@ -268,18 +285,17 @@ function flowOn() {
     flow.frame = 0;
     if (!flowShows()) return;
     const passed = flow.last ? Math.min(100, now - flow.last) : 33;
-    if (passed >= 30) {
-      const calm = isCalm(), goal = isGoing() && !calm ? 1 : 0;
-      flow.last = now;
-      flow.speed += Math.max(-passed / FLOW_REST, Math.min(passed / FLOW_REST, goal - flow.speed));
-      flow.mix = calm ? 1 : Math.min(1, flow.mix + passed / FLOW_CHANGE);
-      flow.at += (passed / 1000) * FLOW_PACE * flow.speed;
-      drawFlow();
-      if (!flow.speed && !goal && flow.mix === 1) return;
-    }
-    flow.frame = requestAnimationFrame(step);
+    const calm = isCalm(), goal = isGoing() && !calm ? 1 : 0;
+    flow.last = now;
+    flow.speed += Math.max(-passed / FLOW_REST, Math.min(passed / FLOW_REST, goal - flow.speed));
+    flow.mix = calm ? 1 : Math.min(1, flow.mix + passed / FLOW_CHANGE);
+    flow.at += (passed / 1000) * FLOW_PACE * flow.speed;
+    drawFlow();
+    if (!flow.speed && !goal && flow.mix === 1) return;
+    // In a frame of the words where there are any (sung.js).
+    flow.frame = inStep(step, FLOW_STANDS);
   };
-  flow.frame = requestAnimationFrame(step);
+  flow.frame = inStep(step, 0);
 }
 
 // Gives it the cover of a song, if `still` says that this is the one on show. The one of the song before turns into it.
