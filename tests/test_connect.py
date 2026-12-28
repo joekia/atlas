@@ -1,0 +1,205 @@
+"""ATLAS Connect (connect1): which device plays what, and commands from one to another, as docs/connect.md has it.
+
+  python3 tests/test_connect.py
+
+The devices and their songs are made up. First the list itself, with a clock of its own, then the same through Atlas's own
+server. Standard library only.
+"""
+import http.client
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from http.server import ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+bad = []
+
+
+def check(what, ok, more=""):
+    print("  %s %s%s" % ("ok  " if ok else "BAD ", what, "" if ok or more == "" else "  %s" % (more,)))
+    if not ok:
+        bad.append(what)
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, "server", name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+connect = load("atlas_connect")
+PC, MAC, PHONE = "pc-00000001", "mac-00000001", "phone-000001"
+SONG = {"id": "s2", "title": "Second", "artist": "Somebody", "album": "An Album", "albumId": "a1", "cover": "al-a1", "length": 200.5}
+
+
+def says(device, **more):
+    told = {"device": device, "name": device.split("-")[0], "kind": "windows", "takes": ["play", "pause", "seek", "jump", "load", "volume"], "playing": True, "at": 10,
+            "song": SONG, "sound": "FLAC 24/96", "queue": {"stamp": "1", "index": 1, "of": 3}, "songs": ["s1", "s2", "s3"], "from": {"kind": "album", "id": "a1", "name": "An Album", "cover": None}}
+    told.update(more)
+    return told
+
+
+class Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+print("The list of devices")
+clock = Clock()
+the = connect.Connect(clock)
+code, told = the.listen(PC, wait=0)
+check("a device Atlas doesn't know is asked who it is, at once", code == 200 and told["wants"] == ["now"] and told["devices"] == [], told)
+code, told = the.post("now", says(PC))
+check("it says so, with its songs", code == 200 and told == {"ok": True, "boot": the.boot, "wants": []}, told)
+clock.now += 2.5
+code, told = the.listen(PC, the.boot, 0, 0, 0)
+pc = told["devices"][0]
+check("and is on the list, with what it plays", told["wants"] == [] and pc["here"] and pc["song"] == SONG and pc["playing"] and pc["sound"] == "FLAC 24/96" and pc["from"] == {"kind": "album", "id": "a1", "name": "An Album"}, pc)
+check("  how long ago it said so goes by Atlas's clock", pc["age"] == 2500 and pc["at"] == 10, pc["age"])
+check("  its songs are not in the list", "songs" not in pc and pc["queue"] == {"stamp": "1", "index": 1, "of": 3})
+rev = told["rev"]
+the.post("now", says(PC, playing=False, at=14, songs=None))
+check("a pause is news, and needs no songs again", the.listen(PC, the.boot, rev, 0, 0)[1]["rev"] > rev and the.queue(PC)[1]["songs"] == ["s1", "s2", "s3"])
+check("another queue without its songs: Atlas asks for them", the.post("now", says(PC, queue={"stamp": "2", "index": 0, "of": 2}, songs=None))[1]["wants"] == ["songs"] and the.queue(PC)[0] == 404)
+check("  and has them then", the.post("now", says(PC, queue={"stamp": "2", "index": 0, "of": 2}, songs=["s8", "s9"]))[1]["wants"] == [] and the.queue(PC)[1]["songs"] == ["s8", "s9"])
+the.post("now", says(PC, song=None, queue=None, songs=None))
+check("with nothing loaded nothing plays", the.listen(PC, the.boot, 0, 0, 0)[1]["devices"][0]["playing"] is False and the.queue(PC)[0] == 404)
+
+print("Commands")
+the.post("now", says(PC))
+the.post("now", says(MAC, takes=["play", "pause"], kind="mac"))
+code, told = the.post("do", {"from": MAC, "to": PC, "do": "seek", "at": 62.5})
+number = told["n"]
+got = the.listen(PC, the.boot, the.rev, 0, 0)[1]["commands"]
+check("one goes to the device it is for", code == 200 and got == [{"n": number, "from": MAC, "do": "seek", "at": 62.5}] and the.listen(MAC, the.boot, the.rev, 0, 0)[1]["commands"] == [], got)
+check("  and comes again until the device says that it has it", the.listen(PC, the.boot, the.rev, 0, 0)[1]["commands"] == got and the.listen(PC, the.boot, the.rev, number, 0)[1]["commands"] == [])
+for at in (70, 71, 72):
+    the.post("do", {"from": MAC, "to": PC, "do": "seek", "at": at})
+the.post("do", {"from": MAC, "to": PC, "do": "pause"})
+got = the.listen(PC, the.boot, the.rev, number, 0)[1]["commands"]
+check("of a slider only the newest waits, the others stay in order", [(one["do"], one.get("at")) for one in got] == [("seek", 72), ("pause", None)], got)
+check("numbers only go up", [one["n"] for one in got] == sorted(one["n"] for one in got) and got[0]["n"] > number)
+clock.now += connect.FRESH + 1
+check("one that waited too long is dropped", the.listen(PC, the.boot, the.rev, number, 0)[1]["commands"] == [])
+check("one the device doesn't take is refused in words", the.post("do", {"from": PC, "to": MAC, "do": "seek", "at": 1}) == (409, {"error": "mac can't do that."}))
+check("one to nobody is refused", the.post("do", {"from": PC, "to": PHONE, "do": "play"})[0] == 404)
+the.post("do", {"from": MAC, "to": PC, "do": "load", "songs": ["s5", "s6"], "index": 1, "at": 33, "repeat": "all", "place": {"kind": "playlist", "id": "p1", "name": "Mine"}})
+got = the.listen(PC, the.boot, the.rev, 0, 0)[1]["commands"][-1]
+check("a whole queue is handed over", {k: v for k, v in got.items() if k != "n"} == {"from": MAC, "do": "load", "songs": ["s5", "s6"], "index": 1, "at": 33, "playing": True, "repeat": "all", "place": {"kind": "playlist", "id": "p1", "name": "Mine"}}, got)
+check("Atlas started again: what a device had seen counts for nothing", the.listen(PC, "another", the.rev, 10 ** 9, 0)[1]["commands"] == [got])
+
+print("Coming and going")
+clock.now += connect.HERE - 1
+the.listen(PC, the.boot, 0, 0, 0)
+clock.now += 2
+told = the.listen(PC, the.boot, 0, 0, 0)[1]
+mac = [one for one in told["devices"] if one["device"] == MAC][0]
+check("one that asks nothing for 45 s is away, by its name only", mac == {"device": MAC, "here": False, "name": "mac", "kind": "mac", "away": mac["away"]} and mac["away"] > 45000, mac)
+check("  it takes nothing, and has no queue", the.post("do", {"from": PC, "to": MAC, "do": "play"})[0] == 404 and the.queue(MAC)[0] == 404)
+check("  when it asks again it is asked what it plays", the.listen(MAC, the.boot, the.rev, 0, 0)[1]["wants"] == ["now"])
+the.post("now", says(MAC))
+check("  and is here again", [one["here"] for one in the.listen(MAC, the.boot, 0, 0, 0)[1]["devices"]] == [True, True])
+the.post("bye", {"device": MAC})
+check("bye: it is away at once", [one["here"] for one in the.listen(PC, the.boot, 0, 0, 0)[1]["devices"]] == [True, False])
+clock.now += connect.KEPT + 1
+the.post("now", says(PC))
+check("after a week nobody speaks of it any more", [one["device"] for one in the.listen(PC, the.boot, 0, 0, 0)[1]["devices"]] == [PC])
+for n in range(connect.DEVICES + 3):
+    code, told = the.post("now", says("device-%04d" % n))
+check("there is an end to how many there can be", code == 409 and len(the.devices) == connect.DEVICES, (code, told))
+the.post("bye", {"device": "device-0003"})
+check("  one that is away makes room", the.post("now", says("device-9999"))[0] == 200 and "device-0003" not in the.devices and len(the.devices) == connect.DEVICES)
+
+print("What is not as it should be")
+the = connect.Connect(clock)
+the.post("now", says(PC))
+for what, body in (("no id", says("")), ("an id with a path in it", says("../../etc")), ("a kind there isn't", says(PC, kind="toaster")), ("a time that is no number", says(PC, at="1")), ("a time without end", says(PC, at=float("inf"))),
+                   ("songs that aren't the whole queue", says(PC, songs=["s1"])), ("a song that is an address", says(PC, songs=["s1", "s2", "http://a/b"])), ("a cover that is an address", says(PC, song=dict(SONG, cover="https://a/b?u=x"))),
+                   ("a place in the queue past its end", says(PC, queue={"stamp": "1", "index": 3, "of": 3})), ("a place with a list in it", says(PC, **{"from": {"kind": ["a"]}})), ("no words at all", None), ("a list", [])):
+    check("%s is refused" % what, the.post("now", body)[0] == 400, the.post("now", body))
+for what, body in (("a command there isn't", {"do": "format"}), ("a jump to nowhere", {"do": "seek"}), ("a volume over 100", {"do": "volume", "percent": 101}), ("half a percent", {"do": "volume", "percent": 1.5}),
+                   ("true as a number", {"do": "volume", "percent": True}), ("a queue with nothing in it", {"do": "load", "songs": [], "index": 0}), ("a queue that starts past its end", {"do": "load", "songs": ["s1"], "index": 1}),
+                   ("too many songs", {"do": "load", "songs": ["s"] * (connect.SONGS + 1), "index": 0})):
+    check("%s is refused" % what, the.post("do", dict(body, **{"from": MAC, "to": PC}))[0] == 400)
+check("nothing of that changed anything", the.listen(PC, the.boot, 0, 0, 0)[1]["commands"] == [] and the.queue(PC)[1]["songs"] == ["s1", "s2", "s3"])
+the.post("now", says(PC, name="  Joey's\n PC  " + "x" * 80, takes=["play", "fly"]))
+pc = the.listen(PC, the.boot, 0, 0, 0)[1]["devices"][0]
+check("a name is one line of 60, and a command Atlas doesn't know can't be sent", pc["name"].startswith("Joey's PC x") and len(pc["name"]) == 60 and pc["takes"] == ["play"], pc["name"])
+
+print("Through Atlas's own server")
+TMP = tempfile.mkdtemp(prefix="atlas-connect-")
+os.makedirs(os.path.join(TMP, "atlas"))
+os.environ.update(ATLAS_HOME=os.path.join(TMP, "atlas"), ATLAS_TMP=os.path.join(TMP, "tmp"), ATLAS_BEETS_DB=os.path.join(TMP, "library.db"), ATLAS_MUSIC_ROOT=TMP)
+try:
+    atlas = load("atlas")
+except SyntaxError as e:
+    print("  skipped: server/atlas.py needs a newer Python than %d.%d (%s)" % (sys.version_info[0], sys.version_info[1], e))
+    shutil.rmtree(TMP, True)
+    sys.exit(1 if bad else 0)
+said = []
+atlas.log = lambda *what: said.append(what)
+httpd = ThreadingHTTPServer(("127.0.0.1", 0), atlas.Handler)
+httpd.daemon_threads = True
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+
+def ask(method, path, body=None, headers=None):
+    con = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=40)
+    con.request(method, "/atlas/api/connect" + path, None if body is None else json.dumps(body), headers or {})
+    answer = con.getresponse()
+    held = json.loads(answer.read())
+    con.close()
+    return answer.status, held
+
+
+check("a device is asked who it is", ask("GET", "?device=" + PC)[1]["wants"] == ["now"])
+ask("POST", "/now", says(PC))
+ask("POST", "/now", says(MAC))
+code, told = ask("GET", "?device=%s&wait=0" % PC)
+check("two of them are on the list", code == 200 and [one["device"] for one in told["devices"]] == [PC, MAC], told)
+held, waits = {}, "?device=%s&boot=%s&since=%d&after=0&wait=20" % (PC, told["boot"], told["rev"])
+
+
+def wait():
+    began = time.time()
+    held["answer"], held["took"] = ask("GET", waits)[1], time.time() - began
+
+
+listener = threading.Thread(target=wait)
+listener.start()
+time.sleep(0.6)
+check("with nothing new the question stays open", listener.is_alive() and not held)
+sent = time.time()
+code, done = ask("POST", "/do", {"from": MAC, "to": PC, "do": "pause"})
+listener.join(5)
+check("a command answers it, in less than half a second", held.get("answer", {}).get("commands") == [{"n": done["n"], "from": MAC, "do": "pause"}] and time.time() - sent < 0.5, held)
+began = time.time()
+code, told = ask("GET", "?device=%s&boot=%s&since=%d&after=%d&wait=1" % (PC, told["boot"], told["rev"], done["n"]))
+check("and when nothing comes, the time", code == 200 and told["commands"] == [] and 0.8 < time.time() - began < 3, time.time() - began)
+check("play here: the other one's queue", ask("GET", "/queue?device=" + MAC)[1]["songs"] == ["s1", "s2", "s3"])
+check("a page from elsewhere can't send commands", ask("POST", "/do", {"from": MAC, "to": PC, "do": "play"}, {"Sec-Fetch-Site": "cross-site"})[0] == 403)
+check("  nor what is no JSON", ask("POST", "/now")[0] == 400)
+check("numbers that are none do no harm", ask("GET", "?device=%s&since=x&after=-1&wait=0" % PC)[0] == 200 and ask("GET", "?wait=0")[0] == 400)
+full = says(MAC, queue={"stamp": "9", "index": 0, "of": connect.SONGS}, songs=["abcdefghij%012d" % n for n in range(connect.SONGS)])
+check("a queue of %d songs goes through" % connect.SONGS, ask("POST", "/now", full)[0] == 200 and len(ask("GET", "/queue?device=" + MAC)[1]["songs"]) == connect.SONGS)
+check("nothing of it is in the log", not said, said)
+httpd.shutdown()
+shutil.rmtree(TMP, True)
+
+with open(os.path.join(ROOT, "docs", "connect.md"), encoding="utf-8") as file:
+    protocol = file.read()
+table = {name for row in re.findall(r"^\| (`.*?) \|", protocol, re.M) for name in re.findall(r"`(\w+)`", row)} - {"do"}
+check("docs/connect.md has every command, and no other", table == set(connect.COMMANDS), table ^ set(connect.COMMANDS))
+check("  and the same numbers", all(words in protocol for words in ("%d seconds after its last question" % connect.HERE, "(%d at\nmost" % connect.WAIT, "waited %d seconds" % connect.FRESH, "{:,} at most".format(connect.SONGS))))
+
+print("All good" if not bad else "%d wrong" % len(bad))
+sys.exit(1 if bad else 0)
