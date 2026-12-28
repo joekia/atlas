@@ -459,6 +459,12 @@ the normal way from then on.
   `hold` file stops it for five minutes. No song file or tag is touched, no lyric leaves the NAS or goes to the log. Raise `V`
   when another model or prompt makes better lines. The search finds the English too (`how: "english"`), only with `&english=1`.
   `tests/test_english_lyrics.py`. docs/history/english-lyrics-NOTES.md.
+- **ATLAS Connect (0.6.76, connect1; Joey, Dec 27: "being able to see what device is playing what, then being able to control that
+  device from another"):** `server/atlas_connect.py` keeps the list of devices and passes commands from one to another. The
+  protocol is `docs/connect.md`, and the players are built against it: change it and the code together, and only by adding.
+  Everything is in memory, and nothing of it goes to the log. A question stays open up to 25 s, on a thread of its own. It has no
+  sign-in, like the rest of Atlas. A command makes one of Joey's devices play or stop: a test uses made-up devices, never his.
+  `tests/test_connect.py`.
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
   the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and

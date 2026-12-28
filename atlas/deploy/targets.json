@@ -79,6 +79,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_connect.py",
+      "dest": "scripts/atlas_connect.py",
+      "container": "atlas"
+    },
+    {
       "src": "server/atlas_words.py",
       "dest": "scripts/atlas_words.py",
       "container": "atlas"
