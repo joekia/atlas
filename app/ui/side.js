@@ -41,6 +41,8 @@ function drawSide() {
   const lyrics = nowIsOpen() ? shut : wordsInSide();
   byId("toggle-words").setAttribute("aria-pressed", String(lyrics));
   sign("toggle-words", "lyrics", nowIsOpen() && lyrics ? "Show the queue beside the lyrics" : lyrics ? "Back to the queue" : nowIsOpen() ? "Lyrics with nothing beside them" : "Lyrics");
+  // On Now playing the credits are in the menu with the three dots (dressed.js).
+  byId("toggle-people").hidden = nowIsOpen();
   byId("toggle-people").setAttribute("aria-pressed", String(peopleOnShow()));
   sign("toggle-people", "credits", peopleOnShow() ? "Back to the queue" : "Who made this song");
   byId("toggle-yours").setAttribute("aria-pressed", String(yoursOnShow()));
