@@ -23,9 +23,18 @@ struct TopSongsTests {
 
     /// The bookmark on a song asks for the song. Without its kind the engine takes it for an album.
     @Test func aSongIsWantedAsASong() {
-        let one = Release(id: "mb-1", title: "Saltwater Radio", artist: "Mira Vale", kind: "song")
-        #expect(one.asWanted("top-songs") == .object(["id": .text("mb-1"), "title": .text("Saltwater Radio"), "artist": .text("Mira Vale"), "kind": .text("song"), "source": .text("top-songs")]))
+        let one = Release(id: "mb-1", title: "Saltwater Radio", artist: "Mira Vale", kind: "song", of: "Low Tide")
+        #expect(one.asWanted("top-songs") == .object(["id": .text("mb-1"), "title": .text("Saltwater Radio"), "artist": .text("Mira Vale"), "kind": .text("song"), "album": .text("Low Tide"), "source": .text("top-songs")]))
         #expect(Release(id: "mb-2", title: "Low Tide", artist: "Mira Vale", kind: "Album").asWanted("discography") == .object(["id": .text("mb-2"), "title": .text("Low Tide"), "artist": .text("Mira Vale"), "source": .text("discography")]))
+    }
+
+    /// What Atlas tells: songs that are here among ones that are not. Five first, and More brings the rest.
+    @Test func theBestKnownSongsStandInTheirOrder() throws {
+        let rows = (1...7).map { $0 == 2 ? #"{"release":{"id":"mb-2","title":"Two","artist":"Mira Vale","of":"","kind":"song","wanted":"w-1"}}"# : #"{"song":{"id":"s-\#($0)","title":"\#($0)"}}"# }
+        let told = try JSONDecoder().decode(TopSongs.Told.self, from: Data(#"{"songs":[\#(rows.joined(separator: ","))]}"#.utf8)), top = try #require(told.top)
+        #expect(top.areKnownBest && top.hasMore && top.all.count == 5 && top.rest.count == 2 && top.all.compactMap(\.song?.id) == ["s-1", "s-3", "s-4", "s-5"])
+        guard case .missing(let one) = top.all[1] else { return #expect(Bool(false)) }
+        #expect(one.wanted == "w-1" && TopSongs.Told(songs: []).top == nil)
     }
 
     @Test func thePageKnowsItsNewestAndItsGenre() {

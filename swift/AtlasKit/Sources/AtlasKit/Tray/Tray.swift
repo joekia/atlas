@@ -71,13 +71,18 @@ struct Release: Decodable, Hashable, Sendable {
     var title: String?, artist: String?, artist_id: String?, kind: String?, type: String?, year: String?, day: String?, far: String?
     /// Navidrome's id when it is in the library, and its place on the wishlist.
     var album: String?, wanted: String?
+    /// The name of the album a song is on.
+    var of: String?
     var key: String { id ?? "\(artist ?? "")/\(title ?? "")" }
 
     func asWanted(_ source: String) -> Json {
         var all: [String: Json] = ["source": .text(source)]
         for (name, value) in [("id", id), ("title", title), ("artist", artist), ("type", type), ("year", year)] { if let value { all[name] = .text(value) } }
         // Without it the engine takes it for an album.
-        if kind == "song" { all["kind"] = .text("song") }
+        if kind == "song" {
+            all["kind"] = .text("song")
+            if let of, !of.isEmpty { all["album"] = .text(of) }
+        }
         return .object(all)
     }
 }

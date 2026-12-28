@@ -19,7 +19,11 @@ struct ArtistTouch: View {
         VStack(alignment: .leading, spacing: 32) {
             top
             if artist.albums.count > 1, let newest = artist.newest { Newest(app: app, album: newest) }
-            if let top = page.top, !top.all.isEmpty { TopPart(app: app, page: page, artist: artist, top: top) }
+            if let top = page.top {
+                if !top.all.isEmpty { TopPart(app: app, page: page, artist: artist, top: top) }
+            } else if TopSongs.room(for: artist) > 0 {
+                TopRoom(rows: TopSongs.room(for: artist))
+            }
             ForEach(Array(kinds.enumerated()), id: \.offset) { at, kind in
                 VStack(alignment: .leading, spacing: 14) {
                     TouchHead(words: kind.label.isEmpty ? "Releases" : kind.label, count: kind.albums.count) { if at == 0, artist.albums.count > 1 { OrderKey(library: app.library) } }
@@ -32,7 +36,7 @@ struct ArtistTouch: View {
             MissingOf(app: app, artist: artist, page: page).padding(.top, -16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: app.library.line.up) { if page.top == nil, app.library.line.up { await app.library.askTop(artist, on: page) } }
+        .task(id: app.library.line.up) { if page.top == nil, app.library.line.up { await app.library.bringTop(artist, on: page) } }
     }
 
     private var top: some View {
@@ -175,7 +179,7 @@ private struct TopPart: View {
                 if top.hasMore, library.line.up {
                     Button {
                         asks = true
-                        Task { await library.askTop(artist, on: page, many: LibraryModel.topMost); asks = false }
+                        Task { await library.moreTop(artist, on: page); asks = false }
                     } label: { Text(asks ? "Getting more" : "More").type(.sansSemi, 12, line: 28).foregroundStyle(palette.inkMuted).padding(.leading, 24).contentShape(.rect) }
                         .buttonStyle(Plain()).disabled(asks)
                 }
@@ -192,6 +196,18 @@ private struct TopPart: View {
                 }
             }
         }
+    }
+}
+
+/// The room the top songs take, until they are there: what is under them stays where it is.
+private struct TopRoom: View {
+    let rows: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TouchHead(words: "Top songs") {}
+            Color.clear.frame(height: CGFloat(rows) * 57)
+        }
+        .hidden()
     }
 }
 

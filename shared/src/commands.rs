@@ -20,7 +20,7 @@ use crate::home::{Home, listed, lock, now, seed};
 
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
-    "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_videos", "artists", "autoplay",
+    "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
     "autoplay_set", "available", "chain", "chain_ends", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
@@ -62,9 +62,9 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("update_show", "as above"),
 ];
 
-/// Answered here and not by the Tauri app, which has no downloads: they are for a phone. When it gets one of these too,
+/// Answered here and not by the Tauri app, which has no downloads, and no top songs on an artist's page: they are for a phone. When it gets one of these too,
 /// it goes from this list.
-pub const FIRST_HERE: [&str; 4] = ["download_add", "download_remove", "download_way", "downloads"];
+pub const FIRST_HERE: [&str; 5] = ["artist_top", "download_add", "download_remove", "download_way", "downloads"];
 
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.
@@ -450,6 +450,10 @@ impl Home {
             "artist_missing" => {
                 let (id, name, albums) = (with.text("id")?, with.text("name")?, with.get::<Vec<String>>("albums")?);
                 pages.page(server, &format!("missing/{id}"), || wishes::missing(server, &self.credits, &name, &albums))
+            }
+            "artist_top" => {
+                let (id, name, albums) = (with.text("id")?, with.text("name")?, with.get::<Vec<String>>("albums")?);
+                pages.page(server, &format!("top/{id}"), || wishes::top(server, &self.credits, &name, &albums))
             }
             "want_add" => wishes::want(server, &with.get("what")?),
             "want_remove" => wishes::unwant(server, &with.text("id")?),
