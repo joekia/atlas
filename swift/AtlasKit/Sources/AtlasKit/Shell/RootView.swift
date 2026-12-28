@@ -139,7 +139,9 @@ struct SignedIn: View {
                 .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen) }
             }
             .padding(.horizontal, app.isBare ? 0 : edge)
-            .padding(.bottom, max(deck, keyboard))
+            .padding(.bottom, isSmall ? 0 : max(deck, keyboard))
+            // The foot floats: the page goes on under it, and ends over it.
+            .safeAreaPadding(.bottom, isSmall ? max(deck, keyboard) : 0)
             // Now playing may wear the artist's look over a page that does not.
             .environment(\.palette, app.pageIsLit ? .dressed : Palette()) }
             if app.mapIsOn, !app.isBare, !window.isSmall { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }

@@ -1,21 +1,25 @@
 import SwiftUI
 
-/// What a small screen has in the place of the Mac's bar: the song in one short row, and the tabs under it. A press on the
-/// song, or a pull up, opens Now playing.
+/// What a small screen has in the place of the Mac's bar: the song in one short row, and the tabs under it. Both float over the
+/// page, which goes on under them. A press on the song, or a pull up, opens Now playing.
 struct SmallFoot: View {
     let app: AppModel
     @Environment(\.palette) private var palette
     @Environment(\.edges) private var edges
-    static let row = 60.0, tabs = 54.0
-    static func high(_ edges: EdgeInsets) -> Double { row + tabs + max(0, edges.bottom - 10) }
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @Namespace private var lit
+    static let row = 56.0, tabs = 58.0, gap = 8.0
+    /// How far it stays from the screen's lower edge. An iPhone's corners are round, and the foot is too.
+    static func under(_ edges: EdgeInsets) -> Double { max(gap, edges.bottom - 14) }
+    static func high(_ edges: EdgeInsets) -> Double { row + gap + tabs + under(edges) }
 
     var body: some View {
-        let song = app.player.song, keys = app.player.shown.keys
-        VStack(spacing: 0) {
+        let song = app.player.song, keys = app.player.shown.keys, open = app.settings.isOpen ? nil : app.library.here?.place.tab
+        VStack(spacing: Self.gap) {
             HStack(spacing: 4) {
                 Button(action: app.openNow) {
                     HStack(spacing: 12) {
-                        CoverView(covers: app.covers, path: app.barCover).frame(width: 44, height: 44).clipShape(.rect(cornerRadius: 3))
+                        CoverView(covers: app.covers, path: app.barCover).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(song.map { name($0.title, or: "No title") } ?? "Nothing is playing").type(.sansSemi, 14, line: 18)
                             if let artist = song?.artist, !artist.isEmpty { Text(artist).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }
@@ -31,20 +35,48 @@ struct SmallFoot: View {
                 SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, size: SmallNow.key, icon: 18, rests: palette.ink) { app.player.press("play") }
                 SignKey(sign: keys.next.sign, words: keys.next.words, can: keys.next.can, size: SmallNow.key) { app.player.press("next") }
             }
-            .padding(.leading, 16).padding(.trailing, 8)
+            .padding(.leading, 8).padding(.trailing, 6)
             .frame(height: Self.row)
-            .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x23 / 255.0)).frame(height: 1) }
-            .overlay(alignment: .top) { HowFar(player: app.player, ink: palette.ink).frame(height: 1).accessibilityHidden(true) }
+            .overlay(alignment: .bottom) { HowFar(player: app.player, ink: palette.ink).frame(height: 2).clipShape(.capsule).padding(.horizontal, 20).accessibilityHidden(true) }
+            .floats(round: 18)
             .pullsNow(app)
-            HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0).frame(maxWidth: .infinity) } }
-                .padding(.horizontal, 6)
-                .frame(height: Self.tabs)
+            HStack(spacing: 0) {
+                ForEach(Tab.allCases, id: \.self) { tab in
+                    TabKey(app: app, tab: tab).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background { if tab == open { Capsule().fill(Color(0xffffff, 0x1f / 255.0)).matchedGeometryEffect(id: "tab", in: lit) } }
+                }
+            }
+            .animation(calm ? nil : .spring(duration: 0.34, bounce: 0.18), value: open)
+            .padding(5)
+            .frame(height: Self.tabs)
+            .floats(round: Self.tabs / 2)
         }
-        .padding(.bottom, max(0, edges.bottom - 10))
-        .background(Color(0x050505))
+        .padding(.horizontal, 12)
+        .padding(.bottom, Self.under(edges))
+        // What goes on under the foot is dark there, so that its words can be read on every page.
+        .background(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0), .init(color: Color(0x050505, 0.86), location: 0.62)], startPoint: .top, endPoint: .bottom)
+                .padding(.top, -18).allowsHitTesting(false)
+        }
         .overlay(alignment: .topLeading) { SmallSaid(app: app).alignmentGuide(.top) { $0.height + 8 } }
         .foregroundStyle(palette.barInk)
         .monospacedDigit()
+    }
+}
+
+private extension View {
+    /// Glass over the page. Before iOS 26 it is the older blur.
+    @ViewBuilder func floats(round: Double) -> some View {
+        let shape = RoundedRectangle(cornerRadius: round, style: .continuous)
+        #if os(iOS)
+        if #available(iOS 26, *) { contentShape(shape).glassEffect(.regular.tint(Color(0x050505, 0.45)), in: shape) } else { blurred(shape) }
+        #else
+        blurred(shape)
+        #endif
+    }
+
+    private func blurred(_ shape: RoundedRectangle) -> some View {
+        contentShape(shape).background { shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }.overlay { shape.strokeBorder(Color(0xffffff, 0x23 / 255.0)) }
     }
 }
 

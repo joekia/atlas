@@ -73,7 +73,7 @@ final class MapModel: NSObject {
         document.head.insertAdjacentHTML('beforeend', `<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>
         @media (min-width: \(Int(CGSize.folds))px) { :root { --header: max(clamp(64px, 9.1vh, 90px), calc(env(safe-area-inset-top) + 64px)); } }
         @media (max-width: \(Int(CGSize.folds) - 1).98px) {
-          :root { --header: calc(env(safe-area-inset-top) + 56px); --deck: calc(\(Int(SmallFoot.row + SmallFoot.tabs))px + max(0px, env(safe-area-inset-bottom) - 10px)); }
+          :root { --header: calc(env(safe-area-inset-top) + 56px); --deck: calc(\(Int(SmallFoot.row + SmallFoot.gap + SmallFoot.tabs))px + max(\(Int(SmallFoot.gap))px, env(safe-area-inset-bottom) - 14px)); }
           .orbit-tools, .orbit-actions { left: 16px !important; right: 16px !important; justify-content: space-between; }
           .orbit-actions { justify-content: flex-start; gap: 7px !important; }
           .orbit-tools select.orbit-key { flex: 0 1 104px; min-width: 0; text-overflow: ellipsis; }

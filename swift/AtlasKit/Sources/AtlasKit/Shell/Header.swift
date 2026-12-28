@@ -162,7 +162,7 @@ struct TabKey: View {
             .foregroundStyle(on || hovered ? .white : app.pageIsLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
             .padding(.vertical, look == .both && !isBeside ? 6 : 12)
             .overlay(alignment: look == .names || isBeside ? .topTrailing : .top) { waiting(isAtEnd: look == .names || isBeside, by: look == .names ? 6 : 4) }
-            .overlay(alignment: dotIsLeft ? .leading : .bottom) { if on { Circle().fill(.white).frame(width: 4, height: 4).offset(x: dotIsLeft ? -11 : 0, y: dotIsLeft ? 0 : look == .icons ? -1 : 3) } }
+            .overlay(alignment: dotIsLeft ? .leading : .bottom) { if on, !window.isSmall { Circle().fill(.white).frame(width: 4, height: 4).offset(x: dotIsLeft ? -11 : 0, y: dotIsLeft ? 0 : look == .icons ? -1 : 3) } }
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
