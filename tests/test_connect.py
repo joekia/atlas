@@ -95,7 +95,9 @@ check("one to nobody is refused", the.post("do", {"from": PC, "to": PHONE, "do":
 the.post("do", {"from": MAC, "to": PC, "do": "load", "songs": ["s5", "s6"], "index": 1, "at": 33, "repeat": "all", "place": {"kind": "playlist", "id": "p1", "name": "Mine"}})
 got = the.listen(PC, the.boot, the.rev, 0, 0)[1]["commands"][-1]
 check("a whole queue is handed over", {k: v for k, v in got.items() if k != "n"} == {"from": MAC, "do": "load", "songs": ["s5", "s6"], "index": 1, "at": 33, "playing": True, "repeat": "all", "place": {"kind": "playlist", "id": "p1", "name": "Mine"}}, got)
-check("Atlas started again: what a device had seen counts for nothing", the.listen(PC, "another", the.rev, 10 ** 9, 0)[1]["commands"] == [got])
+time.sleep(0.01)
+check("Atlas started again: its numbers go on above the old ones, so an old one never looks like a new one", connect.Connect(clock).number > the.number)
+check("  and what a device had seen counts for nothing", the.listen(PC, "another", the.rev, 10 ** 9, 0)[1]["commands"] == [got])
 
 print("Coming and going")
 clock.now += connect.HERE - 1

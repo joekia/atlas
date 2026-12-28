@@ -32,8 +32,8 @@ most; give the request 40). Then ask again at once. After an error wait 2 second
 
 - `boot`, `rev`: give them back with the next question, as `boot` and `since`. Another `boot` means that Atlas was started again.
   Leave them out the first time.
-- `after`: the number of the last command it has seen, 0 at first. With another `boot` it begins at 0 again. A command can be in two
-  answers; do each number once.
+- `after`: the number of the last command it has seen, 0 at first. The numbers are large and only ever go up, also when Atlas was started
+  again, so nothing has to begin anew. A command can be in two answers; do each number once.
 - `wants`: `now` means that Atlas does not know this device, or took it for away. Send `now` with everything, `songs` too, before asking again.
 - `devices`: all of them, the asking one too.
 
@@ -58,7 +58,8 @@ on, and not more than four times a second (a slider). One at a time: wait for th
   eight words or whole numbers, no lists.
 - `queue.stamp` is any word that changes when the songs in the queue or their order change. `songs` are the ids of the whole queue in the
   order they play, 5,000 at most, sent when the stamp is new. `index` is the one that plays.
-- `did` is the number of the last command it did or refused, `said` a sentence for the screen when it could not do it.
+- `did` is the number of the last command it did or refused, 0 before the first. `said` belongs to that one command: a sentence for the screen
+  when it could not be done, and empty when it was. The next command that works empties it.
 
 The answer is `{"ok": true, "boot": …, "wants": []}`. With `songs` in `wants`, Atlas does not have the songs of this stamp: send the same
 again with them.

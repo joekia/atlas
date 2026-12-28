@@ -159,7 +159,7 @@ class Connect:
         self.changed = threading.Condition()
         self.boot = secrets.token_hex(8)
         self.rev = 1
-        self.number = 0
+        self.number = int(time.time() * 1000)    # so a number from before a restart is always lower than a new one
         self.devices = {}
 
     # called with the lock held
