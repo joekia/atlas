@@ -201,6 +201,8 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 - `downloads.rs`: the list and the fetching. Commands `downloads`, `download_add`, `download_remove`, `download_way`, which today's app does not have (`FIRST_HERE`).
 - Seven tests in `engine/tests/downloads.rs`, among them that neither file is ever served for the other. All 1003 pass on this Mac. Not run here: the Windows build and its trial.
 
+**What a song's line says before it sounds, commit `c210d0b`** (`engine/` only). `Desk::comes_small`, `bar::signal_small`, and four lines in `playing.rs`. Where nobody chose a way, as in today's app, nothing changes. Goes with the downloads.
+
 To know:
 
 - `engine/src/moving.rs`: when songs are skipped while Atlas is slow to say which covers move, an older question may be the last to set `newest`. The cover on show is then refused and comes 20 seconds later. Rare, and the same in today's app. A number taken at the start of `of()` and `anew()` would solve it.
