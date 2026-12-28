@@ -388,7 +388,7 @@ private struct Drops: View {
 
     var body: some View {
         let settings = app.settings, isNarrow = wide <= 720, side = isNarrow ? 16.0 : 24.0
-        if let now = Change.all.first {
+        if let now = Change.shown.first {
             VStack(alignment: .leading, spacing: 0) {
                 Group {
                     if isNarrow {
@@ -411,23 +411,26 @@ private struct Drops: View {
                     VStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
                             DropLines(app: app, drop: now)
-                            Text(now.day + (Start.commit.map { " · built from \($0.prefix(7))" } ?? "")).data().foregroundStyle(palette.inkMuted)
+                            Text(now.day(made: app.updates.made, written: Start.written.map { Date(timeIntervalSince1970: Double($0) / 1000) }) + (Start.commit.map { " · built from \($0.prefix(7))" } ?? "")).data().foregroundStyle(palette.inkMuted)
                             if app.updates.canCheck { BracketKey(words: "Check now") { Task { await app.updates.check() } } }
                         }
                         .padding(.horizontal, side + 1).padding(.top, isNarrow ? 12 : 16).padding(.bottom, isNarrow ? 13 : 17)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(palette.surface1)
                         .overlay { Frame().stroke(palette.lineStrong, lineWidth: 1) }
-                        let before = Change.all.dropFirst(), rows = settings.showsAllDrops ? before : before.prefix(Self.first)
+                        let before = Change.shown.dropFirst(), rows = settings.showsAllDrops ? before : before.prefix(Self.first)
                         VStack(spacing: 0) {
                             ForEach(rows) { drop in
+                                if !drop.isMacs, drop.id == Change.all.first?.id, now.isMacs {
+                                    Text("Before the Mac's app updated itself").label().foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, side).padding(.top, 16).padding(.bottom, 6)
+                                }
                                 if drop.id != rows.first?.id { Rectangle().fill(palette.line).frame(height: 1) }
                                 DropBefore(app: app, drop: drop, isNarrow: isNarrow)
                             }
                         }
                         .padding(.bottom, 1).padding(.horizontal, 1)
                         .overlay { Frame().stroke(palette.line, lineWidth: 1) }
-                        if before.count > Self.first, !settings.showsAllDrops { BracketKey(words: "All \(Change.all.count) updates") { settings.showsAllDrops = true }.padding(.top, 12) }
+                        if before.count > Self.first, !settings.showsAllDrops { BracketKey(words: "All \(Change.shown.count) updates") { settings.showsAllDrops = true }.padding(.top, 12) }
                     }
                     .transition(.asymmetric(insertion: .opacity.animation(calm ? nil : .easeOut(duration: 0.32)), removal: .identity))
                 }
@@ -440,7 +443,7 @@ private struct Drops: View {
         return Button { app.settings.openDrops(!open) } label: {
             HStack(spacing: gap) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    if wide > 720 { Text("Update").label().foregroundStyle(palette.inkFaint) }
+                    if wide > 720 { Text(now.isMacs ? "Mac update" : "Update").label().foregroundStyle(palette.inkFaint) }
                     Text("\(now.update)").type(.display, 40, line: 34.4).foregroundStyle(Color(0xf6f6f4))
                     if wide > 720 { Text("Version \(now.version)").data().foregroundStyle(palette.inkMuted) }
                 }

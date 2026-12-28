@@ -112,7 +112,9 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 - **When a new one does not work:** after two starts that never came to its window, the third brings the one before back, and that new one is not fetched again.
 - **No GitHub Mac build is needed.** `swift/canary.sh` builds both apps on this Mac and packs them for the NAS (`swift/pack-update.sh`), 14 MB each. So this Mac has to be on when an update is built.
 - **Tried:** `shared/tests/update.rs`, and a real, signed trial app against a pretend GitHub: the old one closed, the new one opened by itself, a broken one gave way, and it was not fetched again.
-- **Still to come:** the NAS's side in `tools/publish.py` (the app session builds it after Dec 29, 11 PM). Then one install by hand, because the ATLAS that is in Applications does not have this yet. Then Joey's GitHub key in Settings, once in ATLAS and once in Canary.
+- **The changelog** is `swift/changes.js`, with the Mac's own numbers from 1 on. Settings shows it at the top, and today's list under it. No update goes out without an entry there.
+- **The NAS's side is built:** `tools/publish-mac.py` on branch `mac-updates`, by the app session. No real build went through it yet.
+- **Still to come, in this order:** the NAS share connected, this branch pushed, two builds by `swift/canary.sh`. The first is put in place by hand, the second arrives by itself as Mac Canary 1. Joey's GitHub key goes into Settings, once in Canary and once in ATLAS. ATLAS follows after Joey's GO, and not before Friday's release is out (Jan 1).
 - **Not tried:** the real GitHub, the real key, and an app that stands in Applications.
 
 ## The numbers

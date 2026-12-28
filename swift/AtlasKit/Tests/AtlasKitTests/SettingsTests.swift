@@ -69,6 +69,7 @@ struct SettingsTests {
             let mine = try #require(Bundle.module.url(forResource: file, withExtension: nil, subdirectory: "Words"))
             #expect(try Data(contentsOf: mine) == Data(contentsOf: SameTests.pages.appending(path: file)), "Copy app/ui/\(file) into Resources/Words.")
         }
+        #expect(try Data(contentsOf: #require(Bundle.module.url(forResource: "mac-changes.js", withExtension: nil, subdirectory: "Words"))) == Data(contentsOf: SameTests.pages.appending(path: "../../swift/changes.js")), "Copy swift/changes.js to Resources/Words/mac-changes.js.")
         #expect(Change.all.count > 20 && Change.all[0].update >= 67 && !NewRelease.all.isEmpty)
         let app = AppModel(engine: bench.engine)
         let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8))

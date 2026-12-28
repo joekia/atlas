@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor @Observable
 public final class Updates {
     struct Stand: Decodable, Equatable, Sendable {
-        struct One: Decodable, Equatable, Sendable { let number: Int }
+        struct One: Decodable, Equatable, Sendable { let number: Int; var made: String? }
         var state = "source"
         var why: String?
         /// Why the last new one did not stay, or could not be put in place.
@@ -33,6 +33,9 @@ public final class Updates {
     var isReady: Bool { stand.state == "app" }
     var canCheck: Bool { !["source", "key", "fetching", "app"].contains(stand.state) }
     var isWrong: Bool { said == nil && stand.state == "trouble" }
+
+    /// When this app was published, as far as it is known: it is the newest there is.
+    var made: String? { stand.state == "current" ? stand.newest?.made : nil }
 
     /// In words, for the app of this name.
     func words(_ name: String) -> String {
