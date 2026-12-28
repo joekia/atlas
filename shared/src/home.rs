@@ -162,7 +162,7 @@ impl Parts {
 }
 
 /// The keychain a version brings, whichever it is.
-struct Chain(Box<dyn Locker + Send + Sync>);
+pub(crate) struct Chain(Box<dyn Locker + Send + Sync>);
 
 impl Locker for Chain {
     fn peek(&self, account: &str) -> Result<Option<String>, String> {
@@ -183,7 +183,7 @@ impl Locker for Chain {
 pub struct Home {
     pub(crate) parts: Arc<Parts>,
     pub(crate) playing: Arc<Playing>,
-    keys: Keys<Chain>,
+    pub(crate) keys: Keys<Chain>,
     tries: Tries,
     pub(crate) listens: Arc<Listens>,
     pub(crate) waveforms: Waveforms,
@@ -205,6 +205,8 @@ pub struct Home {
     /// The volume in percent as it was last set, and as it stands in its file.
     pub(crate) loud: AtomicU32,
     loud_kept: Mutex<u32>,
+    /// For an app that keeps itself up to date (`update`).
+    pub(crate) upkeep: OnceLock<crate::update::Upkeep>,
 }
 
 /// What the volume is kept in for the next start. One that was never set is at full, as is one that can't be read.
@@ -316,6 +318,7 @@ impl Home {
             deck,
             loud: AtomicU32::new(loud),
             loud_kept: Mutex::new(loud),
+            upkeep: OnceLock::new(),
         });
         home.waveforms.open(&cache.join("waveforms-v1"), 64);
         home.looks.open(cache.join("looks-v1"));

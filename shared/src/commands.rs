@@ -28,7 +28,7 @@ pub const NAMES: &[&str] = &[
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_put", "playlist_remove", "playlist_rename", "playlists", "queue", "queue_add", "queue_clear",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
     "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs",
-    "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "vibe", "vibe_ready", "video_of", "video_songs",
+    "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "update", "update_check", "update_key", "vibe", "vibe_ready", "video_of", "video_songs",
     "video_trouble", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
 ];
 
@@ -54,12 +54,9 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("window_snaps", "a window, on Windows"),
     ("sound_alone", "exclusive mode, which only Windows has"),
     ("window_twice", "a window"),
-    ("update", "today's app updates itself from GitHub; the Swift app does not yet"),
-    ("update_alive", "as above"),
-    ("update_check", "as above"),
-    ("update_key", "as above"),
-    ("update_restart", "as above"),
-    ("update_show", "as above"),
+    ("update_alive", "`Home::update_alive`"),
+    ("update_restart", "`Home::update_close`, when the app has closed what it has open"),
+    ("update_show", "pages, which only the Tauri app has"),
 ];
 
 /// Answered here and not by the Tauri app, which has no downloads, and no top songs on an artist's page: they are for a phone. When it gets one of these too,
@@ -112,6 +109,10 @@ impl Home {
     fn of_the_player(self: &Arc<Self>, what: &str, with: &With) -> Answer {
         let change = |what: &dyn Fn(&mut Queue) -> Result<Then, String>| self.playing.change(what);
         match what {
+            // Whoever is signed in, or nobody.
+            "update" => Ok(self.update_told()),
+            "update_check" => Ok(self.update_check()),
+            "update_key" => self.update_key(&with.text("key")?),
             "queue" => Ok(self.playing.told()),
             "queue_play" => {
                 let (songs, at, from) = (with.get::<Json>("songs")?, with.get("at")?, with.get::<Json>("from")?);

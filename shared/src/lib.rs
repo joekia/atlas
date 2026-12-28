@@ -13,6 +13,7 @@
 mod commands;
 mod home;
 mod silent;
+pub mod update;
 
 pub use audio_probe::keys::Locker;
 pub use audio_probe::media::Answer;
