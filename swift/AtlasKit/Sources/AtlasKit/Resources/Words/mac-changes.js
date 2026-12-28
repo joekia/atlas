@@ -22,7 +22,8 @@ const CHANGES = [
     "better": [
       "Check for Updates in the ATLAS menu looks at once.",
       "The Roadmap in Settings says what is made now, what is next and what comes later. Each Friday idea has its day.",
-      "The album cover in Now playing has slightly round corners."
+      "The album cover in Now playing has slightly round corners.",
+      "Who made a song is in the menu with the three dots on Now playing, as Song credits. Everywhere else its key stays on the player bar."
     ]
   }
 ];

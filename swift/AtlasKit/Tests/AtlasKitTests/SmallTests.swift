@@ -66,6 +66,15 @@ struct SmallTests {
         }
         app.pressSmall(.yours)
         #expect(app.smallSide == nil)
+        // The credits come from the song's menu, and go again by it.
+        // Only an iPhone says by itself that it is small.
+        app.isSmall = true
+        #expect(app.creditsWords == "Song credits")
+        app.pressCredits()
+        #expect(app.smallSide == .credits && app.creditsWords == "Close Song credits")
+        app.pressCredits()
+        #expect(app.smallSide == nil)
+        app.isSmall = false
         app.back()
         #expect(!app.nowIsOpen && app.library.here?.place == .library)
         stage.settle()

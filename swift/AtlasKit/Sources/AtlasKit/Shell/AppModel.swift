@@ -520,8 +520,21 @@ public final class AppModel {
         nowIsOpen && side == .lyrics ? !sideIsOpen : sideIsOpen && self.side == side
     }
 
-    /// The keys of the side place.
-    var sides: [Side] { Side.allCases.filter { $0 != .devices || connect.isThere } }
+    /// The keys of the side place. On Now playing the credits are in the song's menu, the three dots (Joey, Dec 28).
+    var sides: [Side] { Side.allCases.filter { $0 == .devices ? connect.isThere : $0 != .credits || !nowIsOpen } }
+    /// Song credits in that menu: on show, or put away again.
+    var creditsAreShown: Bool { isSmall ? smallSide == .credits : isOn(.credits) }
+    var creditsWords: String { creditsAreShown ? "Close Song credits" : "Song credits" }
+    func pressCredits() { isSmall ? pressSmall(.credits) : press(.credits) }
+    /// The menu of the song on Now playing, on the Mac. The iPhone and the iPad have the system's (`SongMore`).
+    func openNowMenu() {
+        guard let song = player.song else { return }
+        var rows: [PopMenu.Row] = []
+        if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
+        if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
+        rows.append(.init("credits", creditsWords) { self.pressCredits() })
+        menu.open(at: "now", for: "\"\(name(song.title, or: "No title"))\"", rows)
+    }
     /// The player the bar stands for: this device's, or the one of a device that is controlled from here.
     var barPlayer: Player { connect.other == nil ? player : connect.remote }
     /// The cover of its song.

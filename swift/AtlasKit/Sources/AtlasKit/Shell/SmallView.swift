@@ -135,7 +135,7 @@ struct SmallNow: View {
                     } else { SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 }, isAtLeft: true) }
                     Spacer(minLength: 8)
                     if app.connect.isThere { SignKey(sign: "devices", words: app.barPlace.map { "Devices. The sound is on \($0)" } ?? "Devices", on: app.barPlace != nil, size: Self.key, icon: 18) { app.devicesAreUp = true } }
-                    ForEach([Side.lyrics, .queue, .credits, .yours], id: \.self) { side in
+                    ForEach([Side.lyrics, .queue, .yours], id: \.self) { side in
                         SignKey(sign: side.sign, words: Self.words(side), can: other == nil, on: other == nil && app.smallSide == side, size: Self.key, icon: 18) { app.pressSmall(side) }.opacity(other == nil ? 1 : 0.35)
                     }
                 }
@@ -157,7 +157,7 @@ struct SmallNow: View {
         switch side {
         case .lyrics: "Lyrics"
         case .queue: "Queue"
-        case .credits: "Who made this song"
+        case .credits: "Song credits"
         case .yours: "You and this song"
         case .devices: "Devices"
         }

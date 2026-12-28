@@ -34,6 +34,8 @@ struct LyricsPane: View {
                     key("look", app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, press: app.turnLook)
                     #if os(iOS)
                     if let song = app.player.song { SongMore(app: app, song: song, size: CGSize(width: 36, height: 36)) }
+                    #else
+                    if let song = app.player.song { key("dots", "More · \(name(song.title, or: "No title"))", on: app.menu.key == "now", press: app.openNowMenu).opensMenu(app.menu, "now") }
                     #endif
                 }
                 if !isSmall && !window.isSmall { key("screen", "Across the room: the whole screen (F)", on: false, press: app.openRoom) }

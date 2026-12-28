@@ -122,6 +122,13 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 
 Its corners are a little round, 6 points on every device, matched to Joey's picture (`hub/refs/now-playing-cover-corner-dec-28.jpg`). A moving cover too. All other covers, and the picture for the whole screen, are as before. Seen on the Mac, and in the simulator on iPhone and iPad. On Joey's iPhone and iPad with the next build Joey asks for.
 
+## Song credits in the three dots (Dec 28)
+
+Joey: "Also move Song credits into the kebab menu", "meatball menu in now playing", "Add parity to the other apps […] no need for download on Mac/Windows."
+
+- Now playing has the menu with the three dots on every device now, beside the brush: artist, album, Song credits. iPhone and iPad have Download album in it too. The key for the credits is gone from Now playing. On the other pages of the Mac and the iPad it stays on the player bar: there is no menu there to have it.
+- Pressed again it says Close Song credits.
+
 ## ATLAS Connect (begun Dec 28)
 
 See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on, build connect". The NAS first, then Windows and the Mac; iPhone and iPad when Joey asks.

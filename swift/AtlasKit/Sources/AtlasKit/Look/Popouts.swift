@@ -30,7 +30,7 @@ struct PopoutRow: View {
     var body: some View { Label { Text(words) } icon: { Sign.picture(sign) } }
 }
 
-/// On Now playing, beside the key for the artist's look: where the song leads, and its album on this device.
+/// On Now playing, beside the key for the artist's look: where the song leads, its album on this device, and who made it.
 struct SongMore: View {
     let app: AppModel
     let song: Song
@@ -47,6 +47,7 @@ struct SongMore: View {
                     Button { app.downloads.press(.album, album, name(song.album)) } label: { PopoutRow(isWanted ? app.downloads.key(.album, album).sign : "download", isWanted ? "Take album off this device" : "Download album") }
                 }
             }
+            Button(action: app.pressCredits) { PopoutRow("credits", app.creditsWords) }
         } label: {
             SignView(name: "dots", size: 16).foregroundStyle(palette.ink).frame(width: size.width, height: size.height).contentShape(.rect)
         }
