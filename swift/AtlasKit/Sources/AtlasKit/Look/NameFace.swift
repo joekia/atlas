@@ -107,6 +107,7 @@ struct ArtistName: View {
     var isPerson = false
     /// How wide the page is, and how high the window.
     let width: Double, high: Double
+    var isCentred = false
 
     var body: some View {
         if let logo, let w = logo.part.w, let h = logo.part.h, w > 0, h > 0 {
@@ -120,9 +121,9 @@ struct ArtistName: View {
         } else {
             let lines = face.lines(name), foreign = !face.isPicked && NowTitle.isForeign(name)
             let size = isPerson ? Self.size(person: max(4, lines.map(face.letters).max() ?? 4), lines: lines.count, foreign: foreign, width: width, high: high) : Self.size(letters: max(4, lines.map(face.letters).max() ?? 4), lines: lines.count, foreign: foreign, overStage: overStage, width: width, high: high)
-            Lettering(lines: lines, size: size, line: foreign || face.isPicked ? 1.04 : 0.86, tracking: face.isPicked ? 0 : foreign ? -0.02 : -0.005, width: width, face: face)
+            Lettering(lines: lines, size: size, line: foreign || face.isPicked ? 1.04 : 0.86, tracking: face.isPicked ? 0 : foreign ? -0.02 : -0.005, width: width, face: face, side: isCentred ? .center : .leading)
                 .foregroundStyle(Color(0xf6f6f4))
-                .padding(.leading, foreign || face.isPicked ? 0 : -0.03 * size)
+                .padding(.leading, isCentred || foreign || face.isPicked ? 0 : -0.03 * size)
         }
     }
 

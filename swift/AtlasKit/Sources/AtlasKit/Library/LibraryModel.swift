@@ -32,6 +32,8 @@ final class OpenPage: Identifiable {
     var connected: [Connected] = []
     /// Their music videos, once they are known.
     var clips: [Clip] = []
+    /// The songs of an artist that stand first on their page on the iPhone and the iPad, once they are known.
+    var top: TopSongs?
     /// The two of the day, on Explore.
     var pair: Chain.Found?
     /// A look with all that has to be here before it is worn.
@@ -74,6 +76,7 @@ final class OpenPage: Identifiable {
         case .library(let page): page.songs.most
         case .songs(let songs, _): songs
         case .album(let page): page.tracks
+        case .artist: top?.all.compactMap(\.song) ?? []
         case .mix(let page): page.mix
         case .favorites(let page): page.songs
         case .list(let page): page.tracks
@@ -655,7 +658,7 @@ final class LibraryModel {
     }
 
     /// Album by album, a few asked for at a time.
-    private func songs(of albums: [Album]) async throws(Because) -> [Song] {
+    func songs(of albums: [Album]) async throws(Because) -> [Song] {
         var songs: [Song] = []
         for at in stride(from: 0, to: albums.count, by: 6) {
             let asked = albums[at..<min(at + 6, albums.count)].map { album in Task { () -> Result<Marked<AlbumPage>, Because> in

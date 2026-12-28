@@ -76,6 +76,8 @@ struct Release: Decodable, Hashable, Sendable {
     func asWanted(_ source: String) -> Json {
         var all: [String: Json] = ["source": .text(source)]
         for (name, value) in [("id", id), ("title", title), ("artist", artist), ("type", type), ("year", year)] { if let value { all[name] = .text(value) } }
+        // Without it the engine takes it for an album.
+        if kind == "song" { all["kind"] = .text("song") }
         return .object(all)
     }
 }

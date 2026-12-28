@@ -17,14 +17,22 @@ struct Header: View {
     /// On a small screen the tabs stand at the foot, and the search has the room.
     private var small: some View {
         HStack(spacing: 8) {
-            if app.canGoBack { key("back", "Back") { app.back() } }
-            if app.library.line.up { search.frame(maxWidth: .infinity) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
-            history
-            settings
+            if app.canGoBack { key("back", "Back") { app.back() }.background(Color(0x050505, app.artistOpen == nil ? 0 : 0x66 / 255.0), in: .rect(cornerRadius: 3)) }
+            if let artist = app.artistOpen {
+                if app.library.line.up { Spacer(minLength: 0) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
+                #if os(iOS)
+                ArtistMore(app: app, page: artist.page, artist: artist.artist)
+                #endif
+            } else {
+                if app.library.line.up { search.frame(maxWidth: .infinity) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
+                history
+                settings
+            }
         }
         .padding(.leading, app.buttonsTake)
         .frame(height: 56)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+        // Over an artist's picture the line comes once the page goes under it.
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).opacity(app.staged.map { $0.up < 24 } == true ? 0 : 1) }
         .padding(.top, edges.top)
         .onChange(of: app.searches) {
             #if os(macOS)

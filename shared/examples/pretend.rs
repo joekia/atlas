@@ -88,6 +88,7 @@ fn song(song: &Song, loved: &BTreeSet<String>) -> Json {
         "id": id, "title": title, "artist": artist, "album": album(of).1, "albumId": of, "artistId": album(of).3, "track": track,
         "duration": seconds, "suffix": ending, "contentType": if ending == "mp3" { "audio/mpeg" } else { "audio/flac" },
         "samplingRate": rate, "channelCount": 2, "coverArt": cover(of), "genre": "Electronic", "year": album(of).4,
+        "playCount": (seconds * 7) % 41,
     });
     if bits > 0 {
         told["bitDepth"] = bits.into();
@@ -141,7 +142,7 @@ fn album_told(id: &str) -> Json {
     let (id, name, artist, artist_id, year) = *album(id);
     let of: Vec<&Song> = SONGS.iter().filter(|song| song.3 == id).collect();
     let kinds: &[&str] = [&["Album"][..], &["EP"], &["Single"], &["Album", "Live"]][id.trim_start_matches("al-").parse::<usize>().unwrap_or(0) / 17 % 4];
-    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "releaseTypes": kinds, "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": year % 23, "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
+    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "releaseTypes": kinds, "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": of.iter().map(|song| (song.5 * 7) % 41).sum::<u32>(), "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
 }
 
 const STARRED: &str = "2026-12-01T10:00:00Z";

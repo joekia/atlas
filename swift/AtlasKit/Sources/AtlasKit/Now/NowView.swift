@@ -140,10 +140,11 @@ struct Lettering: View {
     let tracking: Double
     let width: Double
     var face = NameFace.own
+    var side = HorizontalAlignment.leading
 
     var body: some View {
         let set = lines.flatMap { Self.broken(face.caps ? $0.uppercased() : $0, face: face, size: size, tracking: tracking, width: width) }, font = Font(face.make(size))
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: side, spacing: 0) {
             ForEach(set.indices, id: \.self) { at in
                 Text(set[at]).font(font).tracking(tracking * size).fixedSize().frame(height: line * size)
             }

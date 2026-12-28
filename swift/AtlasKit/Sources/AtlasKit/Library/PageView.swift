@@ -40,7 +40,7 @@ private struct Opened: View {
         let said = app.library.said
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if page.place != .library, page.place != .inbox { Where(app: app, page: page) }
+                if page.place != .library, page.place != .inbox, !hidesWhere { Where(app: app, page: page) }
                 if !said.words.isEmpty, !window.isSmall || !app.library.isNote { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
                 content
                 if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
@@ -72,6 +72,15 @@ private struct Opened: View {
         .onChange(of: app.scrolls) { app.scrolls.map(scroll) }
     }
 
+    /// An artist's picture has the room of the line that says where one is.
+    private var hidesWhere: Bool {
+        #if os(iOS)
+        if case .artist = page.content { true } else { false }
+        #else
+        false
+        #endif
+    }
+
     @ViewBuilder private var content: some View {
         switch page.content {
         case .library(let told): Shelves(app: app, page: told)
@@ -94,7 +103,11 @@ private struct Opened: View {
         case .review(let review): ReviewView(app: app, page: review)
         case .person(let person): PersonView(app: app, person: person)
         case .favorites(let told): if page.place == .loved { LovedList(app: app, told: told) } else { FavoritesView(app: app, page: page, told: told) }
+        #if os(iOS)
+        case .artist(let artist): ArtistTouch(app: app, page: page, artist: artist)
+        #else
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
+        #endif
         case .search(let found): FoundList(app: app, page: page, found: found)
         case .map, .later, nil: EmptyView()
         }

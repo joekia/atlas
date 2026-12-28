@@ -96,8 +96,10 @@ struct ArtistStage: View {
     @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
 
+    static func high(_ window: CGSize) -> Double { window.isSmall ? 0.572 * window.height : min(0.82 * window.height, 0.62 * window.width) }
+
     var body: some View {
-        let high = min(0.82 * window.height, 0.62 * window.width)
+        let high = Self.high(window)
         ZStack {
             if let look = page.look, page.hasStage {
                 StagePicture(app: app, still: look.still, film: calm ? nil : look.video, isPhoto: look.video == nil && look.still?.kind == "photo", size: CGSize(width: window.width, height: high), isOut: page.up >= high || app.isCovered)
@@ -129,14 +131,14 @@ private struct StagePicture: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if let picture {
-                let box = isPhoto ? CGSize(width: min(0.66 * size.width, 0.92 * window.height), height: size.height) : size
+                let box = isPhoto && !Self.isWhole ? CGSize(width: min(0.66 * size.width, 0.92 * window.height), height: size.height) : size
                 Fitted(picture: picture, box: box, down: isPhoto ? 0.2 : 0.28)
-                    .mask { if isPhoto { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)], startPoint: .leading, endPoint: .trailing) } else { Color.black } }
+                    .mask { if isPhoto, !Self.isWhole { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)], startPoint: .leading, endPoint: .trailing) } else { Color.black } }
             }
             if let file { Film(file: file, wide: film?.w ?? 16, high: film?.h ?? 9, down: 0.28, goes: !isOut) { withAnimation(.easeOut(duration: 0.7)) { plays = true } }.opacity(plays ? 1 : 0) }
         }
         .frame(width: size.width, height: size.height, alignment: .topTrailing)
-        .overlay { shade }
+        .overlay { if Self.isWhole { middle } else { shade } }
         .mask { LinearGradient(stops: [.init(color: .black, location: 0.52), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
         .opacity(picture != nil || plays ? 1 : 0)
         .task {
@@ -144,6 +146,18 @@ private struct StagePicture: View {
             // It plays once all of it is here.
             if let name = film?.f, (try? await app.engine.ask("look_bring", ["file": .text(name)], as: Json.self)) != nil, !Task.isCancelled { file = app.engine.cache.appending(path: "looks-v1/\(name)") }
         }
+    }
+
+    /// On the iPhone and the iPad a photo has the whole width too, and the name stands in the middle.
+    private static var isWhole: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+    private var middle: some View {
+        LinearGradient(stops: [(0x8c, 0), (0x1a, 0.28), (0x1a, 0.5), (0x99, 0.82), (0xb3, 1)].map { .init(color: Color(0x050505, $0.0 / 255), location: $0.1) }, startPoint: .top, endPoint: .bottom)
     }
 
     /// Dark where words stand: the header above, the name and the facts on the left, the queue on the right.

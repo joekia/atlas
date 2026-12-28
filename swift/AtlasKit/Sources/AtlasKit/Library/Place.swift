@@ -222,13 +222,28 @@ struct ArtistPage: Decodable, Sendable {
     }
 
     /// "4 releases // 31 songs // 2 h 4 min // 1978–2019"
-    var facts: String {
+    var facts: String { facts() }
+    func facts(withHours: Bool = true) -> String {
         let songs = albums.reduce(0) { $0 + ($1.songs ?? 0) }, seconds = albums.reduce(0) { $0 + ($1.seconds ?? 0) }, years = albums.compactMap(\.year).filter { $0 > 0 }
         var all = [plural(albums.count, "release", "releases")]
         if songs > 0 { all.append(plural(songs, "song", "songs")) }
-        if seconds > 0 { all.append(longClock(seconds)) }
+        if withHours, seconds > 0 { all.append(longClock(seconds)) }
         if let first = years.min(), let last = years.max() { all.append(first == last ? "\(first)" : "\(first)–\(last)") }
         return all.joined(separator: " // ")
+    }
+
+    /// The release of the last year. Of several, the one that the page has first.
+    var newest: Album? {
+        let years = albums.compactMap(\.year)
+        guard let last = years.max(), last > 0 else { return nil }
+        return kinds(.newest).flatMap(\.albums).first { $0.year == last }
+    }
+
+    /// The genre that most of the releases have.
+    var genre: String? {
+        let all = albums.compactMap { $0.facts?["genres"]?.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } }.filter { !$0.isEmpty }
+        let many = Dictionary(all.map { ($0, 1) }, uniquingKeysWith: +)
+        return all.max { many[$0]! < many[$1]! }
     }
 }
 
@@ -349,8 +364,9 @@ struct Story: Decodable, Hashable, Sendable {
         var since: Json?
         var group: Bool?
         var from: String?
+        var begins: String { switch since { case .text(let words)?: words; case .number(let year)?: String(Int(year)); default: "" } }
         var words: String {
-            let since = switch since { case .text(let words)?: words; case .number(let year)?: String(Int(year)); default: "" }
+            let since = begins
             return [since.isEmpty ? "" : "\(group == true ? "Formed" : "Born") \(since)", from ?? ""].filter { !$0.isEmpty }.joined(separator: " // ")
         }
     }

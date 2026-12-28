@@ -446,6 +446,15 @@ public final class AppModel {
     }
     /// The page with an artist to look at behind it, while it is on show.
     var staged: OpenPage? { nowCovers || settings.isOpen ? nil : library.here.flatMap { $0.hasStage ? $0 : nil } }
+    /// On a small screen an artist's page has only two keys over it: back, and more.
+    var artistOpen: (page: OpenPage, artist: ArtistPage)? {
+        #if os(iOS)
+        guard isSmall, !nowCovers, !settings.isOpen, let page = library.here, case .artist(let artist) = page.content else { return nil }
+        return (page, artist)
+        #else
+        nil
+        #endif
+    }
     /// On colour the greys of the other pages can't be read, and the thin lines are lost.
     var isLit: Bool { wearsColours || litBy != nil }
     /// The same for the page. On a small screen Now playing lies over it, and may wear colours that the page does not.
