@@ -54,8 +54,9 @@ import atlas_readings  # noqa: E402  (beside this file: how lyrics in another sc
 import atlas_english  # noqa: E402  (beside this file: English under foreign lyrics, english1)
 import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in place of a broken one, repair1)
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
+import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
 
-VERSION = "0.6.75"
+VERSION = "0.6.76"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4972,6 +4973,7 @@ def slskd_cancel(user, f):
 
 
 REPAIR_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
+CONNECT = atlas_connect.Connect()
 REPAIR = atlas_repair.Repair(HOME, DOCTOR_DIR, BEETS_DB, MUSIC_ROOT, {
     "call": slskd_call, "start": slskd_search_start, "queue": slskd_queue, "files": slskd_folder_files, "cancel": slskd_cancel, "state": slskd_state,
     "why": SLSKD_WHY, "base": slsk_base, "folder": slsk_dir, "quality": slsk_quality, "error": SlskdError}, log=log)
@@ -5930,6 +5932,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(READINGS.view()))
             if path == "/api/english":
                 return self.send(200, json.dumps(ENGLISH.view()), cache="no-cache")
+            if path == "/api/connect":             # stays open until there is something new (docs/connect.md)
+                said = {k: (q.get(k) or [""])[0] for k in ("device", "boot", "since", "after", "wait")}
+                count = lambda k, other: int(said[k]) if re.fullmatch(r"\d{1,15}", said[k]) else other
+                code, res = CONNECT.listen(said["device"], said["boot"], count("since", 0), count("after", 0), count("wait", atlas_connect.WAIT))
+                return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
+            if path == "/api/connect/queue":
+                code, res = CONNECT.queue((q.get("device") or [""])[0])
+                return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
             if path == "/api/repair":
                 only = (q.get("song") or [None])[0]
                 code, res = REPAIR.view(only) if only is None or re.fullmatch(r"\d{1,12}", only) else (404, {"error": "That song isn't being repaired."})
@@ -6065,6 +6075,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_moments()
         if path == "/api/slskd":
             return self.slskd_post()
+        if path in ("/api/connect/now", "/api/connect/do", "/api/connect/bye"):
+            try:                             # the songs of a queue of 5,000 are about 200 KB
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 512 * 1024)) or b"{}")
+            except (ValueError, OSError):
+                body = None
+            code, res = CONNECT.post(path.rsplit("/", 1)[1], body)
+            return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
         if path == "/api/repair":            # search, get and stop are Joey's presses
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or b"{}")
