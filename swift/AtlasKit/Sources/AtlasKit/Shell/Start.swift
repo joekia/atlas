@@ -16,12 +16,8 @@ public enum Start {
     #endif
 
     /// Whether plays are counted, and hearts, playlists, the Inbox and the wishlist changed. Joey switched it on for the Mac on Dec 26,
-    /// 2026. The iPhone's and the iPad's are still being tried. A trial never does, whatever it runs on.
-    #if os(macOS)
+    /// 2026, and for the iPhone and the iPad on Dec 27. A trial never does, whatever it runs on.
     static let changesTheLibrary = true
-    #else
-    static let changesTheLibrary = false
-    #endif
 
     static let canary = "local.atlas.swift.canary"
     /// ATLAS Canary, where changes are tried first, is the same program in another wrapping (`swift/canary.sh`). It goes by its own
@@ -53,6 +49,8 @@ public enum Start {
         let folder = ProcessInfo.processInfo.environment["ATLAS_TRY_FOLDER"].map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory.appending(path: "atlas-trial")
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
         if ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == "mute" { WatchFilm.isSilent = true }
+        // To see changes arrive, at the pretend server on this Mac and nowhere else.
+        engine.report(ProcessInfo.processInfo.environment["ATLAS_TRY_CHANGES"] != nil && URL(string: address)?.host() == "127.0.0.1")
         let app = AppModel(engine: engine), shows = ProcessInfo.processInfo.environment["ATLAS_TRY_SHOWS"] ?? "now"
         app.readies = true
         if shows != "map" { LibraryModel.home = .library }
