@@ -156,6 +156,11 @@
       "container": "doctor"
     },
     {
+      "src": "scripts/lb_token.py",
+      "dest": "scripts/lb_token.py",
+      "container": "atlas"
+    },
+    {
       "src": "scripts/animated_cover.py",
       "dest": "scripts/animated_cover.py",
       "container": "doctor"
