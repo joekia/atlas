@@ -440,7 +440,7 @@ final class LibraryModel {
             if page.place == .explore { askPair(for: page) }
             guard let told = got.page else { return nil }
             return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])
-        case .favorites:
+        case .favorites, .loved:
             let got: Marked<FavoritesPage> = try await engine.ask("favorites", ["have": had])
             guard let told = got.page else { return nil }
             return Made(title: "Favorites", content: .favorites(told), empty: told.isEmpty ? "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page." : "", marks: [got.mark])
@@ -645,8 +645,8 @@ final class LibraryModel {
 
     /// Something is loved now, or not any more. The page of what is loved is asked for again, now or once it is back.
     private func lovesChanged() {
-        for was in trail where was.place == .favorites { was.isStale = true }
-        if let here, here.place == .favorites, here.isDrawn { ask(here, again: true, quiet: true) }
+        for was in trail where [.favorites, .loved].contains(was.place) { was.isStale = true }
+        if let here, [.favorites, .loved].contains(here.place), here.isDrawn { ask(here, again: true, quiet: true) }
     }
 
     /// Album by album, a few asked for at a time.

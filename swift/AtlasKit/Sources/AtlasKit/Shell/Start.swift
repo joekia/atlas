@@ -108,6 +108,7 @@ public enum Start {
             case "now": app.openNow(); app.player.jump(to: 21); app.pressSmall(nil); if let side = Side(rawValue: of) { app.pressSmall(side) }
             case "settings": app.openSettings(); if let tab = SettingsModel.Tab(rawValue: of) { app.settings.turn(to: tab) }
             case "albums": app.library.goTo(.albums("newest"))
+            case "loved": app.library.goTo(.loved)
             case "songs": app.library.goTo(.songs("title"))
             case "artists": app.library.goTo(.artists)
             case "album": app.library.goTo(.album(of))

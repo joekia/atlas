@@ -83,6 +83,17 @@ struct LibraryTests {
         try stage.keep("asked")
     }
 
+    /// The band of Favorites opens all of its songs as a list, which plays from where it is pressed.
+    @Test func favoritesOpenAsAList() async throws {
+        let library = try await library()
+        try await go(library, .favorites)
+        try await go(library, .loved)
+        guard case .favorites(let told)? = library.here?.content else { throw Because(why: "no favorites") }
+        #expect(Place.loved.tab == .favorites && !told.songs.isEmpty && told.lights.count <= 8 && told.facts.hasSuffix("every song you love"))
+        library.back()
+        #expect(library.here?.place == .favorites)
+    }
+
     /// On the iPhone and the iPad a song is pulled aside: right for the queue, left for its heart.
     @Test func aRowIsPulledFarEnoughOrNotAtAll() {
         #expect(Swipe(far: 0).does == nil && Swipe(far: 30).does == .queue && Swipe(far: -30).does == .love)

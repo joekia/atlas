@@ -43,6 +43,8 @@ struct Sign: Sendable {
         "moon": [.init("M12 8.7A5.3 5.3 0 1 1 5.6 1.9 4.3 4.3 0 0 0 12 8.7z", stroke: 1.5, square: true)],
         "before": [.init("M2.4 4.3A5.3 5.3 0 1 1 1.7 7M2 1.5v3h3M7 4.2v3.1l2.2 1.3", stroke: 1.5, square: true)],
         "albums": [.init("M1.5 2.5h8v9h-8zM9.5 4a3.4 3.4 0 0 1 0 6", stroke: 1.5, square: true)],
+        "large": [.init("M2 2h4v4H2zM8 2h4v4H8zM2 8h4v4H2zM8 8h4v4H8z", stroke: 1.5, square: true)],
+        "small": [.init("M1.5 1.5h2.6v2.6H1.5zM5.7 1.5h2.6v2.6H5.7zM9.9 1.5h2.6v2.6H9.9zM1.5 5.7h2.6v2.6H1.5zM5.7 5.7h2.6v2.6H5.7zM9.9 5.7h2.6v2.6H9.9zM1.5 9.9h2.6v2.6H1.5zM5.7 9.9h2.6v2.6H5.7zM9.9 9.9h2.6v2.6H9.9z", fill: true)],
         "songs": [.init("M5 10.5V2.5h6v7M5 5h6", stroke: 1.5, square: true), .init("M2 9h3v3H2zM8 8h3v3H8z", fill: true)],
         "explore": [.init("M7 1.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z", stroke: 1.5, square: true), .init("M9.8 4.2 8 8 4.2 9.8 6 6z", fill: true)],
         "playlists": [.init("M1.5 3h8M1.5 6.5h8M1.5 10h4M8 8.5v4l3.5-2z", stroke: 1.5, square: true)],

@@ -188,7 +188,10 @@ private struct Carried: ViewModifier {
             .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("window")).onChanged { carry.moves(id, to: $0.location) }.onEnded { _ in ends() }, isEnabled: can)
         #else
         content.opacity(carry.held == id ? 0.4 : 1)
-            .gesture(HeldDrag(on: can, space: .named("window"), moves: { carry.moves(id, to: $1) }, ends: ends))
+            // Before the button it lies on, which would keep the finger to itself.
+            .gesture(HeldDrag(on: can, isFirst: true, space: .named("window"), moves: { carry.moves(id, to: $1) }, ends: ends))
+            .sensoryFeedback(.impact(weight: .medium), trigger: carry.held == id) { $1 }
+            .sensoryFeedback(.selection, trigger: carry.held == id ? carry.over : nil) { $1 != nil }
         #endif
     }
 
@@ -228,6 +231,7 @@ struct CarryLayer: View {
         /// Read here alone, so that nothing else is made anew while the hand moves.
         let spot: () -> CGPoint
         @Environment(\.palette) private var palette
+        @Environment(\.window) private var window
         var body: some View {
             let at = spot()
             HStack(spacing: 10) {
@@ -237,7 +241,13 @@ struct CarryLayer: View {
             .padding(6).padding(.trailing, 8)
             .background(Palette().surface1)
             .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            #if os(iOS)
+            // Over the finger, which hides what is under it, and never past the edge.
+            .frame(width: 280, alignment: .center)
+            .offset(x: min(max(at.x - 140, -20), max(0, window.width - 260)), y: at.y - 96)
+            #else
             .offset(x: at.x + 12, y: at.y + 10)
+            #endif
             .transition(.identity)
         }
     }

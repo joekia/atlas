@@ -71,7 +71,7 @@ private struct Opened: View {
         case .seek(let seek): SeekView(app: app, page: seek)
         case .review(let review): ReviewView(app: app, page: review)
         case .person(let person): PersonView(app: app, person: person)
-        case .favorites(let told): FavoritesView(app: app, page: page, told: told)
+        case .favorites(let told): if page.place == .loved { LovedList(app: app, told: told) } else { FavoritesView(app: app, page: page, told: told) }
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
         case .search(let found): FoundList(app: app, page: page, found: found)
         case .map, .later, nil: EmptyView()

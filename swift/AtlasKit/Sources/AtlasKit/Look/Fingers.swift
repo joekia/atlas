@@ -21,18 +21,25 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
     var after = 0.35
     /// How far it has to go before it counts.
     var least = 4.0
+    /// What it lies on, a button or a list, waits until it is clear that the finger is not held. It is as soon as it moves or lifts.
+    var isFirst = false
     let space: Space
     let moves: (_ from: CGPoint, _ to: CGPoint) -> Void
     /// Also when iOS takes the finger away.
     let ends: () -> Void
 
-    final class Hand { var from: CGPoint?; var isOff = false }
+    final class Hand: NSObject, UIGestureRecognizerDelegate {
+        var from: CGPoint?, isOff = false, isFirst = false
+        func gestureRecognizer(_ press: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { isFirst }
+    }
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Hand { Hand() }
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let press = UILongPressGestureRecognizer()
         press.minimumPressDuration = after
         press.isEnabled = on
+        context.coordinator.isFirst = isFirst
+        press.delegate = context.coordinator
         return press
     }
 

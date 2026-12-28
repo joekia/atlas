@@ -79,6 +79,9 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - Now playing comes up over the page, goes with the finger and is thrown down (`Shell/Sheet.swift`). The large cover glides into the short row when the queue or the words take its place. With Reduce Motion it opens and shuts as before.
   - The song and the tabs float at the foot, in glass (iOS 26; before that the older blur), and the page goes on under them. What is open is lit, and the light glides from tab to tab.
   - An iPhone laid on its side while music plays shows Across the room; upright again, the page is where it was. A touch sends it away, and the pages then stay upright until the iPhone is. With the rotation lock on it does not come. The iPad keeps its key for it, as its pages have room both ways.
+  - The band of Favorites is one key that opens all of its songs as a list (`Place.loved`). Its own three keys stay.
+  - Playlists are drawn small, three beside each other, and a key beside "All playlists" makes them large again. The app keeps the choice. Small ones have no pencil and no pin: those are on the playlist's page.
+  - A playlist or a folder that is held can be carried into a folder. It never worked on a touch screen before: the button under the finger kept it.
   - The heart on the lock screen: built, not seen. The simulator does not draw those keys.
   - **For Joey:** hearts do nothing on the iPhone and the iPad yet. They say "This version is being tried, and changes nothing in your library yet", as Joey's word of Dec 26 was for the Mac only.
 - **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:

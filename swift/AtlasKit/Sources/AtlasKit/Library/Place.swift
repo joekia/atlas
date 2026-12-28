@@ -28,6 +28,8 @@ enum Tab: String, CaseIterable, Sendable {
 /// Somewhere to go to. Two that are equal are the same place.
 enum Place: Hashable, Sendable {
     case orbits, explore, library, playlists, favorites, inbox, mix
+    /// Every song that is loved, as a list. On the iPhone and the iPad the band of Favorites opens it.
+    case loved
     /// What was listened to, for these words.
     case history(String = "")
     /// A folder of playlists, and one playlist.
@@ -48,7 +50,7 @@ enum Place: Hashable, Sendable {
         case .explore, .mix, .vibe, .chain: .explore
         case .library, .albums, .songs, .artists, .album, .artist, .person: .library
         case .playlists, .folder, .playlist, .imports, .imported, .smart: .playlists
-        case .favorites: .favorites
+        case .favorites, .loved: .favorites
         case .inbox, .soulseek, .review: .inbox
         case .history, .search: nil
         }
@@ -90,7 +92,7 @@ enum Place: Hashable, Sendable {
     var lists: [Shows.Kind] {
         switch self {
         case .artists: [.artists]
-        case .songs, .album, .mix, .playlist, .smart, .vibe, .person, .chain: [.songs]
+        case .songs, .loved, .album, .mix, .playlist, .smart, .vibe, .person, .chain: [.songs]
         case .playlists, .folder: [.playlists]
         case .albums, .artist, .explore, .favorites: [.albums]
         case .search: [.songs, .albums]
