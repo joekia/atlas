@@ -17,4 +17,7 @@ The undo (`tools/nd_history.py`) would have written text into the new database, 
 **Checked.** `tests/test_nd_history.py` runs all of it with text, with milliseconds, and with an update of Navidrome while a batch is out;
 `tests/vibe_sound.py` mixes both; `tests/navidrome/plays.sh` does it with the real Navidrome 0.66.0.
 
+**Live (Dec 28).** The batch that was out closed by itself (135 of 135 were in Navidrome), the next one of 14 went in within a minute, and
+nothing halted. All 1,749 songs played more than once have a date again; 599 were not heard for 120 days.
+
 **Undo.** `sudo bash /mnt/Main/apps/beets/config/beets/scripts/rollback-nddates1.sh`, then `python3 deploy/mark_installed.py nddates1 --rolled-back`.
