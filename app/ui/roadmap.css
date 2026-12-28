@@ -1,4 +1,4 @@
-/* The Roadmap (roadmap.js): the ideas that are still to come, and what comes long after, with a drawing beside its words. */
+/* The Roadmap (roadmap.js): what is made now, what is next, the Friday ideas among it, and what comes later. */
 .road-top { font: 700 clamp(56px, 8vw, 128px)/.86 var(--font-display); text-transform: uppercase; color: #f6f6f4; margin: 0 0 12px -.02em; }
 .road-head { padding: var(--space-3) 0 var(--space-4); }
 .view:has(> .road) { container-type: inline-size; }
@@ -19,21 +19,27 @@
   .road-view { grid-column: 2; }
 }
 
-/* The ideas. The next one stands out, the rest are a list. */
+/* The ideas. The next one stands out, the rest are a list. The ones with no day yet are all alike. */
 .road.is-ideas .road-step { grid-template-columns: clamp(52px, 9cqw, 124px) minmax(0, 1fr); align-items: baseline; padding: clamp(14px, 1.8cqw, 22px) 0; }
 .road.is-ideas .road-number { font-size: clamp(30px, 4cqw, 52px); line-height: 1; font-variant-numeric: tabular-nums; }
 .road.is-ideas .road-words { gap: 4px; }
 .road.is-ideas .road-words h3 { font-size: clamp(22px, 2.4cqw, 32px); }
 .road.is-ideas .road-words .body { color: var(--ink-muted); }
-.road.is-ideas .road-step:first-child { align-items: start; padding: clamp(20px, 3cqw, 36px) 0; }
-.road.is-ideas .road-step:first-child .road-number { font-size: clamp(56px, 9cqw, 120px); line-height: .8; }
-.road.is-ideas .road-step:first-child .road-words { gap: 8px; }
-.road.is-ideas .road-step:first-child h3 { font-size: clamp(30px, 4cqw, 56px); }
-.road.is-ideas .road-step:first-child .body { color: var(--ink); }
+.road.is-soon .road-step { align-items: start; }
+.road.is-soon .road-step:first-child { padding: clamp(20px, 3cqw, 36px) 0; }
+.road.is-soon .road-step:first-child .road-number { font-size: clamp(56px, 9cqw, 120px); line-height: .8; }
+.road.is-soon .road-step:first-child .road-words { gap: 8px; }
+.road.is-soon .road-step:first-child h3 { font-size: clamp(30px, 4cqw, 56px); }
+.road.is-soon .road-step:first-child .body { color: var(--ink); }
 
-/* What comes long after. */
+/* What is no Friday's idea, and the large words over each part. */
+.road-top { font-size: clamp(40px, 5vw, 80px); margin-bottom: var(--space-6); }
 .road-later { font-size: clamp(40px, 5vw, 80px); margin: clamp(56px, 7vw, 110px) 0 var(--space-6) -.02em; }
-.road.is-later .road-number { color: var(--ink-faint); font-family: var(--font-mono); font-weight: 400; font-size: clamp(36px, 5cqw, 64px); }
+.road.is-later .road-step.is-short { grid-template-columns: clamp(40px, 7cqw, 96px) minmax(0, 1fr); }
+.road + .road-done, .road-top + .road-done { margin: 0 0 var(--space-4); }
+.road + .road-done { margin-top: var(--space-8); }
+.road.is-later .road-number, .road.is-ideas:not(.is-soon) .road-number { color: var(--ink-faint); }
+.road.is-later .road-number { font-family: var(--font-mono); font-weight: 400; font-size: clamp(36px, 5cqw, 64px); }
 
 /* The drawings. Each is a small window. */
 .road-view { container-type: inline-size; box-sizing: border-box; aspect-ratio: 16 / 9.5; border: 1px solid var(--line); background: var(--surface-1); user-select: none; }
@@ -51,7 +57,7 @@
 .road-screen.is-mac { left: 7%; bottom: 17%; width: 47%; aspect-ratio: 16 / 10; }
 .road-screen.is-tablet { left: 58%; bottom: 17%; width: 20%; aspect-ratio: 3 / 4; flex-direction: column; }
 .road-screen.is-phone { left: 82%; bottom: 17%; width: 11%; aspect-ratio: 9 / 19; flex-direction: column; padding: 1cqw; }
+.is-hand .road-screen.is-tablet { left: 24%; bottom: 12%; width: 32%; }
+.is-hand .road-screen.is-phone { left: 63%; bottom: 12%; width: 15%; }
 .is-tablet .cover, .is-phone .cover { width: 100%; }
 .is-tablet .road-lines, .is-phone .road-lines { flex: none; }
-.road-screen.is-pc { left: 18%; top: 14%; width: 64%; height: 72%; padding: 6cqw 3cqw 3cqw; }
-.road-screen.is-pc::before { content: "\2013\2002\25A1\2002\00D7"; position: absolute; right: 2cqw; top: 1.2cqw; font: 12px/1 var(--font-mono); color: #f6f6f4; }
