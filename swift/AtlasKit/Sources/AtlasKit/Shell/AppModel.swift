@@ -4,6 +4,8 @@ import SwiftUI
 /// What stands at the side. One of them at a time.
 enum Side: String, CaseIterable, Sendable {
     case lyrics, credits, yours, queue
+    /// Your devices. Last, and only where the engine knows of them (`AppModel.sides`).
+    case devices
     var sign: String { rawValue }
 }
 
@@ -39,6 +41,8 @@ public final class AppModel {
     /// The Settings, in the place of the library's page, and what happened.
     let settings: SettingsModel
     public let updates: Updates
+    /// What your other devices play, and this one as their remote control.
+    let connect: ConnectModel
     let record = Record()
     /// The screen after an update.
     let news: NewsModel
@@ -123,6 +127,7 @@ public final class AppModel {
         queue = QueueModel(player: player)
         settings = SettingsModel(engine: engine, player: player, record: record)
         updates = Updates(engine: engine, record: record)
+        connect = ConnectModel(engine: engine)
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
@@ -134,6 +139,14 @@ public final class AppModel {
         isDressed = UserDefaults.standard.string(forKey: "now-look") != "plain"
         withLogo = UserDefaults.standard.string(forKey: "now-logo") == "on"
         player.follows.append { [weak self] _ in self?.songs() }
+        connect.tells = { [weak player] in player?.say($0, wrong: false, stays: 4000) }
+        var went = false
+        player.follows.append { [weak connect] player in
+            // Music that begins here is what the bar is for again.
+            if player.shown.goes, !went { connect?.back() }
+            went = player.shown.goes
+        }
+        player.began = { [weak connect] in connect?.back() }
         past.isUp = { [weak library] in library?.line.up ?? false }
         past.came = { [weak yours, weak library] in
             Task { await yours?.ask() }
@@ -253,6 +266,7 @@ public final class AppModel {
                 switch news {
                 case .player(let news): self?.player.took(news)
                 case .update(let stand): self?.updates.took(stand)
+                case .connect(let list): self?.connect.took(list)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
             }
@@ -292,6 +306,9 @@ public final class AppModel {
         stage = .signedIn
         await player.open()
         library.open()
+        #if os(macOS)
+        Task { [connect] in await connect.ask() }
+        #endif
         guard readies else { return }
         Task { [weak library] in
             // Once the first page and the song that is on have what they need.
@@ -499,11 +516,17 @@ public final class AppModel {
         nowIsOpen && side == .lyrics ? !sideIsOpen : sideIsOpen && self.side == side
     }
 
+    /// The keys of the side place. The iPhone and the iPad get Devices when their part is built.
+    var sides: [Side] { Side.allCases.filter { $0 != .devices || connect.isThere } }
+    /// The player the bar stands for: this device's, or the one of a device that is controlled from here.
+    var barPlayer: Player { connect.other == nil ? player : connect.remote }
+
     var sideWords: [Side: String] {
         func words(_ side: Side, _ rests: String) -> String { isOn(side) ? "Back to the queue" : rests }
         return [
             .lyrics: nowIsOpen ? (isOn(.lyrics) ? "Show the queue beside the lyrics" : "Lyrics with nothing beside them") : words(.lyrics, "Lyrics"),
             .credits: words(.credits, "Who made this song"), .yours: words(.yours, "You and this song"), .queue: "Queue",
+            .devices: words(.devices, connect.other.map { "Devices. You control \($0.called)" } ?? "Devices"),
         ]
     }
 
@@ -682,12 +705,12 @@ public final class AppModel {
             return true
         }
         switch key {
-        case .play: player.press("play")
-        case .next: player.press("next")
-        case .previous: player.press("previous")
-        case .louder(let by): player.turn(to: player.shown.volume.percent + by)
-        case .seek(let by): player.jump(to: player.at + by)
-        case .love: player.pressLove()
+        case .play: barPlayer.press("play")
+        case .next: barPlayer.press("next")
+        case .previous: barPlayer.press("previous")
+        case .louder(let by): if connect.other == nil { player.turn(to: player.shown.volume.percent + by) }
+        case .seek(let by): barPlayer.jump(to: barPlayer.at + by)
+        case .love: if connect.other == nil { player.pressLove() }
         case .room: openRoom()
         case .back: back()
         case .refresh: settings.isOpen ? settings.askSound() : library.refresh()

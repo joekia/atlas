@@ -228,6 +228,7 @@ struct SidePlace: View {
             case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
             case .credits: PeoplePanel(app: app)
             case .yours: YoursPanel(app: app)
+            case .devices: DevicesPanel(app: app)
             }
         }
         .environment(\.isOnPage, false)

@@ -35,6 +35,12 @@ public final class Player {
     /// Told after each news, with what was on show before. For what is no screen: the second player, the system's controls.
     @ObservationIgnored public var follows: [@MainActor (Player) -> Void] = []
 
+    /// Where the presses go in place of the engine: to another device, which this player stands for (`ConnectModel`).
+    @ObservationIgnored var elsewhere: (@MainActor (String, Json) async -> Bool)?
+
+    /// Told when songs were put on by hand, also while others played already.
+    @ObservationIgnored var began: @MainActor () -> Void = {}
+
     public init(engine: Engine) { self.engine = engine }
 
     public var song: Song? { lineup.current }
@@ -72,8 +78,10 @@ public final class Player {
     /// Asks something that is answered with news. A refusal is said on the bar.
     @discardableResult
     public func ask(_ what: String, _ with: Json = [:]) async -> Bool {
+        if let elsewhere { return await elsewhere(what, with) }
         do throws(Because) {
             took(try await engine.ask(what, with))
+            if ["queue_play", "queue_jump"].contains(what) { began() }
             return true
         } catch {
             say(error.why, wrong: true)

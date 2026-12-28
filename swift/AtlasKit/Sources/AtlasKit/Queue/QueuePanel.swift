@@ -209,19 +209,7 @@ private struct NowCard: View {
         }
         .padding(EdgeInsets(top: 11, leading: 11, bottom: 13, trailing: 9))
         .frame(height: 84)
-        .background {
-            GeometryReader { room in
-                // On black its edges fade, so the card is darker towards them. Over the light of a page it is even.
-                let more = app.isLit ? 1.6 : 1
-                Color.clear.overlay { CoverView(covers: app.covers, path: Covers.path(song.cover)).frame(width: room.size.width * 1.6, height: room.size.width * 1.6) }
-                    .frame(width: room.size.width * more, height: room.size.height * more)
-                    .clipped()
-                    .blur(radius: 22).saturation(1.7).colorMultiply(Color(white: 0.36))
-                    .position(x: room.size.width / 2, y: room.size.height / 2)
-            }
-            // It is much larger than the card. Cut off for the eye, it would still take the presses all round.
-            .allowsHitTesting(false)
-        }
+        .background { CardLight(app: app, cover: song.cover) }
         .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).accessibilityHidden(true) }
         .clipped()
         .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x2e / 255.0)) }
@@ -245,7 +233,7 @@ private struct LeftOf: View {
     }
 }
 
-private func who(_ song: Song) -> String { [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ") }
+func who(_ song: Song) -> String { [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ") }
 
 /// A title, with an arrow behind it when its file is on this computer.
 @MainActor private func title(_ song: Song, isHere: Bool, face: Face, size: Double, line: Double, ink: Color, arrow: Color) -> some View {

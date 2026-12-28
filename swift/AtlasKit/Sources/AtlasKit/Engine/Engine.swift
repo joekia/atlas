@@ -25,6 +25,8 @@ enum Told: Sendable {
     case autoplayFailed(String)
     /// How the app's own updates stand.
     case update(Updates.Stand)
+    /// What the listener's devices play.
+    case connect(ConnectModel.List)
 }
 
 /// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
@@ -153,6 +155,7 @@ private final class Ear: Listener {
         case "player": if let news = try? JSONDecoder().decode(News.self, from: news) { tells.yield(.player(news)) }
         case "autoplay-failed": if let why = try? JSONDecoder().decode(String.self, from: news) { tells.yield(.autoplayFailed(why)) }
         case "update": if let stand = try? JSONDecoder().decode(Updates.Stand.self, from: news) { tells.yield(.update(stand)) }
+        case "connect": if let list = try? JSONDecoder().decode(ConnectModel.List.self, from: news) { tells.yield(.connect(list)) }
         default: break
         }
     }

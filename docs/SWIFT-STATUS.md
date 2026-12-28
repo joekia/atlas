@@ -126,10 +126,13 @@ Its corners are a little round, 6 points on every device, matched to Joey's pict
 
 See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on, build connect". The NAS first, then Windows and the Mac; iPhone and iPad when Joey asks.
 
-- **Drawn, waits for Joey's word:** `hub/connect-draft-dec-28/3-one-button-all-devices.png`, from Joey's five pictures: one key opens one sheet with every ATLAS device, what it plays, and where this device's sound goes. The key carries the device's name when the sound is elsewhere. It takes the place of the first two pictures.
+- **The look** is `hub/connect-draft-dec-28/3-one-button-all-devices.png`. Joey, Dec 28, through the main chat: "Draft is fine, yes."
+- **Built on the Mac (Dec 28):** `AtlasKit/Connect/`. The key on the bar, the sheet, and the bar standing for another device: `ConnectModel.remote` is a second `Player` whose presses go to that device. A press shows at once and goes back when it is refused. Tried against a list made up by the tests, not with a second device.
+- **It is not in sight yet.** The key comes once the engine answers to `connect`. For that the shared part has to be taken in: `engine/src/connect.rs`, its names in `shared/src/commands.rs`, and its event through the bridge.
+- **How it behaves:** the volume wheel rests while another device is controlled. Music that is put on here brings the bar back to this Mac. The media keys and the mini player stay with this Mac.
+- **Open:** whether an album pressed here plays on the device that is controlled (asked). AirPlay on the Mac. A place to change this Mac's name. iPhone and iPad, when Joey asks.
 - **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac it has to be tried first whether the engine can follow it. None on Windows.
 - **The protocol** is written: `docs/connect.md` in the atlas repository. Atlas's side is not live yet. The app session writes `engine/src/connect.rs`; the Mac asks it by `connect`, `connect_send`, `connect_here`, `connect_there`, `connect_name` and the event `connect`.
-- Nothing is built on the Mac yet.
 
 ## The numbers
 

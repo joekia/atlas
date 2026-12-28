@@ -149,6 +149,7 @@ struct SmallNow: View {
         case .queue: "Queue"
         case .credits: "Who made this song"
         case .yours: "You and this song"
+        case .devices: "Devices"
         }
     }
 

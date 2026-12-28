@@ -874,6 +874,26 @@ struct PictureTests {
         try await down("missing-2", 2350)
     }
 
+    /// The Devices sheet, as in the drawing of Dec 28: at rest, with another device controlled, and in a narrow window.
+    @Test func theDevices() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        let songs: [Song] = [try await bench.engine.ask("song", ["id": "s-1"]), try await bench.engine.ask("song", ["id": "s-2"]), try await bench.engine.ask("song", ["id": "s-3"])]
+        #expect(await app.player.play([songs[0]], at: 0))
+        app.library.go(.library)
+        app.connect.took(ConnectTests.list(pc: songs[1], phone: songs[2]))
+        app.press(.devices)
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("devices")
+        app.connect.control("pc")
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("devices-held")
+        stage.window.setContentSize(CGSize(width: 900, height: 700))
+        try await Task.sleep(for: .milliseconds(800))
+        try stage.keep("devices-narrow")
+    }
+
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)

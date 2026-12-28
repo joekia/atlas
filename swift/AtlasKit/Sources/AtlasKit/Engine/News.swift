@@ -154,6 +154,8 @@ public struct News: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey { case player, songs }
 
+    init(player: Shown, lineup: Lineup?) { (self.player, self.lineup) = (player, lineup) }
+
     public init(from decoder: any Decoder) throws {
         let told = try decoder.container(keyedBy: CodingKeys.self)
         player = try told.decode(Shown.self, forKey: .player)
