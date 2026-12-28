@@ -176,6 +176,7 @@ public final class AppModel {
         watch.covered = { [weak self] on in
             // Whoever has watched a video to its end was here.
             if !on { self?.room.touched = .now }
+            self?.engine.videoOn(on)
             self?.lies()
         }
         room.covered = { [weak self] _ in self?.lies() }
@@ -251,6 +252,7 @@ public final class AppModel {
         mini.leaves()
         engine.save()
         #if os(macOS)
+        engine.connectBye()
         engine.updateClose(again: updates.opensAgain)
         #endif
     }
@@ -267,6 +269,7 @@ public final class AppModel {
                 case .player(let news): self?.player.took(news)
                 case .update(let stand): self?.updates.took(stand)
                 case .connect(let list): self?.connect.took(list)
+                case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
             }

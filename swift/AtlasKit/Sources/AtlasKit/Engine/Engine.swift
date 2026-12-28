@@ -27,6 +27,8 @@ enum Told: Sendable {
     case update(Updates.Stand)
     /// What the listener's devices play.
     case connect(ConnectModel.List)
+    /// Another device pressed something while a music video is on show here.
+    case videoPress(String, Double?)
 }
 
 /// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
@@ -117,6 +119,15 @@ public final class Engine: Sendable {
     public func report(_ on: Bool) { bridge.report(on: on) }
 
     /// Has the app keep itself up to date from now on.
+    /// Has this device seen by the others, and what it is called there until it gets another name.
+    func connect(kind: String, name: String) {
+        asks.async { [bridge] in try? bridge.connect(kind: kind, computer: name) }
+    }
+    /// The app closes: the others see it as away at once.
+    func connectBye() { bridge.connectBye() }
+    /// Whether a music video is on show: it takes what another device presses.
+    func videoOn(_ on: Bool) { bridge.videoOn(on: on) }
+
     func keepItself(_ itself: Itself) { bridge.keepItself(itself: itself) }
 
     /// This app works: it is far enough to show its window.
@@ -155,6 +166,9 @@ private final class Ear: Listener {
         case "player": if let news = try? JSONDecoder().decode(News.self, from: news) { tells.yield(.player(news)) }
         case "autoplay-failed": if let why = try? JSONDecoder().decode(String.self, from: news) { tells.yield(.autoplayFailed(why)) }
         case "update": if let stand = try? JSONDecoder().decode(Updates.Stand.self, from: news) { tells.yield(.update(stand)) }
+        case "video-press": if case .object(let words)? = try? JSONDecoder().decode(Json.self, from: news), case .text(let press)? = words["press"] {
+            if case .number(let seconds)? = words["seconds"] { tells.yield(.videoPress(press, seconds)) } else { tells.yield(.videoPress(press, nil)) }
+        }
         case "connect": if let list = try? JSONDecoder().decode(ConnectModel.List.self, from: news) { tells.yield(.connect(list)) }
         default: break
         }

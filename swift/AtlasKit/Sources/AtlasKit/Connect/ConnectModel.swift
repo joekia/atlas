@@ -2,8 +2,8 @@ import Observation
 import SwiftUI
 
 /// ATLAS Connect: what each of your devices plays, and this one as their remote control. The engine speaks with Atlas
-/// (`docs/connect.md` in the atlas repository) and tells the list here by name: "connect". An engine that does not know that name
-/// yet leaves the list empty, and then there is no key for it on the bar.
+/// (`docs/connect.md` in the atlas repository) and tells the list here by name: "connect". Until Atlas has
+/// answered once there is no key for it on the bar.
 @MainActor @Observable
 final class ConnectModel {
     struct Device: Decodable, Equatable, Identifiable, Sendable {
@@ -41,7 +41,13 @@ final class ConnectModel {
         var gives: Bool { isHere && song != nil && (queue?.of ?? 0) > 0 }
     }
 
-    struct List: Decodable, Equatable, Sendable { var me: String; var name: String?; var devices: [Device] }
+    struct List: Decodable, Equatable, Sendable {
+        var me: String
+        var name: String?
+        /// False while Atlas can't be asked.
+        var on: Bool?
+        var devices: [Device]
+    }
 
     /// How a device stands, and since when. A press shows at once: what it should become stands here until it is answered.
     private struct Stand { var device: Device; var since: ContinuousClock.Instant }
@@ -75,7 +81,9 @@ final class ConnectModel {
         remote.elsewhere = { [weak self] what, with in await self?.press(what, with) ?? false }
     }
 
-    var isThere: Bool { list != nil }
+    /// Atlas has answered at least once: before that there is no key on the bar.
+    private(set) var isThere = false
+    var isOn: Bool { list?.on ?? false }
     var others: [Device] { list.map { list in list.devices.filter { $0.device != list.me } } ?? [] }
     /// The one the bar controls.
     var other: Device? { held.flatMap { id in others.first { $0.device == id } } }
@@ -90,6 +98,7 @@ final class ConnectModel {
     func took(_ new: List) {
         told = .now
         if new != list { list = new }
+        if new.on == true { isThere = true }
         // One that went away is let go, and the bar is this device's own again.
         if let held, !new.devices.contains(where: { $0.device == held && $0.isHere }) {
             let was = guesses[held]?.stand.device.called ?? new.devices.first { $0.device == held }?.called ?? "The other device"
@@ -241,7 +250,7 @@ final class ConnectModel {
         if shows { guesses[id] = (mine, Stand(device: device, since: .now)); draw() }
         defer { if guesses[id]?.number == mine { guesses[id] = nil; draw() } }
         do throws(Because) {
-            _ = try await asks("connect_send", .object(with))
+            _ = try await asks("connect_send", ["what": .object(with)])
             // As it asked for, until the list says so itself: that comes right after, or came before the answer.
             if shows, guesses[id]?.number == mine { settle(id, device) }
             return true

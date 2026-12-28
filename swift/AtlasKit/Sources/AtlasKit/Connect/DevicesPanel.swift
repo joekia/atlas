@@ -19,7 +19,8 @@ struct DevicesPanel: View {
                 head("Your ATLAS")
                 if held != nil { OwnRow(app: app) }
                 ForEach(connect.others.filter { $0.device != connect.held }) { DeviceRow(app: app, device: connect.shown($0)) }
-                if connect.others.isEmpty { Text("ATLAS on your other devices shows here once it is open there.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 10) }
+                if !connect.isOn { Text("Atlas can't be asked right now. Your devices come back by themselves.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 10) }
+                else if connect.others.isEmpty { Text("ATLAS on your other devices shows here once it is open there.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 10) }
                 #if os(macOS)
                 head("Sound of this Mac")
                 SoundRows(settings: app.settings)

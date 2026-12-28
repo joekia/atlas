@@ -51,6 +51,8 @@ public enum Start {
         engine.report(changesTheLibrary)
         #if os(macOS)
         if let itself { engine.keepItself(itself) }
+        // ATLAS and ATLAS Canary on one Mac are two devices.
+        engine.connect(kind: "mac", name: (Host.current().localizedName ?? "Mac") + (name == canary ? " Canary" : ""))
         #endif
         let app = AppModel(engine: engine)
         app.readies = true

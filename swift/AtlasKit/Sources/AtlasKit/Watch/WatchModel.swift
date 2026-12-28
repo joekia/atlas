@@ -564,6 +564,12 @@ final class WatchModel {
         return true
     }
 
+    /// The same from another device, in the engine's words (`Press::for_video`).
+    func pressed(_ word: String, _ seconds: Double?) {
+        let presses: [String: Press] = ["play": .play, "pause": .pause, "toggle": .toggle, "next": .next, "previous": .previous]
+        if let press = word == "jump" ? seconds.map(Press.jump) : presses[word] { _ = pressed(press) }
+    }
+
     enum Key { case leave, louder(Double), next, previous, seek(Double), toggle, whole, other }
     func key(_ key: Key) {
         wake()

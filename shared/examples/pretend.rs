@@ -8,6 +8,8 @@
 
 #[path = "../../engine/tests/common/mod.rs"]
 mod common;
+#[path = "../../engine/tests/common/atlas.rs"]
+mod atlas;
 #[path = "parts/brought.rs"]
 mod brought;
 #[path = "parts/moves.rs"]
@@ -234,6 +236,7 @@ fn main() {
     let brought = Mutex::new(brought::Brought::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
     let heard = Mutex::new(heard::Heard::default());
     let tray = Mutex::new(tray::Tray::new());
+    let connect = atlas::Atlas::new();
     let moves = moves::Moves::new();
     let videos = videos::Videos::new();
     // How long each answer takes, but for songs and covers: as a real server that has to think.
@@ -243,7 +246,7 @@ fn main() {
             std::thread::sleep(waits);
         }
         // First: one that takes long keeps nobody else waiting.
-        if let Some(reply) = moves.answer(call, &files).or_else(|| videos.answer(call, &files)) {
+        if let Some(reply) = connect.answer(call).or_else(|| moves.answer(call, &files)).or_else(|| videos.answer(call, &files)) {
             return reply;
         }
         let id = call.param("id").unwrap_or("");

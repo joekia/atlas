@@ -65,6 +65,8 @@ pub(crate) struct Parts {
     pub chosen: Chosen,
     /// Whether plays, hearts and changes to playlists go out to Navidrome and Atlas (`commands::WRITES`).
     pub reports: AtomicBool,
+    /// A music video is on show (`Home::video_on`).
+    pub watches: AtomicBool,
     playing: OnceLock<Weak<Playing>>,
 }
 
@@ -183,6 +185,8 @@ impl Locker for Chain {
 pub struct Home {
     pub(crate) parts: Arc<Parts>,
     pub(crate) playing: Arc<Playing>,
+    /// This device among the others, once it was asked for (`Home::connect`).
+    pub(crate) connect: OnceLock<crate::connect::Connected>,
     pub(crate) keys: Keys<Chain>,
     tries: Tries,
     pub(crate) listens: Arc<Listens>,
@@ -261,6 +265,7 @@ impl Home {
             chosen,
             // Off until it is asked for. A version that is being tried must not count a song a second time.
             reports: AtomicBool::new(false),
+            watches: AtomicBool::new(false),
             playing: OnceLock::new(),
             places,
         });
@@ -295,6 +300,7 @@ impl Home {
         let picks = picks::Picks::default();
         picks.open(parts.places.settings.join("picks"));
         let home = Arc::new(Home {
+            connect: OnceLock::new(),
             keys: Keys::new(Chain(keychain), true),
             tries: Tries::default(),
             listens,

@@ -21,7 +21,7 @@ use crate::home::{Home, listed, lock, now, seed};
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
     "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "chain", "chain_ends", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "autoplay_set", "available", "chain", "chain_ends", "connect", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
@@ -203,6 +203,11 @@ impl Home {
                 self.parts.top_up();
                 Ok(setting.told())
             }
+            "connect" => Ok(self.connected()?.list()),
+            "connect_send" => yes(self.connected()?.send(&with.get("what")?)),
+            "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
+            "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
+            "connect_name" => self.connected()?.rename(&with.text("name")?),
             "sound_out" => Ok(sound::devices(listed(), lock(&self.parts.chosen).clone().as_deref())),
             "sound_pick" => {
                 let name = with.get::<Option<String>>("name")?.filter(|name| !name.is_empty() && name.len() <= 500);

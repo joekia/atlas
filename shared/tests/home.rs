@@ -2,6 +2,8 @@
 
 #[path = "../../engine/tests/common/mod.rs"]
 mod common;
+#[path = "../../engine/tests/common/atlas.rs"]
+mod atlas;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -106,8 +108,9 @@ fn home(folder: &Path, chain: &Chain) -> (Arc<Home>, News) {
 
 /// A Navidrome with songs of six seconds, and a cover.
 fn navidrome() -> FakeNavidrome {
+    let connect = atlas::Atlas::new();
     let file = plain_flac(&signal(16, 2, 6 * 44_100), 2, 4096).0;
-    FakeNavidrome::start_with_open_lines(move |call| match call.path.as_str() {
+    FakeNavidrome::start_with_open_lines(move |call| connect.answer(call).unwrap_or_else(|| match call.path.as_str() {
         "/rest/ping" if call.param("u") == Some("joey") => Reply::ok(""),
         "/rest/ping" => Reply::refused(40, "Wrong username or password"),
         "/rest/stream" => Reply::file(call, "audio/flac", &file),
@@ -115,7 +118,7 @@ fn navidrome() -> FakeNavidrome {
         "/rest/getCoverArt" => Reply::page(200, "image/jpeg", &noise(3_000, 7)),
         "/rest/star" | "/rest/unstar" | "/rest/scrobble" => Reply::ok(""),
         _ => Reply::refused(70, "not found"),
-    })
+    }))
 }
 
 fn songs(ids: &[&str]) -> Json {
@@ -464,4 +467,37 @@ fn the_volume_is_there_the_next_time() {
         std::fs::write(&file, text).unwrap();
         assert_eq!(percent(&home(&folder.0, &chain).0), 100, "{text}");
     }
+}
+
+/// Two devices on one Atlas, asked by name as the app asks: each sees the other, a press here is done there, and a video that is on
+/// show takes it.
+#[test]
+fn two_devices_know_each_other_once_they_are_asked_to() {
+    let (navidrome, folders) = (navidrome(), [Folder::new(), Folder::new()]);
+    let [(mac, _), (phone, phone_news)] = [home(&folders[0].0, &Chain::default()), home(&folders[1].0, &Chain::default())];
+    assert_eq!(mac.ask("connect", json!({})).unwrap_err(), "Connect is not switched on.");
+    assert!(mac.connect("toaster", "x").is_err());
+    for (one, kind, name) in [(&mac, "mac", "The Mac"), (&phone, "iphone", "The iPhone")] {
+        signs_in(one, &navidrome);
+        one.connect(kind, name).unwrap();
+    }
+    phone.ask("queue_play", json!({"songs": songs(&["s-1", "s-2"]), "at": 0, "from": null})).unwrap();
+    let other = || mac.ask("connect", json!({})).unwrap()["devices"][1].clone();
+    until("the iPhone and its song", || other()["song"]["id"].is_string());
+    let (told, id) = (other(), other()["device"].as_str().unwrap().to_string());
+    assert_eq!((&told["name"], &told["kind"], &told["here"], &told["queue"]["of"]), (&json!("The iPhone"), &json!("iphone"), &json!(true), &json!(2)));
+    assert!(phone_news.lock().unwrap().iter().any(|(name, _)| name == "connect"));
+
+    phone.video_on(true);
+    mac.ask("connect_send", json!({"what": {"to": id, "do": "pause"}})).unwrap();
+    assert!(phone_news.lock().unwrap().iter().any(|(name, words)| name == "video-press" && words["press"].is_string()));
+    phone.video_on(false);
+    mac.ask("connect_send", json!({"what": {"to": id, "do": "pause"}})).unwrap();
+    assert_eq!((other()["playing"].clone(), shown(&phone)["goes"].clone()), (json!(false), json!(false)));
+    assert!(mac.ask("connect_send", json!({"what": {"to": "nobody", "do": "play"}})).is_err());
+
+    mac.ask("connect_name", json!({"name": "Desk"})).unwrap();
+    until("the new name", || phone.ask("connect", json!({})).unwrap()["devices"][1]["name"] == "Desk");
+    phone.connect_bye();
+    until("the iPhone to be away", || other()["here"] == false);
 }

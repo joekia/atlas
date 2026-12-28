@@ -128,11 +128,12 @@ See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on
 
 - **The look** is `hub/connect-draft-dec-28/3-one-button-all-devices.png`. Joey, Dec 28, through the main chat: "Draft is fine, yes."
 - **Built on the Mac (Dec 28):** `AtlasKit/Connect/`. The key on the bar, the sheet, and the bar standing for another device: `ConnectModel.remote` is a second `Player` whose presses go to that device. A press shows at once and goes back when it is refused. Tried against a list made up by the tests, not with a second device.
-- **It is not in sight yet.** The key comes once the engine answers to `connect`. For that the shared part has to be taken in: `engine/src/connect.rs`, its names in `shared/src/commands.rs`, and its event through the bridge.
+- **Joined to the shared part (Dec 28):** `engine/src/connect.rs` from branch `connect`, asked through `shared/src/connect.rs`. Two whole apps on one pretend Atlas are a test (`ConnectTests.twoAppsOnOneAtlas`): one sees the other, pauses it, skips, and takes its queue over. A press is seen on the other side in about a quarter of a second there. Not tried: the real Atlas, a real second device, and the sound itself.
+- **It is not in sight yet.** The key comes once Atlas has answered for the first time. Atlas's side waits for Joey's yes in the app session's chat. Then: a Canary, and its line in `swift/changes.js`.
 - **How it behaves:** the volume wheel rests while another device is controlled. Music that is put on here brings the bar back to this Mac. The media keys and the mini player stay with this Mac.
 - **Open:** whether an album pressed here plays on the device that is controlled (asked). AirPlay on the Mac. A place to change this Mac's name. iPhone and iPad, when Joey asks.
 - **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac it has to be tried first whether the engine can follow it. None on Windows.
-- **The protocol** is written: `docs/connect.md` in the atlas repository. Atlas's side is not live yet. The app session writes `engine/src/connect.rs`; the Mac asks it by `connect`, `connect_send`, `connect_here`, `connect_there`, `connect_name` and the event `connect`.
+- **The protocol** is `docs/connect.md` in the atlas repository.
 
 ## The numbers
 
@@ -226,6 +227,8 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 7. **To know, nothing to do.** The app is signed with the certificate Xcode made on this Mac, so the Mac does not ask about the keychain after each new build. It is the same certificate that lets the app update itself.
 
 ## For the engine
+
+- `engine/tests/common/atlas.rs`: the pretend Atlas out of `tests/connect.rs`, unchanged, so that `shared/` can use it (Dec 28). Tests only.
 
 **Downloads, commit `6bb818d`** (`engine/` and `shared/` only). Not for `main` before Joey's GO on update 72 or before Friday's release is out.
 

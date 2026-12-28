@@ -11,6 +11,7 @@
 //! Every call may wait for the network, so none belongs on a thread that draws.
 
 mod commands;
+mod connect;
 mod home;
 mod silent;
 pub mod update;

@@ -154,6 +154,21 @@ impl Bridge {
         self.0.video_over();
     }
 
+    /// Whether a music video is on show: it takes what another device presses.
+    pub fn video_on(&self, on: bool) {
+        self.0.video_on(on);
+    }
+
+    /// Has this device seen by the others (`atlas_shared::Home::connect`). `kind` is `mac`, `iphone` or `ipad`.
+    pub fn connect(&self, kind: String, computer: String) -> Result<(), Refusal> {
+        self.0.connect(&kind, &computer).map_err(because)
+    }
+
+    /// The app closes: the others see it as away at once.
+    pub fn connect_bye(&self) {
+        self.0.connect_bye();
+    }
+
     /// Whether plays, hearts and changes to playlists go out to Navidrome. Off until it is switched on.
     pub fn report(&self, on: bool) {
         self.0.report(on);
