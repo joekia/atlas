@@ -122,6 +122,13 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 
 Its corners are a little round, 6 points on every device, matched to Joey's picture (`hub/refs/now-playing-cover-corner-dec-28.jpg`). A moving cover too. All other covers, and the picture for the whole screen, are as before. Seen on the Mac, and in the simulator on iPhone and iPad. On Joey's iPhone and iPad with the next build Joey asks for.
 
+## Where it stopped (Dec 28, the weekly limit; goes on when Joey says so)
+
+- Everything is committed. The last code is `0348c8e`; all tests passed on it. Nothing is half done.
+- **Mac:** Canary 2 (`718b8cc`) is out. The next one, `0348c8e`, is packed in `atlas-for-mac/`, not published: Joey was asked and has not answered. It takes the place of `eee6ed7`, which is packed too.
+- **iPhone and iPad:** Joey runs `swift/install-phone.sh`. Nothing was installed from here.
+- **Next:** Joey tries Devices between real devices. Then whether an album pressed here plays on the controlled device (asked), a place for a device's name, AirPlay on the Mac, list import and headphone correction.
+
 ## Song credits in the three dots (Dec 28)
 
 Joey: "Also move Song credits into the kebab menu", "meatball menu in now playing", "Add parity to the other apps […] no need for download on Mac/Windows."
