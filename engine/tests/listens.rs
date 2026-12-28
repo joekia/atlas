@@ -5,7 +5,7 @@
 
 mod common;
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,6 +17,21 @@ use common::*;
 
 const USER: &str = "joey";
 const PASSWORD: &str = "open-sesame-42";
+
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        Folder(std::env::temp_dir().join(format!("atlas-listens-test-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::SeqCst))))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 fn sign_in(navidrome: &FakeNavidrome) -> Server {
     Server::new(&navidrome.base, USER, PASSWORD).unwrap()
@@ -179,6 +194,95 @@ fn the_calls_are_navidromes_scrobble_with_the_song_as_a_value() {
     let calls = navidrome.calls();
     assert_eq!((calls[0].path.as_str(), calls[0].param("id"), calls[0].param("submission"), calls[0].param("time")), ("/rest/scrobble", Some("dc-4eMkl6Pw9FZKaj1QCIz41h:1&submission=true"), Some("false"), None));
     assert_eq!((calls[1].path.as_str(), calls[1].param("id"), calls[1].param("submission"), calls[1].param("time")), ("/rest/scrobble", Some("a b&time=1"), Some("true"), Some("1765500000123")));
+}
+
+// ---- Kept for later
+
+/// A Navidrome that counts, as the real one does: it says when a song was last played. `down`: it can't be reached, "lost":
+/// it counts and its answer does not arrive, "gone": it has no such song.
+fn counting(state: &Arc<Mutex<&'static str>>) -> FakeNavidrome {
+    let (state, last) = (state.clone(), Mutex::new(None::<String>));
+    FakeNavidrome::start(move |call| {
+        let (state, mut last) = (*state.lock().unwrap(), last.lock().unwrap());
+        if state == "down" {
+            return Reply::page(502, "text/html", b"Bad Gateway");
+        }
+        if state == "gone" {
+            return Reply::refused(70, "data not found");
+        }
+        if call.path == "/rest/getSong" {
+            let played = last.as_ref().map(|last| format!(r#","played":"{last}""#)).unwrap_or_default();
+            return Reply::ok(&format!(r#""song":{{"id":"s-1","title":"One"{played}}}"#));
+        }
+        if call.param("submission") == Some("true") {
+            // Only this one time is asked about here.
+            *last = (call.param("time") == Some("1765500000123")).then(|| "2025-12-12T00:40:00.123Z".to_string());
+        }
+        if state == "lost" { Reply::page(504, "text/html", b"Gateway Timeout") } else { Reply::ok("") }
+    })
+}
+
+fn listened(navidrome: &FakeNavidrome) -> Vec<String> {
+    navidrome.calls().iter().filter(|call| call.param("submission") == Some("true")).map(|call| format!("{} at {}", call.param("id").unwrap(), call.param("time").unwrap())).collect()
+}
+
+#[test]
+fn a_listen_without_a_connection_is_kept_and_told_once_there_is_one() {
+    let (state, folder) = (Arc::new(Mutex::new("down")), Folder::new());
+    let navidrome = counting(&state);
+    let (server, file) = (sign_in(&navidrome), folder.0.join("settings").join("listens-kept.json"));
+    let listens = Listens::new();
+    listens.keep_in(&file);
+    assert!(!listens.may_send(&server));
+    for (song, at) in [("s-1", 1000), ("s-2", 2000)] {
+        let (play, _) = listens.started(&server, song, at);
+        assert!(listens.heard(&server, play, 100.0, 200.0).unwrap_err().ends_with("It is kept, and told once there is a connection."));
+        assert_eq!(listens.heard(&server, play, 150.0, 200.0), Ok(false), "it is kept once");
+    }
+    assert_eq!(listens.waiting(&server), 2);
+    // The app is closed and opened again. Somebody else who signs in has none of them.
+    let listens = Listens::new();
+    listens.keep_in(&file);
+    let other = Server::new(&navidrome.base, "somebody", PASSWORD).unwrap();
+    assert_eq!((listens.waiting(&server), listens.waiting(&other), listens.may_send(&server), listens.may_send(&other)), (2, 0, true, false));
+    // Still nothing: both stay, and it is not tried again at once.
+    let (told, why) = listens.send_kept(&server);
+    assert_eq!((told, why.is_some(), listens.waiting(&server), listens.may_send(&server)), (0, true, 2, false));
+    *state.lock().unwrap() = "up";
+    let before = listened(&navidrome).len();
+    assert_eq!(listens.send_kept(&server), (2, None));
+    assert_eq!(listened(&navidrome)[before..], ["s-1 at 1000", "s-2 at 2000"], "the oldest first, each with its own time");
+    assert_eq!((listens.waiting(&server), listens.send_kept(&server)), (0, (0, None)));
+    let again = Listens::new();
+    again.keep_in(&file);
+    assert_eq!(again.waiting(&server), 0);
+}
+
+#[test]
+fn a_listen_whose_answer_was_lost_is_not_counted_twice() {
+    let (state, folder) = (Arc::new(Mutex::new("lost")), Folder::new());
+    let navidrome = counting(&state);
+    let server = sign_in(&navidrome);
+    let listens = Listens::new();
+    listens.keep_in(&folder.0.join("listens-kept.json"));
+    let (play, _) = listens.started(&server, "s-1", 1_765_500_000_123);
+    assert!(listens.heard(&server, play, 100.0, 200.0).is_err());
+    *state.lock().unwrap() = "up";
+    assert_eq!(listens.send_kept(&server), (1, None));
+    assert_eq!((listened(&navidrome).len(), listens.waiting(&server)), (1, 0), "Navidrome had it already");
+}
+
+#[test]
+fn a_kept_listen_of_a_song_that_is_gone_goes_too() {
+    let (state, folder) = (Arc::new(Mutex::new("down")), Folder::new());
+    let navidrome = counting(&state);
+    let server = sign_in(&navidrome);
+    let listens = Listens::new();
+    listens.keep_in(&folder.0.join("listens-kept.json"));
+    let (play, _) = listens.started(&server, "s-1", 1000);
+    assert!(listens.heard(&server, play, 100.0, 200.0).is_err());
+    *state.lock().unwrap() = "gone";
+    assert_eq!((listens.send_kept(&server), listens.waiting(&server)), ((0, None), 0));
 }
 
 // ---- The engine's songs

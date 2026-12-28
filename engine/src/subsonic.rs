@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use md5::{Digest, Md5};
 use serde_json::Value;
 
+use crate::days;
 use crate::repair;
 use crate::source::hex;
 use crate::still::{self, Seen};
@@ -571,6 +572,16 @@ impl Server {
         }
         let since = since_ms.to_string();
         self.call_json("scrobble", &[("id", id), ("submission", "true"), ("time", &since)]).map(|_| ())
+    }
+
+    /// When a song was last played, in milliseconds since 1970, as far as Navidrome knows: that is when the latest listen it
+    /// was told of began. None for one that never was, and for one that waits to go into the library.
+    pub fn last_played(&self, id: &str) -> Result<Option<u64>, SubsonicError> {
+        if repair::is_a_guest(id) {
+            return Ok(None);
+        }
+        let answer = self.call_json("getSong", &[("id", id)])?;
+        Ok(answer.get("song").and_then(|song| song.get("played")).and_then(Value::as_str).and_then(days::moment))
     }
 
     /// Asks for a song's file as it is on the server, or for a part of it. One that waits to go into the library is not
