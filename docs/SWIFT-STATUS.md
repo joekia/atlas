@@ -122,8 +122,10 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 
 See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on, build connect". The NAS first, then Windows and the Mac; iPhone and iPad when Joey asks.
 
-- **Drawn, waits for Joey's word:** `hub/connect-draft-dec-28/`. A sixth key on the bar opens Devices in the place of the queue. While another device is controlled, a strip over the bar says so, and the bar's keys work there.
-- **Waits for the app session:** the protocol and Atlas's side. Nothing is built on the Mac yet.
+- **Drawn, waits for Joey's word:** `hub/connect-draft-dec-28/3-one-button-all-devices.png`, from Joey's five pictures: one key opens one sheet with every ATLAS device, what it plays, and where this device's sound goes. The key carries the device's name when the sound is elsewhere. It takes the place of the first two pictures.
+- **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac it has to be tried first whether the engine can follow it. None on Windows.
+- **The protocol** is written: `docs/connect.md` in the atlas repository. Atlas's side is not live yet. The app session writes `engine/src/connect.rs`; the Mac asks it by `connect`, `connect_send`, `connect_here`, `connect_there`, `connect_name` and the event `connect`.
+- Nothing is built on the Mac yet.
 
 ## The numbers
 
