@@ -13,4 +13,12 @@ struct MapKeyTests {
         let look = String(decoding: try #require(MapFiles.file("/orbit-look.js")).bytes, as: UTF8.self)
         for part in ["room(f, room) {", "fit(f) {", "loupe(f, c) {", "inFrame(c) {", "label(f, c) {", "leader(f, c, pts, al) {"] { #expect(look.contains("      " + part), "\(part)") }
     }
+
+    /// The map of sounds is as large as in today's app: `fit` in `forTouch` counts on where today's keys stand.
+    @Test func theMapsOwnKeysStandWhereTheirRoomIsCounted() throws {
+        let look = String(decoding: try #require(MapFiles.file("/orbits.css")).bytes, as: UTF8.self)
+        #expect(look.contains(".orbit-actions, .orbit-tools { display: flex; gap: 7px; bottom: calc(var(--deck) + 12px); }"))
+        #expect(look.contains("@container (max-width: 820px) {\n  .orbit-tools { right: auto; left: max(52px, 3.6cqw); bottom: calc(var(--deck) + 54px); }"))
+        #expect(look.contains(".orbit-key { height: 34px;"))
+    }
 }

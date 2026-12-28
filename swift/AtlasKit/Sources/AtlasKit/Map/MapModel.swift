@@ -119,7 +119,13 @@ final class MapModel: NSObject {
               inside = [48, top + 24, W, foot];
               this.box = [-1, -1, W + 1, H + 1];
             };
-            look.fit = function (f) { return inside ? within(this, inside, () => fit.call(this, f)) : fit.call(this, f); };
+            // The map of sounds is as large as with the frame, which ended over the map's own keys: two rows of them where it is
+            // no wider than 820 (orbits.css), or one. With the map alone it ended 38 from the edge.
+            look.fit = function (f) {
+              if (!inside) return fit.call(this, f);
+              const [left, top, right, foot] = inside, ends = foot - (f.room.bare ? 14 : this.stage.clientWidth <= 820 ? 86 : 44);
+              return within(this, [left, top, right, ends], () => fit.call(this, f));
+            };
             look.loupe = function (f, c) {
               if (!inside) return loupe.call(this, f, c);
               this.inFrame = c => c.save();
