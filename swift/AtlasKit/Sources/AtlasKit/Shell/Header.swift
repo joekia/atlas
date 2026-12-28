@@ -17,7 +17,7 @@ struct Header: View {
     /// On a small screen the tabs stand at the foot, and the search has the room.
     private var small: some View {
         HStack(spacing: 8) {
-            if app.canGoBack { key("back", "Back") { app.back() }.background(Color(0x050505, app.artistOpen == nil ? 0 : 0x66 / 255.0), in: .rect(cornerRadius: 3)) }
+            if app.canGoBack || app.searchIsTyped { key("back", "Back") { app.back() }.background(Color(0x050505, app.artistOpen == nil ? 0 : 0x66 / 255.0), in: .rect(cornerRadius: 3)) }
             if let artist = app.artistOpen {
                 if app.library.line.up { Spacer(minLength: 0) } else { noLine.frame(maxWidth: .infinity, alignment: .leading) }
                 #if os(iOS)
@@ -51,7 +51,7 @@ struct Header: View {
         let library = app.library, isNarrow = window.width <= 1080
         return GeometryReader { room in
             HeaderRow(shift: isNarrow || !library.line.up ? 0 : 46) {
-                key("back", "Back", can: app.canGoBack) { app.back() }.padding(.leading, app.buttonsTake)
+                key("back", "Back", can: app.canGoBack || app.searchIsTyped) { app.back() }.padding(.leading, app.buttonsTake)
                 HStack(spacing: isNarrow ? app.tabLook == .names ? 20 : 22 : app.tabLook == .both && window.width <= 2100 ? clamp(26, 0.03 * window.width, 54) : clamp(22, 0.026 * window.width, 54)) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0) } }
                 if library.line.up { search } else { noLine }
                 history
@@ -130,6 +130,10 @@ struct Header: View {
                 .font(Face.sans.font(window.isSmall ? 16 : 14))
                 .foregroundStyle(palette.ink)
                 .focused($types)
+                #if os(iOS)
+                .onChange(of: types) { app.searchIsTyped = $1 }
+                .onDisappear { app.searchIsTyped = false }
+                #endif
                 .onSubmit { library.search(again: true) }
                 .padding(.horizontal, window.width <= 1080 ? 8 : 13)
                 .frame(height: window.isSmall ? 40 : 34)

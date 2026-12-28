@@ -756,6 +756,12 @@ final class LibraryModel {
         }
     }
 
+    /// Nothing is searched for any more.
+    func leaveSearch() {
+        typed = ""
+        wait?.cancel()
+    }
+
     /// The first search can be gone back from. One typed after another takes its place.
     func search(again: Bool) {
         wait?.cancel()

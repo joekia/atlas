@@ -446,7 +446,28 @@ public final class AppModel {
     /// One page back. From Now playing it leaves that.
     /// How far a finger has pulled the page aside, on its way back to the one before.
     var pulledBack = 0.0
-    func back() { nowIsOpen && !sheet.isLeaving ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
+    func back() {
+        if searchIsTyped {
+            // What was typed has no page yet: only the search is left.
+            let isPage = resultsAreOn
+            endSearch(clears: !isPage)
+            guard isPage else { return }
+        }
+        nowIsOpen && !sheet.isLeaving ? closeNow() : settings.isOpen ? settings.shut() : library.back()
+    }
+
+    /// Somebody types in the search at the top, on an iPhone or an iPad. A Mac has no keyboard in the way, and leaves this alone.
+    var searchIsTyped = false
+    /// What was found is on show.
+    var resultsAreOn: Bool { if !nowIsOpen, !settings.isOpen, case .search? = library.here?.place { true } else { false } }
+    /// The keyboard goes. What was found stays on show; words that found nothing yet can go too.
+    func endSearch(clears: Bool = false) {
+        searchIsTyped = false
+        #if os(iOS)
+        Keyboard.endsTyping()
+        #endif
+        if clears { library.leaveSearch() }
+    }
     var canGoBack: Bool { library.canGoBack || nowCovers || settings.isOpen }
 
     /// The cover whose light lies over the window, when it is an album's page that is on show.
