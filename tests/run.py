@@ -34,7 +34,8 @@
    (tests/test_way.py; tests/way_sound.py has the numbers, from there too), and how lyrics in another script sound
    (tests/test_readings.py), finding a song by a line of its words (tests/test_words.py), and
    repairing one song (tests/test_repair_api.py; tests/navidrome/repair.sh does the swap with a real Navidrome),
-   and English under foreign lyrics (tests/test_english_lyrics.py).
+   English under foreign lyrics (tests/test_english_lyrics.py), and an artist's best known songs
+   (tests/test_topsongs.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
 """
 import glob
@@ -145,6 +146,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Folders of playlists, kept for the desktop app", "test_folders.py"),
                     ("Videos, photos and logos for artists' pages in the desktop app", "test_looks.py"),
                     ("What there is to read about albums and artists (fake Apple Music and Wikipedia)", "test_stories.py"),
+                    ("An artist's best known songs, and the ListenBrainz token (fake ListenBrainz)", "test_topsongs.py"),
                     ("Only MusicBrainz gets the contact address", "test_contact.py"),
                     ("English names reach Doctor from the app", "test_english_api.py"),
                     ("Releases refuse to ship Impeccable's live mode", "test_release_guard.py"),

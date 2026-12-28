@@ -79,7 +79,9 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   `atlas/credits.json` (who made each song, by Navidrome's ids, for the desktop app; credits1. Each build writes it),
   `atlas/credits-gaps.json` (the songs MusicBrainz names nobody for; each build writes it) and
   `atlas/apple-credits.json` (whom Apple Music names for them; credits2, `scripts/atlas_credits.py`).
-  Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1).
+  Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1),
+  `atlas/listenbrainz-token.txt` (Joey's ListenBrainz token, topsongs1; put in with
+  `sudo python3 /mnt/Main/apps/beets/config/beets/scripts/lb_token.py`, taken out with `--clear` behind it).
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`, `backfill-keys.jsonl` (every song file the
   fill-in wrote a key into: the key, and the file's size and time before and after; songkey1), `keys-on` (the key

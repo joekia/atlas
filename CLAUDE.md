@@ -416,6 +416,12 @@ the normal way from then on.
   Where the song is in its video (0.6.74, videosync1; Joey, Dec 26: "match waveform/audio comparison?"): `places()` compares
   the loudness of three bands, in a process of its own, once per song and video, five minutes at a time. Kept in
   `atlas/videos-at.json`, told as `at` in `GET api/video/<id>`. Raise `SYNC_V` when it finds other places.
+- **An artist's best known songs (topsongs1, Joey, Dec 27: "Yes, build it", the iPhone's artist page):**
+  `GET api/topsongs/<artist's MusicBrainz id>`, from ListenBrainz's popularity list, kept a week in `atlas/mbsearch/top-<id>.json`.
+  Each song says whether it is here (`nd`, `owned`) or on the wishlist (`wanted`); the wishlist takes one with kind "song",
+  source "top-songs". ListenBrainz tells it only to a token: Joey puts it in with `scripts/lb_token.py` in the terminal,
+  never through chat. No token is 409 with `why: "token"`. Without one some artists answer from ListenBrainz's cache;
+  don't lean on that.
   The Videos page (`#videos`, videopage1, 0.6.63; Joey, Dec 24: "add a page in Atlas that shows video progress") reads
   `GET api/videos/progress`: the helper leaves where it is in `atlas/video-want/progress.json` before every song, and one
   that wrote nothing for 45 minutes counts as not running. The plan and the API for the desktop app: `docs/music-videos.md`.

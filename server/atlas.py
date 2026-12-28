@@ -55,7 +55,7 @@ import atlas_english  # noqa: E402  (beside this file: English under foreign lyr
 import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in place of a broken one, repair1)
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 
-VERSION = "0.6.74"
+VERSION = "0.6.75"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -101,6 +101,7 @@ GAPS_FILE = os.path.join(HOME, "credits-gaps.json")     # the songs MusicBrainz 
 WANTS_FILE = os.path.join(HOME, "wants.json")
 PLFOLDERS_FILE = os.path.join(HOME, "playlist-folders.json")   # the folders of Joey's playlists (0.6.30; folders_save)
 LB_API = "https://api.listenbrainz.org/1/"
+LB_TOKEN_FILE = os.path.join(HOME, "listenbrainz-token.txt")      # put there by scripts/lb_token.py (topsongs1)
 STATUS_FILE = os.path.join(HOME, "status.json")
 PG_PASS_FILE = os.path.join(HOME, "pg.txt")
 FONT_DIRS = [os.path.join(HOME, "fonts"), "/config/beets/library-doctor/fonts"]
@@ -363,8 +364,10 @@ def snapshot_db(src, name):
     return dst
 
 
-def http_get(url, timeout=30):
+def http_get(url, timeout=30, token=None):
     req = urllib.request.Request(url, headers={"User-Agent": ua_for(url), "Accept": "application/json"})
+    if token:                                   # not handed on when the answer sends us to another address
+        req.add_unredirected_header("Authorization", "Token " + token)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
@@ -1240,6 +1243,92 @@ def mb_error(e):
     return 502, {"error": "MusicBrainz didn't answer. Try again in a minute."}
 
 
+# ---------------------------------------------------------------- an artist's best known songs (topsongs1, server 0.6.75)
+# For the artist page of the iPhone and iPad app (Joey, Dec 27: "Yes, build it"). ListenBrainz counts what everybody there
+# plays. It tells that only to somebody with a token, so Joey's own is asked for once, by scripts/lb_token.py in the NAS's
+# terminal. It goes to ListenBrainz and nowhere else: never to a page, never into the log.
+
+TOP_KEEPS, TOP_SONGS = 7 * 86400, 40
+TOP_LIVE = re.compile(r"\s*[\(\[][^\)\]]*\blive\b[^\)\]]*[\)\]]", re.I)
+_top_lock = threading.Lock()
+
+
+def lb_token():
+    try:
+        with open(LB_TOKEN_FILE, encoding="utf-8") as f:
+            return f.read().strip() or None
+    except (OSError, ValueError):
+        return None
+
+
+def top_songs_rows(found):
+    """ListenBrainz's list, most played first, as Atlas keeps it. It has a song once for every recording of it (live, a
+    remaster, another edition): the one played most stands for all."""
+    rows, seen = [], set()
+    for f in sorted((f for f in found if isinstance(f, dict)), key=lambda f: -num(f.get("total_listen_count"), int)):
+        title, mbid, key = text(f.get("recording_name")).strip(), text(f.get("recording_mbid")).lower(), norm_title(TOP_LIVE.sub("", text(f.get("recording_name"))))
+        if not title or not is_uuid(mbid) or key in seen:
+            continue
+        seen.add(key)
+        rows.append({"mbid": mbid, "title": title, "artist": text(f.get("artist_name")), "album": text(f.get("release_name")),
+                     "ms": int(num(f.get("length"), int)), "plays": int(num(f.get("total_listen_count"), int)),
+                     "names": [n for n in (text(a.get("artist_credit_name")) for a in f.get("artists") or [] if isinstance(a, dict)) if n]})
+        if len(rows) == TOP_SONGS:
+            break
+    return rows
+
+
+def top_songs_asked(mbid):
+    """(ListenBrainz's list for this artist, None), or (None, what to say instead)."""
+    token = lb_token()
+    if not token:
+        return None, (409, {"error": "Atlas has no ListenBrainz token yet, so it can't ask for the best known songs.", "why": "token"})
+    try:
+        found = json.loads(http_get(LB_API + "popularity/top-recordings-for-artist/" + mbid, timeout=12, token=token))
+        return (found if isinstance(found, list) else []), None
+    except urllib.error.HTTPError as e:
+        log("best known songs: ListenBrainz answered %d" % e.code)
+        if e.code in (401, 403):
+            return None, (502, {"error": "ListenBrainz refused Atlas's token. Put in a new one.", "why": "token"})
+        return None, (503, {"error": "ListenBrainz is busy right now. Try again in a minute.", "why": "later"})
+    except (OSError, ValueError) as e:
+        log("best known songs: ListenBrainz didn't answer,", type(e).__name__)
+        return None, (502, {"error": "ListenBrainz didn't answer. Try again in a minute.", "why": "later"})
+
+
+def api_top_songs(mbid):
+    """GET /api/topsongs/<the artist's MusicBrainz id>: {"artist", "at", "songs": [{mbid, title, artist, album, ms, plays,
+    owned, ownedAlbum, wanted, nd}]}, best known first. nd is the song in Navidrome, or None when it isn't in the library.
+    Asked of ListenBrainz once a week for an artist somebody looks at. When it can't say, what it said before stays."""
+    if not is_uuid(mbid):
+        return 404, {"error": "not found"}
+    path, wrong = os.path.join(MBS_DIR, "top-%s.json" % mbid), None
+
+    def had():
+        d = load_json(path, None)
+        return d if isinstance(d, dict) and isinstance(d.get("songs"), list) else None
+
+    def fresh(d):
+        return d and time.time() - num(d.get("at"), int) < TOP_KEEPS
+
+    kept = had()
+    if not fresh(kept):
+        with _top_lock:                         # one question at a time; the one before may have been about the same artist
+            kept = had()
+            if not fresh(kept):
+                found, wrong = top_songs_asked(mbid)
+                if not wrong:
+                    kept = {"at": int(time.time()), "songs": top_songs_rows(found)}
+                    os.makedirs(MBS_DIR, exist_ok=True)
+                    with open(path + ".tmp", "w", encoding="utf-8") as f:
+                        json.dump(kept, f, ensure_ascii=False)
+                    os.replace(path + ".tmp", path)
+    if not kept:
+        return wrong
+    nd = match_now().get("nd") or {}
+    return 200, {"artist": mbid, "at": kept["at"], "songs": [dict(r, nd=nd.get(r["owned"])) for r in mark_songs(kept["songs"])]}
+
+
 # ---------------------------------------------------------------- new releases (releases1, server 0.6.28)
 # Joey, Dec 15: "Any artist I currently have in my library, pull recent releases and store it on the front page,
 # below wishlist above fixes." Once a day Atlas asks MusicBrainz, where beets gets its tags, what the library's
@@ -1438,21 +1527,26 @@ def api_mb_search(q):
     if kind == "artist":
         have = library_artists()
         return 200, {"q": q, "kind": kind, "results": [dict(r, albums=have.get(r["mbid"], 0)) for r in res]}
-    m = match_now()
-    wants = load_wants()
+    return 200, {"q": q, "kind": kind, "results": mark_songs(res)}
+
+
+def mark_songs(rows):
+    """Songs from outside, each with "owned" (the song in the library, or None), "ownedAlbum", and "wanted" (its item on
+    the wishlist, or None). A row can bring "names", everyone it is by, when "artist" is all of them in one."""
+    m, wants, out = match_now(), load_wants(), []
     by_mbid = {w.get("mbid"): w for w in wants if w.get("mbid")}
     by_key = {want_key(w["kind"], w["artist"], w["title"]): w for w in wants}
-    out = []
-    for r in res:
+    for r in rows:
         r = dict(r)
-        k = (m.get("rec") or {}).get(r["mbid"]) or (m.get("at") or {}).get(fold(r["artist"]) + "|" + norm_title(r["title"]))
+        names = [r["artist"]] + (r.pop("names", None) or [])
+        k = (m.get("rec") or {}).get(r["mbid"]) or next(filter(None, ((m.get("at") or {}).get(fold(n) + "|" + norm_title(r["title"])) for n in names)), None)
         t = (m.get("t") or {}).get(k) if k else None
         r["owned"] = k if t else None
         r["ownedAlbum"] = t[4] if t else None
-        w = by_mbid.get(r["mbid"]) or by_key.get(want_key("song", r["artist"], r["title"]))
+        w = by_mbid.get(r["mbid"]) or next(filter(None, (by_key.get(want_key("song", n, r["title"])) for n in names)), None)
         r["wanted"] = w.get("id") if w else None
         out.append(r)
-    return 200, {"q": q, "kind": kind, "results": out}
+    return out
 
 
 def api_mb_discography(mbid):
@@ -5893,6 +5987,9 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/mb/artist/") and path.endswith("/albums"):
                 code, body = api_mb_discography(path[len("/api/mb/artist/"):-len("/albums")].lower())
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")
+            if path.startswith("/api/topsongs/"):
+                code, body = api_top_songs(path[len("/api/topsongs/"):].lower())
+                return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=60" if code == 200 else "no-cache")
             if path == "/api/mb/search":
                 code, body = api_mb_search(q)
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=300" if code == 200 else "no-cache")

@@ -82,6 +82,7 @@ if atlas:
         check("MusicBrainz is told who to contact: " + what, got and all(MAIL in ua for ua in got), got)
     places = [("Wikidata, for photos and logos", atlas.wikidata_images, (["Q1"],)), ("Wikidata, for connections", atlas.wd_get, ({"ids": "Q1"},)),
               ("Deezer", atlas.deezer_artist_picture, ("A", "B")), ("ListenBrainz", atlas.lb_get, ("user/x/listen-count",)),
+              ("ListenBrainz, for the best known songs", lambda: atlas.http_get(atlas.LB_API + "popularity/top-recordings-for-artist/" + MBID, token="t"), ()),
               ("the Cover Art Archive", atlas.caa_front, (MBID,)),
               ("deepcrate", atlas.dc_call, ({"url": "http://127.0.0.1:9", "user": "u", "password": "p"}, "GET", "/x")), ("slskd", atlas.slskd_call, ("GET", "/x"))]
     try:
