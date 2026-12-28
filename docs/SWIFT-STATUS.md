@@ -114,9 +114,13 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 - **Tried:** `shared/tests/update.rs`, and a real, signed trial app against a pretend GitHub: the old one closed, the new one opened by itself, a broken one gave way, and it was not fetched again.
 - **The changelog** is `swift/changes.js`, with the Mac's own numbers from 1 on. Settings shows it at the top, and today's list under it. No update goes out without an entry there.
 - **The NAS's side is built:** `tools/publish-mac.py` on branch `mac-updates`, by the app session. No real build went through it yet.
-- **Handed over on Dec 28:** two builds, in `atlas-for-mac/` on the NAS. The first, `80ad6e1`, is the Canary in Applications on this Mac. The second is newer, has update 73 in it, and is to arrive by itself as Mac Canary 1.
+- **Handed over on Dec 28:** two builds, in `atlas-for-mac/` on the NAS. The first, `80ad6e1`, is the Canary in Applications on this Mac. The second is newer, has update 73 in it, and is to arrive by itself as Mac Canary 1. A third, `460f3e9`, has the round corners of the cover in Now playing as well. It takes the place of the second if that is not published yet, or else comes after it.
 - **Still to come, in this order:** the app session publishes the second. Joey's GitHub key goes into Canary's Settings, and later into ATLAS'. ATLAS follows after Joey's GO, and not before Friday's release is out (Jan 1).
 - **Not tried:** the real GitHub, the real key, and an app that stands in Applications.
+
+## The cover in Now playing (Dec 28)
+
+Its corners are a little round, 6 points on every device, matched to Joey's picture (`hub/refs/now-playing-cover-corner-dec-28.jpg`). A moving cover too. All other covers, and the picture for the whole screen, are as before. Seen on the Mac, and in the simulator on iPhone and iPad. On Joey's iPhone and iPad with the next build Joey asks for.
 
 ## ATLAS Connect (begun Dec 28)
 
