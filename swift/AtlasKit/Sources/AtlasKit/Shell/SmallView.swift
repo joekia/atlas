@@ -14,15 +14,17 @@ struct SmallFoot: View {
     static func high(_ edges: EdgeInsets) -> Double { row + gap + tabs + under(edges) }
 
     var body: some View {
-        let song = app.player.song, keys = app.player.shown.keys, open = app.settings.isOpen ? nil : app.library.here?.place.tab
+        let player = app.barPlayer, song = player.song, keys = player.shown.keys, open = app.settings.isOpen ? nil : app.library.here?.place.tab
+        // Whose song it is, and first where it plays when that is not here.
+        let under = [app.connect.other.map { "On \($0.called)" }, song?.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ").nonEmpty
         VStack(spacing: Self.gap) {
             HStack(spacing: 4) {
                 Button(action: app.openNow) {
                     HStack(spacing: 12) {
-                        CoverView(covers: app.covers, path: app.barCover).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 8))
+                        CoverView(covers: app.covers, path: app.barSleeve).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(song.map { name($0.title, or: "No title") } ?? "Nothing is playing").type(.sansSemi, 14, line: 18)
-                            if let artist = song?.artist, !artist.isEmpty { Text(artist).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }
+                            if let under { Text(under).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }
                         }
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -31,13 +33,14 @@ struct SmallFoot: View {
                 }
                 .buttonStyle(Plain())
                 .accessibilityLabel("Now playing and lyrics")
-                SignKey(sign: keys.love.sign, words: keys.love.words, can: keys.love.can, size: SmallNow.key, press: app.player.pressLove)
-                SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, size: SmallNow.key, icon: 18, rests: palette.ink) { app.player.press("play") }
-                SignKey(sign: keys.next.sign, words: keys.next.words, can: keys.next.can, size: SmallNow.key) { app.player.press("next") }
+                // Hearts are given on the device that plays.
+                if app.connect.other == nil { SignKey(sign: keys.love.sign, words: keys.love.words, can: keys.love.can, size: SmallNow.key, press: player.pressLove) }
+                SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, size: SmallNow.key, icon: 18, rests: palette.ink) { player.press("play") }
+                SignKey(sign: keys.next.sign, words: keys.next.words, can: keys.next.can, size: SmallNow.key) { player.press("next") }
             }
             .padding(.leading, 8).padding(.trailing, 6)
             .frame(height: Self.row)
-            .overlay(alignment: .bottom) { HowFar(player: app.player, ink: palette.ink).frame(height: 2).clipShape(.capsule).padding(.horizontal, 20).accessibilityHidden(true) }
+            .overlay(alignment: .bottom) { HowFar(player: player, ink: palette.ink).frame(height: 2).clipShape(.capsule).padding(.horizontal, 20).accessibilityHidden(true) }
             .floats(round: 18)
             .pullsNow(app)
             HStack(spacing: 0) {
@@ -85,7 +88,7 @@ private struct SmallSaid: View {
     let app: AppModel
     var body: some View {
         let library = app.library, note = library.isNote && !app.mapIsOn ? library.said : ("", false)
-        ZStack(alignment: .bottomLeading) { BarNews(app: app).opacity(note.0.isEmpty ? 1 : 0); BarSaid(player: app.player); BarSaid(said: note) }.padding(.horizontal, 16)
+        ZStack(alignment: .bottomLeading) { BarNews(app: app).opacity(note.0.isEmpty ? 1 : 0); BarSaid(player: app.barPlayer); BarSaid(said: note) }.padding(.horizontal, 16)
             .task(id: note.0) {
                 guard !note.0.isEmpty, (try? await Task.sleep(for: .seconds(note.1 ? 8 : 3))) != nil, library.said.words == note.0 else { return }
                 library.say("")
@@ -110,23 +113,30 @@ struct SmallNow: View {
     static let key = CGSize(width: 44, height: 44)
 
     var body: some View {
-        let song = app.player.song
+        // Now playing stands for the device that is controlled. Its words, its queue and who made it are looked at there.
+        let song = app.player.song, other = app.connect.other, player = app.barPlayer
         VStack(spacing: 0) {
             head
-            if let side = app.smallSide {
+            if other != nil { TheirSong(app: app).frame(maxHeight: .infinity) } else if let side = app.smallSide {
                 if let song { short(song).pullsNow(app).padding(.bottom, 14) }
                 Group { if side == .lyrics { LyricsPane(app: app) } else { SidePlace(app: app) } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
             } else { SmallSong(app: app, cover: cover).frame(maxHeight: .infinity) }
             VStack(spacing: 10) {
-                TimeBlock(player: app.player, wave: app.wave, gap: 6, isStacked: true)
-                Transport(player: app.player, sizes: BarSizes(window), isLarge: true).pullsNow(app)
+                TimeBlock(player: player, wave: other == nil ? app.wave : app.connect.wave, gap: 6, isStacked: true)
+                Transport(player: player, sizes: BarSizes(window), isLarge: true).pullsNow(app)
                 HStack(spacing: 0) {
-                    SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 }, isAtLeft: true)
+                    if let other {
+                        Button { app.devicesAreUp = true } label: {
+                            HStack(spacing: 7) { SignView(name: other.sign, size: 14); Text(other.called).type(.mono, 11, line: 16, tracking: 0.04).textCase(.uppercase).lineLimit(1) }.frame(height: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(Plain()).accessibilityLabel("You control \(other.called). Devices")
+                    } else { SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 }, isAtLeft: true) }
                     Spacer(minLength: 8)
+                    if app.connect.isThere { SignKey(sign: "devices", words: app.barPlace.map { "Devices. The sound is on \($0)" } ?? "Devices", on: app.barPlace != nil, size: Self.key, icon: 18) { app.devicesAreUp = true } }
                     ForEach([Side.lyrics, .queue, .credits, .yours], id: \.self) { side in
-                        SignKey(sign: side.sign, words: Self.words(side), on: app.smallSide == side, size: Self.key, icon: 18) { app.pressSmall(side) }
+                        SignKey(sign: side.sign, words: Self.words(side), can: other == nil, on: other == nil && app.smallSide == side, size: Self.key, icon: 18) { app.pressSmall(side) }.opacity(other == nil ? 1 : 0.35)
                     }
                 }
                 .pullsNow(app)
@@ -134,7 +144,7 @@ struct SmallNow: View {
             .padding(.top, 12)
             .foregroundStyle(palette.barInk)
             .monospacedDigit()
-            .overlay(alignment: .topLeading) { BarSaid(player: app.player).alignmentGuide(.top) { $0.height + 8 } }
+            .overlay(alignment: .topLeading) { BarSaid(player: player).alignmentGuide(.top) { $0.height + 8 } }
         }
         .animation(calm ? nil : .spring(duration: 0.42, bounce: 0.08), value: app.smallSide)
         .padding(.horizontal, 24)
@@ -158,9 +168,9 @@ struct SmallNow: View {
             // The sign for back, turned: this page came from below, and goes there.
             SignKey(sign: "back", words: "Close Now playing", size: Self.key, icon: 18, rests: palette.ink, press: app.closeNow).rotationEffect(.degrees(-90)).padding(.leading, app.buttonsTake - 12)
             Spacer()
-            if app.player.song != nil { SignKey(sign: "look", words: app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, size: Self.key, rests: palette.ink, press: app.turnLook) }
+            if app.player.song != nil, app.connect.other == nil { SignKey(sign: "look", words: app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, size: Self.key, rests: palette.ink, press: app.turnLook) }
             #if os(iOS)
-            if let song = app.player.song { SongMore(app: app, song: song, size: Self.key) }
+            if app.connect.other == nil, let song = app.player.song { SongMore(app: app, song: song, size: Self.key) }
             #endif
             SignKey(sign: "screen", words: "Across the room: the whole screen", size: Self.key, rests: palette.ink, press: app.openRoom).padding(.trailing, -12)
         }
@@ -205,3 +215,44 @@ private struct SmallSong: View {
         .pullsNow(app)
     }
 }
+
+/// Now playing of a device that is controlled from here: its cover, its song and who it is by.
+private struct TheirSong: View {
+    let app: AppModel
+    @Environment(\.window) private var window
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let song = app.connect.remote.song
+        GeometryReader { room in
+            VStack(alignment: .leading, spacing: 18) {
+                let cover = max(0, min(room.size.width, room.size.height - 146))
+                BigCover(covers: app.covers, cover: song?.cover).clipShape(.rect(cornerRadius: NowCover.round)).frame(width: cover, height: cover)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    NowTitle(title: song.map { name($0.title, or: "No title") } ?? "Nothing is playing", dressed: false, width: room.size.width, high: window.height)
+                    Text([song?.artist, song?.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sans, 15, line: 21).foregroundStyle(palette.barMuted).lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+            }
+            .frame(width: room.size.width, height: room.size.height)
+        }
+        .contentShape(.rect)
+        .pullsNow(app)
+    }
+}
+
+/// The devices, pulled up over what is on show.
+struct DevicesSheet: View {
+    let app: AppModel
+    var body: some View {
+        DevicesPanel(app: app)
+            .padding(.horizontal, 20).padding(.top, 26)
+            .environment(\.palette, Palette()).environment(\.isOnPage, false)
+            .foregroundStyle(Palette().ink)
+            .presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationBackground(Color(0x0c0d0f))
+            .preferredColorScheme(.dark)
+    }
+}
+
+private extension String { var nonEmpty: String? { isEmpty ? nil : self } }

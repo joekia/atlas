@@ -72,6 +72,8 @@ public final class AppModel {
     private(set) var smallSide: Side?
     /// The window is a small screen's. Told by the window itself; never on a Mac.
     @ObservationIgnored var isSmall = false
+    /// The side place stands at the end of the page (an iPad held upright). Devices come up as a sheet there, or nobody would see them.
+    @ObservationIgnored var isUpright = false
     /// The map keeps apart from the other pages whether the side place is open beside it.
     private var besideMap = false
     private var besidePages = true
@@ -241,6 +243,7 @@ public final class AppModel {
             defer { goes = player.shown.goes }
             if goes, !player.shown.goes, Sight.shared.isOut { self?.engine.save() }
         }
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [engine] _ in engine.connectBye() }
         // Whoever comes back to ATLAS is here.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.room.touched = .now } }
         #endif
@@ -309,9 +312,7 @@ public final class AppModel {
         stage = .signedIn
         await player.open()
         library.open()
-        #if os(macOS)
         Task { [connect] in await connect.ask() }
-        #endif
         guard readies else { return }
         Task { [weak library] in
             // Once the first page and the song that is on have what they need.
@@ -519,10 +520,22 @@ public final class AppModel {
         nowIsOpen && side == .lyrics ? !sideIsOpen : sideIsOpen && self.side == side
     }
 
-    /// The keys of the side place. The iPhone and the iPad get Devices when their part is built.
+    /// The keys of the side place.
     var sides: [Side] { Side.allCases.filter { $0 != .devices || connect.isThere } }
     /// The player the bar stands for: this device's, or the one of a device that is controlled from here.
     var barPlayer: Player { connect.other == nil ? player : connect.remote }
+    /// The cover of its song.
+    var barSleeve: String? { connect.other == nil ? barCover : Covers.path(connect.remote.song?.cover) }
+    /// What the key of the devices carries: the one that is controlled, or the speaker that was picked in Apple's list.
+    var barPlace: String? {
+        #if os(iOS)
+        connect.other?.called ?? SoundRoute.shared.name
+        #else
+        connect.other?.called
+        #endif
+    }
+    /// On an iPhone, and on an iPad held upright, Devices come up over what is on show.
+    var devicesAreUp = false
 
     var sideWords: [Side: String] {
         func words(_ side: Side, _ rests: String) -> String { isOn(side) ? "Back to the queue" : rests }
@@ -545,6 +558,7 @@ public final class AppModel {
     }
 
     func press(_ side: Side) {
+        if side == .devices, isSmall || isUpright { return devicesAreUp.toggle() }
         if news.shut(), isOn(side) { return }
         if side == .queue {
             if isOn(.queue) { sideIsOpen = false } else { (self.side, sideIsOpen) = (.queue, true) }

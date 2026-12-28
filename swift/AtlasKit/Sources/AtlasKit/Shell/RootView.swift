@@ -64,6 +64,8 @@ public struct RootView: View {
             .onChange(of: edges.top, initial: true) { clocks[whole.width] = edges.top }
             .onChange(of: Self.buttons(room, whole), initial: true) { app.buttonsTake = $1 }
             .onChange(of: size.isSmall, initial: true) { app.isSmall = $1 }
+            .onChange(of: size.width <= 900, initial: true) { app.isUpright = $1 }
+            .sheet(isPresented: Binding { app.devicesAreUp } set: { app.devicesAreUp = $0 }) { DevicesSheet(app: app) }
             // A telephone is held upright, but for what has all of the screen.
             .onChange(of: app.mayLie, initial: true) { Upright.turns(free: $1) }
             .onChange(of: lies, initial: true) { app.lays($1) }

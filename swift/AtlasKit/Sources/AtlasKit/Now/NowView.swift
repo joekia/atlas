@@ -183,7 +183,7 @@ struct Lettering: View {
 }
 
 /// The cover of the song. A new one comes over the old one once it is here, and then the whole picture takes its place.
-private struct BigCover: View {
+struct BigCover: View {
     let covers: Covers
     let cover: String?
     @State private var shown: (path: String, picture: CGImage)?
@@ -225,12 +225,14 @@ struct Backdrop: View {
 
     var body: some View {
         ZStack {
-            if app.wearsColours, let dots = app.dots {
+            // Another device's song has its own light, on a small screen. The colours are those of the song here.
+            let isTheirs = app.isSmall && app.connect.other != nil
+            if app.wearsColours, !isTheirs, let dots = app.dots {
                 FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes && !app.isCovered, calm: calm)
                     .opacity(lit ? 1 : 0)
                     .onAppear { withAnimation(calm || lit ? nil : .easeOut(duration: 0.7)) { lit = true } }
             }
-            if !app.wearsColours || app.dots == nil || !lit { Glow(covers: app.covers, path: app.barCover).zIndex(-1) }
+            if !app.wearsColours || app.dots == nil || !lit || isTheirs { Glow(covers: app.covers, path: isTheirs ? app.barSleeve : app.barCover).zIndex(-1) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

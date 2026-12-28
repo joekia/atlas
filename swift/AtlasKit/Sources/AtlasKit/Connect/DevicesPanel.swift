@@ -24,6 +24,10 @@ struct DevicesPanel: View {
                 #if os(macOS)
                 head("Sound of this Mac")
                 SoundRows(settings: app.settings)
+                #else
+                head("Sound of \(Self.here.replacingOccurrences(of: "T", with: "t", options: .anchored))")
+                Row(sign: "airplay", name: "AirPlay and Bluetooth…") { Text("Opens Apple's own list") } end: { if let name = SoundRoute.shared.name { Text(name).data().foregroundStyle(palette.ink).lineLimit(1).frame(maxWidth: 130, alignment: .trailing) } }
+                    .overlay { RouteKey().accessibilityLabel("AirPlay and Bluetooth") }
                 #endif
             }
             .padding(.bottom, 14)
@@ -31,7 +35,9 @@ struct DevicesPanel: View {
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
         .task {
+            #if os(macOS)
             app.settings.askSound()
+            #endif
             await connect.ask()
         }
     }
@@ -109,7 +115,10 @@ private struct OwnCard: View {
     let app: AppModel
     var body: some View {
         Card(app: app, sign: DevicesPanel.hereSign, name: DevicesPanel.here, song: app.player.song, goes: app.player.shown.goes) {
-            if app.player.song != nil { Text("\(clock(Double(app.player.second))) / \(clock(app.player.shown.length))") }
+            #if os(iOS)
+            if let name = SoundRoute.shared.name { return Text(SoundRoute.shared.isAirPlay ? "\(name), by AirPlay" : name) }
+            #endif
+            return app.player.song == nil ? Text("") : Text("\(clock(Double(app.player.second))) / \(clock(app.player.shown.length))")
         } keys: { EmptyView() }
     }
 }
@@ -117,13 +126,18 @@ private struct OwnCard: View {
 private struct HeldCard: View {
     let app: AppModel
     let device: ConnectModel.Device
+    #if os(iOS)
+    private static let key = CGSize(width: 40, height: 40)
+    #else
+    private static let key = CGSize(width: 32, height: 32)
+    #endif
     var body: some View {
         let connect = app.connect, keys = connect.remote.shown.keys
         Card(app: app, sign: device.sign, name: device.called, song: connect.remote.song, goes: device.goes) { Text("you control it") } keys: {
             HStack(spacing: 4) {
-                SignKey(sign: "previous", words: keys.previous.words, can: keys.previous.can, size: CGSize(width: 32, height: 32), icon: 14, rests: .white) { connect.remote.press("previous") }
-                SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, main: true, size: CGSize(width: 32, height: 32), icon: 14) { connect.remote.press("play") }
-                SignKey(sign: "next", words: keys.next.words, can: keys.next.can, size: CGSize(width: 32, height: 32), icon: 14, rests: .white) { connect.remote.press("next") }
+                SignKey(sign: "previous", words: keys.previous.words, can: keys.previous.can, size: Self.key, icon: 14, rests: .white) { connect.remote.press("previous") }
+                SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, main: true, size: Self.key, icon: 14) { connect.remote.press("play") }
+                SignKey(sign: "next", words: keys.next.words, can: keys.next.can, size: Self.key, icon: 14, rests: .white) { connect.remote.press("next") }
                 Spacer(minLength: 0)
                 HereKey(connect: connect, device: device, ground: Color(0x050505, 0x40 / 255.0))
             }

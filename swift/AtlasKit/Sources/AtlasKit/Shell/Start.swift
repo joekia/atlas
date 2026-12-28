@@ -54,10 +54,17 @@ public enum Start {
         // ATLAS and ATLAS Canary on one Mac are two devices.
         engine.connect(kind: "mac", name: (Host.current().localizedName ?? "Mac") + (name == canary ? " Canary" : ""))
         #endif
+        #if os(iOS)
+        engine.connect(kind: device, name: UIDevice.current.name)
+        #endif
         let app = AppModel(engine: engine)
         app.readies = true
         return app
     }
+
+    #if os(iOS)
+    private static var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
+    #endif
 
     #if DEBUG || ATLAS_TRIAL
     /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the real one, and with "mute" in it at volume 0). Its folder
@@ -79,6 +86,10 @@ public enum Start {
         if ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == "mute" { WatchFilm.isSilent = true }
         // To see changes arrive, at the pretend server on this Mac and nowhere else.
         engine.report(ProcessInfo.processInfo.environment["ATLAS_TRY_CHANGES"] != nil && URL(string: address)?.host() == "127.0.0.1")
+        // Two trials know each other, on the pretend server of this Mac.
+        #if os(iOS)
+        if let name = ProcessInfo.processInfo.environment["ATLAS_TRY_CONNECT"], URL(string: address)?.host() == "127.0.0.1" { engine.connect(kind: device, name: name) }
+        #endif
         let app = AppModel(engine: engine), shows = ProcessInfo.processInfo.environment["ATLAS_TRY_SHOWS"] ?? "now"
         app.readies = true
         if shows != "map" { LibraryModel.home = .library }
@@ -165,6 +176,12 @@ public enum Start {
             case "unplug": tellSession(AVAudioSession.routeChangeNotification, [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
             #endif
             case "press": app.player.press(of)
+            case "devices": app.press(.devices)
+            case "foot": app.closeNow()
+            case "control": if let one = app.connect.others.first(where: { $0.isHere && $0.song != nil }) { app.connect.control(one.id) }
+            case "theirs": app.barPlayer.press(of)
+            case "here": if let one = app.connect.others.first(where: { $0.isHere && $0.song != nil }) { Task { await app.connect.bring(one.id) } }
+            case "back": app.connect.back()
             #if os(macOS)
             case "key": await app.updates.keep(key: of)
             case "check": await app.updates.check()

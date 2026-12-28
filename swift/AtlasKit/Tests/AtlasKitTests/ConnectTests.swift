@@ -66,6 +66,23 @@ struct ConnectTests {
         #expect(app.sides.last == .devices && app.sideWords[.devices] == "Devices")
     }
 
+    /// Where the side place would stand at the end of a page, or there is none, Devices come up as a sheet, and the place stays as it is.
+    @Test func onAnIPhoneAndAnUprightIPadTheyComeUp() async throws {
+        let app = AppModel(engine: bench.engine)
+        app.connect.took(told())
+        for (small, upright) in [(true, true), (false, true)] {
+            (app.isSmall, app.isUpright) = (small, upright)
+            let was = app.side
+            app.press(.devices)
+            #expect(app.devicesAreUp && app.side == was && !app.isOn(.devices))
+            app.press(.devices)
+            #expect(!app.devicesAreUp)
+        }
+        (app.isSmall, app.isUpright) = (false, false)
+        app.press(.devices)
+        #expect(!app.devicesAreUp && app.isOn(.devices))
+    }
+
     @Test func theBarStandsForTheOtherDevice() async throws {
         let app = AppModel(engine: bench.engine), atlas = Atlas()
         app.connect.asks = { what, with async throws(Because) in try await atlas.answers(what, with) }

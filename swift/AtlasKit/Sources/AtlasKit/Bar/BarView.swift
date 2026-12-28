@@ -107,7 +107,7 @@ private struct SongBlock: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let held = app.connect.other != nil, player = app.barPlayer, song = player.song, love = player.shown.keys.love, cover = held ? Covers.path(song?.cover) : app.barCover
+        let held = app.connect.other != nil, player = app.barPlayer, song = player.song, love = player.shown.keys.love, cover = app.barSleeve
         HStack(spacing: sizes.inner) {
             Button { held ? app.press(.devices) : app.toggleNow() } label: { CoverView(covers: app.covers, path: cover).overlay { if let album = song?.album_id, cover != nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: 3)).spot(app.watch.spots, "bar") }
                 .buttonStyle(Plain())
@@ -279,8 +279,8 @@ private struct SideKeys: View {
                 SignKey(sign: side.sign, words: words[side] ?? "", on: app.isOn(side), size: sizes.sideKey) { app.press(side) }
                     // Where the sound is, when it is not here.
                     .overlay(alignment: .bottom) {
-                        if side == .devices, let other = app.connect.other {
-                            Text(other.called).type(.mono, 10, line: 12, tracking: 0.04).textCase(.uppercase).foregroundStyle(palette.barInk).lineLimit(1).frame(width: 104).offset(y: 14).allowsHitTesting(false).accessibilityHidden(true)
+                        if side == .devices, let place = app.barPlace {
+                            Text(place).type(.mono, 10, line: 12, tracking: 0.04).textCase(.uppercase).foregroundStyle(palette.barInk).lineLimit(1).frame(width: 104).offset(y: 14).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
             }

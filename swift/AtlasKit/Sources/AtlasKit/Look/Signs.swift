@@ -34,6 +34,7 @@ struct Sign: Sendable {
         "pc": [.init("M1.500 2.300h11v7.200h-11zM7 9.500v2.300M4.500 12h5", stroke: 1.4, square: true)],
         "phone": [.init("M4 1.200h6v11.600H4zM6.200 10.700h1.600", stroke: 1.4, square: true)],
         "pad": [.init("M2.500 1.500h9v11h-9zM6.200 10.500h1.600", stroke: 1.4, square: true)],
+        "airplay": [.init("M4.200 10.300H1.300V2.200h11.400v8.100H9.800M7 8.600l3.100 3.700H3.900z", stroke: 1.4)],
         "box": [.init("M3.300 1.300h7.400v11.400H3.300zM5.200 8.700a1.800 1.800 0 1 0 3.600 0a1.800 1.800 0 1 0 -3.600 0zM6.700 3.900h.6", stroke: 1.4, square: true)],
         "queue": [.init("M1 2h12M1 6h12M1 10h5", stroke: 1.5, square: true), .init("M9 8v5l4-2.5z", fill: true)],
         "back": [.init("M8.5 2 3.5 7l5 5", stroke: 1.5, square: true)],
