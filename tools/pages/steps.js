@@ -4499,15 +4499,20 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("the Roadmap is a tab in the Settings", await page.evaluate(() => byId("settings-all").hidden && !byId("settings-roadmap").hidden && byId("go-settings").classList.contains("is-on") && !document.querySelector(".road-head h2")));
   await page.locator(".road-view .box-light.is-lit").first().waitFor({ timeout: 5000 });
   await page.waitForTimeout(2600);
-  is("the Roadmap has the ideas that are still to come, the next one first", (await page.locator(".road-head .ma-data").innerText()) === await page.evaluate(() => `The next ${STEPS.length} ideas`) && await page.evaluate(() => {
-    const all = [...document.querySelectorAll(".road.is-ideas .road-step")];
-    return all.length === STEPS.length && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth) &&
-      all.filter((one) => one.querySelector(".ma-label")?.textContent === "Next up").length === 1 && all[0].querySelector(".ma-label");
+  is("the Roadmap has what is made now, what is next and what comes later", await page.evaluate(() => {
+    const kids = [...byId("settings-roadmap").children], tops = kids.filter((one) => one.matches("h2")), names = (from, to) => kids.slice(kids.indexOf(from), to ? kids.indexOf(to) : undefined).flatMap((one) => [...one.querySelectorAll("h3")].map((name) => name.textContent));
+    const [now, next, later] = tops;
+    return tops.map((one) => one.textContent).join() === "Now,Next,Later" && names(now, next).join() === NOW.name && names(later).includes(LATER[0].name) &&
+      names(next, later).join() === [...STEPS.filter((one) => one.release <= FRIDAYS), ...NEXT].map((one) => one.name).join() && names(later).length === LATER.length + STEPS.length - FRIDAYS;
   }));
-  is("what comes long after stands apart, with no number", await page.evaluate(() => {
-    const later = [...document.querySelectorAll(".road.is-later .road-step")];
-    return document.querySelector(".road-later").textContent === "Down the road" && later.length === 2 && later.every((step) => step.querySelector(".road-number").textContent === "+" && step.querySelector(".road-screen"));
+  is("the ideas stand in their order, the ones with a Friday each under its day", await page.evaluate(() => {
+    const all = [...document.querySelectorAll(".road.is-ideas .road-step")], days = ideaFridays(FRIDAYS);
+    return all.length === STEPS.length && all.every((one, at) => one.querySelector(".road-number").textContent === String(at + 1) && one.querySelector("h3").textContent && one.scrollWidth <= one.clientWidth && (one.querySelector(".ma-label")?.textContent || "") === (days[at] || ""));
   }));
+  is("a Friday's idea is out by the late morning, and a month's last Friday has none from January 29 on", await page.evaluate(() =>
+    ideaFridays(10, new Date(2026, 11, 27, 22)).join() === "January 1,January 8,January 15,January 22,February 5,February 12,February 19,March 5,March 12,March 19" &&
+    ideaFridays(1, new Date(2027, 0, 1, 9))[0] === "January 1" && ideaFridays(1, new Date(2027, 0, 1, 11))[0] === "January 8" && ideaFridays(1, new Date(2027, 0, 23, 9))[0] === "February 5"));
+  is("what is no Friday's idea has no number", await page.evaluate(() => [...document.querySelectorAll(".road.is-later .road-step")].every((step) => step.querySelector(".road-number").textContent === "+")));
   is("nothing in a drawing hangs out of it", await page.evaluate(() => [...document.querySelectorAll(".road-view")].every((view) => {
     const box = view.getBoundingClientRect();
     return [...view.querySelectorAll(":scope > *:not(.box-light), .road-screen > *")].every((one) => {
