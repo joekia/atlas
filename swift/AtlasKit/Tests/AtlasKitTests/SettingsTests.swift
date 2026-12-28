@@ -83,9 +83,15 @@ struct SettingsTests {
         }
         #expect(Set(rows.map(\.name)).count == rows.count)
         let road = try String(contentsOf: SameTests.pages.appending(path: "roadmap.js"), encoding: .utf8)
+        #expect(road.contains("const FRIDAYS = \(RoadmapView.fridays);"))
+        #expect(["\n  name: \"", "\n    name: \"", "{ name: \""].map { road.components(separatedBy: $0).count - 1 }.reduce(0, +) == 1 + RoadmapView.next.count + RoadmapView.later.count)
+        // Fridays until eleven in the morning, and none at the end of a month from January 29 on (the cases of tools/pages/steps.js).
+        let days = { (year: Int, month: Int, day: Int, hour: Int) in RoadmapView.ideaFridays(6, from: Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!) }
+        #expect(days(2026, 12, 28, 9) == ["January 1", "January 8", "January 15", "January 22", "February 5", "February 12"])
+        #expect(days(2027, 1, 1, 10).first == "January 1" && days(2027, 1, 1, 11).first == "January 8" && days(2026, 12, 25, 9).first == "December 25")
         #expect(RoadmapView.ideas.count == road.components(separatedBy: "{ release: ").count - 1)
         for idea in RoadmapView.ideas { #expect(road.contains("release: \(idea.release), name: \"\(idea.name)\"") && road.contains("\"\(idea.what)\""), "\(idea.name)") }
-        for one in RoadmapView.later { for words in [one.name, one.what] + one.ideas + [one.needs].compactMap(\.self) { #expect(road.contains("\"\(words)\""), "\(words)") } }
+        for one in [RoadmapView.now] + RoadmapView.next + RoadmapView.later { for words in [one.name, one.what] + one.ideas + [one.list, one.needs].compactMap(\.self) { #expect(road.contains("\"\(words)\""), "\(words)") } }
     }
 
     @Test func theySearchAndSet() async throws {

@@ -19,7 +19,8 @@ const CHANGES = [
       "A song you play without a connection is counted once there is one again, with the time you played it."
     ],
     "better": [
-      "Check for Updates in the ATLAS menu looks at once."
+      "Check for Updates in the ATLAS menu looks at once.",
+      "The Roadmap in Settings says what is made now, what is next and what comes later. Each Friday idea has its day."
     ]
   }
 ];
