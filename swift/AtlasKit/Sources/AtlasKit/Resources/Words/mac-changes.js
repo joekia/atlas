@@ -16,7 +16,8 @@ const CHANGES = [
     "new": [
       "ATLAS on the Mac fetches its own updates. A new version takes the place of the old one when you close ATLAS, or when you press Restart now at the top of Settings. It never closes by itself.",
       "Every new version is checked before it goes in. One that does not work gives way to the one before it.",
-      "A song you play without a connection is counted once there is one again, with the time you played it."
+      "A song you play without a connection is counted once there is one again, with the time you played it.",
+      "Devices, a new key on the player bar: see what ATLAS plays on your other devices, control it from here, and bring it here with Play here. Another device shows once its ATLAS has this too. The sound output of this Mac is chosen there as well."
     ],
     "better": [
       "Check for Updates in the ATLAS menu looks at once.",
