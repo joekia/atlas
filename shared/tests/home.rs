@@ -198,6 +198,23 @@ fn a_song_is_counted_once_and_by_one_call_only() {
 }
 
 #[test]
+fn a_play_that_was_kept_is_told_once_and_only_when_plays_are_reported() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let settings = folder.0.join("settings");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("listens-kept.json"), json!([{"whose": format!("{} joey", navidrome.base), "id": "s-9", "since_ms": 1000}]).to_string()).unwrap();
+    let (home, _news) = home(&folder.0, &Chain::default());
+    signs_in(&home, &navidrome);
+    thread::sleep(Duration::from_millis(2500));
+    assert_eq!(told_navidrome(&navidrome), Vec::<String>::new(), "a version that is being tried tells nothing");
+    home.report(true);
+    until("the kept play", || !told_navidrome(&navidrome).is_empty());
+    thread::sleep(Duration::from_millis(2500));
+    let told: Vec<_> = navidrome.calls().into_iter().filter(|call| call.path == "/rest/scrobble").map(|call| (call.param("id").map(str::to_string), call.param("time").map(str::to_string))).collect();
+    assert_eq!(told, [(Some("s-9".to_string()), Some("1000".to_string()))]);
+}
+
+#[test]
 fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());
     {

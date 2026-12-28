@@ -267,7 +267,9 @@ impl Home {
         deck.follow_with(Box::new(move |now| follows.follows(now)));
 
         // What was heard goes to Navidrome from a thread of its own, or nowhere while nothing is to be reported.
+        // One that can't be told now is kept: a phone plays its downloads without a connection.
         let listens = Arc::new(Listens::new());
+        listens.keep_in(&parts.places.settings.join("listens-kept.json"));
         let (signed, record) = (parts.clone(), Arc::downgrade(&deck));
         let heard = listens::follow(
             listens.clone(),
@@ -338,6 +340,21 @@ impl Home {
         }
     }
 
+    /// Has Navidrome told of the plays that ended without a connection, once there is one.
+    fn tell_kept_listens(&self) {
+        let Ok(server) = self.parts.server() else { return };
+        if !self.parts.reports.load(Ordering::SeqCst) || !server.line().up || !self.listens.may_send(&server) {
+            return;
+        }
+        let (listens, deck) = (self.listens.clone(), Arc::downgrade(&self.deck));
+        std::thread::spawn(move || {
+            let (told, why) = listens.send_kept(&server);
+            if let Some(deck) = deck.upgrade() {
+                deck.say(&format!("listen: Navidrome was told of {told} kept from before. {}", why.unwrap_or_default()));
+            }
+        });
+    }
+
     /// Once a second, for as long as somebody has this: the volume and the queue are written down when they changed, and the sleep timer
     /// hears what time it is.
     fn keep_queue(self: &Arc<Self>) {
@@ -351,6 +368,7 @@ impl Home {
                 if home.parts.server().is_err() {
                     continue;
                 }
+                home.tell_kept_listens();
                 home.playing.lines_up(|queue| queue.look_at_clock(now().as_secs()));
                 match home.parts.saved.tick(&home.parts.queue) {
                     Err(why) if !reported => {
