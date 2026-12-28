@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 73, "version": "0.4.0", "date": null, "name": "The Roadmap, brought up to date",
+    "update": 73, "version": "0.4.0", "date": "2026-12-27", "name": "The Roadmap, brought up to date",
     "new": [],
     "better": [
       "The Roadmap in Settings says what is made now, what is next and what comes later. Each Friday idea has its day."
