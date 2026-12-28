@@ -155,6 +155,13 @@ struct SignedIn: View {
             // Now playing may wear the artist's look over a page that does not.
             .environment(\.palette, app.pageIsLit ? .dressed : Palette()) }
             if app.mapIsOn, !app.isBare, !window.isSmall { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
+            #if os(iOS)
+            if app.mapIsOn, !app.isBare {
+                MapKey(map: app.map).modifier(MapChrome(app: app))
+                    .padding(.trailing, (isSmall ? 16 : edge) + (app.sideIsOpen && !isSmall ? 352 : 0)).padding(.bottom, deck + 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+            #endif
             // The map gets no press that was meant for the bar.
             if app.mapIsOn, !app.isBare {
                 VStack(spacing: 0) {

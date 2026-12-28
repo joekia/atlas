@@ -12,6 +12,17 @@ final class MapModel: NSObject {
     /// How far the header and the bar are in sight. They wait for the map's opening and come in at its end.
     private(set) var chrome = 1.0
 
+    /// How the map's own keys stand, where the app has one key for all of them: on a touch screen.
+    struct Tools: Decodable, Equatable {
+        struct Genre: Decodable, Equatable { var id: String; var name: String }
+        enum Shape: String, Decodable, CaseIterable { case decades, years, sound }
+        var genres: [Genre], genre: String, shape: Shape, closer: Bool, farther: Bool
+        /// The song that is named on the map.
+        var song: String
+    }
+    private(set) var tools: Tools?
+    enum Tool: String, CaseIterable { case farther = "Zoom out", closer = "Zoom in", middle = "Reset camera", alone = "Hide all but the map", mix = "Daily mix", play = "Play song", next = "Next", last = "Add to queue" }
+
     @ObservationIgnored private let engine: Engine
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private let player: Player
@@ -68,19 +79,21 @@ final class MapModel: NSObject {
     #if !os(macOS)
     /// What today's map lacks on a touch screen. Its own files stay as they are.
     /// Without the first line a page made for a computer is drawn as wide as one, and shrunk. The heights are `head` in RootView and
-    /// `SmallFoot.high`. On a small screen the keys reach from edge to edge. And where there is no Esc, the line that says so is a key.
+    /// `SmallFoot.high`. The map's own keys are out of sight: one key of the app's has them all (`MapKey`), and presses them here. And
+    /// where there is no Esc, the line that says so is a key.
     private static let forTouch = """
         document.head.insertAdjacentHTML('beforeend', `<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>
+        .orbit-tools, .orbit-actions { display: none !important; }
+        .orbit-count { left: var(--edge); bottom: calc(var(--deck) + 14px) !important; }
+        .on-map:has(atlas-orbits) #library-said:not(:empty) { left: var(--edge); right: auto !important; bottom: calc(var(--deck) + 118px) !important; max-width: calc(100vw - 2 * var(--edge) - 24px) !important; }
         @media (min-width: \(Int(CGSize.folds))px) { :root { --header: max(clamp(64px, 9.1vh, 90px), calc(env(safe-area-inset-top) + 64px)); } }
         @media (max-width: \(Int(CGSize.folds) - 1).98px) {
-          :root { --header: calc(env(safe-area-inset-top) + 56px); --deck: calc(\(Int(SmallFoot.row + SmallFoot.gap + SmallFoot.tabs))px + max(\(Int(SmallFoot.gap))px, env(safe-area-inset-bottom) - 14px)); }
-          .orbit-tools, .orbit-actions { left: 16px !important; right: 16px !important; justify-content: space-between; }
-          .orbit-actions { justify-content: flex-start; gap: 7px !important; }
-          .orbit-tools select.orbit-key { flex: 0 1 104px; min-width: 0; text-overflow: ellipsis; }
-          .orbit-count { max-width: calc(100vw - 130px); font-size: 9px; letter-spacing: .04em; }
+          :root { --edge: 20px; --header: calc(env(safe-area-inset-top) + 56px); --deck: calc(\(Int(SmallFoot.row + SmallFoot.gap + SmallFoot.tabs))px + max(\(Int(SmallFoot.gap))px, env(safe-area-inset-bottom) - 14px)); }
+          .orbit-song { width: min(280px, calc(100cqw - 72px)); }
+          .orbit-count { max-width: calc(100vw - 110px); font-size: 9px; letter-spacing: .04em; }
           .orbit-count p:first-of-type::before { width: 200px; }
         }
-        .orbit-return { font-size: 0 !important; left: 50% !important; right: auto !important; transform: translateX(-50%); white-space: nowrap; bottom: 4px !important; padding: 9px 16px !important; pointer-events: auto !important; animation: none !important; opacity: .7; }
+        .orbit-return { font-size: 0 !important; left: 50% !important; right: auto !important; transform: translateX(-50%); white-space: nowrap; bottom: 4px !important; padding: 9px 16px !important; pointer-events: auto !important; }
         .orbit-return::after { content: "Touch here to bring the rest back"; font-size: 12px; }
         @media (max-width: \(Int(CGSize.folds) - 1).98px) { .orbit-return { bottom: 14px !important; } .orbit-return::after { font-size: 11px; } }
         </style>`);
@@ -89,11 +102,99 @@ final class MapModel: NSObject {
         }, true);
         // The clock comes back a moment after the rest does.
         new ResizeObserver(() => document.querySelector('atlas-orbits')?.measure?.()).observe(document.getElementById('top'));
+
+        /* The map has the whole screen: the frame and its two scales lie just outside it. What went by the frame goes by the
+           header and the foot: the label's place, how small the map of sounds is, and where the year and the bearing of
+           the place under the finger are read. */
+        {
+          const make = OrbitMap.createOrbitFrame;
+          OrbitMap.createOrbitFrame = (canvas, model, state, look) => {
+            const { room: rooms, fit, loupe, inFrame } = look;
+            let inside = null;
+            const within = (look, box, does) => { const was = look.box; look.box = box; try { return does(); } finally { look.box = was; } };
+            look.room = function (f, room) {
+              const W = this.stage.clientWidth, H = this.stage.clientHeight, top = room.bare ? 64 : room.ceiling, foot = room.floor;
+              rooms.call(this, f, room);
+              Object.assign(room, { ceiling: top, floor: foot, left: 12, right: W - 12 });
+              inside = [48, top + 24, W, foot];
+              this.box = [-1, -1, W + 1, H + 1];
+            };
+            look.fit = function (f) { return inside ? within(this, inside, () => fit.call(this, f)) : fit.call(this, f); };
+            look.loupe = function (f, c) {
+              if (!inside) return loupe.call(this, f, c);
+              this.inFrame = c => c.save();
+              try { within(this, inside, () => loupe.call(this, f, c)); } finally { this.inFrame = inFrame; }
+            };
+            const frame = make(canvas, model, state, look);
+            // Where a label has no room beside its song it stands over it, or under it where the header is too near.
+            const OVER = 30;      // so far it reaches past its song
+            const narrow = () => look.stage?.clientWidth < 600 && frame.room;
+            const over = t => {
+              const top = t.ty - t.r - 24 - frame.room.h;
+              return 14 + (top < frame.room.ceiling ? t.ty + t.r + 24 : top);
+            };
+            const { label, leader } = look;
+            look.label = function (f, c) {
+              const t = f.followed(), { tagY, r } = t;
+              if (narrow()) { t.tagY = over(t); t.r = -60 - OVER; }     // (`r`: it goes by the song's side otherwise)
+              try { label.call(this, f, c); } finally { t.tagY = tagY; t.r = r; }
+            };
+            look.leader = function (f, c, pts, al) {
+              const t = f.followed(), box = this.tagBox;
+              if (!narrow() || !box) return leader.call(this, f, c, pts, al);
+              c.fillStyle = f.ink(.5 * al);
+              const above = box[1] < t.ty, from = above ? box[3] : t.ty + t.r, to = above ? t.ty - t.r : box[1];
+              if (t.tx > box[0] && t.tx < box[2] && to > from) this.bar(f, c, Math.round(t.tx), from, 1, to - from);
+            };
+            let places = null;
+            Object.defineProperty(frame, 'onTag', {
+              get: () => places && ((i, x, y, flip, seen) => {
+                const t = narrow() && frame.followed();
+                places(i, t ? t.tx - t.dx * OVER : x, t ? over(t) : y, flip, seen);
+              }),
+              set: does => { places = does; },
+            });
+            return frame;
+          };
+        }
+
+        // The app's one key for what the map's own keys do. It is told how they stand.
+        globalThis.mapTools = {
+          key: does => document.querySelector(`.orbit-key[data-does="${does}"]`),
+          on(does) { return this.key(does)?.getAttribute('aria-pressed') === 'true'; },
+          press(does) { this.key(does)?.click(); },
+          shape(to) {
+            const years = 'Order rings by year';
+            if (to === 'sound') this.press('Genres');
+            else if (this.on(years) !== (to === 'years')) this.press(years);
+            else this.press('Rings');
+          },
+          genre(id) {
+            const list = document.querySelector('select.orbit-key');
+            if (!list) return;
+            list.value = id;
+            list.dispatchEvent(new Event('change'));
+          },
+          was: '',
+          tells() {
+            const list = document.querySelector('select.orbit-key');
+            const now = !list ? null : {
+              genres: [...list.options].map(one => ({ id: one.value, name: one.text })), genre: list.value,
+              shape: this.on('Order rings by year') ? 'years' : this.on('Genres') ? 'sound' : 'decades',
+              closer: !this.key('Zoom in').disabled, farther: !this.key('Zoom out').disabled,
+              song: document.querySelector('.orbit-facts b')?.textContent ?? '',
+            };
+            const words = JSON.stringify(now);
+            if (words !== this.was) { this.was = words; tell('tools', now).catch(() => {}); }
+          },
+        };
+        new MutationObserver(() => mapTools.tells()).observe(document.getElementById('view'), { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'disabled', 'aria-label'] });
         """
     #endif
 
     private func load() {
         isReady = false
+        tools = nil
         page?.load(URLRequest(url: URL(string: "atlas://localhost/map.html")!))
     }
 
@@ -143,6 +244,10 @@ final class MapModel: NSObject {
         run("mapHost.key(\(Self.quoted(key)))")
         return true
     }
+
+    func press(_ tool: Tool) { run("mapTools.press(\(Self.quoted(tool.rawValue)))") }
+    func press(shape: Tools.Shape) { run("mapTools.shape(\(Self.quoted(shape.rawValue)))") }
+    func press(genre: String) { run("mapTools.genre(\(Self.quoted(genre)))") }
 
     private static func quoted(_ words: String) -> String { String(decoding: (try? JSONEncoder().encode(words)) ?? Data("\"\"".utf8), as: UTF8.self) }
 
@@ -242,6 +347,7 @@ final class MapModel: NSObject {
             #if os(macOS)
             if isAlone, let page { page.window?.makeFirstResponder(page) }
             #endif
+        case "tools": tools = try read(Tools?.self)
         case "pointed": rowIsPointed = try read(Bool.self)
         case "failed":
             // With no connection and no map saved there is nothing to see here at the start.
