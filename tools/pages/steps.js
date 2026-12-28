@@ -76,7 +76,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     seen.push(at());
     await asked;
     seen.push(at());
-    await seekBy(5);
+    await jumpOnBar(timeOnBar().at + 5);
     return seen.join() === "1:12,1:12,1:12" && at() === "1:17";
   }));
   is("news that comes late is left out, and a queue that comes late is not", await page.evaluate(async () => {
@@ -98,7 +98,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const line = () => byId("bar-said").textContent, seen = [];
     window.FAKE_PLAYER({ says: { number: 1, words: "For a moment", wrong: false, stays: 300 } });
     seen.push(line());
-    await new Promise((done) => setTimeout(done, 1200));
+    // It fades, and that takes as long as the frames do on a busy NAS.
+    const from = performance.now();
+    while (line() && performance.now() - from < 8000) await new Promise((done) => setTimeout(done, 50));
     window.FAKE_PLAYER({ at: 9 });
     seen.push(line());
     window.FAKE_PLAYER({ says: { number: 2, words: "For good", wrong: true, stays: null } });
@@ -5219,4 +5221,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });
+  await require("./connect-steps.js")({ part, open, whole, is, shot });
 };

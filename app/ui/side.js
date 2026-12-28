@@ -1,21 +1,24 @@
-// The place at the right of the window. It has the queue, the lyrics, the credits or your past with the song in it, and the
-// player bar has a key for each: one puts its own there, and pressed again puts back what was there before. In Now
-// playing the lyrics stand large in the middle already, so there the queue makes room for them, and the others can stand
-// beside them.
+// The place at the right of the window. It has the queue, the lyrics, the credits, your past with the song or your devices
+// in it, and the player bar has a key for each: one puts its own there, and pressed again puts back what was there before.
+// In Now playing the lyrics stand large in the middle already, so there the queue makes room for them, and the others can
+// stand beside them.
 //
 // It is all in classes of the page: `side-words` for the lyrics, `side-people` for the credits, `side-yours` for you and
-// the song, none of them for the queue, and whether it is open, which the map keeps apart from the rest of the library (`map-queue`, `queue-closed`).
+// the song, `side-devices` for your devices (connect.js), none of them for the queue, and whether it is open, which the map
+// keeps apart from the rest of the library (`map-queue`, `queue-closed`).
 // `side-shut` is what comes of them.
 "use strict";
 
-// Whether it was open before something else came into it, and whether the lyrics, and you and the song, were on show when
-// it was last looked at.
+// Whether it was open before something else came into it, and whether the lyrics, you and the song, and the devices were on
+// show when it was last looked at.
 let sideWasOpen = true;
 let wordsWere = false;
 let yoursWas = false;
+let devicesWere = false;
 
-// What it has in it: "words", "people", "yours", or "" for the queue.
-const inSide = () => ["words", "people", "yours"].find((what) => page.contains(`side-${what}`)) || "";
+// What it has in it: one of these, or "" for the queue.
+const SIDES = ["words", "people", "yours", "devices"];
+const inSide = () => SIDES.find((what) => page.contains(`side-${what}`)) || "";
 const peopleOnShow = () => sideIsOpen() && inSide() === "people";
 const yoursOnShow = () => sideIsOpen() && inSide() === "yours";
 const queueOnShow = () => sideIsOpen() && !inSide();
@@ -26,7 +29,7 @@ function openSide(open) {
 }
 
 function fillSide(what) {
-  for (const one of ["words", "people", "yours"]) page.toggle(`side-${one}`, one === what);
+  for (const one of SIDES) page.toggle(`side-${one}`, one === what);
 }
 
 // Puts the lyrics where they belong, and shows on the keys what is on show. Called whenever another part of the window
@@ -60,6 +63,10 @@ function drawSide() {
   const came = yoursOnShow() && !yoursWas;
   yoursWas = yoursOnShow();
   if (yoursWas) drawYours(came);
+  drawDevicesKey();
+  const devicesAre = devicesOnShow(), cameToo = devicesAre && !devicesWere;
+  devicesWere = devicesAre;
+  if (cameToo) devicesCame();
 }
 
 // What a key does to it. It slides for its own keys. Another page, or these pages loaded again, find it where it is.
@@ -81,7 +88,7 @@ function changeSide(does) {
   if (matchMedia("(max-width: 900px)").matches) byId("side").scrollIntoView({ block: "start", behavior: isCalm() ? "auto" : "smooth" });
 }
 
-// The key of the lyrics, of the credits, or of you and the song.
+// The key of the lyrics, of the credits, of you and the song, or of the devices.
 function sideKey(key, what) {
   byId(key).addEventListener("click", () => changeSide(() => {
     if (byId(key).getAttribute("aria-pressed") === "true") {
@@ -104,6 +111,7 @@ byId("toggle-queue").addEventListener("click", () => changeSide(() => {
 sideKey("toggle-words", "words");
 sideKey("toggle-people", "people");
 sideKey("toggle-yours", "yours");
+sideKey("toggle-devices", "devices");
 drawSide();
 // The words get another height when the window or their place does. The line being sung stays where it belongs.
 new ResizeObserver(settleSung).observe(byId("words"));

@@ -97,6 +97,7 @@ function playFromQueue(row, song) {
     said("queue-said", "This song needs a connection.", false);
     return;
   }
+  farBack();
   change(tauri.core.invoke("queue_jump", { at: songAt(row) }));
 }
 
