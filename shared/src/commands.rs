@@ -181,7 +181,11 @@ impl Home {
                 None => self.playing.shuffle_on(),
             },
             "player_other" => Ok(self.playing.other_says(&with.get::<Said>("said")?)),
-            "player_switch" => Ok(self.playing.switch(with.get("engine")?)),
+            // With `at` the song goes on there. Without it, it begins anew.
+            "player_switch" => Ok(match with.get::<Option<f64>>("at")? {
+                Some(at) => self.playing.switch_at(with.get("engine")?, at),
+                None => self.playing.switch(with.get("engine")?),
+            }),
             "player_lines" => Ok(self.playing.lines(with.get("since")?)),
             "love" => self.playing.love(),
             "love_song" => self.playing.love_song(&with.text("id")?, with.get("on")?),

@@ -299,6 +299,8 @@ impl Home {
         deck.tell_with(Box::new(move |played| drop(engines.send(played))));
         let playing = playing::Playing::new(Here(parts.clone()), deck.clone(), heard);
         let _ = parts.playing.set(Arc::downgrade(&playing));
+        // `OtherPlayer.swift` does the same.
+        playing.other_goes_by_the_cube();
         // As loud as the last time, before the first song.
         playing.volume(loud);
         playing.start();

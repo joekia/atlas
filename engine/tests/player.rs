@@ -607,6 +607,52 @@ fn the_switch_has_the_other_of_the_two_play_from_then_on() {
     assert_eq!(table.shown()["sound"], "");
 }
 
+/// AirPlay on the Mac: Joey, Dec 28, 2026, "There should be no gaps in playback when simply selecting the option."
+#[test]
+fn a_song_goes_over_to_the_other_player_and_back_at_its_place() {
+    let mut table = Table::playing(3);
+    table.look(&table.deck("playing", 41.0));
+    let todo = bare(table.asks(|player, here| player.switch_at(here, false, 41.3)));
+    assert_eq!(todo[0], Do::Stop);
+    let shown = table.shown();
+    assert_eq!((&shown["by"], &shown["at"], &shown["goes"], &shown["other"]["on"]), (&json!("other"), &json!(41.3), &json!(true), &json!(true)));
+    table.other("plays", 50.0);
+    let todo = bare(table.asks(|player, here| player.switch_at(here, true, 50.2)));
+    table.asked(&todo, "s-1", 50.2);
+    assert_eq!((table.shown()["other"].clone(), table.shown()["at"].clone()), (Json::Null, json!(50.2)));
+}
+
+#[test]
+fn a_paused_song_keeps_its_place_and_stays_paused_on_the_way() {
+    let mut table = Table::playing(3);
+    table.look(&table.deck("playing", 97.0));
+    table.asks(Player::press_play);
+    table.asks(|player, here| player.switch_at(here, false, 97.0));
+    let shown = table.shown();
+    assert_eq!((&shown["at"], &shown["goes"], &shown["other"]), (&json!(97.0), &json!(false), &Json::Null));
+    // And there and back again without a note played.
+    table.asks(|player, here| player.switch_at(here, true, 97.0));
+    table.asks(|player, here| player.switch_at(here, false, 97.0));
+    assert_eq!((table.shown()["at"].clone(), table.shown()["goes"].clone()), (json!(97.0), json!(false)));
+    table.later(1000).asks(Player::press_play);
+    let shown = table.shown();
+    assert_eq!((&shown["by"], &shown["at"], &shown["goes"]), (&json!("other"), &json!(97.0), &json!(true)));
+}
+
+#[test]
+fn the_dial_says_the_same_for_both_where_both_are_as_loud() {
+    let mut table = Table::playing(1);
+    table.player.set_volume(66);
+    let words = table.shown()["volume"]["words"].clone();
+    assert_eq!(words, "-10.8 dB");
+    table.player.other_goes_by_the_cube();
+    table.asks(|player, here| player.switch_at(here, false, 3.0));
+    assert_eq!(table.shown()["volume"]["words"], words);
+    let mut today = Table::in_other(1);
+    today.player.set_volume(66);
+    assert_eq!(today.shown()["volume"]["words"], "-3.6 dB", "today's app is as it was");
+}
+
 // ---- The queue stops, and what is kept
 
 #[test]

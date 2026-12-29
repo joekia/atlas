@@ -95,6 +95,14 @@ final class ConnectModel {
         took(list)
     }
 
+    /// What the line goes over by now. On another network an open question goes nowhere, and is asked anew at once.
+    func line(_ now: Reach) {
+        defer { line = now }
+        guard let was = line, was != now, now != .none else { return }
+        Task { _ = try? await asks("connect_again", [:]) }
+    }
+    @ObservationIgnored private var line: Reach?
+
     func took(_ new: List) {
         told = .now
         if new != list { list = new }

@@ -14,6 +14,19 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 76, "version": "0.4.0", "date": null, "name": "Backup, headphones and AirPlay",
+    "new": [
+      "Backup, in the Settings: choose a folder on this PC or on a drive, and ATLAS copies everything there. The music, your playlists, hearts and play history, and what Atlas keeps. Every copy is read again to check it, and the next backup copies only what is new.",
+      "A backup only adds and updates. A song you delete from your library stays in the backup.",
+      "A line in the Inbox when the last backup is a month old. It can be switched off.",
+      "Headphone correction, in the Settings under Sound: for the AirPods Max and the DT 770 Pro X. It is off until you choose, each output has its own, and the player bar says Corrected while it is on. That is not bit-perfect.",
+      "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The next song goes to the one you press, and each keeps its own loudness. The sound is heard two seconds later there. When ATLAS is opened anew it plays on this PC again."
+    ],
+    "better": [
+      "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept."
+    ]
+  },
+  {
     "update": 75, "version": "0.4.0", "date": "2026-12-28", "name": "Devices",
     "new": [
       "Devices, a new key on the player bar: see what ATLAS plays on your other devices, control it from here, and bring it here with Play here. Another device shows once its ATLAS has this too.",

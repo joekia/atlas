@@ -78,27 +78,97 @@ struct BridgeTests {
     }
 
     /// AirPlay on the Mac: the song goes on in Apple's player, which alone can be sent to a speaker, and comes back to the engine.
+    /// Joey, Dec 28, 2026: "There should be no gaps in playback when simply selecting the option." No list is opened on somebody's
+    /// screen, and no speaker is there: the test says what was picked.
     @Test func airPlayTakesTheSongAlong() async throws {
         let player = try await player(playing: ["s-1", "s-2"])
-        let other = OtherPlayer(player: player, silent: true), airPlay = AirPlay(player: player, sound: other.sound)
-        try await until("the engine") { player.shown.by == "engine" && player.shown.moves && player.at > 0.5 }
-        #expect(!airPlay.isOn && player.signal.mode == "Bit-perfect")
+        let other = OtherPlayer(player: player, silent: true), airPlay = AirPlay(player: player, other: other)
+        var picked: AirPlay.Route?
+        airPlay.route = { _ in picked }
+        player.turn(to: 66)
+        try await until("the engine") { player.shown.by == "engine" && player.shown.moves && player.at > 0.5 && player.shown.volume.words == "-10.8 dB" }
         player.jump(to: 12)
         try await until("the place") { player.shown.moves && player.at > 12.2 }
-        await airPlay.goOver()
-        try await until("Apple's player") { airPlay.isOn && player.shown.moves && player.shown.by != "engine" }
-        #expect(player.song?.id == "s-1" && player.signal.mode == "AirPlay")
-        try await until("the sound") { player.at > 0.5 }
-        #expect(player.at > 11.5 && player.at < 20, "it goes on where it was")
-        airPlay.leave()
-        try await until("the engine again") { player.shown.by == "engine" && player.shown.moves && player.at > 0.5 }
-        #expect(player.at > 11.5 && player.at < 25, "and so it does on the way back: \(player.at)")
-        try await until("the readout") { !airPlay.isOn && player.signal.mode == "Bit-perfect" }
-        // Chosen anew in Settings, the engine has it too, and what was picked before does not count any more.
-        await airPlay.goOver()
+        let bar = player.signal
+
+        // The list is open: nothing changes, and the song is made ready.
+        airPlay.opened()
+        let first = other.sound
+        try await until("the song in Apple's player") { first.currentItem?.status == .readyToPlay }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(!airPlay.isOn && player.shown.by == "engine" && player.shown.moves && player.signal == bar && first.rate == 0)
+
+        // What is heard, looked at every few milliseconds: how long neither of the two plays, and how far the place jumps.
+        var quiet = Duration.zero, far = 0.0, words: Set<String> = [], modes: [String] = []
+        let watch = Task {
+            var was = ContinuousClock.now, at = player.at, since = was
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(4))
+                let now = ContinuousClock.now, isHeard = player.shown.by == "engine" && player.shown.moves || other.sound.timeControlStatus == .playing
+                if !isHeard { quiet += now - was }
+                was = now
+                if player.at != at { far = max(far, abs(player.at - at - Double((now - since).components.attoseconds) / 1e18 - Double((now - since).components.seconds))); (at, since) = (player.at, now) }
+                words.insert(player.shown.volume.words)
+                if modes.last != player.signal.mode { modes.append(player.signal.mode) }
+            }
+        }
+        picked = .init(name: "Kitchen")
+        try await until("Apple's player") { airPlay.isOn && player.shown.by != "engine" && player.shown.moves }
+        #expect(player.song?.id == "s-1" && player.signal.mode == "AirPlay" && airPlay.speaker == "Kitchen" && player.signal.more.contains("Kitchen"))
+        #expect(abs(Double(first.volume) - 0.2875) < 0.001, "as loud as the engine at the same place of the dial")
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(quiet < .milliseconds(60), "over: \(quiet)")
+        // This Mac is picked in the list.
+        picked = nil
+        try await until("the engine again") { !airPlay.isOn && player.shown.by == "engine" && player.shown.moves }
+        try await Task.sleep(for: .milliseconds(800))
+        watch.cancel()
+        #expect(quiet < .milliseconds(120), "and back: \(quiet)")
+        #expect(far < 0.5, "the place jumped by \(far) s")
+        #expect(words == ["-10.8 dB"] && modes == [bar.mode, "AirPlay", bar.mode], "\(words) \(modes)")
+        #expect(other.sound !== first, "the speaker is let go of with its player")
+        airPlay.shut()
+        print("airplay: quiet for \(quiet), the place off by \(far) s at most")
+
+        // Chosen anew in Settings, the engine has it too, and the speaker that is still picked does not take it back.
+        airPlay.opened()
+        picked = .init(name: "Kitchen")
         try await until("Apple's player") { airPlay.isOn }
+        airPlay.shut()
+        let second = other.sound
+        airPlay.route = { $0 === second ? picked : nil }
         await player.ask("player_switch", ["engine": .yes(true)])
         #expect(!airPlay.isOn)
+        try await until("another player") { other.sound !== second }
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(!airPlay.isOn && player.shown.engine && airPlay.speaker == nil)
+        withExtendedLifetime(other) {}
+    }
+
+    /// As in Joey's recording: it was paused at 1:37, and stood at 0:00 after the list was opened.
+    @Test func aPausedSongKeepsItsPlaceOverAirPlay() async throws {
+        let player = try await player(playing: ["s-1", "s-2"])
+        let other = OtherPlayer(player: player, silent: true), airPlay = AirPlay(player: player, other: other)
+        airPlay.route = { _ in nil }
+        try await until("the engine") { player.shown.moves && player.at > 0.3 }
+        player.jump(to: 9)
+        try await until("the place") { player.shown.moves && player.at > 9 }
+        player.press("play")
+        try await until("the pause") { !player.shown.goes }
+        let at = player.at
+        await airPlay.goOver()
+        #expect(airPlay.isOn && !player.shown.goes && abs(player.at - at) < 0.1, "\(player.at) and not \(at)")
+        player.press("play")
+        try await until("Apple's player") { player.shown.by != "engine" && player.shown.moves && player.at > at + 0.3 }
+        #expect(player.at < at + 3)
+        player.press("play")
+        try await until("the pause") { !player.shown.goes }
+        let then = player.at
+        await airPlay.comeBack()
+        #expect(!airPlay.isOn && !player.shown.goes && abs(player.at - then) < 0.5, "\(player.at) and not \(then)")
+        player.press("play")
+        try await until("the engine") { player.shown.by == "engine" && player.shown.moves && player.at > then }
+        #expect(player.at < then + 3)
         withExtendedLifetime(other) {}
     }
 
