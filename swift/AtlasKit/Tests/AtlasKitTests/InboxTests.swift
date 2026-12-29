@@ -297,6 +297,34 @@ import Testing
         #expect(library.here?.place == .inbox)
     }
 
+    /// Joey, December 29: "I can only delete one item and it blocks me out".
+    @Test func filesAreThrownOutOneAfterAnother() async throws {
+        let (library, inbox) = try await inbox(.waiting), page = try await review(library, "k1")
+        var files: [String] { page.album.flatMap(page.option)!.tracks.filter { $0.gone != true }.compactMap(\.id) }
+        let all = files
+        func out(_ file: String) async throws {
+            #expect(page.canThrowOut(file: file))
+            let doing = Task { await library.throwOut(file: file, file, page) }
+            try await until("the question") { library.asks.now != nil }
+            library.asks.answer(.yes)
+            await doing.value
+            #expect(page.notes.notes["folder"]?.isWrong != true && !page.isBusy)
+        }
+        try await out(all[0])
+        // Doctor looks it up again. It cannot be imported until then, and the next file can go.
+        #expect(page.waits && page.canThrowOut && files == Array(all.dropFirst()))
+        try await out(all[1])
+        try await out(all[2])
+        #expect(page.waits && files == Array(all.dropFirst(3)))
+        // Another folder, meanwhile, goes and comes in as ever.
+        let other = inbox.tray!.waiting.first { $0.key == "k2" }!
+        await library.importReady(inbox, [other.key], row: "waiting \(other.id)")
+        #expect(inbox.notes["waiting \(other.id)"]?.isWrong != true)
+        try await Task.sleep(for: .seconds(7))
+        await library.ask(page)
+        #expect(!page.waits)
+    }
+
     @Test func aFolderIsLookedUpByOtherWords() async throws {
         let (library, _) = try await inbox(.waiting), page = try await review(library, "k5")
         page.words = "nobody"

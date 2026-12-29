@@ -267,6 +267,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For the engine
 
+- Dec 29, the Inbox (`engine/` only, commit "Inbox: files go one after another"): `inbox::review` also says `busy` (a job of Doctor's has the folder); `waits` stays as it was. `have_doctor` does not hold the token while Doctor is at work. The pages of today's app still go by `waits` (`inbox.js`, the bins on a folder's page) and need `busy` there.
 - Dec 29: `6881de5` and `d402268` (Connect: `says`, "bring", `House::brings` with a default that does nothing). `shared/` only: `a6164c0`, `9ab4c7b`.
 
 - **Dec 28:** `correct.rs`, headphone correction (`a308596`, `1aa8f5e`), and its two commands in `shared/` (`8d0aecd`). Passed to the app session, which brings it to Windows.

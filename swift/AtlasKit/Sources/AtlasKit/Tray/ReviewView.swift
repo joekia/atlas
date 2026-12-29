@@ -36,6 +36,8 @@ struct ReviewTold: Decodable, Sendable {
     var key: String?, folder: String?, facts: String?, doing: String?, failed: String?, why: String?, searched: String?
     var together: Int?
     var waits: Bool?
+    /// Doctor has it in hand or in line. While it only looks it up, files can still be thrown out.
+    var busy: Bool?
     var albums: [Album]?
     var files: [File]?
 }
@@ -94,6 +96,9 @@ final class ReviewPage {
     /// While something is on its way to Doctor nothing else can be, and nothing before it is known what it is.
     var isBusy: Bool { !notes.asks.isEmpty }
     var waits: Bool { told.waits == true }
+    /// The folder, or a file of it, can be thrown out also while Doctor looks it up again, as it does after each file.
+    var canThrowOut: Bool { told.busy != true && !notes.asks.contains("folder") }
+    func canThrowOut(file: String) -> Bool { canThrowOut && !notes.asks.contains("file \(file)") }
     var albums: [ReviewTold.Album] { told.albums ?? [] }
     var album: ReviewTold.Album? { albums.isEmpty ? nil : albums[min(at, albums.count - 1)] }
     func option(_ album: ReviewTold.Album) -> ReviewTold.Option? { album.options.first { $0.id == picked[album.key] ?? album.first } ?? album.options.first }
@@ -149,8 +154,12 @@ extension LibraryModel {
     @discardableResult
     func tell(_ page: ReviewPage, _ what: [String: Json]) async -> Bool {
         guard !page.isBusy else { return false }
+        return await sends(page, what, "folder")
+    }
+
+    private func sends(_ page: ReviewPage, _ what: [String: Json], _ row: String) async -> Bool {
         let all = what.merging(["key": .text(page.key)]) { first, _ in first }
-        let done = await page.notes.does("folder") { () async throws(Because) -> String? in try await engine.ask("inbox_tell", ["what": .object(all)], as: Said?.self)?.said }
+        let done = await page.notes.does(row) { () async throws(Because) -> String? in try await engine.ask("inbox_tell", ["what": .object(all)], as: Said?.self)?.said }
         guard done else { return false }
         stale { $0.tab == .inbox }
         await ask(page)
@@ -168,8 +177,18 @@ extension LibraryModel {
     }
 
     func lookUp(_ page: ReviewPage) async { if await tell(page, ["act": "look", "words": .text(page.words)]) { page.forgetPicks() } }
-    func throwOut(_ page: ReviewPage) async { if await sureToThrowOut(page.told.folder) { await tell(page, ["act": "out", "keys": .list([.text(page.key)])]) } }
-    func throwOut(file: String, _ name: String, _ page: ReviewPage) async { if await sureToThrowOut(name) { await tell(page, ["act": "out-file", "file": .text(file)]) } }
+    func throwOut(_ page: ReviewPage) async { if await sureToThrowOut(page.told.folder), page.canThrowOut { _ = await sends(page, ["act": "out", "keys": .list([.text(page.key)])], "folder") } }
+
+    /// Each file by itself: one that takes long keeps no other back. What became of it is said where all of the folder is said.
+    func throwOut(file: String, _ name: String, _ page: ReviewPage) async {
+        guard await sureToThrowOut(name), page.canThrowOut(file: file) else { return }
+        let row = "file \(file)"
+        _ = await sends(page, ["act": "out-file", "file": .text(file)], row)
+        if let note = page.notes.notes[row] {
+            page.notes.says("folder", note.words, isWrong: note.isWrong)
+            page.notes.says(row, nil)
+        }
+    }
 }
 
 struct ReviewView: View {
@@ -263,7 +282,7 @@ struct ReviewView: View {
     }
 
     private func out(_ id: String?, _ name: String?) -> (() -> Void)? {
-        guard let id, !page.waits, !page.isBusy, app.library.line.up else { return nil }
+        guard let id, page.canThrowOut(file: id), app.library.line.up else { return nil }
         return { Task { await app.library.throwOut(file: id, name ?? "", page) } }
     }
 
@@ -307,7 +326,7 @@ private struct ReviewHead: View {
                 if library.line.up {
                     HStack(spacing: 8) {
                         BracketKey(words: page.have.isEmpty ? "Import" : page.chosen.imports, can: !page.waits && one != nil && !page.isBusy, on: true) { Task { await library.imports(page) } }
-                        RedKey(sign: "bin", words: "Throw the folder out", can: !(page.waits && told.why == nil) && !page.isBusy, size: 34) { Task { await library.throwOut(page) } }.background(Color(0x050505, 0xa6 / 255.0), in: .circle)
+                        RedKey(sign: "bin", words: "Throw the folder out", can: page.canThrowOut, size: 34) { Task { await library.throwOut(page) } }.background(Color(0x050505, 0xa6 / 255.0), in: .circle)
                     }
                     .frame(height: 34).padding(.top, 2)
                 }
