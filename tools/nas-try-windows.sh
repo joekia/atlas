@@ -59,7 +59,7 @@ walk() (
   songs="${SONGS_IMAGE:-metasauce/beets-flask:latest}" navidrome="${ND_IMAGE:-deluan/navidrome:latest}"
   dir="$(mktemp -d "$HOME/.cache/atlas-walk.XXXXXX")"
   clean() {
-    sudo -n docker rm -f "$name" >/dev/null 2>&1 || true
+    sudo -n docker rm -f "$name" "$name-speaker" >/dev/null 2>&1 || true
     sudo -n docker network rm "$name" >/dev/null 2>&1 || true
     # Navidrome and ffmpeg wrote there as another user.
     sudo -n docker run --rm --network none --entrypoint sh -v "$dir":/w "$navidrome" -c 'rm -rf /w/music /w/data' >/dev/null 2>&1 || true
@@ -74,6 +74,9 @@ walk() (
   sudo -n docker network create --internal "$name" >/dev/null
   sudo -n docker run -d --cpu-shares 64 --cpus 2 --name "$name" --network "$name" -e ND_DEVAUTOCREATEADMINPASSWORD=testpass -e ND_LOGLEVEL=fatal \
     -e ND_ENABLEINSIGHTSCOLLECTOR=false -e ND_SCANNER_PURGEMISSING=never -v "$dir/music":/music:ro -v "$dir/data":/data "$navidrome" >/dev/null
+  # A speaker that takes AirPlay, on the same network that leads nowhere (tools/nas-try-airplay.sh).
+  sudo -n docker run -d --cpu-shares 64 --cpus 1 --name "$name-speaker" --network "$name" --entrypoint sh mikebrady/shairport-sync:latest -c \
+    'mkfifo /tmp/heard; cat /tmp/heard > /dev/null & printf "general = { name = \"Pretend Kitchen\"; output_backend = \"pipe\"; };\npipe = { name = \"/tmp/heard\"; };\n" > /tmp/s.conf; exec /run.sh -c /tmp/s.conf --service-type=classic -vv' >/dev/null
   # It answers once it has looked through the songs.
   for _ in $(seq 60); do
     sudo -n docker run --rm --network "container:$name" --entrypoint curl "$IMAGE" -fs "http://127.0.0.1:4533/rest/search3?u=admin&p=testpass&v=1.16.1&c=walk&f=json&query=Second+Wind" 2>/dev/null | grep -q "Long Way Round" && break
@@ -86,6 +89,8 @@ walk() (
   else
     wine walk.sh --network "container:$name"
   fi
+  sudo -n docker logs "$name-speaker" 2>&1 | grep -q "lead time for first frame .*: [12]\.[0-9]* seconds" || { echo "WRONG the speaker got no music"; sudo -n docker logs "$name-speaker" 2>&1 | tail -n 40; exit 1; }
+  echo "ok    the pretend speaker got music from the Windows program"
   echo "pictures: $CACHE/wine/out"
 )
 

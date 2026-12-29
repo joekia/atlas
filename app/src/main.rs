@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use audio_probe::absent;
+use audio_probe::airplay;
 use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
@@ -512,6 +513,16 @@ async fn afar<R: Send + 'static>(app: &tauri::AppHandle, what: impl FnOnce(&Conn
 #[tauri::command]
 async fn connect(app: tauri::AppHandle) -> Result<Json, String> {
     afar(&app, |connect| Ok(connect.list())).await
+}
+
+/// The network is another one, or came back: what is asked of Atlas is asked anew, instead of waiting on a line that is dead.
+#[tauri::command]
+async fn connect_again(app: tauri::AppHandle) -> Result<(), String> {
+    afar(&app, |connect| {
+        connect.again();
+        Ok(())
+    })
+    .await
 }
 
 /// One press for one device: `{to, do, ...}`. Answers once it was done there.
@@ -1738,9 +1749,17 @@ async fn artist_story(session: tauri::State<'_, Session>, stories: tauri::State<
 
 /// What this side got when it asked for a song's start itself.
 /// The system's sound output devices, as the engine's device code lists them.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(target_os = "macos")]
 fn listed() -> Result<Vec<Listed>, String> {
     audio_probe::output::list()
+}
+
+/// The same on Windows, and the speakers of the house that take AirPlay (`audio_probe::airplay`), as far as they are known.
+#[cfg(target_os = "windows")]
+fn listed() -> Result<Vec<Listed>, String> {
+    let mut all = audio_probe::output::list()?;
+    all.extend(airplay::air().listed());
+    Ok(all)
 }
 
 /// The engine has device code for the Mac and for Windows only.
@@ -1759,6 +1778,18 @@ async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut told = sound::devices(listed(), chosen.as_deref());
         told["alone"] = Json::from(alone);
+        // The speakers of the house take a second to answer. A page that is told so asks once more.
+        #[cfg(target_os = "windows")]
+        {
+            let due = airplay::air().is_due();
+            told["looks"] = Json::from(due);
+            if due {
+                std::thread::spawn(|| airplay::air().look(std::time::Duration::from_millis(1500)));
+            }
+            if let Some(name) = told["plays_to"].as_str().filter(|name| name.ends_with(airplay::MARK)) {
+                told["speaker"]["volume"] = Json::from(airplay::air().volume(name));
+            }
+        }
         told
     })
     .await
@@ -1811,6 +1842,18 @@ async fn headphones_pick(app: tauri::AppHandle, output: Option<String>, to: Opti
         eprintln!("The headphones that were chosen could not be kept for next time: {why}");
     }
     headphones(app).await
+}
+
+/// How loud the speaker is that is played to over AirPlay, out of 100. It is kept for each one by its name.
+#[tauri::command]
+async fn airplay_volume(app: tauri::AppHandle, percent: u32) -> Result<(), String> {
+    let chosen = app.state::<Chosen>().now().0.filter(|name| name.ends_with(airplay::MARK)).ok_or("No speaker is chosen.")?;
+    airplay::air().set_volume(&chosen, percent);
+    let folder = app.path().app_config_dir().map_err(|why| why.to_string())?;
+    if let Err(why) = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(folder.join("airplay.json"), airplay::air().volumes())) {
+        eprintln!("How loud the speaker is could not be kept for next time: {why}");
+    }
+    Ok(())
 }
 
 /// The output the engine plays to, or would.
@@ -1955,6 +1998,9 @@ fn device((chosen, _): (Option<String>, Option<bool>)) -> Result<(Box<dyn Output
 /// The same on Windows, where ATLAS has it to itself when that is on and can be had (`audio_probe::alone`).
 #[cfg(target_os = "windows")]
 fn device((chosen, alone): (Option<String>, Option<bool>)) -> Result<(Box<dyn Output>, Option<String>), String> {
+    if let Some(speaker) = chosen.as_deref().and_then(|name| airplay::air().open(name)) {
+        return Ok((Box::new(speaker), None));
+    }
     let (device, note) = audio_probe::output::open_chosen(chosen.as_deref())?;
     Ok((Box::new(audio_probe::output::either(device, alone == Some(true))), note))
 }
@@ -2679,7 +2725,11 @@ fn main() {
             }
             // The device chosen the last time the app ran, when one was.
             if let Some(text) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
-                app.state::<Chosen>().set(|now| *now = (sound::kept(&text), now.1.map(|_| sound::kept_alone(&text))));
+                // A speaker stands in somebody's room: it is chosen again each time ATLAS is opened, and never by itself.
+                app.state::<Chosen>().set(|now| *now = (sound::kept(&text).filter(|name| !name.ends_with(airplay::MARK)), now.1.map(|_| sound::kept_alone(&text))));
+            }
+            if let Some(kept) = app.path().app_config_dir().ok().and_then(|dir| std::fs::read_to_string(dir.join("airplay.json")).ok()) {
+                airplay::air().had_volumes(&kept);
             }
             if let Some(text) = headphones_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
                 let kept = correct::Chosen::read(&text);
@@ -2839,6 +2889,7 @@ fn main() {
             connect_here,
             connect_there,
             connect_name,
+            connect_again,
             video_trouble,
             moving_cover,
             moving_far,
@@ -2913,6 +2964,7 @@ fn main() {
             queue_mix,
             sound_out,
             sound_pick,
+            airplay_volume,
             headphones,
             headphones_pick,
             backup,

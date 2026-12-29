@@ -460,6 +460,8 @@ pub struct Feed {
     corrects: Arc<AtomicU32>,
     /// See `heard_after`, in millionths of a second.
     late: AtomicU32,
+    /// See `emptied`.
+    emptied: AtomicU32,
 }
 
 struct FeedState {
@@ -564,6 +566,7 @@ impl Feed {
             volume,
             corrects,
             late: AtomicU32::new(0),
+            emptied: AtomicU32::new(0),
         })
     }
 
@@ -676,6 +679,7 @@ impl Feed {
         let mut state = self.state();
         state.queue.clear();
         (state.flushed, state.flowing, state.started, state.silent_after_music) = (true, false, false, false);
+        self.emptied.fetch_add(1, Ordering::Relaxed);
         drop(state);
         self.changed.notify_all();
     }
@@ -701,6 +705,7 @@ impl Feed {
         }
         state.failed.get_or_insert_with(|| CUT.to_string());
         (state.flowing, state.ending, state.played_out) = (false, true, true);
+        self.emptied.fetch_add(1, Ordering::Relaxed);
         drop(state);
         self.changed.notify_all();
     }
@@ -954,6 +959,12 @@ impl Feed {
     /// second, and words that light up as they are sung have to wait for it.
     pub fn heard_after(&self, late: Duration) {
         self.late.store(late.as_micros().min(MOST_LATE.as_micros()) as u32, Ordering::Relaxed);
+    }
+
+    /// How often the music was cut short, by a jump or a stop. A device that holds seconds of it, as a speaker over the network
+    /// does, has to let go of them then.
+    pub fn emptied(&self) -> u32 {
+        self.emptied.load(Ordering::Relaxed)
     }
 
     /// How long that is, as the device last said.

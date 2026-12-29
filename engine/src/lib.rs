@@ -73,6 +73,9 @@ pub mod lyrics;
 mod sounds;
 #[cfg(feature = "navidrome")]
 mod english;
+/// A speaker in the house as a sound output, for Windows. Needs what the Navidrome client brings along.
+#[cfg(feature = "navidrome")]
+pub mod airplay;
 /// A sound device that ATLAS has to itself. Only on Windows.
 #[cfg(target_os = "windows")]
 pub mod exclusive;
