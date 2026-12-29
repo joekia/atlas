@@ -35,8 +35,8 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // Every setting is built the same way.
   is("every setting has a name, a line that says what it does, and something to set it with", await see(() => {
-    const rows = [...document.querySelectorAll("#settings-groups .set-row")];
-    return rows.length === theSettings().flatMap((group) => group.rows).length && rows.every((row) => {
+    const rows = [...document.querySelectorAll("#settings-groups .set-row:not([hidden])")];
+    return rows.length === theSettings().flatMap((group) => group.rows).filter(({ only }) => !only || only()).length && rows.every((row) => {
       const key = row.querySelector("input, select, button, [role=group]");
       return row.querySelector(".set-name").textContent && row.querySelector(".set-what").textContent.length > 12 && key && row.querySelector("[aria-labelledby]") && byId(row.querySelector("[aria-labelledby]").getAttribute("aria-labelledby"));
     });

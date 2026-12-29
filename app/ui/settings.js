@@ -17,7 +17,8 @@
 //   some        any of these at once: { has, set, among }
 //   press       a key: { words, press }
 // `name`, `what` and the words of a key may be functions: then they say how it stands. A part may have a `note` under it.
-// `words` are other words that find it, `off` is whether it can't be set now, and `more` is what stands under it.
+// `words` are other words that find it, `off` is whether it can't be set now, and `more` is what stands under it. With `only`
+// it is there only while that is true.
 const theSettings = () => [
   { name: "Playing", rows: [
     { id: "keep-playing", name: "Keep playing", what: "When the queue runs out, songs that fit the last ones follow by themselves.", words: "autoplay endless radio continuous smart",
@@ -82,6 +83,10 @@ const theSettings = () => [
     { id: "room-now", name: "Show it now", what: "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", press: { words: "Show", press: () => wantRoom(true, true) } },
   ] },
   backupSettings(),
+  { name: "Canary", rows: [
+    { id: "design-refresh", name: "The new look", what: "Rounded corners, the start of a design refresh. It is still being drawn. ATLAS opens anew in it, and the song plays on.", words: "design refresh rounded corners round theme style beta",
+      on: () => refreshOn, set: (on) => setRefresh(on), only: () => Boolean(updates?.canary) },
+  ] },
   { name: "Updates", rows: [
     { id: "update-change", name: "GitHub key", what: `ATLAS fetches its updates with it. It is kept in ${KEPT_IN} and nowhere else.`, words: "token password github_pat keychain",
       press: { words: "Change", press: () => openKeyForm(byId("update-form").hidden) }, off: () => !updates || ["source", "key"].includes(updates.state), more: () => byId("update-form") },
@@ -190,7 +195,7 @@ function makeSetting(row, group) {
   const more = row.more && row.more();
   if (more) node.append(more);
   const made = {
-    node, group,
+    node, group, only: row.only || (() => true),
     // Everything it can be found by.
     text: () => [saysOf(row.name), saysOf(row.what), group.name, row.words, ...(row.some ? row.some.among : row.among || []).map(([, one]) => one)].join(" ").toLowerCase(),
     draw(wanted = []) {
@@ -234,7 +239,7 @@ function drawSettings() {
   let found = 0;
   for (const made of settingsMade) {
     const text = wanted.length ? made.text() : "";
-    const fits = wanted.every((one) => text.includes(one));
+    const fits = made.only() && wanted.every((one) => text.includes(one));
     made.node.hidden = !fits;
     found += fits;
     if (fits) made.draw(wanted);
@@ -242,6 +247,8 @@ function drawSettings() {
   for (const { part, key } of settingsParts) {
     part.hidden = !part.querySelector(".set-row:not([hidden])");
     key.disabled = part.hidden;
+    // Not found is grey. What this ATLAS does not have is not in the list at all.
+    key.hidden = !settingsMade.some((made) => made.group.part === part && made.only());
   }
   // Only settings are found here, so the changelog steps aside.
   byId("drops").hidden = wanted.length > 0;
