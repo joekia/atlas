@@ -501,6 +501,19 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .swt[aria-checked='true'] i::after { transform: translateX(14px); }
 .swt:hover, .swt:focus-visible { border-color: var(--ink); color: var(--ink); }
 .wl__zone + .wl__zone { margin-top: 36px; }
+/* A whole list for the wishlist (A.addList) */
+.wlist { display: flex; flex-direction: column; gap: 16px; }
+.wlist__say:empty { display: none; }
+.wlist .field--area { height: auto; padding: 0; }
+.wlist textarea { min-height: 300px; padding: 14px 18px; line-height: 1.6; }
+.wlist__say { color: var(--bad); }
+.wlist__acts { display: flex; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; padding: 14px 0; background: var(--raised); }
+.wlist__row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.wlist__row.is-here { opacity: .55; cursor: default; }
+.wlist__row input { width: 18px; height: 18px; accent-color: var(--ink); }
+.wlist__row b, .wlist__row .muted { display: block; overflow-wrap: anywhere; }
+.wlist__un { margin: 0; padding: 0; list-style: none; color: var(--muted); overflow-wrap: anywhere; }
+.wlist__un li { padding: 4px 0; }
 .wl__zone > h3 { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
 .wl__zone > h3 span { color: var(--ink); }
 .wl__zone.is-over > .wl { outline: 1px dashed var(--ink); outline-offset: 6px; }

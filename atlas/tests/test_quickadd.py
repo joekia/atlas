@@ -289,6 +289,43 @@ c.request("POST", "/api/wants", body=json.dumps({"action": "nomatch", "id": "non
           headers={"Content-Type": "application/json", "Origin": "http://evil.example", "Host": "127.0.0.1:%d" % port})
 check("a POST from another site is refused", c.getresponse().status == 403)
 
+print("A whole list (listin1)")
+json.dump({"albums": {"a1": ["Morning (Deluxe Edition)", "Old Friend"]}}, open(atlas.MATCH_FILE, "w"))
+asked = len(SEEN)
+before = atlas.load_wants()
+WORDS = "\ufeff1. Radiohead - Kid A (2000)\n- Old Friend \u2013 Morning\n\n* Beatles, The \u2014 Abbey Road [2LP] $24.99\n" \
+        "Radiohead - KID A\nCan\tTago Mago\njust some words\nGodspeed You! Black Emperor - F# A# \u221e\nBlink-182 - Enema of the State, 19,99 \u20ac\n" \
+        "[x] Low - Double Negative (Vinyl) (2018)\n - Nobody\n10,000 Maniacs - In My Tribe\n7 Year Bitch - Viva Zapata!"
+code, j, _ = call("POST", "/api/wants", {"action": "read", "text": WORDS})
+rows = [(r["artist"], r["title"], r["year"]) for r in j.get("rows", [])]
+check("each line is an artist and an album, without number, year, price and what it is pressed on", code == 200 and rows == [
+    ("Radiohead", "Kid A", "2000"), ("Old Friend", "Morning", ""), ("The Beatles", "Abbey Road", ""), ("Can", "Tago Mago", ""),
+    ("Godspeed You! Black Emperor", "F# A# \u221e", ""), ("Blink-182", "Enema of the State", ""), ("Low", "Double Negative", "2018"),
+    ("10,000 Maniacs", "In My Tribe", ""), ("7 Year Bitch", "Viva Zapata!", "")], rows)
+check("  one that came twice is there once, and what has no artist and album is named", j["twice"] == 1 and j["unclear"] == ["just some words", "- Nobody"], (j["twice"], j["unclear"]))
+check("  what is in the library is marked, whatever its edition", [r["title"] for r in j["rows"] if r["owned"]] == ["Morning"])
+check("  reading it keeps nothing and asks nobody", atlas.load_wants() == before and len(SEEN) == asked)
+code, j, _ = call("POST", "/api/wants", {"action": "read", "text": 'Catalog#,Artist,Title,Label,Released\nXL 1,"Tyler, The Creator",Igor,Columbia,2019\nSP 2,Nirvana (2),Bleach,Sub Pop,1989\n,,,,\n'})
+check("a table with names on top is read by its columns (Discogs)", [(r["artist"], r["title"], r["year"]) for r in j["rows"]] == [("Tyler, The Creator", "Igor", "2019"), ("Nirvana", "Bleach", "1989")], j)
+code, j, _ = call("POST", "/api/wants", {"action": "read", "text": "\n".join("Artist %d - Album %d" % (i, i) for i in range(620))})
+check("500 are the most, and it says how many more there are", len(j["rows"]) == 500 and j["over"] == 120)
+code, j, _ = call("POST", "/api/wants", {"action": "read", "text": ""})
+check("nothing in it is an empty list, not an error", code == 200 and j["rows"] == [] and j["unclear"] == [])
+atlas.TYPED_KICK.clear()
+code, j, _ = call("POST", "/api/wants", {"action": "list", "hold": True, "items": [{"artist": "Radiohead", "title": "Kid A", "year": "2000"}, {"artist": "Can", "title": "Tago Mago"}, {"artist": "", "title": "x"}]})
+new = [w for w in atlas.load_wants() if w["id"] in j.get("added", [])]
+check("what is left ticked goes on the wishlist, his to find when he says so", code == 200 and [(w["title"], w["kind"], w["source"], w.get("hold")) for w in new]
+      == [("Kid A", "album", "list", True), ("Tago Mago", "album", "list", True)], j)
+check("  and Atlas looks for each on MusicBrainz", all(atlas.want_typed(w) for w in new) and atlas.TYPED_KICK.is_set())
+code, j2, _ = call("POST", "/api/wants", {"action": "read", "text": "Can - Tago Mago"})
+check("  the next list says that it is on the wishlist", bool(j2["rows"][0]["wanted"]) and not j2["rows"][0]["owned"])
+code, j2, _ = call("POST", "/api/wants", {"action": "list", "items": [{"artist": "Can", "title": "Tago Mago"}]})
+check("  one that is there already is left as it is", j2["added"] == [] and j2["already"] == 1)
+code, j2, _ = call("POST", "/api/wants", {"action": "remove", "ids": j["added"]})
+check("  Undo takes them off again", j2.get("removed") == 2 and len(atlas.load_wants()) == len(before), j2)
+code, j2, _ = call("POST", "/api/wants", {"action": "list", "items": []})
+check("  an empty one is refused", code == 400)
+
 print("The page")
 open(os.path.join(HOME, "app6", "add.html"), "w").write("<!DOCTYPE html><title>Quick add</title>")
 open(os.path.join(HOME, "app6", "index.html"), "w").write("<!DOCTYPE html><title>Atlas</title>")

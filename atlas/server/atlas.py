@@ -9,6 +9,7 @@ plain files into its own folder (/config/beets/atlas) and nothing else.
 """
 import base64
 import calendar
+import csv
 import difflib
 import gzip
 import hashlib
@@ -56,7 +57,7 @@ import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in 
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
 
-VERSION = "0.6.77"
+VERSION = "0.6.78"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2208,7 +2209,7 @@ def settings_heal():
 WANTS_LOCK = threading.Lock()
 WANT_KINDS = ("album", "song")
 WANT_SOURCES = {"discography", "top-songs", "stats", "wishlist", "doctor", "intake", "manual", "musicbrainz", "playlists",
-                "releases", "quickadd"}
+                "releases", "quickadd", "list"}
 # link: where Joey heard it (the TikTok video he shared to the quick add page, quickadd1). Kept, never fetched.
 WANT_FIELDS = {"artist": 200, "title": 300, "album": 300, "type": 12, "why": 12, "year": 4, "mbid": 36, "note": 500, "ref": 120,
                "link": 300}
@@ -2384,6 +2385,93 @@ def wants_add_many(bodies):
         if new:
             save_wants(items + new)
     return new, already, full
+
+
+# ---- A list of albums, pasted or from a file (listin1, server 0.6.78): "Artist - Album", one to a line, as somebody writes it
+# down in a record shop. It is read, looked up in the library and on the wishlist, and shown. Nothing is kept or sent anywhere
+# before Joey has looked through it and pressed Add.
+
+LIST_MOST = 500
+LIST_BULLET = re.compile(r"^\s*(?:(?:[-*\u2022\u00b7\u2013\u2014>]|\[[ xX]?\]|\d{1,3}[.)])\s+)+")
+LIST_SPLIT = re.compile(r"\t+|\s+[-\u2013\u2014]\s+|\s*[\u2013\u2014]\s*")
+LIST_PRICE = re.compile(r"[\s,;]+(?:[$\u20ac\u00a3]\s?\d+(?:[.,]\d\d)?|\d+[.,]\d\d\s?[$\u20ac\u00a3])\s*$")
+LIST_FORM = re.compile(r"\s*(?:[(\[]\s*)(?:\d\s?x?\s?)?(?:lp|cd|vinyl|cassette|tape|12\"|7\"|10\"|used|new|sealed)s?\s*[)\]]\s*$", re.I)
+LIST_YEAR = re.compile(r"\s*[(\[]\s*((?:19|20)\d\d)\s*[)\]]\s*$")
+
+
+def list_row(artist, title, year=""):
+    """One album of a list, without the price, the year and what it is pressed on. None when a half is missing."""
+    title, year = text(title).strip(), text(year).strip()[:4]
+    while True:
+        m = LIST_YEAR.search(title)
+        year = m.group(1) if m else year
+        less = LIST_FORM.sub("", LIST_PRICE.sub("", title[:m.start()] if m else title)).strip()
+        if less == title:
+            break
+        title = less
+    artist = re.sub(r"^(.+), the$", r"The \1", text(artist).strip(), flags=re.I)
+    artist, title = artist.strip(" \"\u201c\u201d"), title.strip(" \"\u201c\u201d")
+    if not artist or not title:
+        return None
+    return {"artist": artist[:200], "title": title[:300], "year": year if re.match(r"^(19|20)\d\d$", year) else "", "mbid": ""}
+
+
+def list_table(lines):
+    """The rows of a table with a line of names on top (a Discogs export, a spreadsheet), or None when it isn't one."""
+    first = next((x for x in lines if x.strip()), "")
+    for by in (",", ";", "\t"):
+        names = [x.strip().lower() for x in next(csv.reader([first], delimiter=by), [])]
+        at = {f: next((names.index(n) for n in want if n in names), None)
+              for f, want in (("artist", ("artist", "artists", "album artist")), ("title", ("album", "title", "album title", "release")),
+                              ("year", ("year", "released", "release year")))}
+        if at["artist"] is None or at["title"] is None:
+            continue
+        rows, start = [], lines.index(first) + 1
+        for cells in csv.reader(lines[start:], delimiter=by):
+            cell = lambda f: cells[at[f]] if at[f] is not None and at[f] < len(cells) else ""
+            if any(x.strip() for x in cells):       # Discogs writes "Nirvana (2)" for the second one of a name
+                rows.append((by.join(cells), list_row(re.sub(r"\s+\(\d+\)$", "", cell("artist").strip()), cell("title"), cell("year"))))
+        return rows
+    return None
+
+
+def list_read(words):
+    """What a list says: {"rows": [{artist, title, year, owned, wanted}], "unclear": [the lines without an artist and an album],
+    "twice": how many were there more than once, "over": how many came after the first 500}."""
+    lines = text(words).replace("\ufeff", "").replace("\x00", "").splitlines()
+    found = list_table(lines)
+    if found is None:
+        found = []
+        for line in lines:
+            if line.strip():
+                halves = LIST_SPLIT.split(LIST_BULLET.sub("", line).strip(), maxsplit=1)
+                found.append((line, list_row(*halves) if len(halves) == 2 else None))
+    rows, unclear, seen, twice = [], [], set(), 0
+    for line, row in found:
+        if not row:
+            unclear.append(line.strip()[:200])
+            continue
+        key = want_key("album", row["artist"], row["title"])
+        twice += key in seen
+        if key not in seen:
+            seen.add(key)
+            rows.append(row)
+    keep = ("artist", "title", "year", "owned", "wanted")
+    return {"rows": [{f: r.get(f) for f in keep} for r in mark_albums(rows[:LIST_MOST])], "unclear": unclear[:LIST_MOST],
+            "twice": twice, "over": max(0, len(rows) - LIST_MOST)}
+
+
+def list_add(body):
+    """Puts the albums Joey left in a list on the wishlist. With hold they are his to find, and deepcrate gets none of them."""
+    rows = body.get("items")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("there is nothing in that list")
+    new, already, full = wants_add_many([{"kind": "album", "artist": r.get("artist"), "title": r.get("title"), "year": r.get("year"), "source": "list",
+                                          "typed": True, "note": "Added as typed", "hold": body.get("hold") is True} for r in rows[:LIST_MOST] if isinstance(r, dict)])
+    if new:
+        TYPED_KICK.set()
+        DC_KICK.set()
+    return {"added": [w["id"] for w in new], "already": already, "full": full}
 
 
 def wants_add(body):
@@ -2612,8 +2700,9 @@ def typed_loop():
         TYPED_KICK.clear()
         try:
             n = typed_pass()
-            if n:
+            while n:                    # a list brings more than one pass takes (listin1)
                 log("typed items: looked for a MusicBrainz match for %d" % n)
+                n = typed_pass()
         except Exception as e:
             log("typed items: pass failed:", e)
         TYPED_KICK.wait(TYPED_AGAIN)
@@ -6160,7 +6249,7 @@ class Handler(BaseHTTPRequestHandler):
     def save_wants(self):
         """Add to or take from your own wishlist. Atlas pages and Library Doctor both call this."""
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 8192)
+            n = min(int(self.headers.get("Content-Length") or 0), 262144)
             body = json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError
@@ -6175,6 +6264,10 @@ class Handler(BaseHTTPRequestHandler):
                 item = dict(item)
                 item.pop("dc", None)
                 return self.send(200, json.dumps({"ok": True, "already": already, "item": item}, ensure_ascii=False))
+            if action == "read":
+                return self.send(200, json.dumps(dict(list_read(body.get("text")), ok=True), ensure_ascii=False))
+            if action == "list":
+                return self.send(200, json.dumps(dict(list_add(body), ok=True)))
             if action == "remove":
                 return self.send(200, json.dumps({"ok": True, "removed": wants_remove(body)}))
             if action == "retry":
@@ -6203,7 +6296,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             log("wants: couldn't save", e)
             return self.send(500, json.dumps({"error": "Couldn't save the wishlist file."}))
-        return self.send(400, '{"error":"action must be add, remove, retry, hold, deepcrate, match, unmatch or nomatch"}')
+        return self.send(400, '{"error":"action must be add, read, list, remove, retry, hold, deepcrate, match, unmatch or nomatch"}')
 
     def playlist_action(self):
         """wish: a playlist's missing songs onto the wishlist. unwish: take those back off (the toast's Undo).
