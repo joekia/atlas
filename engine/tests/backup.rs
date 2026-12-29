@@ -257,12 +257,27 @@ fn names_that_no_other_system_takes_get_others_and_never_the_same_one() {
     set.has.put("Who_/Is_ It/01 A.flac", b"three", T);
     let told = set.run();
     assert_eq!(told["last"]["files"], 6);
-    let mut held: Vec<String> = ["01 A.flac", "01 A (2).flac", "01 a (3).flac", "01 a (2).flac", "01 A (3).flac"]
-        .iter()
-        .filter_map(|name| fs::read_to_string(set.folder.at("Music/Who_/Is_ It").join(name)).ok())
-        .collect();
+    // What lies there is asked for, not each name: on a Mac's disk "a" and "A" are one name.
+    let its = set.folder.at("Music/Who_/Is_ It");
+    let mut held: Vec<String> = all_in(&its).iter().map(|name| fs::read_to_string(its.join(name)).unwrap()).collect();
     held.sort();
     assert_eq!(held, ["one", "three", "two"]);
+    let asked = set.files_asked();
+    set.run();
+    assert_eq!(set.files_asked(), asked);
+}
+
+/// "é" in one sign or in two: two names in the library, and one on a Mac's disk.
+#[test]
+fn a_letter_that_is_written_in_two_ways_never_costs_a_copy() {
+    let set = Set::new();
+    set.has.put("Caf\u{e9}/01.flac", b"one", T);
+    set.has.put("Cafe\u{301}/01.flac", b"two!", T);
+    assert_eq!(set.run()["wrong"], Json::Null);
+    let music = set.folder.at("Music");
+    let mut held: Vec<String> = all_in(&music).iter().filter(|name| name.starts_with("Caf")).map(|name| fs::read_to_string(music.join(name)).unwrap()).collect();
+    held.sort();
+    assert_eq!(held, ["one", "two!"]);
     let asked = set.files_asked();
     set.run();
     assert_eq!(set.files_asked(), asked);

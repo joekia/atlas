@@ -134,6 +134,7 @@ public final class AppModel {
         updates = Updates(engine: engine, record: record)
         connect = ConnectModel(engine: engine)
         backup = BackupModel(engine: engine, record: record)
+        backup.isSeen = { [weak settings] in settings?.isOpen == true }
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
@@ -278,7 +279,6 @@ public final class AppModel {
                 case .player(let news): self?.player.took(news)
                 case .update(let stand): self?.updates.took(stand)
                 case .connect(let list): self?.connect.took(list)
-                case .backup(let stand): self?.backup.took(stand)
                 case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }

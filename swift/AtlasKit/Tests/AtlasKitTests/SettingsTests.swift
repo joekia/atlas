@@ -73,14 +73,13 @@ struct SettingsTests {
         #expect(Change.all.count > 20 && Change.all[0].update >= 67 && !NewRelease.all.isEmpty)
         let app = AppModel(engine: bench.engine)
         let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8))
-        // The headphones come to today's app with a page of its own (the run of Dec 28).
-        let rows = app.allSettings.flatMap(\.rows).filter { $0.id != "headphones" }
+        let rows = app.allSettings.flatMap(\.rows)
         #expect(rows.count == settings.components(separatedBy: "{ id: \"").count - 1)
         for part in app.allSettings { #expect(settings.contains("{ name: \"\(part.name)\", rows: [")) }
         for row in rows {
             #expect(settings.contains("{ id: \"\(row.id)\", name: \"\(row.name)\""), "\(row.name)")
             #expect(settings.contains("words: \"\(row.words)\""), "\(row.name)")
-            #expect(row.id == "sound-out" || settings.contains("\"\(row.what())\""), "\(row.name)")
+            #expect(["sound-out", "headphones"].contains(row.id) || settings.contains("\"\(row.what())\""), "\(row.name)")
         }
         #expect(Set(rows.map(\.name)).count == rows.count)
         let road = try String(contentsOf: SameTests.pages.appending(path: "roadmap.js"), encoding: .utf8)
@@ -103,7 +102,7 @@ struct SettingsTests {
         let row = try #require(app.allSettings.flatMap(\.rows).first { $0.id == "headphones" })
         guard case .from(let all, let now, let press) = row.kind else { return #expect(Bool(false), "a list") }
         #expect(all().map(\.words) == ["Off", "AirPods Max", "DT 770 Pro X"] && now() == "")
-        for words in ["eq", "scarlett", "airpods max", "correction"] { #expect(row.fits([words], in: "Sound"), "\(words)") }
+        for words in ["eq", "airpods max", "correction"] { #expect(row.fits([words], in: "Sound"), "\(words)") }
         // A machine without any sound output has nothing to correct.
         if settings.headphones.output != nil {
             press("dt-770-pro-x")

@@ -137,7 +137,7 @@ private struct SettingsList: View {
         let settings = app.settings, wanted = settings.wanted, all = app.allSettings
         let parts = all.compactMap { part in
             let rows = part.rows.filter { $0.fits(wanted, in: part.name) }
-            return rows.isEmpty ? nil : SettingsPart(name: part.name, rows: rows)
+            return rows.isEmpty ? nil : SettingsPart(name: part.name, note: part.note, rows: rows)
         }
         VStack(alignment: .leading, spacing: 32) {
             // Only settings are found here, so the changelog steps aside.
@@ -150,6 +150,7 @@ private struct SettingsList: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(part.name).type(.display, 26, line: 26).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).accessibilityAddTraits(.isHeader)
                             VStack(spacing: 0) { ForEach(part.rows) { SettingRow(app: app, setting: $0, wanted: wanted, isNarrow: wide <= 560) } }
+                            if !part.note.isEmpty { Text(part.note).small().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 13).overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) } }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("settings")).minY } action: {
                             settings.tops[part.name] = $0

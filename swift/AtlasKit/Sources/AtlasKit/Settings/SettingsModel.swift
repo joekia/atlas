@@ -190,6 +190,8 @@ struct Setting: Identifiable {
 
 struct SettingsPart: Identifiable {
     let name: String
+    /// What stands under all of it.
+    var note = ""
     let rows: [Setting]
     var id: String { name }
 }
@@ -218,7 +220,7 @@ extension AppModel {
             .init(name: "Sound", rows: [
                 .init("sound-out", "Plays through", settings.sound.said, words: "output device speakers headphones dac scarlett airpods audio",
                       .from({ [("", "What the system plays through")] + settings.sound.devices.map { ($0.name, $0.name) } }, { settings.sound.devices.first(where: \.chosen)?.name ?? "" }, { settings.pick(sound: $0.isEmpty ? nil : $0) }), wrong: { settings.sound.wrong }),
-                .init("headphones", "Headphone correction", settings.headphones.said, words: "eq equalizer equaliser audio lab autoeq airpods max beyerdynamic dt 770 pro x scarlett",
+                .init("headphones", "Headphone correction", settings.headphones.said, words: "eq equalizer equaliser airpods max beyerdynamic dt 770 pro x autoeq sound",
                       .from({ [("", "Off")] + settings.headphones.can.map { ($0.id, $0.name) } }, { settings.headphones.on ?? "" }, { settings.correct(for: $0.isEmpty ? nil : $0) }), off: { settings.headphones.output == nil }),
                 .init("sound-by", "Player", player.shown.engine ? "ATLAS's own engine plays each file as it is. A song it can't play goes to the web player." : "The web player plays the sound. It is there for when something is wrong with the engine.", words: "engine web view bit-perfect lossless",
                       .among([("engine", "Engine"), ("web", "Web")], { player.shown.engine ? "engine" : "web" }, { by in if (by == "engine") != player.shown.engine { Task { await player.ask("player_switch", ["engine": .yes(by == "engine")]) } } })),
