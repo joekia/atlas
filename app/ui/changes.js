@@ -23,6 +23,7 @@ const CHANGES = [
       "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again."
     ],
     "better": [
+      "Without a connection the Settings keep their tabs and their search.",
       "Add to a playlist shows each playlist's cover, and the one you last added to stands on top. A new name or cover counts as a change too.",
       "In Canary only: the start of a new look with rounded corners. The switch is in the Settings, under Canary, and is off until you turn it on.",
       "Next has a clearer icon: the play sign stands at the top of the list, and for Add to queue at its end, as before.",

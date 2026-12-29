@@ -2,7 +2,7 @@
 .wish-tabs.list-tabs { gap: 32px; margin-bottom: var(--space-4); }
 /* The same size on both, so that nothing moves from one to the other. */
 .list-tabs .past-view { font-size: 30px; }
-.offline .list-tabs { display: none; }
+.offline .list-tabs:not(#settings-tabs) { display: none; }
 .imports { display: flex; flex-direction: column; }
 .import-head { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-4); }
 .import-head > .small { max-width: 72ch; }
