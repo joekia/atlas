@@ -1,0 +1,45 @@
+/* The design refresh (Joey, Dec 29, 2026: "I want to start moving into rounded corners as a design refresh"). It is off until it
+   is switched on in ATLAS Canary's Settings, and only then does a page load this, after every other stylesheet (refresh.js). So
+   whatever is in here changes nothing for who has it off.
+
+   This is the first plain rounding. docs/REFRESH.md says how to go on from here. */
+:root {
+  /* Keys, fields and what lies in a list. Then covers, cards and what opens over the page. Then the large boxes. */
+  --round-s: 6px;
+  --round-m: 10px;
+  --round-l: 16px;
+  --radius-0: var(--round-s);
+  --radius-sm: var(--round-s);
+  --radius-cover: var(--round-m);
+}
+
+/* Covers. In a list they are small, on a card and a page they are large. */
+.cover, .cover-key { border-radius: var(--round-m); }
+:is(.track, .past-row, .bar, .queue-song, .queue-now, .device-what) .cover { border-radius: var(--round-s); }
+.folder-covers { border-radius: var(--round-m); overflow: hidden; }
+.folder-covers .cover { border-radius: 4px; }
+
+/* What opens over the page, and what the bar says. */
+.menu, .edit-menu, .picks-fonts, .bar-news, .signal-detail, .bar-said:not(:empty), .carry-foot, .carry-offer, .in-hand { border-radius: var(--round-m); }
+.ask { border-radius: var(--round-l); overflow: hidden; }
+
+/* Cards and boxes. */
+.device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .want-over, .wish-out, .log { border-radius: var(--round-m); }
+.frame, .fav-band, .past-band, .road-screen, .road-view { border-radius: var(--round-l); }
+.month, .fav-band, .past-band, .road-screen, .queue-now, .device-card { overflow: hidden; }
+
+/* Keys and chips. */
+.ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare { border-radius: var(--round-s); }
+:is(.top, .fix-song, .tray-came, .tray-keys, .watch) .ma-icon { border-radius: var(--round-s); }
+.set-among { border-radius: var(--round-s); overflow: hidden; }
+.set-some .set-key { border-radius: var(--round-s); }
+
+/* Photos of artists, and what they stand in. */
+.photo-of { border-radius: var(--round-m); overflow: hidden; }
+.fav-artist, .fav-artist:hover::after { border-radius: var(--round-m); }
+.tray-cover, .tray-cover > * { border-radius: var(--round-s); overflow: hidden; }
+
+/* What a setting is set with. */
+.set-list { border-radius: var(--round-s); }
+.switch { border-radius: 999px; }
+.switch::before { border-radius: 50%; }
