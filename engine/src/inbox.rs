@@ -137,17 +137,25 @@ impl Inbox {
 /// Has Doctor do what is in `body`, and comes back with its answer. `token` is what it gives a page to send back with
 /// everything it is to do: it is asked for when there is none, and it goes in the body here.
 pub(crate) fn have_doctor(server: &Server, token: &Mutex<Option<String>>, body: &mut Json) -> Result<Value, String> {
+    // Only read or written, never held while Doctor is at work: one thing that takes long would hold up all that is pressed after it.
+    let kept = || token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // It may have started again since it gave its token. Then it did nothing, and says so.
-    let mut token = token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     for again in [true, false] {
-        if token.is_none() {
-            let (status, state) = Who::Doctor.asked(server, "/api/state", LONG)?;
-            *token = state["token"].as_str().filter(|_| status == 200).map(str::to_string);
-        }
-        body["token"] = token.clone().ok_or("Library Doctor answered, but not with what is needed to have it do something.")?.into();
+        let had = kept().clone();
+        let mine = match had {
+            Some(mine) => mine,
+            None => {
+                let (status, state) = Who::Doctor.asked(server, "/api/state", LONG)?;
+                let new = state["token"].as_str().filter(|_| status == 200).ok_or("Library Doctor answered, but not with what is needed to have it do something.")?.to_string();
+                *kept() = Some(new.clone());
+                new
+            }
+        };
+        body["token"] = mine.as_str().into();
         let (status, answer) = Who::Doctor.sent(server, "/api/action", body, LONG)?;
         if status == 409 && answer["stale"] == true {
-            *token = None;
+            // Another press may have been given the new one already.
+            kept().take_if(|kept| *kept == mine);
             if again {
                 continue;
             }
@@ -669,7 +677,8 @@ fn said(answer: Value) -> Result<Json, String> {
 /// as they are. `tracks` are `{at, title, time, file, id, off, astray, gone}`: the song of the release, and the file that
 /// stands for it, if there is one. `others` are the files that are on none. `have` is what the library has of it:
 /// `{id, title, artist, facts, more}`, where `more` is true for one with more songs than come in, and `dup` what is best done with that (`in_the_library`). While Doctor is still at it,
-/// `waits` is true and nothing can be imported. `together` is how many downloads Doctor put together in it, 0 when it came as it
+/// `waits` is true and nothing can be imported. `busy` is true while Doctor has the folder in hand or in line: only then can no file
+/// of it, nor the folder, be thrown out. `together` is how many downloads Doctor put together in it, 0 when it came as it
 /// is. `key` is the folder's own: one that went into another is answered for by that one. Once the folder is not there any more, all that comes back is `{gone: true}`.
 pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
@@ -693,7 +702,7 @@ pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     Ok(json!({
         "key": one["key"], "folder": one["name"], "facts": in_a_line(facts), "together": Some(put_together(&one)).filter(|many| *many > 1).unwrap_or(0),
         "doing": if doing.is_empty() && looking { "Being looked up".to_string() } else { doing }, "failed": failed, "why": one["error"], "searched": words,
-        "waits": looking || is_busy(&one["job"]), "albums": albums, "files": files,
+        "waits": looking || is_busy(&one["job"]), "busy": is_busy(&one["job"]), "albums": albums, "files": files,
     }))
 }
 
