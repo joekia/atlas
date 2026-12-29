@@ -107,7 +107,7 @@ button.queue-part-cover, .queue-back { cursor: pointer; }
 .side > .words-box { flex: 1 1 0; margin-bottom: 14px; }
 .words-box .now-words { flex: 1 1 0; }
 .words-box .now-words > .line > .ma-label { font: 700 28px/1 var(--font-display); letter-spacing: .012em; color: var(--ink); }
-.words-box #now-look { display: none; }
+.words-box :is(#now-look, #now-more) { display: none; }
 .words-box .word-line { font-size: 22px; }
 .words-box .word-break { font-size: 22px; }
 .words-box p.word-line { font-size: 17px; }

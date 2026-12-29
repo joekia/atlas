@@ -28,6 +28,7 @@ struct AlbumView: View {
                         key("playLast", "Play Last") { library.add(songs, next: false) }
                         if library.line.up { key(isLoved ? "loved" : "love", isLoved ? "Loved. Press to take it back" : "Love") { library.love(album: album.id, album.loved) } }
                         if library.line.up { key("listAdd", "Add to playlist") { library.addToPlaylist(songs) } }
+                        DownloadKey(app: app, kind: .album, id: album.id, name: name(album.name)) { key($0.sign, $0.words, $1) }
                     }
                     .padding(.top, 8)
                 }

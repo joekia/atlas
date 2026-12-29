@@ -184,6 +184,7 @@ extension AppModel {
                 .init("sound-by", "Player", player.shown.engine ? "ATLAS's own engine plays each file as it is. A song it can't play goes to the web player." : "The web player plays the sound. It is there for when something is wrong with the engine.", words: "engine web view bit-perfect lossless",
                       .among([("engine", "Engine"), ("web", "Web")], { player.shown.engine ? "engine" : "web" }, { by in if (by == "engine") != player.shown.engine { Task { await player.ask("player_switch", ["engine": .yes(by == "engine")]) } } })),
             ]),
+        ] + downloads.settings + [
             .init(name: "Lyrics", rows: [
                 .init("lyric-sounds", "How they sound", "Japanese, Chinese, Russian and others in our letters, under each line.", words: "romaji romanized pinyin pronunciation reading karaoke",
                       .on({ lyrics.withSound }, { lyrics.withSound = $0 })),
@@ -213,13 +214,12 @@ extension AppModel {
                       .on({ room.setting?.on ?? false }, { on in Task { await room.set { $0.on = on } } })),
                 .init("room-minutes", "After", "How long ATLAS is left alone first.", words: "across the room minutes time idle",
                       .from({ (room.setting?.choices ?? []).map { ("\($0)", "\($0) minutes") } }, { room.setting.map { "\($0.minutes)" } ?? "" }, { to in if let to = Int(to) { Task { await room.set { $0.minutes = to } } } }), off: { room.setting?.on != true }),
-                .init("room-shows", "It shows", "An artist without a video gets the cover.", words: "across the room covers artists videos",
-                      .from({ [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos")] }, { room.setting?.shows ?? "" }, { shows in Task { await room.set { $0.shows = shows } } })),
+                .init("room-shows", "It shows", "A song without a video gets the cover. Music videos play without their sound.", words: "across the room covers artists music videos background",
+                      .from({ [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos"), ("videos", "Music videos")] }, { room.setting?.shows ?? "" }, { shows in Task { await room.set { $0.shows = shows } } })),
                 .init("room-now", "Show it now", "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", .press("Show") { self.openRoom() }),
             ]),
             .init(name: "Updates", rows: [
-                // Only today's app updates itself from GitHub.
-                .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") {}, off: { true }),
+                .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") { Task { if let key = await self.library.asks.secret("GitHub key", words: "Save") { await self.updates.keep(key: key) } } }, off: { !self.updates.takes }),
             ]),
         ]
     }

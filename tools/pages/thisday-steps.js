@@ -247,6 +247,30 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.close();
   }
 
+  // The bar is the remote control of another device (connect.js): a day that is played here brings it back to this PC.
+  if (part("thisday-devices")) {
+  await explore();
+  const holds = async () => {
+    await see(() => {
+      const song = { id: "s-31", title: "Lanterns", artist: "Tall Houses", album: "Low Rooms", albumId: "al-31", cover: "al-31", length: 200 };
+      const mac = { device: "mac", here: true, name: "MacBook Pro", kind: "mac", takes: ["play", "pause"], playing: true, at: 4, repeat: "off", shuffle: false, song, sound: "FLAC 24/96", queue: { stamp: "a", index: 2, of: 12 } };
+      window.FAKE_FAR_LIST = { me: "pc", name: "This PC", on: true, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }, mac] };
+      FAKE_EMIT("connect", window.FAKE_FAR_LIST);
+    });
+    await until(() => farOthers().length === 1);
+    return see(() => { far.held = "mac"; drawFar(); return Boolean(farHeld()); });
+  };
+  is("the bar stands for the Mac", await holds());
+  await key(0, "Play Next").click();
+  is("Play Next leaves it there", await did(0, "Plays next.") && await see(() => far.held === "mac"));
+  await key(0, "Play").click();
+  is("Play brings it back to this PC", await until(() => far.held === null) && (await asked("queue_play")).length === 1);
+  is("it is pressed again", await holds());
+  await see(() => hearSong({ id: "s-1", title: "One" }, 12));
+  is("and so does a song that is heard from a line in it", await see(() => far.held === null) && (await asked("queue_hear")).length === 1);
+  await page.close();
+  }
+
   // Presses that come where or when they were not meant.
   if (part("thisday-presses")) {
   const ten = Array.from({ length: 10 }, (unused, n) => [YEAR - 1 - n, 20 + n, 20 + n, ["Mira Vale"], 3]);

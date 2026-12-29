@@ -11,7 +11,7 @@ struct NowView: View {
             let side = clamp(18, 0.03 * window.width, 48), gap = clamp(24, 0.04 * window.width, 72)
             let free = max(0, room.size.width - 2 * side - gap), left = free * 4 / 9, high = max(0, room.size.height - 40)
             HStack(spacing: gap) {
-                NowSong(app: app, width: left).frame(width: left).frame(maxHeight: high)
+                NowSong(app: app, width: left) {}.frame(width: left).frame(maxHeight: high)
                 LyricsPane(app: app).frame(width: free * 5 / 9).frame(maxHeight: high)
             }
             .padding(.horizontal, side)
@@ -21,11 +21,18 @@ struct NowView: View {
     }
 }
 
-struct NowSong: View {
+/// The large cover's corners are a little round, on every device (Joey, Dec 28).
+enum NowCover { static let round = 6.0 }
+
+struct NowSong<Beside: View>: View {
     let app: AppModel
     let width: Double
     /// All the room it has, on a small screen: there the cover takes what the words leave.
     var high: Double?
+    /// There the cover glides into the short row, and back.
+    var glides: Namespace.ID?
+    /// There its heart stands at the end of the title's line.
+    @ViewBuilder var beside: () -> Beside
     @Environment(\.window) private var window
     @Environment(\.accessibilityReduceMotion) private var calm
     @State private var isIn = false
@@ -36,7 +43,7 @@ struct NowSong: View {
         let text = high == nil ? clamp(96, 0.19 * window.height, 172) : 112
         let cover = high.map { max(0, min(width, $0 - text - 18 - 16)) } ?? max(0, min(width, 0.53 * window.height, window.height - BarSizes(window).deck - text - 170))
         VStack(alignment: .leading, spacing: 18) {
-            Button { app.go(album: song?.album_id) } label: { BigCover(covers: app.covers, cover: song?.cover).overlay { MovingHere(app: app, place: .now) }.clipped().frame(width: cover, height: cover) }
+            Button { app.go(album: song?.album_id) } label: { BigCover(covers: app.covers, cover: song?.cover).overlay { MovingHere(app: app, place: .now) }.clipShape(.rect(cornerRadius: NowCover.round)).glides(in: glides).frame(width: cover, height: cover) }
                 .buttonStyle(Plain())
                 .disabled(song?.album_id == nil)
                 .hand(song?.album_id != nil)
@@ -46,7 +53,7 @@ struct NowSong: View {
                     if app.watch.has(song), let song { NowWatchKey { Task { await app.watch.open(song, from: "now") } }.padding(14).transition(.opacity.animation(.easeOut(duration: 0.3))) }
                 }
             VStack(alignment: .leading, spacing: dressed ? clamp(8, 0.015 * window.height, 16) : 8) {
-                NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: width, high: window.height, face: singer?.dressed.face ?? .own)
+                NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: high == nil ? width : width - 46, high: window.height, face: singer?.dressed.face ?? .own)
                 if let logo, let w = logo.1.w, let h = logo.1.h, w > 0, h > 0 {
                     let wide = w / h, long = min(0.5 * width, 0.046 * window.height * wide, 0.052 * window.height * wide.squareRoot())
                     Button { app.go(artist: song?.artist_id) } label: { Image(decorative: logo.0, scale: 1).renderingMode(logo.1.white == true ? .template : .original).resizable().interpolation(.high).frame(width: long, height: long / wide).foregroundStyle(.white) }
@@ -56,6 +63,7 @@ struct NowSong: View {
                 if let song { By(app: app, song: song, dressed: dressed, saysArtist: logo == nil || song.artist != singer?.name) }
             }
             .frame(maxWidth: .infinity, minHeight: text, alignment: .topLeading)
+            .overlay(alignment: .topTrailing, content: beside)
             .id([song?.id, singer?.wears, logo == nil ? "" : "logo"])
             .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.32)), removal: .opacity.animation(.linear(duration: 0.2))))
         }
@@ -135,10 +143,11 @@ struct Lettering: View {
     let tracking: Double
     let width: Double
     var face = NameFace.own
+    var side = HorizontalAlignment.leading
 
     var body: some View {
         let set = lines.flatMap { Self.broken(face.caps ? $0.uppercased() : $0, face: face, size: size, tracking: tracking, width: width) }, font = Font(face.make(size))
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: side, spacing: 0) {
             ForEach(set.indices, id: \.self) { at in
                 Text(set[at]).font(font).tracking(tracking * size).fixedSize().frame(height: line * size)
             }
@@ -174,7 +183,7 @@ struct Lettering: View {
 }
 
 /// The cover of the song. A new one comes over the old one once it is here, and then the whole picture takes its place.
-private struct BigCover: View {
+struct BigCover: View {
     let covers: Covers
     let cover: String?
     @State private var shown: (path: String, picture: CGImage)?
@@ -216,12 +225,14 @@ struct Backdrop: View {
 
     var body: some View {
         ZStack {
-            if app.wearsColours, let dots = app.dots {
+            // Another device's song has its own light, on a small screen. The colours are those of the song here.
+            let isTheirs = app.isSmall && app.connect.other != nil
+            if app.wearsColours, !isTheirs, let dots = app.dots {
                 FlowView(dots: dots.dots, of: dots.of, goes: app.player.shown.goes && !app.isCovered, calm: calm)
                     .opacity(lit ? 1 : 0)
                     .onAppear { withAnimation(calm || lit ? nil : .easeOut(duration: 0.7)) { lit = true } }
             }
-            if !app.wearsColours || app.dots == nil || !lit { Glow(covers: app.covers, path: app.barCover).zIndex(-1) }
+            if !app.wearsColours || app.dots == nil || !lit || isTheirs { Glow(covers: app.covers, path: isTheirs ? app.barSleeve : app.barCover).zIndex(-1) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

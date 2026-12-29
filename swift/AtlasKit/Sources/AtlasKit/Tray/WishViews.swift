@@ -97,16 +97,23 @@ struct WantKey: View {
     let app: AppModel
     let one: Release
     let source: String
+    /// Only the bookmark, at the end of a row.
+    var isBare = false
     @State private var asks = false
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let isWanted = app.library.place(of: one) != nil
-        GlassKey(sign: isWanted ? "wanted" : "want", words: isWanted ? "On your wishlist. Press to take it off · \(name(one.title))" : "Want it · \(name(one.title))", on: isWanted, can: !asks) {
-            asks = true
-            Task {
-                await app.library.want(one, source: source)
-                asks = false
-            }
+        let isWanted = app.library.place(of: one) != nil, words = isWanted ? "On your wishlist. Press to take it off · \(name(one.title))" : "Want it · \(name(one.title))"
+        if isBare { SignKey(sign: isWanted ? "wanted" : "want", words: words, can: !asks, size: CGSize(width: 40, height: 44), icon: 17, rests: isWanted ? palette.ink : palette.inkMuted, press: press) } else {
+            GlassKey(sign: isWanted ? "wanted" : "want", words: words, on: isWanted, can: !asks, press: press)
+        }
+    }
+
+    private func press() {
+        asks = true
+        Task {
+            await app.library.want(one, source: source)
+            asks = false
         }
     }
 }

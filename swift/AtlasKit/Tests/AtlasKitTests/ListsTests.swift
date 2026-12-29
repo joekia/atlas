@@ -106,6 +106,27 @@ struct PullTests {
         carry.moves("g", to: CGPoint(x: 50, y: 120))
         #expect(carry.held == nil && carry.ends() == nil)
     }
+
+    @Test func whatIsOutOfSightIsOfferedAtTheFoot() {
+        func folder(_ id: String, _ parent: String? = nil, _ depth: Int = 0) -> Folder { .init(id: id, name: id.uppercased(), parent: parent, depth: depth, holds: [], counted: "") }
+        var list = ListCard(id: "p", name: "P", songs: 1, counted: "")
+        var told = ListsPage(lists: [list], folders: [folder("a"), folder("b", "a", 1), folder("c")], pinned: [])
+        let carry = Carry()
+        carry.room = CGRect(x: 0, y: 100, width: 500, height: 500)
+        carry.spots = ["a": CGRect(x: 0, y: -200, width: 100, height: 100), "c": CGRect(x: 200, y: 200, width: 100, height: 100)]
+        carry.moves("p", to: CGPoint(x: 400, y: 400))
+        #expect(carry.seen == ["c"] && carry.at == CGPoint(x: 400, y: 400))
+        #expect(told.offers(for: "p", besides: carry.seen).map(\.id) == ["a", "b"])
+        carry.offers = ["a": CGRect(x: 380, y: 500, width: 100, height: 44)]
+        carry.moves("p", to: CGPoint(x: 400, y: 510))
+        #expect(carry.over == "a" && carry.ends() == "a")
+        // A folder goes into none of its own, and not where it is. What is in a folder can go to the top.
+        #expect(told.offers(for: "a", besides: []).map(\.id) == ["c"])
+        #expect(told.offers(for: "b", besides: []).map(\.id) == ["", "c"])
+        list.folder = "c"
+        told.lists = [list]
+        #expect(told.offers(for: "p", besides: [""]).map(\.id) == ["a", "b"])
+    }
 }
 
 @MainActor @Suite(.serialized)
@@ -182,7 +203,15 @@ struct ListsTests {
         #expect(list(app)?.tracks.map(\.id) == ids && pulls.wants == 1)
         await app.library.move(in: try #require(list(app)), 0, to: 13, pulls)
         #expect(list(app)?.tracks.last?.id == ids[0])
-        await app.library.takeOut(of: try #require(list(app)), 13)
+        // Taken back one by one, to how it was.
+        #expect(app.library.moved.count == 3)
+        for left in [2, 1, 0] {
+            #expect(app.shortcut(.undo) && app.library.moved.count == left)
+            try await until("it to be taken back") { !app.library.takesBack }
+            await app.library.refreshed()
+        }
+        #expect(list(app)?.tracks.map(\.id) == ids && !app.shortcut(.undo))
+        await app.library.takeOut(of: try #require(list(app)), 0)
         try await until("one less") { list(app)?.tracks.map(\.id) == Array(ids.dropFirst()) }
     }
 
@@ -221,6 +250,54 @@ struct ListsTests {
         #expect(lists(app)?.lists.first { $0.id == "p-2" }?.name == "Late coffee")
     }
 
+    /// With a hand on the mouse, as Joey does it: a playlist is picked up, Escape puts it back, and a move is taken back.
+    @Test(.mouse) func escapeLetsGoAndUndoPutsBack() async throws {
+        let app = try await open(.folder("f-1")), library = app.library, stage = Stage(app)
+        let id = try #require(lists(app)?.lists.first { $0.folder == "f-1" }?.id), window = stage.window
+        try await until("the way up") { library.carry.spots[""] != nil }
+        try await Task.sleep(for: .milliseconds(400))
+        func place(_ list: String) -> String?? { lists(app)?.lists.first { $0.id == list }.map(\.folder) }
+        func mouse(_ kind: NSEvent.EventType, _ at: CGPoint) throws {
+            let high = window.contentView!.bounds.height
+            window.sendEvent(try #require(NSEvent.mouseEvent(with: kind, location: CGPoint(x: at.x, y: high - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        func key(_ code: UInt16, _ letter: String, _ flags: NSEvent.ModifierFlags = []) throws -> Bool {
+            KeyWatch.took(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code)), app)
+        }
+        // The first playlist stands beside the folder.
+        let top = try #require(library.carry.spots[""]), beside = try #require(library.carry.spots["f-2"])
+        let from = CGPoint(x: beside.maxX + 110, y: beside.minY + 90), to = CGPoint(x: top.midX, y: top.midY)
+        func drag(_ then: () throws -> Void) async throws {
+            try mouse(.leftMouseDown, from)
+            for step in 1...8 {
+                try mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * Double(step) / 8, y: from.y + (to.y - from.y) * Double(step) / 8))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try then()
+            try await Task.sleep(for: .milliseconds(60))
+            try mouse(.leftMouseDragged, CGPoint(x: to.x + 1, y: to.y))
+            try await Task.sleep(for: .milliseconds(30))
+            try mouse(.leftMouseUp, to)
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        // The cursor stands in the search field, where the Mac may put it by itself.
+        _ = app.shortcut(.search)
+        try await until("the search field") { window.firstResponder is NSText }
+        try await drag { #expect(library.carry.held != nil); let took = try key(53, "\u{1b}"); #expect(took) }
+        #expect(library.carry.held == nil && library.moved.isEmpty && place(id) == .some("f-1"))
+        #expect(library.here?.place == .folder("f-1"))
+        try await drag { #expect(library.carry.over == "") }
+        try await until("the move") { library.moved.count == 1 }
+        let gone = library.moved[0].id
+        try await until("it is out") { place(gone) == .some(nil) }
+        #expect(window.firstResponder is NSText)
+        let took = try key(6, "z", .command)
+        #expect(took, "typing \(window.firstResponder is NSText), typed \((window.firstResponder as? NSText)?.undoManager?.canUndo as Any), up \(library.line.up), now \(app.nowIsOpen), settings \(app.settings.isOpen), at \(library.here?.place as Any), held \(library.carry.held as Any), moved \(library.moved)")
+        try await until("it is back") { place(gone) == .some("f-1") }
+        let more = try key(6, "z", .command)
+        #expect(!more, "There is nothing more to take back.")
+    }
+
     @Test func foldersAndPins() async throws {
         let app = try await open(.playlists), library = app.library
         #expect(library.here?.title == "Playlists · 14" && lists(app)?.pins.isEmpty == true)
@@ -241,7 +318,7 @@ struct ListsTests {
     }
 
     /// The page itself, with a mouse that only this window hears of.
-    @Test func aSongIsPulledByItsNumberOnThePage() async throws {
+    @Test(.mouse) func aSongIsPulledByItsNumberOnThePage() async throws {
         let app = try await open(.playlist("p-1")), stage = Stage(app), window = stage.window
         try await until("the rows") { app.library.pulls?.rows.count ?? 0 >= 6 }
         let pulls = try #require(app.library.pulls), ids = try #require(list(app)).tracks.map(\.id)

@@ -10,6 +10,8 @@ struct Cards: Equatable, Sendable {
     /// How much room a page has now.
     let room: Double
     let card, artist, photo, wide, pin: Double
+    /// Playlists drawn small, three beside each other on an iPhone.
+    let small: Double
     /// Favorites has its albums in one of two columns, in a narrow place in one.
     let half, halfRoom: Double
 
@@ -17,6 +19,7 @@ struct Cards: Equatable, Sendable {
         let shut = window.width - 2 * window.edge, open = window.width <= 900 ? shut : shut - Self.sideTakes
         room = sideIsOpen ? open : shut
         card = Self.width(shut, open, 150)
+        small = Self.width(shut, open, window.isSmall ? 100 : 112)
         artist = Self.width(shut, open, clamp(140, shut * 0.13, 185))
         // Two beside each other on a small screen.
         photo = Self.width(shut, open, window.isSmall ? 150 : 206)

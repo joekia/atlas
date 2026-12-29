@@ -57,7 +57,7 @@ import Testing
 
     /// The bars are layers in a view of their own now, which must not take the presses that are for the slider. In the whole
     /// window, with a mouse that only it hears of.
-    @Test func aPullOnTheWaveformStillJumps() async throws {
+    @Test(.mouse) func aPullOnTheWaveformStillJumps() async throws {
         let server = try Server()
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine)
@@ -91,7 +91,7 @@ import Testing
 
     /// A click takes the keyboard to the waveform, and drew a frame round it that Joey saw. The frame is for whoever comes with
     /// the keyboard.
-    @Test func theFrameIsOnlyForTheKeyboard() async throws {
+    @Test(.mouse) func theFrameIsOnlyForTheKeyboard() async throws {
         struct Holder: View {
             let focused: Bool
             var body: some View { Color.black.frame(width: 40, height: 40).keyRing(focused) { Rectangle().strokeBorder(.white, lineWidth: 4) }.frame(width: 60, height: 60) }

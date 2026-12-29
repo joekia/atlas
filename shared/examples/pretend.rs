@@ -8,6 +8,8 @@
 
 #[path = "../../engine/tests/common/mod.rs"]
 mod common;
+#[path = "../../engine/tests/common/atlas.rs"]
+mod atlas;
 #[path = "parts/brought.rs"]
 mod brought;
 #[path = "parts/moves.rs"]
@@ -88,6 +90,7 @@ fn song(song: &Song, loved: &BTreeSet<String>) -> Json {
         "id": id, "title": title, "artist": artist, "album": album(of).1, "albumId": of, "artistId": album(of).3, "track": track,
         "duration": seconds, "suffix": ending, "contentType": if ending == "mp3" { "audio/mpeg" } else { "audio/flac" },
         "samplingRate": rate, "channelCount": 2, "coverArt": cover(of), "genre": "Electronic", "year": album(of).4,
+        "playCount": (seconds * 7) % 41,
     });
     if bits > 0 {
         told["bitDepth"] = bits.into();
@@ -141,7 +144,7 @@ fn album_told(id: &str) -> Json {
     let (id, name, artist, artist_id, year) = *album(id);
     let of: Vec<&Song> = SONGS.iter().filter(|song| song.3 == id).collect();
     let kinds: &[&str] = [&["Album"][..], &["EP"], &["Single"], &["Album", "Live"]][id.trim_start_matches("al-").parse::<usize>().unwrap_or(0) / 17 % 4];
-    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "releaseTypes": kinds, "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": year % 23, "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
+    json!({"id": id, "name": name, "artist": artist, "artistId": artist_id, "year": year, "coverArt": cover(id), "releaseTypes": kinds, "songCount": of.len(), "duration": of.iter().map(|song| song.5).sum::<u32>(), "created": "2026-11-02T10:00:00Z", "artists": [{"id": artist_id, "name": artist}], "playCount": of.iter().map(|song| (song.5 * 7) % 41).sum::<u32>(), "genres": [{"name": "Electronic"}, {"name": "Ambient"}]})
 }
 
 const STARRED: &str = "2026-12-01T10:00:00Z";
@@ -233,11 +236,17 @@ fn main() {
     let brought = Mutex::new(brought::Brought::new(&SONGS.iter().map(|song| song.0).collect::<Vec<_>>()));
     let heard = Mutex::new(heard::Heard::default());
     let tray = Mutex::new(tray::Tray::new());
+    let connect = atlas::Atlas::new();
     let moves = moves::Moves::new();
     let videos = videos::Videos::new();
+    // How long each answer takes, but for songs and covers: as a real server that has to think.
+    let waits = std::time::Duration::from_millis(std::env::var("PRETEND_WAIT").ok().and_then(|ms| ms.parse().ok()).unwrap_or(0));
     let server = FakeNavidrome::start_with_open_lines(move |call| {
+        if !["/rest/stream", "/rest/getCoverArt"].contains(&call.path.as_str()) {
+            std::thread::sleep(waits);
+        }
         // First: one that takes long keeps nobody else waiting.
-        if let Some(reply) = moves.answer(call, &files).or_else(|| videos.answer(call, &files)) {
+        if let Some(reply) = connect.answer(call).or_else(|| moves.answer(call, &files)).or_else(|| videos.answer(call, &files)) {
             return reply;
         }
         let id = call.param("id").unwrap_or("");
@@ -275,6 +284,10 @@ fn main() {
             path if path.starts_with("/atlas/api/repair/") => Reply::file(call, "audio/flac", &files["s-4.flac"]),
             "/rest/ping" if call.param("u") == Some("wrong") => Reply::refused(40, "Wrong username or password"),
             "/rest/ping" | "/rest/scrobble" => Reply::ok(""),
+            "/rest/stream" if call.param("format") == Some("opus") => match found.and_then(|song| files.get(&format!("{}.opus", song.0)).or_else(|| files.get("s-6.opus"))) {
+                Some(file) => Reply::audio("audio/ogg", file.clone()),
+                None => Reply::refused(70, "Song not found"),
+            },
             "/rest/stream" => match found.and_then(|song| Some((song, files.get(&format!("{}.{}", song.0, song.8)).or_else(|| files.get("s-6.flac"))?))) {
                 Some((song, file)) => Reply::file(call, if song.8 == "mp3" { "audio/mpeg" } else { "audio/flac" }, file),
                 None => Reply::refused(70, "Song not found"),

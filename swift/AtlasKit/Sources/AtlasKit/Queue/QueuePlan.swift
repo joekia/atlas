@@ -104,6 +104,8 @@ struct QueuePlan: Equatable {
         case "mix": .mix
         case "vibe": .vibe(id ?? "")
         case "chain": .chain(id ?? "")
+        // Song Radio comes from no page of its own.
+        case "radio": nil
         case "playlist": id.map(Place.playlist)
         default: nil
         }

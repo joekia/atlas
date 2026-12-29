@@ -60,9 +60,14 @@ struct WatchTests {
         // It is left in the middle, and goes on there.
         app.watch.jump(to: 6)
         try await until("the jump") { app.watch.film.at > 6 && app.watch.film.at < 8 }
-        await app.watch.close()
+        // The song is there before the video is quiet, and before its picture is back in the cover: no gap between the two.
+        let pressed = Date.now, leaves = Task { await app.watch.close() }
+        try await until("the song") { app.player.shown.goes }
+        #expect(app.watch.on != nil && app.watch.film.goes)
+        #expect(Date.now.timeIntervalSince(pressed) < 0.3)
+        await leaves.value
         #expect(app.watch.on == nil && !app.watch.covers && !app.moving.allIsCovered && app.watch.film.length >= 0 && !app.watch.film.goes)
-        try await until("the song to go on") { app.player.shown.goes && app.player.song?.id == "s-1" }
+        try await until("the song to go on where the video was") { app.player.shown.goes && app.player.song?.id == "s-1" && app.player.at >= 5.9 && app.player.at < 9 }
         await app.watch.open(app.player.song!, from: "now")
         try await until("it to go on where it was") { plays(app) && app.watch.film.at >= 5.9 }
         await app.watch.close()
@@ -93,6 +98,48 @@ struct WatchTests {
         await app.watch.close()
         try await Task.sleep(for: .milliseconds(500))
         #expect(!app.player.shown.goes)
+        stage.settle()
+    }
+
+    /// Many a video has an opening of its own, and some go on after the song.
+    @Test func theSongAndItsVideoKeepTheirPlace() {
+        func video(_ at: [[Double]]?, _ seconds: Double = 260) -> Video { .init(name: "a.mp4", seconds: seconds, at: at) }
+        let into = { WatchModel.place(ofSong: $0, in: $1, fresh: 3) }, back = { WatchModel.place(ofVideo: $0, $1, in: 200) }
+        let same = video([[0, 0]]), opens = video([[0, 31.5]]), late = video([[4, 0]])
+        #expect(into(60, same) == 60 && into(60, opens) == 91.5 && into(60, late) == 56)
+        #expect(into(1, opens) == 0, "One that has just begun has the opening too.")
+        #expect(into(3.5, late) == 0 && into(199, video([[0, 0]], 150)) == 0, "There is no such place in it.")
+        #expect(back(91.5, opens) == 60 && back(60, same) == 60)
+        #expect(back(12, opens) == 0, "The song had not begun.")
+        #expect(back(240, opens) == .infinity && back(230, opens) == 198.5)
+        // Another cut, or not compared yet: the video from its beginning, and the song where it was.
+        for one in [video([]), video(nil)] { #expect(into(60, one) == 0 && back(60, one) == nil && !one.follows) }
+        // In the middle the video has 20 seconds of its own, and later it leaves out 10 of the song.
+        let story = video([[0, 0], [50, 70], [110, 120]])
+        #expect(into(40, story) == 40 && into(60, story) == 80 && into(105, story) == 120 && into(120, story) == 130)
+        #expect(back(60, story) == 50 && back(80, story) == 60 && back(130, story) == 120)
+    }
+
+    @Test func theVideoBeginsWhereTheSongIs() async throws {
+        let server = try Server(videos: "s-1"), (app, stage) = try await open(server, ["s-1", "s-2"])
+        app.player.jump(to: 5)
+        try await until("the jump") { app.player.at >= 5 && app.player.shown.goes }
+        await app.watch.open(app.player.song!, from: "bar")
+        try await until("the video") { plays(app) }
+        #expect(app.watch.film.at >= 5 && app.watch.film.at < 8)
+        // A song that stands still goes to the place too, and stays quiet.
+        await app.watch.close()
+        try await until("the song") { app.player.shown.goes }
+        app.player.press("stand")
+        try await until("the pause") { !app.player.shown.goes }
+        await app.watch.open(app.player.song!, from: "bar")
+        try await until("the video") { plays(app) }
+        app.watch.jump(to: 9)
+        try await until("the place") { app.watch.film.at > 9 }
+        await app.watch.close()
+        try await until("the place in the song") { app.player.at >= 9 && app.player.at < 12 }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!app.player.shown.goes && app.player.song?.id == "s-1")
         stage.settle()
     }
 

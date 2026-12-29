@@ -14,6 +14,30 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 75, "version": "0.4.0", "date": "2026-12-28", "name": "Devices",
+    "new": [
+      "Devices, a new key on the player bar: see what ATLAS plays on your other devices, control it from here, and bring it here with Play here. Another device shows once its ATLAS has this too.",
+      "The sound output of this PC can be chosen there as well."
+    ],
+    "better": [
+      "Now playing has a menu with three dots: Go to the artist, Go to the album, and Song credits. Everywhere else the credits keep their key on the player bar."
+    ]
+  },
+  {
+    "update": 74, "version": "0.4.0", "date": "2026-12-28", "name": "A softer cover on Now playing",
+    "new": [],
+    "better": [
+      "The large cover on Now playing has slightly round corners, also when it moves."
+    ]
+  },
+  {
+    "update": 73, "version": "0.4.0", "date": "2026-12-27", "name": "The Roadmap, brought up to date",
+    "new": [],
+    "better": [
+      "The Roadmap in Settings says what is made now, what is next and what comes later. Each Friday idea has its day."
+    ]
+  },
+  {
     "update": 72, "version": "0.4.0", "date": "2026-12-27", "name": "Song Radio",
     "new": [
       "Song Radio: the new key on every song, and a line in the queue's menu. The song plays and 25 like it follow, by genre, tempo and key. When it plays already, it plays on.",

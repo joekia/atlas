@@ -18,7 +18,10 @@ function fixHear(words, album, song, from, wrong, file = null) {
     try {
       const found = await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title, ...(file && { new: file }) } });
       // Not when something else was asked to play meanwhile.
-      if (mine === playsAsked) took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
+      if (mine === playsAsked) {
+        farBack();
+        took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
+      }
     } catch (why) {
       wrong(String(why));
     }

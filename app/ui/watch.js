@@ -48,9 +48,11 @@ function drawWatchKeys() {
   if (!watch.timer && !byId("bar").hidden) whoHasVideos();
   const has = hasVideo(current());
   for (const key of [byId("watch-key"), byId("now-watch")]) {
-    if (key.hidden !== has) continue;
-    key.hidden = !has;
-    if (has) comeIn(key, 300);
+    // Not beside the song of another device (connect.js).
+    const is = has && !(key.id === "watch-key" && farHeld());
+    if (key.hidden !== is) continue;
+    key.hidden = !is;
+    if (is) comeIn(key, 300);
   }
 }
 

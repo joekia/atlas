@@ -43,7 +43,7 @@ struct AlbumCard: View {
         let library = app.library, facts = album.facts ?? [:]
         Button { library.go(.album(album.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Sleeve(app: app, cover: album.cover, of: album.id)
+                Sleeve(app: app, cover: album.cover, of: album.id).overlay(alignment: .bottomTrailing) { if app.downloads.has(album: album.id) { HereMark() } }
                 ((library.shows.contains("album-loved") && library.isLoved(album.id, album.loved) ? Text("♥\u{a0}").foregroundStyle(palette.inkMuted) : Text("")) + Text(name(album.name)).underline(hovered)).type(.sansMedium, 14, line: 20).padding(.top, 4)
                 Text([withArtist ? album.artist : nil, album.year.map(String.init)].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "))
                     .small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)
@@ -172,7 +172,11 @@ struct SongRow: View {
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
 
-    var body: some View { if window.isSmall { small } else { wide } }
+    var body: some View {
+        let library = app.library
+        Group { if window.isSmall { small } else { wide } }
+            .swiped(can: library.line.up, isLoved: library.isLoved(song.id, song.loved), queue: { library.queues(song, next: $0) }, love: { library.love(song) })
+    }
 
     /// Where nothing can be pointed at, the keys of a row are in the menu at its end, and who it is by stands under the title.
     private var small: some View {
@@ -215,7 +219,7 @@ struct SongRow: View {
             .init("playNext", "Play next") { library.add([song], next: true) },
             .init("playLast", "Add to queue") { library.add([song], next: false) },
             list.map { .init("out", "Take out of the playlist", $0.out) } ?? .init("listAdd", "Add to playlist") { library.addToPlaylist([song]) },
-        ]
+        ] + (library.line.up ? [.init("radio", "Song radio") { library.radio(song) }] : []) + app.downloads.rows(song)
     }
 
     private var wide: some View {
@@ -224,7 +228,7 @@ struct SongRow: View {
         return VStack(spacing: 2) {
             Columns(gap: look == .album ? 4 : 12) {
                 if look == .album {
-                    Text(number).font(isPlaying && app.isLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
+                    Text(number).font(isPlaying && app.pageIsLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
                 } else if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : hovered ? palette.ink : palette.inkMuted) } else if look == .numbered { Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted).frame(width: 28, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
                 VStack(alignment: .leading, spacing: 0) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
@@ -259,6 +263,7 @@ struct SongRow: View {
                     key("playNext", "Next · \(title)") { library.add([song], next: true) }
                     key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
                     if plus == nil { last(list, offline, title) }
+                    if plus == nil, !offline { key("radio", "Song radio · \(title)") { library.radio(song) } }
                 }
                 .opacity(hovered ? 1 : 0)
                 #endif
@@ -284,6 +289,7 @@ struct SongRow: View {
         .accessibilityAction(named: "Play next") { library.add([song], next: true) }
         .accessibilityAction(named: "Add to queue") { library.add([song], next: false) }
         .accessibilityAction(named: "Add to playlist") { library.addToPlaylist([song]) }
+        .accessibilityAction(named: "Song radio") { library.radio(song) }
     }
 
     @ViewBuilder private func last(_ list: ListRow?, _ offline: Bool, _ title: String) -> some View {

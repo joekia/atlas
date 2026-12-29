@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import AVFoundation
 import SwiftUI
 import Testing
 @testable import AtlasKit
@@ -58,6 +59,31 @@ struct MovingTests {
         app.library.go(.library)
         try await until("nothing") { app.moving.films.isEmpty }
         #expect(app.moving.record.isEmpty, "\(app.moving.record)")
+        await over(app, stage)
+    }
+
+    /// The lock screen's copy is 3:4 and shows the middle of the same pictures.
+    @Test func theLockScreenHasTheMiddleOfIt() async throws {
+        let server = try Server(moves: "al-1"), (app, stage) = try await open(server)
+        #expect(await app.moving.knows("al-1"))
+        #expect(await !app.moving.knows("al-2"))
+        #expect(await app.moving.tall(of: "al-2", large: true) == nil)
+        for large in [true, false] {
+            let file = try #require(await app.moving.tall(of: "al-1", large: large))
+            let film = AVURLAsset(url: file), whole = AVURLAsset(url: bench.engine.cache.appending(path: large ? "moving-v2" : "moving-v2/small").appending(path: file.lastPathComponent))
+            let track = try #require(try await film.loadTracks(withMediaType: .video).first), other = try #require(try await whole.loadTracks(withMediaType: .video).first)
+            let size = try await track.load(.naturalSize), was = try await other.load(.naturalSize)
+            #expect(size.width / size.height == 0.75 && size.height == was.height && was.width == was.height)
+            nonisolated func picture(_ file: URL) async throws -> CGImage {
+                let maker = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+                (maker.requestedTimeToleranceBefore, maker.requestedTimeToleranceAfter) = (.zero, .zero)
+                return try await maker.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)).image
+            }
+            let mine = try await picture(film.url), theirs = try #require(Tall.middle(try await picture(whole.url)))
+            #expect(mine.width == theirs.width && mine.height == theirs.height)
+            #expect(NSBitmapImageRep(cgImage: mine).colorAt(x: 20, y: 40) == NSBitmapImageRep(cgImage: theirs).colorAt(x: 20, y: 40))
+        }
+        #expect(Tall.cut(Data("no video at all, only words".utf8)) == nil && Tall.cut(Data()) == nil)
         await over(app, stage)
     }
 

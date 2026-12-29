@@ -55,6 +55,7 @@ let soundTold = { said: "", wrong: false, devices: [] };
 function showSound(told) {
   soundTold = { devices: [], ...told };
   drawSettings();
+  drawDevices();
   for (const line of told.lines || []) {
     note(line);
   }
@@ -365,15 +366,18 @@ function took(answer) {
   if (!newer && !line) return;
   fetchLines();
   if (cameFrom && before.turn === 0 && playing.goes && playing.song) note(`sound: "${playing.song.title}" goes on from the page before, at ${clock(playing.at)}`);
-  if (!playing.settles) showCover(playing.song);
+  // Music that begins here is what the bar is for again (connect.js).
+  if (playing.goes && !before.goes && before.turn > 0) farBack();
+  if (!playing.settles) coverOnBar();
   drawPlayer();
   drawTime();
+  drawDevices();
 }
 
 // Whatever of the player bar changed since it was drawn last. Where the song is changes all the time, and has its own.
 let barDrawn = "";
 function drawPlayer() {
-  const now = JSON.stringify([{ ...playing, at: 0, upto: 0, turn: 0 }, queueTurn]);
+  const now = JSON.stringify([{ ...playing, at: 0, upto: 0, turn: 0 }, queueTurn, farHeld() && onBar()]);
   if (now === barDrawn) return;
   barDrawn = now;
   drawBar();
@@ -443,12 +447,14 @@ async function playSongs(songs, at, from = null) {
     if (at < 0) return false;
     songs = local;
   }
+  farBack();
   return change(tauri.core.invoke("queue_play", { songs, at, from }));
 }
 
 // Plays this song from a moment in it, in seconds. What was lined up stays.
 function hearSong(song, seconds) {
   playsAsked += 1;
+  farBack();
   return change(tauri.core.invoke("queue_hear", { song, seconds }));
 }
 
@@ -543,6 +549,13 @@ const SIGNS = {
   more: `<path d="M3 7h8M7 3v8" ${SIGN_LINE}/>`,
   centre: `<path d="M7 1.5v2.2M7 10.3v2.2M1.5 7h2.2M10.3 7h2.2" ${SIGN_LINE}/><path d="M5.7 5.7h2.6v2.6H5.7z" fill="currentColor"/>`,
   hide: `<path d="M1 7c1.8-2.7 3.8-4 6-4s4.2 1.3 6 4c-1.8 2.7-3.8 4-6 4S2.8 9.7 1 7zM2.5 12.5l9-11" ${SIGN_LINE}/>`,
+  // The devices, one of each kind, and a loudspeaker (connect.js).
+  devices: `<path d="M9 8.5H1v-6h8v3M.5 11h5.5M9 5.5h4v6.5H9z" ${SIGN_LINE}/>`,
+  mac: `<path d="M2.3 3h9.4v6.4H2.3zM.8 11.7h12.4" ${SIGN_LINE}/>`,
+  pc: `<path d="M1.5 2.3h11v7.2h-11zM7 9.5v2.3M4.5 12h5" ${SIGN_LINE}/>`,
+  phone: `<path d="M4 1.2h6v11.6H4zM6.2 10.7h1.6" ${SIGN_LINE}/>`,
+  pad: `<path d="M2.5 1.5h9v11h-9zM6.2 10.5h1.6" ${SIGN_LINE}/>`,
+  box: `<path d="M3.3 1.3h7.4v11.4H3.3zM5.2 8.7a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0zM6.7 3.9h.6" ${SIGN_LINE}/>`,
   queue: `<path d="M1 2h12M1 6h12M1 10h5" ${SIGN_LINE}/><path d="M9 8v5l4-2.5z" fill="currentColor"/>`,
   back: `<path d="M8.5 2 3.5 7l5 5" ${SIGN_LINE}/>`,
   forth: `<path d="M5.5 2l5 5-5 5" ${SIGN_LINE}/>`,
@@ -632,7 +645,8 @@ function buttonIcon(key, name, words) {
 }
 
 function drawBar() {
-  const song = current();
+  // This PC's, or those of a device that is controlled from here (connect.js).
+  const { song, signal, keys } = onBar();
   // The song's title, artist and album can be pressed, to go to them in the library. The title goes to the
   // album the song is on.
   byId("title").textContent = song ? song.title || "No title" : "Nothing is playing";
@@ -644,7 +658,6 @@ function drawBar() {
   byId("bar-album").disabled = !(song && song.album_id);
   byId("bar-album").hidden = !(song && song.album);
   byId("bar-dot").hidden = !(song && song.artist && song.album);
-  const { signal, keys } = playing;
   byId("readout").textContent = signal.format;
   byId("mode").textContent = signal.mode;
   byId("signal-path").classList.toggle("exact", signal.tone === "exact");
@@ -776,10 +789,10 @@ function songLength() {
 
 // The slider and the two times beside it.
 function drawTime() {
-  const length = songLength();
-  const at = held ? Number(seek.value) : playingAt();
+  const bar = timeOnBar(), { length } = bar;
+  const at = held ? Number(seek.value) : bar.at;
   seek.max = String(Math.floor(length));
-  seek.disabled = !playing.can_jump;
+  seek.disabled = !bar.can;
   if (seek.disabled) {
     // A slider that can't be moved is not being held.
     held = false;
@@ -789,7 +802,7 @@ function drawTime() {
   }
   drawScale(length, at);
   // (the queue is read after this script)
-  if (document.readyState !== "loading") drawQueueFar(length, playingAt());
+  if (document.readyState !== "loading") drawQueueFar(songLength(), playingAt()), drawDeviceTime();
   byId("time-at").textContent = clock(at);
   byId("time-all").textContent = clock(length);
   // The lyrics follow the song, not a slider that is being held.
@@ -819,9 +832,13 @@ async function jumpTo(seconds) {
 
 // Puts the cover of the current song on the bar, once for each time a song comes. `anew` asks for it again.
 let coverFor = null;
+function coverOnBar(anew = false) {
+  showCover(farHeld() ? onBar().song : playing.song, anew);
+}
+
 function showCover(song, anew = false) {
   // Somebody else who signs in has a queue with numbers of its own.
-  const serial = song ? `${playing.serial} ${song.id}` : null;
+  const serial = song ? `${onBar().serial} ${song.id}` : null;
   if (serial === coverFor && !anew) return;
   coverFor = serial;
   if (!song) {
@@ -966,11 +983,6 @@ function setPlaying(want) {
   return steer(want ? "go" : "stand");
 }
 
-// Moves so many seconds on or back in the song.
-function seekBy(seconds) {
-  return jumpTo(playingAt() + seconds);
-}
-
 // Sets how loud, from 0 to 100. The engine has the same volume as the web view's player. At 100 it leaves the samples
 // untouched. Below it the song is not bit-perfect, and the readout on the bar says so.
 let volumeAsks = 0;
@@ -1088,9 +1100,7 @@ setInterval(() => {
 byId("sign-in-form").addEventListener("submit", signIn);
 byId("show-password").addEventListener("click", showPassword);
 byId("retry").addEventListener("click", start);
-byId("play").addEventListener("click", pressPlay);
-byId("next").addEventListener("click", pressNext);
-byId("previous").addEventListener("click", pressPrevious);
+for (const key of ["play", "next", "previous", "shuffle", "repeat"]) byId(key).addEventListener("click", () => pressBar(key));
 // The keys have their signs from the start, before anything has been drawn.
 sign("back", "back", "Back");
 sign("search-go", "search", "Search");
@@ -1104,11 +1114,9 @@ sign("love", "love", "Love");
 sign("shuffle", "shuffle", "Shuffle is off");
 sign("repeat", "repeat", "Repeat is off");
 byId("love").addEventListener("click", pressLove);
-byId("shuffle").addEventListener("click", pressShuffle);
-byId("repeat").addEventListener("click", pressRepeat);
 // The song's title and album go to its album in the library, the artist to the artist.
-function toAlbum() {
-  const song = current();
+function toAlbum(event) {
+  const song = event.currentTarget.closest(".bar") ? onBar().song : current();
   if (song && song.album_id) {
     goTo({ kind: "album", id: song.album_id });
   }
@@ -1117,7 +1125,7 @@ byId("title").addEventListener("click", toAlbum);
 byId("bar-album").addEventListener("click", toAlbum);
 byId("now-album").addEventListener("click", toAlbum);
 byId("bar-artist").addEventListener("click", () => {
-  const song = current();
+  const { song } = onBar();
   if (song && song.artist_id) {
     goTo({ kind: "artist", id: song.artist_id });
   }
@@ -1137,7 +1145,7 @@ function letGo() {
     return;
   }
   held = false;
-  jumpTo(Number(seek.value));
+  jumpOnBar(Number(seek.value));
 }
 for (const happening of ["change", "pointerup", "keyup", "blur"]) {
   seek.addEventListener(happening, letGo);
@@ -1202,7 +1210,7 @@ async function checkLine() {
       lookForNews();
       drawQueueAnew();
       drawYours(true);
-      if (playing.song) showCover(playing.song, true);
+      if (playing.song) coverOnBar(true);
     }
   } catch (unused) {
     // Nobody is signed in any more. The notice goes when the top line does.
@@ -1297,7 +1305,7 @@ document.addEventListener("keydown", (event) => {
   let repeats = false;
   if (!command && !event.altKey && !event.shiftKey) {
     if (event.code === "Space") {
-      does = pressPlay;
+      does = () => pressBar("play");
     } else if (key === "/") {
       does = () => {
         mapOnly(false);
@@ -1308,26 +1316,26 @@ document.addEventListener("keydown", (event) => {
     }
   } else if (command && !event.altKey && !event.shiftKey) {
     if (key === "ArrowRight") {
-      does = pressNext;
+      does = () => pressBar("next");
     } else if (key === "ArrowLeft") {
-      does = pressPrevious;
+      does = () => pressBar("previous");
     } else if (key === "ArrowUp") {
-      does = () => setVolume(Number(byId("volume").value) + 5);
+      does = () => farHeld() || setVolume(Number(byId("volume").value) + 5);
       repeats = true;
     } else if (key === "ArrowDown") {
-      does = () => setVolume(Number(byId("volume").value) - 5);
+      does = () => farHeld() || setVolume(Number(byId("volume").value) - 5);
       repeats = true;
     } else if (key === "[") {
       does = back;
     } else if (key.toLowerCase() === "l") {
-      does = pressLove;
+      does = () => farHeld() || pressLove();
     }
   } else if (event.shiftKey && !command && !event.altKey) {
     if (key === "ArrowRight") {
-      does = () => seekBy(5);
+      does = () => jumpOnBar(timeOnBar().at + 5);
       repeats = true;
     } else if (key === "ArrowLeft") {
-      does = () => seekBy(-5);
+      does = () => jumpOnBar(timeOnBar().at - 5);
       repeats = true;
     }
   } else if (event.altKey && !command && !event.shiftKey && key === "ArrowLeft") {
@@ -1370,6 +1378,7 @@ if (system) {
   }
 }
 connectPlayer();
+connectDevices();
 drawBar();
 drawTime();
 // The page is started at the end of library.js, once both scripts have been read.

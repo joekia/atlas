@@ -196,6 +196,7 @@ async function songRadio(song) {
   radioFor = song.id;
   const done = asking();
   const from = { kind: "radio", id: song.id, name: `${song.title || "No title"} radio`, cover: song.cover };
+  farBack();
   await change(tauri.core.invoke("song_radio", { id: song.id, from }));
   done();
   radioFor = null;

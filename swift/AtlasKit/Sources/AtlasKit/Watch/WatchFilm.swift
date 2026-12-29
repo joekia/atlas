@@ -40,9 +40,10 @@ final class WatchFilm {
     @ObservationIgnored private var ticks: Any?
     @ObservationIgnored private var small: AVPlayerItemVideoOutput?
 
-    init(_ engine: Engine) {
+    /// `isQuiet` is for one behind a song that plays: it has no sound.
+    init(_ engine: Engine, isQuiet: Bool = false) {
         parts = Parts(engine)
-        player.isMuted = Self.isSilent
+        player.isMuted = Self.isSilent || isQuiet
         player.allowsExternalPlayback = false
         layer.player = player
         layer.videoGravity = .resizeAspect

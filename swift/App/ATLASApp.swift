@@ -20,7 +20,7 @@ struct ATLASApp: App {
             .commands {
                 CommandGroup(replacing: .appSettings) {
                     Button("Settings…") { settings() }.keyboardShortcut(",")
-                    Button("Check for Updates…") { settings() }
+                    Button("Check for Updates…") { settings(); Task { await app.updates.check() } }
                 }
                 CommandGroup(before: .windowArrangement) { Button("Mini Player") { app.toggleMini() }.keyboardShortcut("m", modifiers: [.command, .shift]) }
             }

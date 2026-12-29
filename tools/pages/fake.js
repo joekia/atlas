@@ -949,6 +949,19 @@
       return answers.update();
     },
     update_restart: () => null,
+    // Your devices: `FAKE_FAR_LIST`, or Atlas was never reached. A press is refused with the words in `FAKE_FAR_REFUSES`, and
+    // answered once `FAKE_FAR_WAITS` is over.
+    connect: () => window.FAKE_FAR_LIST || { me: "pc", name: "This PC", on: false, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }] },
+    connect_send: async () => {
+      await window.FAKE_FAR_WAITS;
+      if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
+      return null;
+    },
+    connect_here: async () => {
+      await window.FAKE_FAR_WAITS;
+      if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
+      return answer();
+    },
     ...(window.FAKE_MORE ? window.FAKE_MORE({ many, marked, song, album }) : {}),
   };
   const sent = (window.FAKE_SENT = []);

@@ -48,7 +48,7 @@ struct MapTests {
         #expect(MapFiles.file("/fonts/AgencyFB-Bold.woff2") != nil && MapFiles.file("/../Fonts/AgencyFB-Bold.woff2") == nil && MapFiles.file("/nothing.js") == nil)
     }
 
-    @Test func everySongHasAPointAndTheQueueIsShutBesideIt() async throws {
+    @Test(.mouse) func everySongHasAPointAndTheQueueIsShutBesideIt() async throws {
         let (app, stage) = try await open()
         defer { stage.settle() }
         let songs = try #require(try await js(app, "mapOf().frame.model.songs.length", as: Int.self))
@@ -93,7 +93,7 @@ struct MapTests {
         #expect(app.sideIsOpen)
     }
 
-    @Test func aClickPlaysASongAndTwoOpenItsAlbum() async throws {
+    @Test(.mouse) func aClickPlaysASongAndTwoOpenItsAlbum() async throws {
         let (app, stage) = try await open(), one = try await dot(app)
         // When it fails it says what the page saw.
         _ = try await js(app, "window.SAW = []; for (const kind of ['pointerdown', 'pointerup', 'pointercancel', 'pointermove', 'pointerleave']) document.addEventListener(kind, (e) => SAW.push([kind, Math.round(performance.now()), e.clientX, e.clientY, e.target.tagName]), true); true")
@@ -128,7 +128,7 @@ struct MapTests {
         try await until("the map again") { try await self.js(app, "mapOf().visible && mapOf().state.tag === \(other.i)") == true }
     }
 
-    @Test func aSongIsCarriedToTheBar() async throws {
+    @Test(.mouse) func aSongIsCarriedToTheBar() async throws {
         let (app, stage) = try await open(), one = try await dot(app)
         #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
         try await mouse(stage, .leftMouseDown, one.at)

@@ -47,6 +47,7 @@ use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::awake::{self, Awake};
 use audio_probe::browse::{self, Json};
+use audio_probe::connect::{self, Connect};
 use audio_probe::daily;
 use audio_probe::days;
 use audio_probe::deck::{Deck, Follower};
@@ -467,6 +468,72 @@ impl playing::House for Here {
         use tauri::Emitter;
         let _ = self.0.emit("player", news);
     }
+}
+
+impl connect::House for Here {
+    fn connected(&self, news: Json) {
+        use tauri::Emitter;
+        let _ = self.0.emit("connect", news);
+    }
+
+    fn video_takes(&self, press: system::Press) -> bool {
+        use tauri::Emitter;
+        let words = press.for_video().filter(|_| self.0.state::<Watching>().0.load(Ordering::SeqCst));
+        words.is_some_and(|words| self.0.emit("system-press", words).is_ok())
+    }
+}
+
+/// ATLAS Connect: this device and the others (`audio_probe::connect`).
+type Connected = Arc<Connect<Here>>;
+
+/// Starts it beside the player. Without it ATLAS plays as ever, and the page's Devices key stays away.
+fn start_connect(app: &tauri::AppHandle, playing: &Playing) -> Result<(), String> {
+    let folder = app.path().app_config_dir().map_err(|why| why.to_string())?;
+    let mut computer = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+    // Two on one computer are two devices.
+    if app.config().identifier.ends_with(".canary") {
+        computer = format!("{computer} Canary");
+    }
+    let connect = Connect::new(playing.clone(), &folder.join("connect.json"), if cfg!(target_os = "windows") { "windows" } else { "mac" }, &computer)?;
+    connect.start();
+    app.manage(connect);
+    Ok(())
+}
+
+/// Asks Connect for something that waits for another device.
+async fn afar<R: Send + 'static>(app: &tauri::AppHandle, what: impl FnOnce(&Connected) -> Result<R, String> + Send + 'static) -> Result<R, String> {
+    let connect = app.try_state::<Connected>().ok_or("Connect could not start.")?.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || what(&connect)).await.unwrap_or_else(|_| Err("Asking the other device stopped part way.".to_string()))
+}
+
+/// The devices: `{me, name, on, devices}`, this one first (`Connect::list`). The event "connect" has the same.
+#[tauri::command]
+async fn connect(app: tauri::AppHandle) -> Result<Json, String> {
+    afar(&app, |connect| Ok(connect.list())).await
+}
+
+/// One press for one device: `{to, do, ...}`. Answers once it was done there.
+#[tauri::command]
+async fn connect_send(app: tauri::AppHandle, what: Json) -> Result<(), String> {
+    afar(&app, move |connect| connect.send(&what)).await
+}
+
+/// This device takes over from another.
+#[tauri::command]
+async fn connect_here(app: tauri::AppHandle, device: String) -> Result<(), String> {
+    afar(&app, move |connect| connect.here(&device)).await
+}
+
+/// Another device takes over from this one.
+#[tauri::command]
+async fn connect_there(app: tauri::AppHandle, device: String) -> Result<(), String> {
+    afar(&app, move |connect| connect.there(&device)).await
+}
+
+/// What this device is called. An empty name is the computer's own.
+#[tauri::command]
+async fn connect_name(app: tauri::AppHandle, name: String) -> Result<Json, String> {
+    afar(&app, move |connect| connect.rename(&name)).await
 }
 
 /// Across the room: the rule for the picture that comes when ATLAS is left alone (`audio_probe::room`), what keeps
@@ -2559,6 +2626,9 @@ fn main() {
             }
             app.manage(playing.clone());
             playing.start();
+            if let Err(why) = start_connect(app.handle(), &playing) {
+                eprintln!("The other devices can't be seen: {why}");
+            }
             keep_queue(app.handle().clone());
             update::follow(app.handle());
             system_controls(app);
@@ -2647,6 +2717,11 @@ fn main() {
             artist_videos,
             video_wrong,
             video_shown,
+            connect,
+            connect_send,
+            connect_here,
+            connect_there,
+            connect_name,
             video_trouble,
             moving_cover,
             moving_far,
@@ -2810,6 +2885,9 @@ fn main() {
             to_front(app);
         }
         if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(connect) = app.try_state::<Connected>() {
+                connect.bye();
+            }
             if app.get_webview_window(MINI).is_some() {
                 keep_mini(app);
             }

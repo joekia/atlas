@@ -23,6 +23,30 @@ pub fn date(day: i64) -> (i64, i64, i64) {
     (year + era * 400 + i64::from(month < 2), month, of_year - (153 * march + 2) / 5 + 1)
 }
 
+/// The moment a time such as "2026-12-27T22:41:09.123Z" or "2026-12-27T17:41:09-05:00" stands for, in milliseconds since
+/// 1970. None for anything else, and for what was before.
+pub fn moment(words: &str) -> Option<u64> {
+    let number = |from: usize, to: usize| words.get(from..to).filter(|part| part.bytes().all(|byte| byte.is_ascii_digit()))?.parse::<i64>().ok();
+    let marks: String = [4, 7, 10, 13, 16].iter().filter_map(|at| words.as_bytes().get(*at)).map(|byte| char::from(*byte)).collect();
+    let (year, month, of_month) = (number(0, 4)?, number(5, 7)? - 1, number(8, 10)?);
+    if marks != "--T::" || !is_real(year, month, of_month) {
+        return None;
+    }
+    let (time, rest) = (number(11, 13)? * 3600 + number(14, 16)? * 60 + number(17, 19)?, words.get(19..)?);
+    let part = rest.strip_prefix('.').map_or("", |rest| &rest[..rest.bytes().take_while(u8::is_ascii_digit).count()]);
+    let thousandths = format!("{part:0<3}").get(..3)?.parse::<i64>().ok()?;
+    let zone = &rest[if part.is_empty() { 0 } else { part.len() + 1 }..];
+    let ahead = match zone.split_at_checked(1)? {
+        ("Z", "") => 0,
+        (sign @ ("+" | "-"), hours) => {
+            let (hours, minutes) = hours.split_once(':')?;
+            (hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60) * if sign == "-" { -1 } else { 1 }
+        }
+        _ => return None,
+    };
+    u64::try_from((day(year, month, of_month) * 86_400 + time - ahead) * 1000 + thousandths).ok()
+}
+
 /// 0 is Sunday.
 pub fn weekday(day: i64) -> i64 {
     (day + 4).rem_euclid(7)
@@ -87,6 +111,17 @@ pub(crate) fn new_york() -> Zone {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moment_is_read_in_any_zone() {
+        for words in ["2025-12-12T00:40:00.123Z", "2025-12-11T19:40:00.123456789-05:00", "2025-12-12T06:10:00.123+05:30"] {
+            assert_eq!(moment(words), Some(1_765_500_000_123), "{words}");
+        }
+        assert_eq!((moment("2025-12-12T00:40:00Z"), moment("2025-12-12T00:40:00.5Z")), (Some(1_765_500_000_000), Some(1_765_500_000_500)));
+        for words in ["", "Z", "2025-12-12", "2025-13-12T00:40:00Z", "2025-12-12T00:40:00", "2025-12-12 00:40:00Z", "0001-01-01T00:00:00Z", "2025-12-12T00:40:00.é", "2025-12-1éT00:40:00Z"] {
+            assert_eq!(moment(words), None, "{words}");
+        }
+    }
 
     #[test]
     fn days_are_counted_as_a_calendar_does() {

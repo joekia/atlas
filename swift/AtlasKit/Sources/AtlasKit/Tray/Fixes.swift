@@ -226,6 +226,7 @@ extension LibraryModel {
         await page.ill.does(what, for: one.key) { () async throws(Because) in
             let found: Json = try await engine.ask("fixes_song", ["song": what])
             player.took(try await engine.ask("queue_hear", ["song": found, "seconds": .number(from)]))
+            player.began()
         }
     }
 }

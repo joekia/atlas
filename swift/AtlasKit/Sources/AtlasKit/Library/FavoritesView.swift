@@ -8,6 +8,15 @@ struct FavoritesPage: Decodable, Sendable {
 
     var isEmpty: Bool { songs.isEmpty && albums.isEmpty && artists.isEmpty }
     static let from = Lineup.From(kind: "favorites", name: "Favorites")
+
+    var facts: String { [plural(songs.count, "song", "songs"), seconds.flatMap { $0 > 0 ? longClock($0) : nil }, "every song you love"].compactMap(\.self).joined(separator: " // ") }
+
+    /// The covers that the band's colours are taken from.
+    var lights: [String] {
+        var all: [String] = []
+        for case let cover? in songs.map(\.cover) where !cover.isEmpty && !all.contains(cover) { all.append(cover) }
+        return Array(all.prefix(8))
+    }
 }
 
 /// Favorites: every song that is loved in one wide band, and under it the albums and the artists (`docs/swift/screens.md`,
@@ -44,6 +53,49 @@ struct FavoritesView: View {
     }
 }
 
+/// Every song that is loved, one under the other, as a playlist has them.
+struct LovedList: View {
+    let app: AppModel
+    let told: FavoritesPage
+    @State private var tint: Color?
+    @Environment(\.window) private var window
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let library = app.library, songs = told.songs, size = clamp(44, 0.06 * window.width, 72)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Favorites").type(.display, size, line: 0.9 * size).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).accessibilityAddTraits(.isHeader)
+            Text(told.facts).data().foregroundStyle(Palette.dressed.inkMuted)
+            LovedKeys(app: app, songs: songs, tint: tint)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).padding(1) }
+        .overlay { Rectangle().strokeBorder(Palette.dressed.line).allowsHitTesting(false) }
+        .environment(\.palette, .dressed)
+        .clipped()
+        LazyVStack(spacing: 0) {
+            Rectangle().fill(palette.line).frame(height: 1)
+            ForEach(Array(songs.enumerated()), id: \.element.id) { at, song in
+                SongRow(app: app, song: song, who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { library.play(songs, at: at, from: FavoritesPage.from) }
+            }
+        }
+    }
+}
+
+private struct LovedKeys: View {
+    let app: AppModel
+    let songs: [Song]
+    let tint: Color?
+    var body: some View {
+        HStack(spacing: 12) {
+            PageKey(sign: "play", words: "Play · Favorites", tint: tint, main: true) { app.library.play(songs, at: 0, from: FavoritesPage.from) }
+            PageKey(sign: "shuffle", words: "Shuffle · Favorites") { app.library.shuffle(songs, from: FavoritesPage.from) }
+            PageKey(sign: "playLast", words: "Play Last · Favorites") { app.library.add(songs, next: false) }
+        }
+    }
+}
+
 /// What kind of things stands under it, and how many.
 struct KindHead: View {
     let label: String
@@ -74,16 +126,24 @@ private struct LovedSongs: View {
             Beside(gap: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Favorites").type(.display, size, line: 0.86 * size).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).padding(.leading, -0.02 * size).fixedSize().accessibilityAddTraits(.isHeader)
-                    Text([plural(songs.count, "song", "songs"), told.seconds.flatMap { $0 > 0 ? longClock($0) : nil }, "every song you love"].compactMap(\.self).joined(separator: " // ")).data().foregroundStyle(Palette.dressed.inkMuted)
+                    Text(told.facts).data().foregroundStyle(Palette.dressed.inkMuted)
                 }
                 if !window.isSmall { Spacer(minLength: 0) }
-                HStack(spacing: 12) {
-                    PageKey(sign: "play", words: "Play · Favorites", tint: tint, main: true) { library.play(songs, at: 0, from: FavoritesPage.from) }
-                    PageKey(sign: "shuffle", words: "Shuffle · Favorites") { library.shuffle(songs, from: FavoritesPage.from) }
-                    PageKey(sign: "playLast", words: "Play Last · Favorites") { library.add(songs, next: false) }
-                }
+                LovedKeys(app: app, songs: songs, tint: tint)
             }
             .padding(.trailing, side)
+            #if os(iOS)
+            // All of the band is one key there. The covers only show what is in it.
+            let wide = clamp(108, 0.094 * window.width, 148)
+            LovedSong(app: app, song: songs[0], wide: wide) {}
+                .hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .topLeading) { HStack(alignment: .top, spacing: 14) { ForEach(songs.prefix(10)) { LovedSong(app: app, song: $0, wide: wide) {} } }.fixedSize() }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .clipped()
+                .mask { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 90) } }
+            #else
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { at, song in
@@ -97,19 +157,19 @@ private struct LovedSongs: View {
             .scrollIndicators(.never)
             .fixedSize(horizontal: false, vertical: true)
             .mask { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 90) } }
+            #endif
         }
         .padding(EdgeInsets(top: side + 1, leading: side + 1, bottom: clamp(16, 0.016 * window.width, 22) + 2, trailing: 1))
-        .background { BoxLight(covers: app.covers, of: lights, tint: $tint).padding(1) }
+        .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).padding(1) }
         .overlay { Rectangle().strokeBorder(Palette.dressed.line).allowsHitTesting(false) }
+        #if os(iOS)
+        .overlay(alignment: .topTrailing) { SignView(name: "back", size: 16).rotationEffect(.degrees(180)).foregroundStyle(Palette.dressed.inkMuted).padding(18).allowsHitTesting(false) }
+        .contentShape(.rect)
+        .onTapGesture { library.go(.loved) }
+        .accessibilityAction(named: "Open Favorites") { library.go(.loved) }
+        #endif
         .environment(\.palette, .dressed)
         .clipped()
-    }
-
-    /// How many covers the band's colours are taken from.
-    private var lights: [String] {
-        var all: [String] = []
-        for case let cover? in told.songs.map(\.cover) where !cover.isEmpty && !all.contains(cover) { all.append(cover) }
-        return Array(all.prefix(8))
     }
 }
 

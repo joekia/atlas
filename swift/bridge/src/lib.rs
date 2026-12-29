@@ -79,6 +79,38 @@ pub struct Places {
     pub silent: bool,
 }
 
+/// The app that keeps itself up to date (`atlas_shared::update::Itself`).
+#[derive(uniffi::Record)]
+pub struct Itself {
+    pub app: String,
+    pub commit: String,
+    pub written: Option<u64>,
+    pub bundle: String,
+    /// None for GitHub and the NAS's key. A trial has its own.
+    pub github: Option<String>,
+    pub signed_by: Option<String>,
+}
+
+impl From<Itself> for atlas_shared::update::Itself {
+    fn from(it: Itself) -> atlas_shared::update::Itself {
+        use atlas_shared::update::{GITHUB, SIGNED_BY};
+        atlas_shared::update::Itself {
+            app: it.app,
+            commit: it.commit,
+            written: it.written,
+            bundle: it.bundle.into(),
+            github: it.github.unwrap_or_else(|| GITHUB.to_string()),
+            signed_by: it.signed_by.unwrap_or_else(|| SIGNED_BY.to_string()),
+        }
+    }
+}
+
+/// Called first thing when the app starts. True when the app before this one is back in its place, and this one is to end now.
+#[uniffi::export]
+pub fn update_goes_back(settings: String, commit: String, bundle: String) -> bool {
+    atlas_shared::update::goes_back(settings.as_ref(), &commit, bundle.as_ref())
+}
+
 /// An answer to an address of a picture, a song or a video.
 #[derive(uniffi::Record)]
 pub struct Media {
@@ -122,9 +154,39 @@ impl Bridge {
         self.0.video_over();
     }
 
+    /// Whether a music video is on show: it takes what another device presses.
+    pub fn video_on(&self, on: bool) {
+        self.0.video_on(on);
+    }
+
+    /// Has this device seen by the others (`atlas_shared::Home::connect`). `kind` is `mac`, `iphone` or `ipad`.
+    pub fn connect(&self, kind: String, computer: String) -> Result<(), Refusal> {
+        self.0.connect(&kind, &computer).map_err(because)
+    }
+
+    /// The app closes: the others see it as away at once.
+    pub fn connect_bye(&self) {
+        self.0.connect_bye();
+    }
+
     /// Whether plays, hearts and changes to playlists go out to Navidrome. Off until it is switched on.
     pub fn report(&self, on: bool) {
         self.0.report(on);
+    }
+
+    /// Has the Mac's app keep itself up to date (`atlas_shared::update`).
+    pub fn keep_itself(&self, itself: Itself) {
+        self.0.keep_itself(itself.into());
+    }
+
+    /// This app is far enough to show its window.
+    pub fn update_alive(&self) {
+        self.0.update_alive();
+    }
+
+    /// The last thing the app does: a new one that is ready takes its place. With `again` it then opens.
+    pub fn update_close(&self, again: bool) {
+        self.0.update_close(again);
     }
 
     /// Writes the queue down as it stands.

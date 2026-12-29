@@ -1,6 +1,9 @@
 import Foundation
 import os
 import SwiftUI
+#if os(macOS)
+import AtlasBridge
+#endif
 #if os(iOS)
 import AVFAudio
 #endif
@@ -16,12 +19,8 @@ public enum Start {
     #endif
 
     /// Whether plays are counted, and hearts, playlists, the Inbox and the wishlist changed. Joey switched it on for the Mac on Dec 26,
-    /// 2026. The iPhone's and the iPad's are still being tried. A trial never does, whatever it runs on.
-    #if os(macOS)
+    /// 2026, and for the iPhone and the iPad on Dec 27. A trial never does, whatever it runs on.
     static let changesTheLibrary = true
-    #else
-    static let changesTheLibrary = false
-    #endif
 
     static let canary = "local.atlas.swift.canary"
     /// ATLAS Canary, where changes are tried first, is the same program in another wrapping (`swift/canary.sh`). It goes by its own
@@ -33,16 +32,39 @@ public enum Start {
         Bundle.main.url(forResource: "commit", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// When that commit was written, in milliseconds since 1970.
+    static var written: UInt64? { (Bundle.main.object(forInfoDictionaryKey: "ATLASWritten") as? String).flatMap(UInt64.init).map { $0 * 1000 } }
+
     /// The app as Joey uses it, or a trial of it when `ATLAS_TRY` has the address of the pretend server.
     public static func app() -> AppModel {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         #if DEBUG || ATLAS_TRIAL
         if let address = ProcessInfo.processInfo.environment["ATLAS_TRY"] { return trial(address, version) }
         #endif
+        #if os(macOS)
+        // A new version is asked whether it starts at all, before it takes the place of the one in use.
+        if CommandLine.arguments.contains("--starts") { exit(0) }
+        let itself = commit.map { Itself(app: name, commit: $0, written: written, bundle: Bundle.main.bundlePath, github: nil, signedBy: nil) }
+        if let itself, updateGoesBack(settings: URL.applicationSupportDirectory.appending(path: name).path(percentEncoded: false), commit: itself.commit, bundle: itself.bundle) { exit(0) }
+        #endif
         let engine = Engine(.init(settings: .applicationSupportDirectory.appending(path: name), cache: .cachesDirectory.appending(path: name), version: version), keychain: SystemKeychain(service: name))
         engine.report(changesTheLibrary)
-        return AppModel(engine: engine)
+        #if os(macOS)
+        if let itself { engine.keepItself(itself) }
+        // ATLAS and ATLAS Canary on one Mac are two devices.
+        engine.connect(kind: "mac", name: (Host.current().localizedName ?? "Mac") + (name == canary ? " Canary" : ""))
+        #endif
+        #if os(iOS)
+        engine.connect(kind: device, name: UIDevice.current.name)
+        #endif
+        let app = AppModel(engine: engine)
+        app.readies = true
+        return app
     }
+
+    #if os(iOS)
+    private static var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
+    #endif
 
     #if DEBUG || ATLAS_TRIAL
     /// Plays the pretend server's songs to a device that makes no sound (with `ATLAS_TRY_SOUND`, to the real one, and with "mute" in it at volume 0). Its folder
@@ -50,8 +72,26 @@ public enum Start {
     private static func trial(_ address: String, _ version: String) -> AppModel {
         let folder = ProcessInfo.processInfo.environment["ATLAS_TRY_FOLDER"].map { URL(filePath: $0) } ?? FileManager.default.temporaryDirectory.appending(path: "atlas-trial")
         let engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: version, silent: ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == nil), keychain: Forgets())
+        #if os(macOS)
+        if CommandLine.arguments.contains("--starts") { exit(0) }
+        if ProcessInfo.processInfo.environment["ATLAS_TRY_BEHIND"] != nil { Task { await behind() } }
+        // Updates from a pretend GitHub, signed with a key made for the trial.
+        if let commit, let github = ProcessInfo.processInfo.environment["ATLAS_TRY_FEED"], URL(string: github)?.host() == "127.0.0.1" {
+            if updateGoesBack(settings: folder.appending(path: "settings").path(percentEncoded: false), commit: commit, bundle: Bundle.main.bundlePath) { exit(0) }
+            // One that never gets as far as its window.
+            if ProcessInfo.processInfo.environment["ATLAS_TRY_BREAKS"] == commit { exit(1) }
+            engine.keepItself(Itself(app: "local.atlas.swift", commit: commit, written: written, bundle: Bundle.main.bundlePath, github: github, signedBy: ProcessInfo.processInfo.environment["ATLAS_TRY_FEED_KEY"]))
+        }
+        #endif
         if ProcessInfo.processInfo.environment["ATLAS_TRY_SOUND"] == "mute" { WatchFilm.isSilent = true }
+        // To see changes arrive, at the pretend server on this Mac and nowhere else.
+        engine.report(ProcessInfo.processInfo.environment["ATLAS_TRY_CHANGES"] != nil && URL(string: address)?.host() == "127.0.0.1")
+        // Two trials know each other, on the pretend server of this Mac.
+        #if os(iOS)
+        if let name = ProcessInfo.processInfo.environment["ATLAS_TRY_CONNECT"], URL(string: address)?.host() == "127.0.0.1" { engine.connect(kind: device, name: name) }
+        #endif
         let app = AppModel(engine: engine), shows = ProcessInfo.processInfo.environment["ATLAS_TRY_SHOWS"] ?? "now"
+        app.readies = true
         if shows != "map" { LibraryModel.home = .library }
         Task {
             while app.stage != .signIn(app.session ?? Session(signed_in: false)) { try? await Task.sleep(for: .milliseconds(50)) }
@@ -73,6 +113,9 @@ public enum Start {
             #endif
             #if os(macOS)
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_WHOLE"] { await whole(app, file) }
+            #if ATLAS_TRIAL
+            if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_CLICKS"] { Task { try? await Task.sleep(for: .seconds(4)); await Clicks.measure(app, file) } }
+            #endif
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_STATE"] { Task { await tell(app, file) } }
             if let file = ProcessInfo.processInfo.environment["ATLAS_TRY_FRAMES"] {
                 try? await Task.sleep(for: .seconds(6))
@@ -102,6 +145,7 @@ public enum Start {
             case "now": app.openNow(); app.player.jump(to: 21); app.pressSmall(nil); if let side = Side(rawValue: of) { app.pressSmall(side) }
             case "settings": app.openSettings(); if let tab = SettingsModel.Tab(rawValue: of) { app.settings.turn(to: tab) }
             case "albums": app.library.goTo(.albums("newest"))
+            case "loved": app.library.goTo(.loved)
             case "songs": app.library.goTo(.songs("title"))
             case "artists": app.library.goTo(.artists)
             case "album": app.library.goTo(.album(of))
@@ -132,6 +176,18 @@ public enum Start {
             case "unplug": tellSession(AVAudioSession.routeChangeNotification, [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
             #endif
             case "press": app.player.press(of)
+            case "devices": app.press(.devices)
+            case "foot": app.closeNow()
+            case "control": if let one = app.connect.others.first(where: { $0.isHere && $0.song != nil }) { app.connect.control(one.id) }
+            case "theirs": app.barPlayer.press(of)
+            case "here": if let one = app.connect.others.first(where: { $0.isHere && $0.song != nil }) { Task { await app.connect.bring(one.id) } }
+            case "back": app.connect.back()
+            #if os(macOS)
+            case "key": await app.updates.keep(key: of)
+            case "check": await app.updates.check()
+            case "restart": app.updates.restart()
+            case "quit": NSApplication.shared.terminate(nil)
+            #endif
             case "video": Task { if of == "off" { await app.watch.close() } else if let song: Song = try? await app.player.engine.ask("song", ["id": .text(of)]) { await app.watch.open(song, from: nil) } }
             case "menu": if let song = app.player.song { app.library.addToPlaylist([song]) }
             case let tab: if let tab = Tab(rawValue: tab) { app.library.goTo(tab.place) }
@@ -157,12 +213,21 @@ public enum Start {
     #if os(macOS)
     private static var frames: Frames?
 
+    /// Keeps the app's windows behind the wallpaper, where they are in nobody's way, and the app out of the Dock.
+    private static func behind() async {
+        for _ in 0..<600 {
+            NSApplication.shared.setActivationPolicy(.accessory)
+            for window in NSApplication.shared.windows { window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1) }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     /// Twice a second, whether the window is on show and the song goes: a line for each, with the time.
     private static func tell(_ app: AppModel, _ file: String) async {
         var said = ""
         while !Task.isCancelled {
             let seen = NSApplication.shared.windows.contains { $0.occlusionState.contains(.visible) }
-            said += "\(Date.now.timeIntervalSince1970) \(seen ? 1 : 0) \(app.player.shown.goes ? 1 : 0) \(Glass.shared?.drawn ?? 0)\n"
+            said += "\(Date.now.timeIntervalSince1970) \(seen ? 1 : 0) \(app.player.shown.goes ? 1 : 0) \(Glass.shared?.drawn ?? 0) \(app.updates.stand.state)\n"
             try? said.write(toFile: file, atomically: true, encoding: .utf8)
             try? await Task.sleep(for: .milliseconds(500))
         }

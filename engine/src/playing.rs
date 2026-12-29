@@ -220,7 +220,16 @@ impl<T: House> Playing<T> {
 
     fn shows(&self, held: &Held) -> Json {
         let up = self.house.server().is_none_or(|server| server.line().up);
-        self.house.queue(|queue| held.player.shown(&Here { now: Instant::now(), queue, reach: &|_| true }, up))
+        let mut shown = self.house.queue(|queue| held.player.shown(&Here { now: Instant::now(), queue, reach: &|_| true }, up));
+        // Until the engine has said what it plays, the line says what will come, which is not always the file as it is.
+        if shown["signal"]["mode"] == "Source" {
+            if let (Some(server), Some(id)) = (self.house.server(), shown["song"]["id"].as_str()) {
+                if self.house.desk().comes_small(&server, id) {
+                    shown["signal"] = bar::signal_small(shown["song"]["readout"].as_str());
+                }
+            }
+        }
+        shown
     }
 
     /// An answer, or news: how the player stands, with the queue when that changed.
@@ -242,6 +251,15 @@ impl<T: House> Playing<T> {
     /// How things stand, queue and all: for a page that has just come.
     pub fn told(&self) -> Json {
         self.answer(&mut self.held(), true)
+    }
+
+    /// The player as it stands, for whoever only looks (`connect`). Nothing counts as told by it.
+    pub fn stands(&self) -> Json {
+        self.shows(&self.held())
+    }
+
+    pub(crate) fn house(&self) -> &T {
+        &self.house
     }
 
     /// The lines of the record after the one with this number (`Player::lines`).
@@ -408,6 +426,40 @@ impl<T: House> Playing<T> {
         if let Ok(news) = self.press(press) {
             self.house.tell(news);
         }
+    }
+
+    /// The same for a press on another device (`connect`).
+    pub fn from_afar(self: &Arc<Self>, press: Press) -> Result<(), String> {
+        self.note(&format!("connect: another device, {}", press.word()));
+        self.press(press).map(|news| self.house.tell(news))
+    }
+
+    /// The queue of another device takes this one's place, in the order it plays there, so with shuffle off. Its song goes on
+    /// from this place, in seconds, or waits there. Refused, with everything left as it was, when the queue can't hold it.
+    pub fn takes_over(self: &Arc<Self>, songs: &Json, at: usize, place: &Json, repeat: &str, seconds: f64, goes: bool) -> Result<(), String> {
+        let mut held = self.held();
+        let (before, was) = self.house.queue(|queue| (queue.serial(), queue.clone()));
+        let taken = self.house.queue(|queue| {
+            queue.shuffle(false, 1);
+            let took = queue.play(songs, at).and_then(|_| queue.repeat(repeat));
+            if took.is_err() {
+                *queue = was;
+                return took;
+            }
+            queue.come_from(place);
+            Ok(Then::Stay)
+        });
+        taken?;
+        held.player.note(format!("connect: the queue of another device is here, {} songs, from {seconds:.1} s", self.house.queue(|queue| queue.len())));
+        let todo = self.asks(&mut held.player, |player, here| {
+            player.took(here, Then::Stay, before);
+            if goes { player.play_from(here, seconds) } else { player.waits_at(seconds) }
+        });
+        self.does(&mut held.player, todo);
+        let news = self.answer(&mut held, true);
+        self.after(held, true);
+        self.house.tell(news);
+        Ok(())
     }
 
     /// Repeat goes round: off, all, one.

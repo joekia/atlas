@@ -24,6 +24,9 @@ pub mod badge;
 pub mod kept;
 #[cfg(feature = "navidrome")]
 pub mod keys;
+/// ATLAS Connect: which device plays what, controlling one from another, and "play here". Needs the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod connect;
 /// Telling Navidrome what is playing and what was listened to. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod listens;
@@ -130,6 +133,9 @@ pub mod reader;
 /// Song Radio: a song, and songs like it after it. Needs the Navidrome client, which asks for them.
 #[cfg(feature = "navidrome")]
 pub mod radio;
+/// What is kept on this device because the listener asked for it. Needs the Navidrome client, which fetches it.
+#[cfg(feature = "navidrome")]
+pub mod downloads;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;

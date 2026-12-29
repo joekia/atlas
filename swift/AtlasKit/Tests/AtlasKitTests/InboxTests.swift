@@ -100,8 +100,8 @@ import Testing
         for other in ["local.atlas.swift", "local.atlas.desktop", nil] { #expect(Start.name(of: other) == "local.atlas.swift") }
     }
 
-    /// Joey's word is for the Mac. A trial changes nothing by itself.
-    @Test func theMacChangesTheLibrary() { #expect(Start.changesTheLibrary) }
+    /// Joey's word: the Mac on Dec 26, the iPhone and the iPad on Dec 27. A trial changes nothing by itself.
+    @Test func itChangesTheLibrary() { #expect(Start.changesTheLibrary) }
 
     @Test func anImportThatCannotBeUndoneSaysWhy() async throws {
         let (library, page) = try await inbox(.arrived), one = page.tray!.came.first { $0.id.contains("h-2") }!

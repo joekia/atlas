@@ -66,6 +66,15 @@ struct SmallTests {
         }
         app.pressSmall(.yours)
         #expect(app.smallSide == nil)
+        // The credits come from the song's menu, and go again by it.
+        // Only an iPhone says by itself that it is small.
+        app.isSmall = true
+        #expect(app.creditsWords == "Song credits")
+        app.pressCredits()
+        #expect(app.smallSide == .credits && app.creditsWords == "Close Song credits")
+        app.pressCredits()
+        #expect(app.smallSide == nil)
+        app.isSmall = false
         app.back()
         #expect(!app.nowIsOpen && app.library.here?.place == .library)
         stage.settle()
@@ -73,7 +82,7 @@ struct SmallTests {
 
     /// What lies over the queue is pressed with the queue open too: the soft cover in its card is larger than the card, and once
     /// took the presses all round. And a pull down on the cover shuts the page, and is no press on the cover.
-    @Test func pressesAndPullsGoWhereTheyAreMeant() async throws {
+    @Test(.mouse) func pressesAndPullsGoWhereTheyAreMeant() async throws {
         let (app, stage) = try await open(), window = stage.window
         func send(_ type: NSEvent.EventType, _ x: Double, _ y: Double) throws {
             window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: 874 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
@@ -98,6 +107,38 @@ struct SmallTests {
         try await until("the page again") { !app.nowIsOpen }
         try await Task.sleep(for: .milliseconds(300))
         #expect(app.library.here?.place == .library, "The cover was not pressed.")
+    }
+
+    /// Now playing goes with the finger, and the page is there under it. Thrown or pulled far it goes, else it is back.
+    @Test func nowPlayingIsPulledDownAndUp() async throws {
+        let (app, stage) = try await open()
+        app.library.go(.library)
+        try await until("the page") { app.library.here?.content != nil }
+        app.isSmall = true
+        app.openNow()
+        #expect(app.nowIsOpen && !app.nowCovers, "The page is seen until it is up.")
+        try await until("it is up") { app.nowCovers && app.sheet.far == 0 }
+        app.pullNow(200, of: 800)
+        #expect(app.sheet.far == 0.25 && !app.nowCovers)
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("small-now-pulled")
+        app.letNowGo(200, bound: 210, of: 800)
+        try await until("it is back") { app.nowCovers && app.sheet.far == 0 }
+        #expect(app.nowIsOpen)
+        app.pullNow(100, of: 800)
+        app.letNowGo(100, bound: 600, of: 800)
+        try await until("it was thrown down") { !app.nowIsOpen && !app.sheet.moves }
+        app.pullNow(-300, of: 800)
+        #expect(app.nowIsOpen && app.sheet.far == 0.625)
+        app.letNowGo(-300, bound: -320, of: 800)
+        try await until("it was pulled up") { app.nowCovers }
+        // What is pressed while it goes counts.
+        app.closeNow()
+        app.openNow()
+        try await until("up after all") { app.nowCovers && app.sheet.far == 0 }
+        app.library.go(.playlists)
+        try await until("the other page") { !app.nowIsOpen && app.library.here?.place == .playlists }
+        stage.settle()
     }
 }
 #endif

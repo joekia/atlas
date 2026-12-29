@@ -98,6 +98,7 @@ function playFromQueue(row, song) {
     return;
   }
   playsAsked += 1;
+  farBack();
   change(tauri.core.invoke("queue_jump", { at: songAt(row) }));
 }
 
