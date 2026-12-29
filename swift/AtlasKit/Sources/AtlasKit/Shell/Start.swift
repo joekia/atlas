@@ -27,6 +27,7 @@ public enum Start {
     /// name here, so its folders and its sign-in are its own. Whatever else this runs in is ATLAS.
     static func name(of bundle: String?) -> String { bundle == canary ? canary : "local.atlas.swift" }
 
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     /// The commit it was built from, when `canary.sh` built it.
     static var commit: String? {
         Bundle.main.url(forResource: "commit", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,7 +38,6 @@ public enum Start {
 
     /// The app as Joey uses it, or a trial of it when `ATLAS_TRY` has the address of the pretend server.
     public static func app() -> AppModel {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         #if DEBUG || ATLAS_TRIAL
         if let address = ProcessInfo.processInfo.environment["ATLAS_TRY"] { return trial(address, version) }
         #endif

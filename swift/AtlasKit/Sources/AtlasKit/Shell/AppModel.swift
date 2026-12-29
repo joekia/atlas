@@ -661,6 +661,14 @@ public final class AppModel {
         songs()
         lyrics.follow(player.song, after: player.lineup)
     }
+    /// The box with the new version and this one. Later puts the note away too; Settings still has the key.
+    func asksForUpdate() {
+        guard updates.isReady else { return }
+        let isCanary = Start.name == Start.canary
+        let asked = Asks.Question.update(isCanary ? "ATLAS Canary" : "ATLAS", new: updates.newest(isCanary: isCanary), here: updates.own(Start.version, isCanary: isCanary))
+        Task { if await library.asks.ask(asked) == .yes { updates.restart() } else { updates.putsAway() } }
+    }
+
     /// The screen after an update is all over the page by now, so the map under it rests.
     @ObservationIgnored private var newsLies = false
 

@@ -317,7 +317,8 @@ private struct NewsName: View {
     }
 }
 
-/// While a song plays: that a release is in, over the bar. What the bar has to say of its own goes first.
+/// While a song plays: that a release is in, over the bar. And that a new version is ready, for as long as it is not put away.
+/// What the bar has to say of its own goes first.
 struct BarNews: View {
     let app: AppModel
     @Environment(\.palette) private var palette
@@ -341,8 +342,38 @@ struct BarNews: View {
                 .background(Color(0x101215))
                 .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
                 .transition(.opacity)
-            }
+            } else if app.updates.isNoted, app.player.said.words.isEmpty { UpdateNote(app: app).transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.3), value: news.says)
+        .animation(.easeOut(duration: 0.3), value: app.updates.isNoted)
+    }
+}
+
+/// "An update is available". A press on it opens the box with the two versions and Update.
+private struct UpdateNote: View {
+    let app: AppModel
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+    var body: some View {
+        HStack(spacing: 16) {
+            HStack(spacing: 10) {
+                Text("An update is available").bodyText().foregroundStyle(palette.ink)
+                Text(app.updates.newest(isCanary: Start.name == Start.canary)).data().foregroundStyle(palette.inkMuted)
+            }
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 8) {
+                BracketKey(words: "See it", press: app.asksForUpdate)
+                SignKey(sign: "out", words: "Close", size: CGSize(width: 32, height: 32), icon: 14, press: app.updates.putsAway)
+            }
+        }
+        .lineLimit(1)
+        .padding(EdgeInsets(top: 13, leading: 17, bottom: 13, trailing: 13))
+        .fixedSize()
+        .background(Color(0x101215))
+        .overlay { Rectangle().strokeBorder(Color(0xffffff, (hovered ? 0x66 : 0x30) / 255.0)).allowsHitTesting(false) }
+        .contentShape(.rect)
+        .onTapGesture(perform: app.asksForUpdate)
+        .onHover { hovered = $0 }
+        .hand()
     }
 }

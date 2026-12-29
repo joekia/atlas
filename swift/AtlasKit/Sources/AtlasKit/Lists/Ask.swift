@@ -11,6 +11,8 @@ final class Asks {
         case sure(String, words: String, warning: String?)
         case folder(title: String, [Folder])
         case songs(Int, [ListCard])
+        /// A new version of ATLAS is ready: its name, which one it is, and which one this is.
+        case update(String, new: String, here: String)
         /// One of two, with a word on what it is about.
         case either(String, String, String)
     }
@@ -119,6 +121,27 @@ private struct Asked: View {
                 Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) { BracketKey(words: yes, isRed: warning != nil) { asks.answer(.yes) }; cancel }
             }
+        case .update(let name, let new, let here):
+            VStack(spacing: 0) {
+                #if os(macOS)
+                // The icon the app has: Canary's is orange.
+                Image(nsImage: NSApplication.shared.applicationIconImage).resizable().interpolation(.high).frame(width: 88, height: 88).accessibilityHidden(true)
+                #endif
+                Text(name).type(.display, 28, line: 28, tracking: 0.03).textCase(.uppercase).padding(.top, 10).accessibilityAddTraits(.isHeader)
+                VStack(spacing: 0) {
+                    version("New version", new, palette.ink)
+                    version("Current version", here, palette.inkMuted)
+                }
+                .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+                .padding(.top, 16)
+                Text("ATLAS closes and opens again. Your song waits where it was.").small().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
+                HStack(spacing: 8) {
+                    BracketKey(words: "Update", isLarge: true) { asks.answer(.yes) }
+                    BracketKey(words: "Later", isLarge: true) { asks.answer(nil) }
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.top, 6)
         case .either(let words, let first, let second):
             VStack(alignment: .leading, spacing: 12) {
                 Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
@@ -150,6 +173,12 @@ private struct Asked: View {
         }
     }
 
+    private func version(_ words: String, _ which: String, _ ink: Color) -> some View {
+        HStack { Text(words).label().foregroundStyle(palette.inkFaint); Spacer(minLength: 12); Text(which).data().foregroundStyle(ink) }
+            .frame(height: 36)
+            .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }
+            .accessibilityElement(children: .combine)
+    }
     private var cancel: some View { BracketKey(words: "Cancel") { asks.answer(nil) } }
     private func label(_ words: String) -> some View { Text(words).label().foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader) }
     private func named() { if !typed.trimmingCharacters(in: .whitespaces).isEmpty { asks.answer(.name(typed)) } }

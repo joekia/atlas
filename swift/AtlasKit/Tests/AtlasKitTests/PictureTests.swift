@@ -887,6 +887,24 @@ struct PictureTests {
     }
 
     /// The Devices sheet, as in the drawing of Dec 28: at rest, with another device controlled, and in a narrow window.
+    @Test func theUpdateNote() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        app.library.go(.library)
+        (app.updates.keeps, app.updates.here, app.updates.closes) = ({ _ in }, "2f5ffdfed357 8", {})
+        app.updates.took(.init(state: "app", newest: .init(number: 9, made: "2026-12-29T01:00:00-05:00"), commit: "2f5ffdfed357", version: "0.2.0"))
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("update-note")
+        app.asksForUpdate()
+        try await Task.sleep(for: .milliseconds(500))
+        try stage.keep("update-box")
+        app.library.asks.answer(nil)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!app.updates.isNoted)
+    }
+
     @Test func theDevices() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app)
