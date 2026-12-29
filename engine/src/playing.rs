@@ -579,6 +579,16 @@ impl<T: House> Playing<T> {
         self.act(|player, here| player.switch(here, by_engine))
     }
 
+    /// The same for a song that goes on where it is (`Player::switch_at`).
+    pub fn switch_at(self: &Arc<Self>, by_engine: bool, seconds: f64) -> Json {
+        self.act(|player, here| player.switch_at(here, by_engine, seconds))
+    }
+
+    /// See `Player::other_goes_by_the_cube`.
+    pub fn other_goes_by_the_cube(&self) {
+        self.held().player.other_goes_by_the_cube();
+    }
+
     /// What the other player says of itself.
     pub fn other_says(self: &Arc<Self>, said: &Said) -> Json {
         self.act(|player, here| player.other_says(here, said))
