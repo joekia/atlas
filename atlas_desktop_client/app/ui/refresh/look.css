@@ -49,11 +49,11 @@
 
   --settle: cubic-bezier(.22, .8, .24, 1);
   --travel: 240ms var(--settle);
-  --detail-time: 600ms;
-  --detail-follow: 60ms;
-  --detail-inset: clamp(24px, 4vw, 64px);
-  --sleeve-start: .82;
-  --heading-start: .94;
+  --detail-time: 320ms;
+  --detail-fade: 160ms;
+  --detail-inset: clamp(12px, 2vw, 32px);
+  --sleeve-start: .9;
+  --heading-start: .97;
   --update-press: 1.08;
   --press: 120ms ease-out;
   --down: .94;
@@ -476,27 +476,27 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   }
   #view > .album-head.release > .about, #view > .artist-page > .artist-hero {
     transform-origin: right top;
-    animation: heading-enter var(--detail-time) var(--settle) backwards;
+    animation: heading-enter var(--travel);
   }
-  #view > .artist-page > :is(.artist-kind, .grid) {
-    animation: refresh-arrive var(--travel) var(--detail-follow) backwards;
+  /* Show content on the first frame. Keep row and grid targets still. */
+  #view > .artist-page > :is(.artist-kind, .grid), #view > .album-songs {
+    animation: detail-reveal var(--detail-fade) ease-out;
   }
-  /* Rows are already clickable as the sleeve lands. Keep their targets still. */
-  #view > .album-songs {
-    animation: tracks-enter var(--travel) var(--detail-follow) backwards;
+  #view > .sleeve-light, #view > .sleeve-light .artist-stage {
+    transition-duration: var(--detail-time);
   }
   /* Press the moving strokes without moving the icon, facts or actions. */
-  .ask-update .update-ground { transition: scale var(--travel); }
+  .ask-update .update-ground { transition: scale var(--press); }
   .ask-update .update-ground:active { scale: var(--update-press); }
 }
 @keyframes sleeve-enter {
-  from { opacity: 0; translate: var(--detail-inset) var(--space-4); scale: var(--sleeve-start); }
+  from { opacity: .65; transform: translate(var(--detail-inset), var(--space-2)) scale(var(--sleeve-start)); }
 }
 @keyframes heading-enter {
-  from { opacity: 0; scale: var(--heading-start); }
+  from { opacity: .45; transform: scale(var(--heading-start)); }
 }
-@keyframes tracks-enter {
-  from { opacity: 0; }
+@keyframes detail-reveal {
+  from { opacity: .45; }
 }
 @keyframes refresh-arrive {
   from { opacity: 0; translate: 0 var(--space-2); }
