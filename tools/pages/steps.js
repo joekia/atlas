@@ -2913,10 +2913,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // The picture is made by the page itself, from a file.
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), pencil.click().then(() => page.locator(".edit-menu").getByText("New cover").click())]);
   await chooser.setFiles({ name: "c.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
-  await page.locator('#view .album-head img[src$="/v1"]').waitFor({ timeout: 10000 });
+  await page.locator('#view .album-head img[src$="T1"]').waitFor({ timeout: 10000 });
   const sent = await lastAsked("playlist_cover");
   is("a cover goes out as a JPEG", sent.picture.slice(0, 3).join() === "255,216,255");
-  is("and the new cover has another address", (await page.locator("#view .album-head img").getAttribute("src")).endsWith("/v1"));
+  is("and the new cover has another address", (await page.locator("#view .album-head img").getAttribute("src")).endsWith("T1"));
   await page.getByRole("button", { name: "Delete · Later night" }).click();
   is("deleting warns first, in red, and says what goes and what stays", await page.getByText("The songs stay").isVisible() && await page.getByText("with its 7 songs").isVisible() && (await page.locator(".ask-warning").evaluate((one) => getComputedStyle(one).color)) === "rgb(255, 74, 46)" && (await page.evaluate(() => document.activeElement.textContent)) === "Cancel");
   await shot(page, "playlist-delete");
@@ -2941,13 +2941,24 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
   is("the box lists the playlists that can be changed", (await page.locator("#ask .name").count()) === 5);
+  const inBox = () => page.locator("#ask .name-text").allInnerTexts().then((all) => all.join());
+  is("the one last added to is on top, and equal ones stay as they came", (await inBox()) === "Focus,Sunday,Electronic 2019,Later night,A Rather Long Playlist Name For A Card");
+  is("each has its cover, a square of 40 pixels in a line with its name", await page.evaluate(() => [...document.querySelectorAll("#ask .name")].every((row) => {
+    const cover = row.querySelector(".cover").getBoundingClientRect(), words = row.querySelector(".name-text").getBoundingClientRect(), many = row.querySelector(".ma-data").getBoundingClientRect(), all = row.getBoundingClientRect();
+    return cover.width === 40 && cover.height === 40 && words.left >= cover.right + 8 && words.right <= many.left && many.right <= all.right && Math.abs(cover.top + 20 - words.top - words.height / 2) < 1;
+  })));
   await shot(page, "add-to-playlist");
+  await page.evaluate(() => (window.FAKE_ROW = [...document.querySelectorAll("#ask .name")][1].querySelector("img")));
   await page.keyboard.type("sund");
+  is("typing keeps the covers that are there", (await inBox()) === "Sunday" && await page.evaluate(() => document.querySelector("#ask .name img") === window.FAKE_ROW));
   await page.keyboard.press("Enter");
   await now();
   is("songs go in once", /added to Sunday\..*in it already/.test(await page.locator("#library-said").innerText()));
   await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
+  is("the playlist just added to is on top now", (await inBox()).startsWith("Sunday,Focus,"));
+  is("AudioMuse's come after all the others", (await page.evaluate(() => lastAddedTo([{ id: "a", turn: "9", audiomuse: true }, { id: "b", turn: "1" }, { id: "c", turn: "2" }, { id: "d", turn: "8", audiomuse: true }]).map((one) => one.id).join())) === "c,b,a,d");
+  is("the box stays in the window, its keys too", await page.evaluate(() => { const box = byId("ask").getBoundingClientRect(), make = document.querySelector(".ask-make").getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && make.bottom <= box.bottom; }));
   await page.keyboard.type("Brand new");
   await page.locator(".ask-make").click();
   await now();

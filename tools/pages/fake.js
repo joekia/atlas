@@ -303,8 +303,10 @@
   };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
-  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
-  const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
+  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, changed: 20261200 + [4, 20, 11, 28, 11, 2, 29][n], tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
+  // `changed` is the day it was changed last: `turn` begins with it, as it does in Navidrome's.
+  let day = 20261230;
+  const told = (list) => ({ audiomuse: lists.indexOf(list) < (window.FAKE_AUDIOMUSE || 0), id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${list.changed}T${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
   // `FAKE_ABSENT`: what the first playlist still misses, as `absent::told` has it.
   const absentIn = (id) => (window.FAKE_ABSENT && id === "pl-0" ? { absent: JSON.parse(JSON.stringify(window.FAKE_ABSENT)) } : {});
@@ -771,7 +773,7 @@
     },
     playlist: ({ id }) => ({ mark: JSON.stringify([inList(id), absentIn(id)]) + turn + pinned, page: { ...told(inList(id)), ...absentIn(id), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
     playlist_make: ({ name, songs }) => {
-      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
+      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, changed: (day += 1), tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
       return { id: lists[lists.length - 1].id, name };
     },
     playlist_rename: ({ id, name }) => ((inList(id).name = name), null),
@@ -781,6 +783,7 @@
       const fresh = songs.filter((one) => !list.tracks.some((had) => had.id === one));
       list.tracks.push(...fresh.map((one) => song(Number(one.slice(2)))));
       count(list);
+      if (fresh.length) list.changed = day += 1;
       return { added: fresh.length, had: songs.length - fresh.length };
     },
     playlist_remove: ({ id, at }) => (inList(id).tracks.splice(at - 1, 1), count(inList(id)), null),
