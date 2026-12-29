@@ -537,3 +537,36 @@ fn two_presses_that_meet_an_old_token_both_end_well() {
     let done: Vec<Value> = sent(&is).into_iter().filter(|one| one["token"] == "new").map(|one| one["keys"][0].clone()).collect();
     assert_eq!((done.len(), ["a", "b", "c"].iter().all(|key| done.contains(&json!(key)))), (3, true));
 }
+
+#[test]
+fn one_two_three_while_the_page_is_asking_what_is_in_the_trash() {
+    // Joey, Dec 29, 2026: "I can only delete one item and it blocks me out of downloading other ones." After each press the
+    // page asks what is there now, and what is in the trash can take Doctor long. Nothing that is pressed waits for that.
+    let is = FakeNavidrome::start_with_open_lines(|call: &Call| match call.path.as_str() {
+        "/doctor/api/state" => Reply::json(r#"{"token":"t"}"#),
+        "/doctor/api/action" => Reply::json(r#"{"ok":true,"msg":"Moving 1 to the trash…"}"#),
+        "/doctor/api/bin" => {
+            std::thread::sleep(Duration::from_secs(2));
+            Reply::json(r#"{"batches":[]}"#)
+        }
+        _ => Reply::json("{}"),
+    });
+    let (server, inbox) = (Server::new(&is.base, "joey-test", "zebra-7").unwrap(), Inbox::default());
+    let asked = || is.calls().iter().filter(|call| call.path == "/doctor/api/bin").count();
+    std::thread::scope(|scope| {
+        let page = scope.spawn(|| inbox.ask(&server).unwrap());
+        while asked() == 0 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        for what in [json!({"act": "out", "keys": ["one"]}), json!({"act": "out", "keys": ["two"]}), json!({"act": "import", "key": "three", "picks": {"0": "rel-1"}})] {
+            inbox.tell(&server, &what).unwrap();
+        }
+        assert!(!page.is_finished(), "what was pressed waited for the page");
+        page.join().unwrap();
+    });
+    // What was asked for before the presses is old by then: it is not used again.
+    inbox.ask(&server).unwrap();
+    assert_eq!(asked(), 2);
+    inbox.ask(&server).unwrap();
+    assert_eq!(asked(), 2);
+}

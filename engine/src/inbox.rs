@@ -7,7 +7,7 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -40,7 +40,14 @@ const LOSSLESS: [&str; 8] = ["flac", "wav", "aif", "aiff", "alac", "ape", "wv", 
 pub struct Inbox {
     /// What Doctor gives a page to send back with everything it is to do. It has another one after each start.
     token: Mutex<Option<String>>,
-    slow: Mutex<Option<Slow>>,
+    slow: Mutex<Kept>,
+}
+
+/// What seldom changes, and how often something was pressed: what was asked for before a press is old after it.
+#[derive(Default)]
+struct Kept {
+    pressed: u64,
+    slow: Option<Slow>,
 }
 
 /// What seldom changes, with when it was asked for, and what the Inbox was like then.
@@ -50,6 +57,14 @@ struct Slow {
     past: Value,
     bin: Value,
     albums: Vec<Album>,
+}
+
+impl Slow {
+    fn tell(&self, all: &mut Json) {
+        all["past"] = self.past["imports"].clone();
+        all["bin"] = self.bin["batches"].clone();
+        all["albums"] = self.albums.iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect();
+    }
 }
 
 impl Inbox {
@@ -84,17 +99,26 @@ impl Inbox {
 
     /// Adds what was imported and what was thrown out.
     fn slowly(&self, server: &Server, mark: String, of: &dyn Fn(Who, &str) -> Result<Value, String>, all: &mut Json) {
-        let mut slow = self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !slow.as_ref().is_some_and(|slow| slow.mark == mark && slow.asked.elapsed() < SLOW) {
+        // Never held while somebody is asked: whatever is pressed meanwhile would wait for the answers.
+        let mut kept = self.kept();
+        if !kept.slow.as_ref().is_some_and(|slow| slow.mark == mark && slow.asked.elapsed() < SLOW) {
+            let pressed = kept.pressed;
+            drop(kept);
             let (past, bin) = (of(Who::Doctor, "/api/inbox/history"), of(Who::Doctor, "/api/bin"));
             let albums = server.albums(AlbumOrder::Newest, NEWEST, 0).unwrap_or_default();
-            *slow = Some(Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums });
+            let slow = Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums };
+            slow.tell(all);
+            kept = self.kept();
+            if kept.pressed == pressed {
+                kept.slow = Some(slow);
+            }
+        } else if let Some(slow) = &kept.slow {
+            slow.tell(all);
         }
-        if let Some(slow) = slow.as_ref() {
-            all["past"] = slow.past["imports"].clone();
-            all["bin"] = slow.bin["batches"].clone();
-            all["albums"] = slow.albums.iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect();
-        }
+    }
+
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Has Doctor do something. `what` says what under `act`:
@@ -129,7 +153,9 @@ impl Inbox {
             _ => return Err("The Inbox does not know how to do that.".to_string()),
         };
         let answer = have_doctor(server, &self.token, &mut body);
-        *self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        let mut kept = self.kept();
+        *kept = Kept { pressed: kept.pressed + 1, slow: None };
+        drop(kept);
         answer.map(|answer| json!({"said": text(&answer["msg"])}))
     }
 }
