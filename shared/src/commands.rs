@@ -236,7 +236,8 @@ impl Home {
             "sound_pick" => {
                 let name = with.get::<Option<String>>("name")?.filter(|name| !name.is_empty() && name.len() <= 500);
                 lock(&self.parts.chosen).clone_from(&name);
-                self.deck.chosen_anew();
+                // The song that plays goes on there from its place, without a gap.
+                self.deck.move_there();
                 self.keep("sound-out.json", &sound::keep(name.as_deref(), None));
                 Ok(sound::devices(listed(), name.as_deref()))
             }

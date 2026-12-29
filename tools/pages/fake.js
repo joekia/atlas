@@ -341,9 +341,9 @@
   const withSpeakers = (told) => {
     if (!window.FAKE_SPEAKERS) return told;
     const looks = !speakersAsked++, chosen = window.FAKE_CHOSEN ?? null;
-    if (!looks) told.devices.push(...window.FAKE_SPEAKERS.map((name) => ({ name, said: `${name}. It is heard there two seconds later.`, chosen: false })));
+    if (!looks) told.devices.push(...window.FAKE_SPEAKERS.map((name) => ({ name, said: `${name}. Play is heard there two seconds after the press.`, chosen: false })));
     for (const one of told.devices) one.chosen = one.name === chosen;
-    if (chosen) told.said = `The engine would play to ${chosen}: it is the one chosen here. It is heard there two seconds later.`;
+    if (chosen) told.said = `The engine would play to ${chosen}: it is the one chosen here. Play is heard there two seconds after the press.`;
     return { ...told, looks, chosen, ...(chosen?.endsWith("(AirPlay)") && { speaker: { volume: 35 } }) };
   };
   const answers = {
@@ -926,6 +926,7 @@
     update_restart: () => null,
     // The outputs again, with the speakers of the house: `FAKE_SPEAKERS`, which are there from the second time on.
     sound_pick: ({ name }) => {
+      if (window.FAKE_UNREACHED) throw window.FAKE_UNREACHED;
       window.FAKE_CHOSEN = name;
       return answers.sound_out();
     },

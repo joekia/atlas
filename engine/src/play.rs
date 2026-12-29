@@ -10,7 +10,7 @@
 //! is outside the engine: only a recording of the device's output can prove it.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -450,6 +450,8 @@ pub struct Feed {
     changed: Condvar,
     /// The most samples the queue holds.
     room: usize,
+    /// How many more than that, once the song is to move to another device (`holds_more`).
+    more: AtomicUsize,
     /// How many samples must be waiting before the device is fed.
     head_start: usize,
     /// How long `push` and `finish` wait for a device that has stopped asking for samples.
@@ -465,6 +467,8 @@ pub struct Feed {
 }
 
 struct FeedState {
+    /// The correction it stays with, once its song goes on on another output (`leaves`).
+    keeps: Option<u32>,
     queue: VecDeque<i32>,
     /// True while the device is being fed. It starts once enough is waiting, and stops when the queue runs dry.
     flowing: bool,
@@ -532,6 +536,7 @@ impl Feed {
         let second = rate as usize * usize::from(channels);
         Arc::new(Feed {
             state: Mutex::new(FeedState {
+                keeps: None,
                 queue: VecDeque::with_capacity(second * QUEUE_SECONDS as usize),
                 flowing: false,
                 ending: false,
@@ -561,6 +566,7 @@ impl Feed {
             }),
             changed: Condvar::new(),
             room: second * QUEUE_SECONDS as usize,
+            more: AtomicUsize::new(0),
             head_start: second / HEAD_START as usize,
             patience,
             volume,
@@ -592,12 +598,13 @@ impl Feed {
             if state.flushed {
                 return Err(JUMPED.to_string());
             }
-            let space = self.room.saturating_sub(state.queue.len());
+            let room = self.room + self.more.load(Ordering::Relaxed);
+            let space = room.saturating_sub(state.queue.len());
             if space == 0 {
                 let (next, waited) = self.changed.wait_timeout(state, self.patience).unwrap_or_else(|poisoned| poisoned.into_inner());
                 state = next;
                 // A device that is given silence because the music is paused takes nothing, and is not stuck.
-                if waited.timed_out() && state.queue.len() >= self.room && state.failed.is_none() && !state.held {
+                if waited.timed_out() && state.queue.len() >= room && state.failed.is_none() && !state.held {
                     return Err("the device stopped taking samples".to_string());
                 }
                 continue;
@@ -783,7 +790,7 @@ impl Feed {
         }
         let real = if state.flowing { out.len().min(state.queue.len()) } else { 0 };
         let asked = self.volume.load(Ordering::Relaxed).min(FULL);
-        let corrects = self.corrects.load(Ordering::Relaxed);
+        let corrects = state.keeps.unwrap_or_else(|| self.corrects.load(Ordering::Relaxed));
         if real > 0 && !state.started {
             state.filters.begin(corrects);
         }
@@ -922,6 +929,22 @@ impl Feed {
         self.changed.notify_all();
     }
 
+    /// Has room for some seconds more from now on. The song is to go on on another device, and this one plays until that one is heard.
+    pub fn holds_more(&self) {
+        self.more.store(self.room / QUEUE_SECONDS as usize * 5 / 2, Ordering::Relaxed);
+        self.changed.notify_all();
+    }
+
+    /// The song goes on on another output from here on. What is still queued sounds as it did: that one may be corrected otherwise.
+    pub fn leaves(&self) {
+        self.state().keeps = Some(self.corrects.load(Ordering::Relaxed));
+    }
+
+    /// Plays so many samples more, and nothing after them.
+    pub fn ends_in(&self, samples: u64) {
+        self.state().queue.truncate(samples as usize);
+    }
+
     /// How many times the device was given silence between music and more music.
     pub fn gaps(&self) -> u64 {
         self.state().gaps
@@ -1024,6 +1047,10 @@ pub trait Output {
     /// it plays to. The music then moves to the other (`deck.rs`).
     fn moved(&self) -> bool {
         false
+    }
+    /// How long after it was handed over a sample is heard, where that is long enough to be waited for: a speaker over AirPlay.
+    fn late(&self) -> Duration {
+        Duration::ZERO
     }
     /// A reason why nothing played through this output is ever untouched, when there is one.
     fn never_exact(&self) -> Option<&'static str> {

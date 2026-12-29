@@ -242,7 +242,8 @@ pub struct Air {
     found: Mutex<Vec<Found>>,
     looked: Mutex<Option<Instant>>,
     looks: AtomicBool,
-    line: Mutex<Option<Arc<Line>>>,
+    /// One for each speaker that played lately: while a song goes from one to another, both are open.
+    lines: Mutex<Vec<Arc<Line>>>,
     /// How loud each speaker is, out of 100, by its name.
     loud: Mutex<HashMap<String, u32>>,
 }
@@ -260,11 +261,13 @@ impl Air {
         }
         let found = ask_around(wait);
         // The one that plays stays in the list, also when its answer got lost.
-        let plays = lock(&self.line).as_ref().filter(|line| line.is_open()).map(|line| line.to.clone());
+        let open: Vec<Found> = lock(&self.lines).iter().filter(|line| line.is_open()).map(|line| line.to.clone()).collect();
         let mut all = lock(&self.found);
         *all = found;
-        if let Some(plays) = plays.filter(|plays| !all.iter().any(|one| one.name == plays.name)) {
-            all.push(plays);
+        for one in open {
+            if !all.iter().any(|other| other.name == one.name) {
+                all.push(one);
+            }
         }
         drop(all);
         *lock(&self.looked) = Some(Instant::now());
@@ -307,7 +310,7 @@ impl Air {
     pub fn set_volume(&self, name: &str, percent: u32) {
         let (name, percent) = (name.trim_end_matches(MARK), percent.min(100));
         lock(&self.loud).insert(name.to_string(), percent);
-        if let Some(line) = lock(&self.line).as_ref().filter(|line| line.to.name == name) {
+        for line in lock(&self.lines).iter().filter(|line| line.to.name == name) {
             line.loud.store(percent, Ordering::Relaxed);
         }
     }
@@ -322,24 +325,29 @@ impl Air {
         *lock(&self.loud) = kept.into_iter().map(|(name, percent)| (name, percent.min(100))).collect();
     }
 
-    /// Lets go of the speaker, for when ATLAS closes or plays elsewhere.
+    /// Whether this speaker can be played to: the line to it is open then, and waits for the song. Nothing is heard yet. It takes a
+    /// moment. An error is why not: a sentence without its full stop.
+    pub fn reach(self: &Arc<Self>, name: &str) -> Result<(), String> {
+        let speaker = self.open(name).ok_or("it is not on this network any more")?;
+        self.line_to(&speaker.to).map(|_| ())
+    }
+
+    /// Lets go of the speakers, for when ATLAS closes.
     pub fn let_go(&self) {
-        if let Some(line) = lock(&self.line).take() {
+        for line in lock(&self.lines).drain(..) {
             line.close();
         }
     }
 
     fn line_to(&self, to: &Found) -> Result<Arc<Line>, String> {
-        let mut line = lock(&self.line);
-        if let Some(open) = line.as_ref().filter(|line| line.to == *to && line.is_open()) {
+        let mut lines = lock(&self.lines);
+        lines.retain(|line| line.is_open());
+        if let Some(open) = lines.iter().find(|line| line.to == *to) {
             return Ok(open.clone());
-        }
-        if let Some(other) = line.take() {
-            other.close();
         }
         let loud = lock(&self.loud).get(&to.name).copied().unwrap_or(FIRST_VOLUME);
         let new = Line::open(to, loud).map_err(|why| format!("{} could not be had: {why}", to.name))?;
-        *line = Some(new.clone());
+        lines.push(new.clone());
         Ok(new)
     }
 }
@@ -383,6 +391,10 @@ impl Output for Speaker {
 
     fn rate_now(&self) -> Option<u32> {
         Some(RATE)
+    }
+
+    fn late(&self) -> Duration {
+        Duration::from_secs(u64::from(LATE / RATE))
     }
 
     fn never_exact(&self) -> Option<&'static str> {

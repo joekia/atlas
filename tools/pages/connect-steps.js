@@ -134,13 +134,16 @@ module.exports = async ({ part, open, is, shot }) => {
   const sounds = () => see(() => [...document.querySelectorAll("#devices .device-row")].map((row) => row.innerText.replace(/\s*\n\s*/g, " / ")).join(" | "));
   is("the speakers of the house come into the list by themselves", await until(() => byId("devices").innerText.includes("Living Room")) && (await sounds()).includes("Kitchen / AirPlay"));
   await see(() => [...document.querySelectorAll("#devices .device-take")].find((key) => key.textContent.includes("Kitchen")).click());
-  is("a press has the next song go to one, and its own loudness is there", await until(() => document.querySelector(".device-loud input")?.value === "35") && (await sounds()).includes("Kitchen / AirPlay / in use") &&
-    (await see(() => byId("devices").innerText.includes("It is heard there two seconds later."))));
+  is("a press has the song go on there, and its own loudness is there", await until(() => document.querySelector(".device-loud input")?.value === "35") && (await sounds()).includes("Kitchen / AirPlay / in use") &&
+    (await see(() => byId("devices").innerText.includes("Play is heard there two seconds after the press."))));
   await see(() => document.querySelector(".device-loud").scrollIntoView({ block: "center" }));
   await shot(page, "devices-speakers");
   await see(() => { const slide = document.querySelector(".device-loud input"); window.SLIDE = slide; slide.value = "50"; slide.dispatchEvent(new Event("input")); drawDevices(); });
   is("it is set as the hand moves, and stays under the hand", (await see(() => window.SLIDE.isConnected && JSON.stringify(window.FAKE_ASKED.filter(([name]) => name === "airplay_volume").at(-1)[1]))) === '{"percent":50}');
-  await see(() => { delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
+  await see(() => { window.FAKE_UNREACHED = "Living Room could not be had: it does not answer"; [...document.querySelectorAll("#devices .device-take")].find((key) => key.textContent.includes("Living Room")).click(); });
+  is("one that does not answer is said so, and the one before stays in use", await until(() => byId("devices").innerText.includes("The device could not be chosen: Living Room could not be had: it does not answer.")) &&
+    (await sounds()).includes("Kitchen / AirPlay / in use"));
+  await see(() => { delete window.FAKE_UNREACHED; delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
 
   await see(() => dispatchEvent(new Event("online")));
   is("the network comes back: what is asked of Atlas is asked anew", await until(() => window.FAKE_ASKED.some(([name]) => name === "connect_again")));
