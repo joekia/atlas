@@ -1,12 +1,13 @@
 //! ATLAS Connect in the Swift app: this device beside the others (`audio_probe::connect`). It is asked by the names "connect",
-//! "connect_send", "connect_here", "connect_there" and "connect_name", and tells "connect" when the list changed.
+//! "connect_send", "connect_here", "connect_there", "connect_name" and "connect_app", and tells "connect" when
+//! the list changed, and "bring" when a phone asks this Mac for the new ATLAS.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use audio_probe::connect::{self, Connect};
 use audio_probe::system::Press;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 use crate::home::{Here, Home};
 
@@ -15,6 +16,11 @@ pub(crate) type Connected = Arc<Connect<Here>>;
 impl connect::House for Here {
     fn connected(&self, news: Json) {
         self.0.tell("connect", &news);
+    }
+
+    fn brings(&self, to: &str) -> Result<(), String> {
+        self.0.tell("bring", &json!({"to": to}));
+        Ok(())
     }
 
     fn video_takes(&self, press: Press) -> bool {
