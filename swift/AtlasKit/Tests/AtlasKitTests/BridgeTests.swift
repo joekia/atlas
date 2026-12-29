@@ -77,6 +77,31 @@ struct BridgeTests {
         withExtendedLifetime(other) {}
     }
 
+    /// AirPlay on the Mac: the song goes on in Apple's player, which alone can be sent to a speaker, and comes back to the engine.
+    @Test func airPlayTakesTheSongAlong() async throws {
+        let player = try await player(playing: ["s-1", "s-2"])
+        let other = OtherPlayer(player: player, silent: true), airPlay = AirPlay(player: player, sound: other.sound)
+        try await until("the engine") { player.shown.by == "engine" && player.shown.moves && player.at > 0.5 }
+        #expect(!airPlay.isOn && player.signal.mode == "Bit-perfect")
+        player.jump(to: 12)
+        try await until("the place") { player.shown.moves && player.at > 12.2 }
+        await airPlay.goOver()
+        try await until("Apple's player") { airPlay.isOn && player.shown.moves && player.shown.by != "engine" }
+        #expect(player.song?.id == "s-1" && player.signal.mode == "AirPlay")
+        try await until("the sound") { player.at > 0.5 }
+        #expect(player.at > 11.5 && player.at < 20, "it goes on where it was")
+        airPlay.leave()
+        try await until("the engine again") { player.shown.by == "engine" && player.shown.moves && player.at > 0.5 }
+        #expect(player.at > 11.5 && player.at < 25, "and so it does on the way back: \(player.at)")
+        #expect(!airPlay.isOn && player.signal.mode == "Bit-perfect")
+        // Chosen anew in Settings, the engine has it too, and what was picked before does not count any more.
+        await airPlay.goOver()
+        try await until("Apple's player") { airPlay.isOn }
+        await player.ask("player_switch", ["engine": .yes(true)])
+        #expect(!airPlay.isOn)
+        withExtendedLifetime(other) {}
+    }
+
     /// The same song once more is not loaded again, and is still heard: it goes on, and the next one comes after it.
     @Test func theSecondPlayerHearsTheSameSongAgain() async throws {
         let player = try await player(playing: ["s-6", "s-1"])

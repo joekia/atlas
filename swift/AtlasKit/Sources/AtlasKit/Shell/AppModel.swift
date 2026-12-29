@@ -90,6 +90,8 @@ public final class AppModel {
     @ObservationIgnored private var other: OtherPlayer?
     #if os(macOS)
     @ObservationIgnored private var keys: KeyWatch?
+    /// Once somebody is signed in and the players are there.
+    var airPlay: AirPlay?
     #endif
     /// The cover on the bar. It waits while songs are leafed through.
     private(set) var barCover: String?
@@ -219,8 +221,10 @@ public final class AppModel {
             true
             #endif
         }
-        other = OtherPlayer(player: player)
+        let second = OtherPlayer(player: player)
+        other = second
         #if os(macOS)
+        airPlay = AirPlay(player: player, sound: second.sound)
         // The mini player over it does not count: nobody sees the Inbox there.
         library.trays.isSeen = { [weak self] in self?.screen.window?.occlusionState.contains(.visible) == true }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
