@@ -8,6 +8,7 @@
 mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use audio_probe::inbox::{self, Inbox};
 use audio_probe::subsonic::Server;
@@ -464,4 +465,48 @@ fn a_folder_is_looked_at_track_by_track() {
     let before = is.calls().len();
     assert_eq!([inbox::review(&server, "../state").unwrap(), inbox::review(&server, "").unwrap()], [json!({"gone": true}), json!({"gone": true})]);
     assert_eq!(is.calls().len(), before);
+}
+
+#[test]
+fn a_folder_that_is_looked_up_again_can_still_lose_a_file() {
+    // Doctor looks a folder up anew after each file that is taken out of it, and that can be minutes.
+    let review = |more: Value| {
+        let is = FakeNavidrome::start(move |_: &Call| {
+            let mut one = item();
+            one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            Reply::json(&one.to_string())
+        });
+        let page = inbox::review(&Server::new(&is.base, "joey-test", "zebra-7").unwrap(), "abc123").unwrap();
+        (page["waits"] == true, page["busy"] == true)
+    };
+    assert_eq!(review(json!({})), (false, false));
+    assert_eq!(review(json!({"stale": true})), (true, false));
+    assert_eq!(review(json!({"looking": true})), (true, false));
+    assert_eq!(review(json!({"job": {"op": "import", "state": "queued"}})), (true, true));
+    assert_eq!(review(json!({"job": {"op": "trash", "state": "running"}})), (true, true));
+    assert_eq!(review(json!({"job": {"op": "import", "state": "failed", "msg": "Error: no."}})), (false, false));
+}
+
+#[test]
+fn one_thing_that_takes_long_does_not_hold_up_the_next() {
+    let is = FakeNavidrome::start_with_open_lines(|call: &Call| {
+        if call.path == "/doctor/api/state" {
+            return Reply::json(r#"{"token":"t"}"#);
+        }
+        if String::from_utf8_lossy(&call.body).contains("slow") {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        Reply::json(r#"{"ok":true,"msg":"Moving 1 to the trash…"}"#)
+    });
+    let (server, inbox) = (Server::new(&is.base, "joey-test", "zebra-7").unwrap(), Inbox::default());
+    let out = |key: &str| inbox.tell(&server, &json!({"act": "out", "keys": [key]})).unwrap();
+    std::thread::scope(|scope| {
+        let slow = scope.spawn(|| out("slow"));
+        while !is.calls().iter().any(|call| call.path == "/doctor/api/action") {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        out("next");
+        assert!(!slow.is_finished(), "the second waited for the first");
+        slow.join().unwrap();
+    });
 }
