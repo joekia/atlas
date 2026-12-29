@@ -2104,9 +2104,14 @@ mod tests {
         feed.pull(&mut out, |sample| sample);
         assert_eq!(feed.slowest_answer(), Duration::ZERO);
         feed.push(&[1, 2, 3, 4]).unwrap();
-        feed.pull(&mut out, |sample| sample);
+        // Four samples can be answered between two ticks of a Mac's clock, which are 42 ns apart. So this answer takes its time.
+        let slowly = |sample| {
+            std::thread::sleep(Duration::from_micros(20));
+            sample
+        };
+        feed.pull(&mut out, slowly);
         let first = feed.slowest_answer();
-        assert!(first > Duration::ZERO);
+        assert!(first >= Duration::from_micros(80));
         // It is the longest, so it never goes down.
         feed.push(&[5, 6, 7, 8]).unwrap();
         feed.pull(&mut out, |sample| sample);
