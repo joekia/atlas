@@ -16,6 +16,7 @@ function fixHear(words, album, song, from, wrong, file = null) {
     hear.disabled = true;
     try {
       const found = await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title, ...(file && { new: file }) } });
+      farBack();
       took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
     } catch (why) {
       wrong(String(why));
