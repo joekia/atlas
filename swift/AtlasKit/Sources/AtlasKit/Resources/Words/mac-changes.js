@@ -18,7 +18,11 @@ const CHANGES = [
       "Headphone correction, in Settings under Sound: evens out the sound for the AirPods Max or the DT 770 Pro X. It is off until you choose it, for each output on its own. While it is on the player bar says Corrected, because it is not bit-perfect.",
       "AirPlay, in Devices: send only ATLAS to a HomePod or another speaker, and leave the other sounds on this Mac."
     ],
-    "better": []
+    "better": [
+      "Devices shows a new song on your other devices at once. Until now a song from an album with several discs was never told, and the others stayed at the song before.",
+      "Devices goes on by itself after this Mac slept or changed networks.",
+      "AirPlay: opening the list of speakers changes nothing. The song goes over once you pick one, without a gap, and keeps its place and its volume. A paused song stays paused where it is."
+    ]
   },
   {
     "update": 1, "version": "0.1.0", "date": "2026-12-28", "name": "ATLAS updates itself",
