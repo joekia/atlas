@@ -130,6 +130,28 @@ page.js("byId('set-sound-alone').scrollIntoView({ block: 'center' })")
 time.sleep(1)
 shot("6-settings")
 
+# ---- The headphones and the backup. There is no Atlas here, so a backup can't run: what is tried is Windows' part of it.
+heads = call("headphones")
+is_("the headphones can be corrected for the output that Windows names", bool(heads["output"]) and heads["on"] is None and len(heads["can"]) == 2, heads)
+is_("a choice is kept, and None takes it back", call("headphones_pick", "{ to: 'airpods-max' }")["on"] == "airpods-max" and call("headphones_pick", "{ to: null }")["on"] is None)
+there = lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Choose where the backup goes"], capture_output=True, text=True).stdout.split()
+is_("the key for it can be pressed", page.wait("!byId('backup-folder').disabled"))
+page.js("tauri.core.invoke('backup_pick').then((told) => (window.PICKED = JSON.stringify(told)), (why) => (window.PICKED = 'refused: ' + why)); true")
+asks = next((True for _ in range(20) if there() or time.sleep(0.5)), False)
+is_("the key opens Windows' own panel for a folder", asks, [page.js("window.PICKED || 'still open'"), subprocess.run("for w in $(xdotool search --onlyvisible --name .); do xdotool getwindowname $w; done", shell=True, capture_output=True, text=True).stdout.split("\n")])
+subprocess.run(["import", "-window", "root", "/wine/out/walk-6-panel.png"])
+for window in there():
+    subprocess.run(["xdotool", "windowfocus", "--sync", window, "key", "Escape"])
+is_("closed without a folder nothing is chosen, and nothing is wrong", page.wait("!byId('set-backup-now').querySelector('.is-wrong')") and not there() and call("backup")["folder"] is None, call("backup"))
+told = call("backup_folder", "{ path: 'C:\\\\windows\\\\temp' }")
+is_("a folder has the name of its drive and what is free there", told["folder"]["here"] and told["folder"]["free_bytes"] > 1e6 and "C:" in told["folder"]["name"], told["folder"])
+page.js("backupDoes()")
+time.sleep(1)
+page.js("byId('set-backup-folder').scrollIntoView({ block: 'center' })")
+time.sleep(1)
+shot("6-backup")
+call("backup_folder", "{ path: null }")
+
 # ---- The mini player
 page.click("#toggle-pop")
 time.sleep(4)
