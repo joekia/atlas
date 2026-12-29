@@ -79,9 +79,14 @@
 .bar-update { cursor: pointer; }
 .bar-update .ma-data { margin-left: var(--space-3); color: var(--ink-muted); white-space: nowrap; }
 .bar-news.is-on ~ .bar-update { visibility: hidden; }
-.ask:has(.ask-update) { width: 386px; }
-.ask-update { align-items: center; padding: var(--space-2) 0; text-align: center; }
-.ask-update h2 { margin: 0; font: 700 28px/28px var(--font-display); text-transform: uppercase; }
+.ask:has(.ask-update) { width: 386px; background: #000; }
+.ask-update { align-items: center; gap: 14px; padding-top: 34px; text-align: center; }
+/* The strokes are weaker where there is something to read. */
+.update-ground { position: absolute; inset: 0; width: 100%; height: 100%; mask-image: linear-gradient(#000 40%, rgb(0 0 0 / .3) 56%); }
+.ask-update > :not(.update-ground) { position: relative; }
+.ask-update h2 { margin: 0 0 var(--space-4); font: 700 28px/28px var(--font-display); text-transform: uppercase; }
+.ask-update .ma-btn { padding: 10px var(--space-6); }
+.ask-update .ma-btn:not(:hover) { background: #000; }
 .update-icon { width: 88px; height: 88px; }
 .update-facts { align-self: stretch; display: grid; grid-template-columns: auto 1fr; margin: 0; border-top: 1px solid var(--line); }
 .update-facts > * { margin: 0; padding: 10px 0; line-height: 16px; border-bottom: 1px solid var(--line); }

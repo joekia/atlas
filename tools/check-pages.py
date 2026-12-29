@@ -217,7 +217,7 @@ def changes_are_whole():
 
 pages = sorted(name for name in os.listdir(UI) if name.endswith(".html"))
 scripts = sorted(name for name in os.listdir(UI) if name.endswith(".js"))
-sheets = sorted(name for name in os.listdir(UI) if name.endswith(".css"))
+sheets = sorted(name for name in os.listdir(UI) if name.endswith(".css")) + sorted(f"refresh/{name}" for name in os.listdir(os.path.join(UI, "refresh")) if name.endswith(".css"))
 rust = read(os.path.join(HERE, "src", "main.rs"))
 commands = set()
 for handlers in re.findall(r"generate_handler!\[([^\]]+)\]", rust):
@@ -240,7 +240,7 @@ for sheet in sheets:
     for named in re.findall(r'url\("?([^")]+)"?\)', css):
         if named.startswith(("http:", "https:", "//")):
             wrong.append(f"{sheet}: fetches {named} from the network. The app fetches nothing")
-        elif not named.startswith("data:") and not os.path.exists(os.path.join(UI, named)):
+        elif not named.startswith("data:") and not os.path.exists(os.path.join(UI, os.path.dirname(sheet), named)):
             wrong.append(f"{sheet}: names {named}, which is not there")
     if "@import" in css:
         wrong.append(f"{sheet}: has an @import. Link the stylesheet from the page instead")
