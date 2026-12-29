@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The Devices sheet, in the side place: where you hear music at the top, then your other devices with what they play, and where
-/// the sound of this one goes (Joey's yes to `hub/connect-draft-dec-28/3-one-button-all-devices.png`, Dec 28).
+/// the sound of this one goes (Joey's yes to `hub/connect-draft-dec-28/3-one-button-all-devices.png`, Dec 28). Each device has the
+/// whole card (Joey, Dec 29: "Show these by default instead of the condensed covers").
 struct DevicesPanel: View {
     let app: AppModel
     @Environment(\.palette) private var palette
@@ -17,8 +18,10 @@ struct DevicesPanel: View {
                 .padding(.top, 12)
                 if let said = connect.said { Text(said).small().foregroundStyle(palette.signal).fixedSize(horizontal: false, vertical: true).padding(.top, 10) }
                 head("Your ATLAS")
-                if held != nil { OwnRow(app: app) }
-                ForEach(connect.others.filter { $0.device != connect.held }) { DeviceRow(app: app, device: connect.shown($0)) }
+                VStack(spacing: 8) {
+                    if held != nil { OwnCard(app: app, isLeft: true) }
+                    ForEach(connect.others.filter { $0.device != connect.held }) { DeviceCard(app: app, device: connect.shown($0)) }
+                }
                 if !connect.isOn { Text("Atlas can't be asked right now. Your devices come back by themselves.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 10) }
                 else if connect.others.isEmpty { Text("ATLAS on your other devices shows here once it is open there.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 10) }
                 #if os(macOS)
@@ -71,55 +74,105 @@ private struct PlaysMark: View {
     }
 }
 
-/// The card of the device you hear or control, in the light of its cover.
+/// The card of a device, in the light of the cover of what it plays.
 private struct Card<Time: View, Keys: View>: View {
     let app: AppModel
     let sign: String, name: String
     let song: Song?
     let goes: Bool
+    /// What stands there without a song. None: only its name.
+    var empty: String? = "Nothing is playing"
+    var isAway = false
+    /// Whether a cover that moves does so here.
+    var moves = true
+    var help = ""
+    var press: (() -> Void)?
     @ViewBuilder let time: Time
     @ViewBuilder let keys: Keys
+    @State private var hovered = false
     private let muted = Color(0xffffff, 0xd1 / 255.0)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 9) {
-                SignView(name: sign, size: 16)
-                Text(name).type(.display, 20, line: 20, tracking: 0.01).textCase(.uppercase).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                time.data().foregroundStyle(muted).fixedSize()
-            }
-            .frame(height: 20)
-            HStack(spacing: 12) {
-                if let song { Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 44, height: 44) }
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 7) {
-                        if goes { PlaysMark() }
-                        Text(song.map { AtlasKit.name($0.title, or: "No title") } ?? "Nothing is playing").type(.sansSemi, 14, line: 20)
-                    }
-                    if let song { Text(who(song)).small().foregroundStyle(muted) }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 9) {
+                    SignView(name: sign, size: 16)
+                    Text(name).type(.display, 20, line: 20, tracking: 0.01).textCase(.uppercase).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    time.data().foregroundStyle(muted).fixedSize()
                 }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 20)
+                if song != nil || empty != nil {
+                    HStack(spacing: 12) {
+                        if let song { Sleeve(app: app, cover: song.cover, of: moves ? song.album_id : nil).frame(width: 44, height: 44) }
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(spacing: 7) {
+                                if goes { PlaysMark() }
+                                Text(song.map { AtlasKit.name($0.title, or: "No title") } ?? empty ?? "").type(.sansSemi, 14, line: 20)
+                            }
+                            if let song { Text(who(song)).small().foregroundStyle(muted) }
+                        }
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
+            .contentShape(.rect)
+            .modifier(Pressed(help: help, press: press, hovered: $hovered))
             keys
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(isAway ? muted : .white)
         .padding(12)
         .background { CardLight(app: app, cover: song?.cover) }
         .clipped()
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x2e / 255.0)) }
+        .overlay { Rectangle().strokeBorder(Color(0xffffff, (hovered ? 0x66 : 0x2e) / 255.0)).allowsHitTesting(false) }
+    }
+
+    /// Only a card that does something is a button.
+    private struct Pressed: ViewModifier {
+        let help: String
+        let press: (() -> Void)?
+        @Binding var hovered: Bool
+        func body(content: Content) -> some View {
+            if let press {
+                content.onTapGesture(perform: press).onHover { hovered = $0 }.hand(true).help(help)
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint(help).accessibilityAction { press() }
+            } else { content.onAppear { hovered = false } }
+        }
     }
 }
 
 private struct OwnCard: View {
     let app: AppModel
+    /// Another device is controlled, and this one stands among the others.
+    var isLeft = false
     var body: some View {
         Card(app: app, sign: DevicesPanel.hereSign, name: DevicesPanel.here, song: app.player.song, goes: app.player.shown.goes) {
             #if os(iOS)
             if let name = SoundRoute.shared.name { return Text(SoundRoute.shared.isAirPlay ? "\(name), by AirPlay" : name) }
             #endif
             return app.player.song == nil ? Text("") : Text("\(clock(Double(app.player.second))) / \(clock(app.player.shown.length))")
-        } keys: { EmptyView() }
+        } keys: {
+            if isLeft {
+                Under(words: app.player.song != nil && !app.player.shown.goes ? "Paused" : "") {
+                    BracketKey(words: "Back", isTight: true, ground: cardGround) { app.connect.back() }.accessibilityHint("The keys on the bar work here again")
+                }
+            }
+        }
+    }
+}
+
+/// Under the keys on a card, so that they are read over any cover.
+private let cardGround = Color(0x050505, 0x40 / 255.0)
+
+/// The last line of a card: a word, and a key at its end.
+private struct Under<Key: View>: View {
+    let words: String
+    @ViewBuilder let key: Key
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(words).small().foregroundStyle(Color(0xffffff, 0xd1 / 255.0)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            key
+        }
     }
 }
 
@@ -139,7 +192,7 @@ private struct HeldCard: View {
                 SignKey(sign: keys.play.sign, words: keys.play.words, can: keys.play.can, main: true, size: Self.key, icon: 14) { connect.remote.press("play") }
                 SignKey(sign: "next", words: keys.next.words, can: keys.next.can, size: Self.key, icon: 14, rests: .white) { connect.remote.press("next") }
                 Spacer(minLength: 0)
-                HereKey(connect: connect, device: device, ground: Color(0x050505, 0x40 / 255.0))
+                HereKey(connect: connect, device: device, ground: cardGround)
             }
         }
     }
@@ -157,7 +210,6 @@ private struct HereKey: View {
 /// One device: its sign, its name, a line under it, and a key at its end.
 private struct Row<Under: View, End: View>: View {
     let sign: String, name: String
-    var isAway = false
     var help = ""
     var press: (() -> Void)?
     @ViewBuilder let under: Under
@@ -170,7 +222,7 @@ private struct Row<Under: View, End: View>: View {
             HStack(spacing: 11) {
                 SignView(name: sign, size: 16).foregroundStyle(hovered && press != nil ? palette.ink : palette.inkMuted)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(name).type(.sansMedium, 14, line: 19).foregroundStyle(isAway ? palette.inkMuted : palette.ink)
+                    Text(name).type(.sansMedium, 14, line: 19).foregroundStyle(palette.ink)
                     under.small().foregroundStyle(palette.inkMuted)
                 }
                 .lineLimit(1)
@@ -191,36 +243,23 @@ private struct Row<Under: View, End: View>: View {
     }
 }
 
-private struct DeviceRow: View {
+/// Another device, with what it plays. A press on it has the bar control it.
+private struct DeviceCard: View {
     let app: AppModel
     let device: ConnectModel.Device
+    private var times: some View { Text("\(clock(app.connect.at(device))) / \(clock(device.song?.length ?? 0))") }
     var body: some View {
-        let can = device.isHere && device.song != nil
-        Row(sign: device.sign, name: device.called, isAway: !device.isHere, help: can ? "Control \(device.called) from here" : "", press: can ? { app.connect.control(device.id) } : nil) {
-            HStack(spacing: 6) {
-                if device.goes { PlaysMark() }
-                Text(words)
+        let connect = app.connect, song = device.isHere ? ConnectModel.lineup(device).current : nil
+        Card(app: app, sign: device.sign, name: device.called, song: song, goes: device.goes, empty: device.isHere ? "Nothing is playing" : nil, isAway: !device.isHere, moves: false,
+             help: song == nil ? "" : "Control \(device.called) from here", press: song == nil ? nil : { connect.control(device.id) }) {
+            if !device.isHere { Text(ConnectModel.ago(device.away ?? 0)) }
+            else if song != nil {
+                // The list tells where the song was. From there on this device's own clock counts, once a second.
+                if device.goes { TimelineView(.periodic(from: .now, by: 1)) { _ in times } } else { times }
             }
-        } end: { HereKey(connect: app.connect, device: device) }
-    }
-
-    private var words: String {
-        guard device.isHere else { return ConnectModel.ago(device.away ?? 0) }
-        guard let song = device.song else { return "Nothing plays there" }
-        return ([device.goes ? nil : "Paused", name(song.title, or: "No title"), song.artist].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
-    }
-}
-
-private struct OwnRow: View {
-    let app: AppModel
-    var body: some View {
-        let song = app.player.song, goes = app.player.shown.goes
-        Row(sign: DevicesPanel.hereSign, name: DevicesPanel.here) {
-            HStack(spacing: 6) {
-                if goes { PlaysMark() }
-                Text(song.map { [goes ? nil : "Paused", name($0.title, or: "No title"), $0.artist].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") } ?? "Nothing plays here")
-            }
-        } end: { BracketKey(words: "Back", isTight: true) { app.connect.back() }.accessibilityHint("The keys on the bar work here again") }
+        } keys: {
+            if device.gives || (song != nil && !device.goes) { Under(words: device.goes ? "" : "Paused") { HereKey(connect: connect, device: device, ground: cardGround) } }
+        }
     }
 }
 
