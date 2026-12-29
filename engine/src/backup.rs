@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! {"folder": null, or {"path": the one that was chosen, "place": the folder "ATLAS Backup" in it, "name": the drive's name,
-//!            "here": whether the backup can be reached now, "free": bytes that are free there, or null},
+//!            "here": whether the backup can be reached now, "free_bytes": or null},
 //!  "last": null, or {"at": when it was through (seconds), "new", "changed": files it brought, "files", "bytes": how much of the
 //!          library is in it, "older", "older_bytes": what is in it and no longer in the library, "checked": when every copy was
 //!          last read again, or 0, "missing": how many did not come, "failed": the first 20 of them, [{"what", "why"}]},
@@ -258,7 +258,7 @@ impl Backup {
         let due = !kept.silent && runs.is_none() && kept.folder.is_some() && now() > kept.quiet && last.is_none_or(|last| now().saturating_sub(last.at) > MONTH);
         let folder = kept.folder.as_deref().map(|folder| {
             let root = place(folder);
-            json!({"path": folder, "place": root, "name": drive::name(folder), "here": root.is_dir() && (last.is_none() || has_book(&root)), "free": drive::free(folder)})
+            json!({"path": folder, "place": root, "name": drive::name(folder), "here": root.is_dir() && (last.is_none() || has_book(&root)), "free_bytes": drive::free(folder)})
         });
         let mut told = json!({"folder": folder, "last": last, "parts": parts(&state, runs), "runs": runs, "wrong": state.trouble.clone().or_else(|| last.filter(|_| runs.is_none())?.what_is_missing()),
                               "videos": kept.videos, "remind": !kept.silent, "due": due});

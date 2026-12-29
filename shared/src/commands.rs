@@ -21,7 +21,7 @@ use crate::home::{Home, listed, lock, now, seed};
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
     "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "chain", "chain_ends", "connect", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
@@ -35,6 +35,7 @@ pub const NAMES: &[&str] = &[
 /// What the Tauri app answers to and this does not: a window's own affair, or bytes, which go another way.
 pub const ELSEWHERE: &[(&str, &str)] = &[
     ("badge", "the number on the Dock's icon is the version's to set"),
+    ("backup_pick", "the system's own panel for a folder, which the version opens"),
     ("cover_bytes", "`Home::media` gives the bytes"),
     ("pick_bytes", "`Home::media` gives the bytes"),
     ("pick_file", "`Home::keep_pick` takes the bytes"),
@@ -60,8 +61,8 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
 ];
 
 /// Answered here and not by the Tauri app, which has no downloads, and no top songs on an artist's page: they are for a phone. When it gets one of these too,
-/// it goes from this list. The headphones come to Windows with their page.
-pub const FIRST_HERE: [&str; 7] = ["artist_top", "download_add", "download_remove", "download_way", "downloads", "headphones", "headphones_pick"];
+/// it goes from this list.
+pub const FIRST_HERE: [&str; 5] = ["artist_top", "download_add", "download_remove", "download_way", "downloads"];
 
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.
@@ -192,6 +193,10 @@ impl Home {
         sound::devices(listed(), lock(&self.parts.chosen).clone().as_deref())["plays_to"].as_str().map(str::to_string)
     }
 
+    fn backup_after(&self, done: Result<(), String>) -> Answer {
+        done.map(|()| self.backup.told())
+    }
+
     fn headphones(&self) -> Json {
         lock(&self.headphones).told(self.plays_to().as_deref())
     }
@@ -238,6 +243,21 @@ impl Home {
                 self.keep("headphones.json", &kept.text());
                 self.deck.correct(kept);
                 Ok(self.headphones())
+            }
+            // A copy of everything in a folder: `audio_probe::backup` says what is told.
+            "backup" => Ok(self.backup.told()),
+            "backup_folder" => self.backup_after(self.backup.choose(with.get::<Option<std::path::PathBuf>>("path")?.as_deref())),
+            "backup_videos" => self.backup_after(self.backup.with_videos(with.get("on")?)),
+            "backup_remind" => self.backup_after(self.backup.remind(with.get("on")?)),
+            "backup_later" => self.backup_after(self.backup.later()),
+            "backup_stop" => {
+                self.backup.stop();
+                Ok(self.backup.told())
+            }
+            // `checks`: every copy that is there is read again.
+            "backup_start" => {
+                let signed = self.parts.clone();
+                self.backup_after(self.backup.start(self.parts.desk.clone(), move || signed.server().ok(), with.get::<Option<bool>>("checks")?.unwrap_or_default()))
             }
             "room" => Ok(lock(&self.room).setting.told()),
             "room_set" => {

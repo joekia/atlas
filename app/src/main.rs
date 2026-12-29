@@ -46,8 +46,10 @@ use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::awake::{self, Awake};
+use audio_probe::backup;
 use audio_probe::browse::{self, Json};
 use audio_probe::connect::{self, Connect};
+use audio_probe::correct;
 use audio_probe::daily;
 use audio_probe::days;
 use audio_probe::deck::{Deck, Follower};
@@ -1784,6 +1786,125 @@ async fn sound_alone(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, on
     sound_out(chosen).await
 }
 
+/// The headphones whose sound can be corrected, for the output the engine plays to (`audio_probe::correct`).
+#[tauri::command]
+async fn headphones(app: tauri::AppHandle) -> Result<Json, String> {
+    let (now, chosen) = (app.state::<Corrected>().now(), app.state::<Chosen>().now().0);
+    tauri::async_runtime::spawn_blocking(move || now.told(plays_to(chosen.as_deref()).as_deref())).await.map_err(|_| "Looking for the headphones stopped part way.".to_string())
+}
+
+/// Corrects the sound for these headphones on an output, or for none with nothing: on the one that is named, or the one it
+/// plays to. It is kept by the output's name. Answers as `headphones` does.
+#[tauri::command]
+async fn headphones_pick(app: tauri::AppHandle, output: Option<String>, to: Option<String>) -> Result<Json, String> {
+    let chosen = app.state::<Chosen>().now().0;
+    let output = match output {
+        Some(output) => output,
+        None => tauri::async_runtime::spawn_blocking(move || plays_to(chosen.as_deref())).await.ok().flatten().ok_or("There is no sound output to correct.")?,
+    };
+    let kept = app.state::<Corrected>().pick(&output, to.as_deref())?;
+    app.state::<Arc<Deck>>().correct(kept.clone());
+    let written = headphones_file(&app).and_then(|file| {
+        file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, kept.text())).map_err(|why| why.to_string())
+    });
+    if let Err(why) = written {
+        eprintln!("The headphones that were chosen could not be kept for next time: {why}");
+    }
+    headphones(app).await
+}
+
+/// The output the engine plays to, or would.
+fn plays_to(chosen: Option<&str>) -> Option<String> {
+    sound::devices(listed(), chosen)["plays_to"].as_str().map(str::to_string)
+}
+
+fn headphones_file(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("headphones.json"))
+}
+
+/// Which headphones the sound of which output is corrected for.
+#[derive(Default)]
+struct Corrected(Mutex<correct::Chosen>);
+
+impl Corrected {
+    fn now(&self) -> correct::Chosen {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn pick(&self, output: &str, to: Option<&str>) -> Result<correct::Chosen, String> {
+        let mut chosen = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        chosen.pick(output, to)?;
+        Ok(chosen.clone())
+    }
+}
+
+/// Has the backup do something, and comes back with how it stands: `audio_probe::backup` says what is told.
+async fn of_backup(app: tauri::AppHandle, what: impl FnOnce(&Arc<backup::Backup>) -> Result<(), String> + Send + 'static) -> Result<Json, String> {
+    let backup = app.state::<Arc<backup::Backup>>().inner().clone();
+    // A drive that sleeps takes seconds to answer.
+    tauri::async_runtime::spawn_blocking(move || what(&backup).map(|()| backup.told())).await.map_err(|_| "The backup stopped part way.".to_string())?
+}
+
+#[tauri::command]
+async fn backup(app: tauri::AppHandle) -> Result<Json, String> {
+    of_backup(app, |_| Ok(())).await
+}
+
+#[tauri::command]
+async fn backup_folder(app: tauri::AppHandle, path: Option<std::path::PathBuf>) -> Result<Json, String> {
+    of_backup(app, move |backup| backup.choose(path.as_deref())).await
+}
+
+/// Asks for the folder with Windows' own panel. Closed without one, everything stays as it is.
+#[tauri::command]
+async fn backup_pick(app: tauri::AppHandle) -> Result<Json, String> {
+    #[cfg(target_os = "windows")]
+    let over = app.get_webview_window("main").and_then(|window| window.hwnd().ok()).map_or(0, |window| window.0 as isize);
+    of_backup(app, move |backup| {
+        #[cfg(target_os = "windows")]
+        if let Some(folder) = pc::pick_folder(over, "Choose where the backup goes")? {
+            backup.choose(Some(&folder))?;
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = backup;
+        Ok(())
+    })
+    .await
+}
+
+/// With `checks` every copy that is there is read again.
+#[tauri::command]
+async fn backup_start(app: tauri::AppHandle, checks: Option<bool>) -> Result<Json, String> {
+    let (desk, signed) = (app.state::<Arc<media::Desk>>().inner().clone(), app.clone());
+    of_backup(app, move |backup| backup.start(desk, move || signed.state::<Session>().server().ok(), checks.unwrap_or_default())).await
+}
+
+#[tauri::command]
+async fn backup_stop(app: tauri::AppHandle) -> Result<Json, String> {
+    of_backup(app, |backup| {
+        backup.stop();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn backup_videos(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+    of_backup(app, move |backup| backup.with_videos(on)).await
+}
+
+#[tauri::command]
+async fn backup_remind(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+    of_backup(app, move |backup| backup.remind(on)).await
+}
+
+/// No reminder for a week.
+#[tauri::command]
+async fn backup_later(app: tauri::AppHandle) -> Result<Json, String> {
+    of_backup(app, |backup| backup.later()).await
+}
+
 /// A choice that can't be written down still holds while the app runs. The reason goes to the Terminal.
 fn keep_chosen(app: &tauri::AppHandle, chosen: &Chosen) {
     let kept = chosen_file(app).and_then(|file| {
@@ -2510,6 +2631,8 @@ fn main() {
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
         .manage(Arc::new(credits::Credits::default()))
+        .manage(Arc::new(backup::Backup::default()))
+        .manage(Corrected::default())
         .manage(Arc::new(rules::Shelf::default()))
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(inbox::Inbox::default()))
@@ -2548,12 +2671,20 @@ fn main() {
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
             match app.path().app_config_dir() {
-                Ok(dir) => app.state::<picks::Picks>().open(dir.join("picks")),
+                Ok(dir) => {
+                    app.state::<picks::Picks>().open(dir.join("picks"));
+                    app.state::<Arc<backup::Backup>>().open(&dir);
+                }
                 Err(why) => eprintln!("Nothing can be picked for artists: the app's settings folder could not be found ({why})."),
             }
             // The device chosen the last time the app ran, when one was.
             if let Some(text) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
                 app.state::<Chosen>().set(|now| *now = (sound::kept(&text), now.1.map(|_| sound::kept_alone(&text))));
+            }
+            if let Some(text) = headphones_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                let kept = correct::Chosen::read(&text);
+                app.state::<Arc<Deck>>().correct(kept.clone());
+                *app.state::<Corrected>().0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = kept;
             }
             // Autoplay as it was set the last time the app ran. A new app starts with it on.
             if let Some(text) = autoplay_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
@@ -2782,6 +2913,16 @@ fn main() {
             queue_mix,
             sound_out,
             sound_pick,
+            headphones,
+            headphones_pick,
+            backup,
+            backup_folder,
+            backup_later,
+            backup_pick,
+            backup_remind,
+            backup_start,
+            backup_stop,
+            backup_videos,
             sound_alone,
             update::update,
             update::update_show,

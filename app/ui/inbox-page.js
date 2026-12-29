@@ -178,7 +178,7 @@ function drawBox(place) {
   const from = Object.fromEntries(Object.keys(BOX_ASKS).map((name) => [name, { page: null, mark: null, wrong: "", asked: 0, asking: 0, nth: 0 }]));
   const tabs = { waiting: waitingTab(() => box.open("wanted")), fixes: fixesTab(), wanted: wantedTab(), releases: releasesTab(), arrived: arrivedTab() };
   head.append(names, seekField(""));
-  root.append(head);
+  root.append(head, backupDue());
   for (const [name, tab] of Object.entries(tabs)) {
     tab.key = press("past-view", () => box.open(name));
     tab.count = el("span", "ma-data");

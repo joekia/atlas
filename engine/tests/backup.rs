@@ -174,7 +174,7 @@ fn everything_is_copied_once_and_then_only_what_is_new() {
         {"id": "hearts", "count": 412, "albums": 57, "artists": 9, "stands": "checked"}, {"id": "history", "count": 21304, "stands": "checked"},
         {"id": "atlas", "bytes": 16, "stands": "checked"}]));
     let folder = &told["folder"];
-    assert!(folder["here"] == true && folder["free"].as_u64().is_some_and(|free| free > 0) && folder["name"].is_string(), "{folder}");
+    assert!(folder["here"] == true && folder["free_bytes"].as_u64().is_some_and(|free| free > 0) && folder["name"].is_string(), "{folder}");
     let data = all_in(&set.folder.at("Data"));
     assert!(data.len() == 1 && data[0].starts_with("ATLAS data 20") && data[0].ends_with(".zip"), "{data:?}");
     let left: Vec<String> = all_in(&set.folder.at("")).into_iter().filter(|name| !name.contains('/')).collect();

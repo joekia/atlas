@@ -203,6 +203,7 @@ pub struct Home {
     pub(crate) history: history::History,
     pub(crate) picks: picks::Picks,
     pub(crate) downloads: Arc<downloads::Downloads>,
+    pub(crate) backup: Arc<audio_probe::backup::Backup>,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
     pub(crate) deck: Arc<Deck>,
@@ -257,6 +258,8 @@ impl Home {
         let deck = Arc::new(Deck::new(devices(chosen.clone())));
         let headphones = kept("headphones.json").map(|text| audio_probe::correct::Chosen::read(&text)).unwrap_or_default();
         deck.correct(headphones.clone());
+        let backup = Arc::<audio_probe::backup::Backup>::default();
+        backup.open(&places.settings);
         let parts = Arc::new(Parts {
             tells,
             signed: Mutex::default(),
@@ -321,6 +324,7 @@ impl Home {
             history: history::History::default(),
             picks,
             downloads: Arc::default(),
+            backup,
             room: Mutex::new(room),
             awake: Awake::default(),
             parts,
