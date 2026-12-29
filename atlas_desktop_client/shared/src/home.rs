@@ -203,9 +203,12 @@ pub struct Home {
     pub(crate) history: history::History,
     pub(crate) picks: picks::Picks,
     pub(crate) downloads: Arc<downloads::Downloads>,
+    pub(crate) backup: Arc<audio_probe::backup::Backup>,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
     pub(crate) deck: Arc<Deck>,
+    /// Which headphones the sound of which output is corrected for.
+    pub(crate) headphones: Mutex<audio_probe::correct::Chosen>,
     /// The volume in percent as it was last set, and as it stands in its file.
     pub(crate) loud: AtomicU32,
     loud_kept: Mutex<u32>,
@@ -253,6 +256,10 @@ impl Home {
         let pages = Snapshots::default();
         pages.open(&places.cache.join("pages-v1"), 64);
         let deck = Arc::new(Deck::new(devices(chosen.clone())));
+        let headphones = kept("headphones.json").map(|text| audio_probe::correct::Chosen::read(&text)).unwrap_or_default();
+        deck.correct(headphones.clone());
+        let backup = Arc::<audio_probe::backup::Backup>::default();
+        backup.open(&places.settings);
         let parts = Arc::new(Parts {
             tells,
             signed: Mutex::default(),
@@ -292,6 +299,8 @@ impl Home {
         deck.tell_with(Box::new(move |played| drop(engines.send(played))));
         let playing = playing::Playing::new(Here(parts.clone()), deck.clone(), heard);
         let _ = parts.playing.set(Arc::downgrade(&playing));
+        // `OtherPlayer.swift` does the same.
+        playing.other_goes_by_the_cube();
         // As loud as the last time, before the first song.
         playing.volume(loud);
         playing.start();
@@ -317,11 +326,13 @@ impl Home {
             history: history::History::default(),
             picks,
             downloads: Arc::default(),
+            backup,
             room: Mutex::new(room),
             awake: Awake::default(),
             parts,
             playing,
             deck,
+            headphones: Mutex::new(headphones),
             loud: AtomicU32::new(loud),
             loud_kept: Mutex::new(loud),
             upkeep: OnceLock::new(),

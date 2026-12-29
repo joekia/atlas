@@ -34,6 +34,10 @@ image = { version = "0.25", default-features = false, features = ["webp", "jpeg"
 # hand, and only there: ureq's own gzip stays out, for the songs' sake.
 flate2 = { version = "1.1", optional = true }
 
+# How much room a drive has (backup.rs). The libraries above bring it along: nothing more is fetched.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # Sound output. Only on the Mac and on Windows: the NAS has no sound library to build it against, and nobody
 # listening. Everything about playing that needs no device is in src/play.rs and is tested everywhere.
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
@@ -49,7 +53,7 @@ objc2-avf-audio = { version = "0.3", features = ["AVAudioSession", "AVAudioSessi
 
 # Windows' exclusive mode, which cpal does not have (exclusive.rs). The same version as cpal's own.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant"] }
 
 # The tests of the mix work through minutes of sound. Not built to be quick, they take minutes themselves.
 [profile.test]

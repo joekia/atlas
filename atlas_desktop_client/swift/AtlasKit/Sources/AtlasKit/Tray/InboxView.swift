@@ -13,6 +13,7 @@ struct InboxView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
             head
+            BackupReminder(app: app)
             VStack(alignment: .leading, spacing: 32) {
                 if !page.why.isEmpty { Text(page.why).small().foregroundStyle(palette.signal) }
                 switch page.tab {
@@ -33,6 +34,7 @@ struct InboxView: View {
                 try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(300))
             }
         }
+        .task { await app.backup.look() }
         .onDisappear { page.settle() }
         .onChange(of: page.tab) { app.library.here?.scroll.scrollTo(edge: .top) }
     }

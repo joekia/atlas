@@ -42,12 +42,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use audio_probe::absent;
+use audio_probe::airplay;
 use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::atlas;
 use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::awake::{self, Awake};
+use audio_probe::backup;
 use audio_probe::browse::{self, Json};
 use audio_probe::connect::{self, Connect};
+use audio_probe::correct;
 use audio_probe::daily;
 use audio_probe::days;
 use audio_probe::deck::{Deck, Follower};
@@ -510,6 +513,16 @@ async fn afar<R: Send + 'static>(app: &tauri::AppHandle, what: impl FnOnce(&Conn
 #[tauri::command]
 async fn connect(app: tauri::AppHandle) -> Result<Json, String> {
     afar(&app, |connect| Ok(connect.list())).await
+}
+
+/// The network is another one, or came back: what is asked of Atlas is asked anew, instead of waiting on a line that is dead.
+#[tauri::command]
+async fn connect_again(app: tauri::AppHandle) -> Result<(), String> {
+    afar(&app, |connect| {
+        connect.again();
+        Ok(())
+    })
+    .await
 }
 
 /// One press for one device: `{to, do, ...}`. Answers once it was done there.
@@ -1736,9 +1749,17 @@ async fn artist_story(session: tauri::State<'_, Session>, stories: tauri::State<
 
 /// What this side got when it asked for a song's start itself.
 /// The system's sound output devices, as the engine's device code lists them.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(target_os = "macos")]
 fn listed() -> Result<Vec<Listed>, String> {
     audio_probe::output::list()
+}
+
+/// The same on Windows, and the speakers of the house that take AirPlay (`audio_probe::airplay`), as far as they are known.
+#[cfg(target_os = "windows")]
+fn listed() -> Result<Vec<Listed>, String> {
+    let mut all = audio_probe::output::list()?;
+    all.extend(airplay::air().listed());
+    Ok(all)
 }
 
 /// The engine has device code for the Mac and for Windows only.
@@ -1757,6 +1778,18 @@ async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut told = sound::devices(listed(), chosen.as_deref());
         told["alone"] = Json::from(alone);
+        // The speakers of the house take a second to answer. A page that is told so asks once more.
+        #[cfg(target_os = "windows")]
+        {
+            let due = airplay::air().is_due();
+            told["looks"] = Json::from(due);
+            if due {
+                std::thread::spawn(|| airplay::air().look(std::time::Duration::from_millis(1500)));
+            }
+            if let Some(name) = told["plays_to"].as_str().filter(|name| name.ends_with(airplay::MARK)) {
+                told["speaker"]["volume"] = Json::from(airplay::air().volume(name));
+            }
+        }
         told
     })
     .await
@@ -1764,12 +1797,18 @@ async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
 }
 
 /// Chooses the device the engine plays to, by its name, or goes back to the usual rule with nothing. The
-/// choice is kept for the next time the app is opened. It holds from the next song on: the song that
-/// plays now stays on its device. Answers as `sound_out` does.
+/// choice is kept for the next time the app is opened. The song that plays goes on there from its place, without a gap
+/// (`Deck::move_there`). A speaker of the house is reached first: when it can't be, nothing changes, and the error says
+/// why. Answers as `sound_out` does.
 #[tauri::command]
 async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, name: Option<String>) -> Result<Json, String> {
-    chosen.set(|now| now.0 = name.filter(|name| !name.is_empty() && name.len() <= 500));
-    app.state::<Arc<Deck>>().chosen_anew();
+    let name = name.filter(|name| !name.is_empty() && name.len() <= 500);
+    #[cfg(target_os = "windows")]
+    if let Some(speaker) = name.clone().filter(|name| name.ends_with(airplay::MARK)) {
+        tauri::async_runtime::spawn_blocking(move || airplay::air().reach(&speaker)).await.map_err(|_| "Asking the speaker stopped part way".to_string())??;
+    }
+    chosen.set(|now| now.0 = name);
+    app.state::<Arc<Deck>>().move_there();
     keep_chosen(&app, &chosen);
     sound_out(chosen).await
 }
@@ -1782,6 +1821,137 @@ async fn sound_alone(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, on
     app.state::<Arc<Deck>>().chosen_anew();
     keep_chosen(&app, &chosen);
     sound_out(chosen).await
+}
+
+/// The headphones whose sound can be corrected, for the output the engine plays to (`audio_probe::correct`).
+#[tauri::command]
+async fn headphones(app: tauri::AppHandle) -> Result<Json, String> {
+    let (now, chosen) = (app.state::<Corrected>().now(), app.state::<Chosen>().now().0);
+    tauri::async_runtime::spawn_blocking(move || now.told(plays_to(chosen.as_deref()).as_deref())).await.map_err(|_| "Looking for the headphones stopped part way.".to_string())
+}
+
+/// Corrects the sound for these headphones on an output, or for none with nothing: on the one that is named, or the one it
+/// plays to. It is kept by the output's name. Answers as `headphones` does.
+#[tauri::command]
+async fn headphones_pick(app: tauri::AppHandle, output: Option<String>, to: Option<String>) -> Result<Json, String> {
+    let chosen = app.state::<Chosen>().now().0;
+    let output = match output {
+        Some(output) => output,
+        None => tauri::async_runtime::spawn_blocking(move || plays_to(chosen.as_deref())).await.ok().flatten().ok_or("There is no sound output to correct.")?,
+    };
+    let kept = app.state::<Corrected>().pick(&output, to.as_deref())?;
+    app.state::<Arc<Deck>>().correct(kept.clone());
+    let written = headphones_file(&app).and_then(|file| {
+        file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, kept.text())).map_err(|why| why.to_string())
+    });
+    if let Err(why) = written {
+        eprintln!("The headphones that were chosen could not be kept for next time: {why}");
+    }
+    headphones(app).await
+}
+
+/// How loud the speaker is that is played to over AirPlay, out of 100. It is kept for each one by its name.
+#[tauri::command]
+async fn airplay_volume(app: tauri::AppHandle, percent: u32) -> Result<(), String> {
+    let chosen = app.state::<Chosen>().now().0.filter(|name| name.ends_with(airplay::MARK)).ok_or("No speaker is chosen.")?;
+    airplay::air().set_volume(&chosen, percent);
+    let folder = app.path().app_config_dir().map_err(|why| why.to_string())?;
+    if let Err(why) = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(folder.join("airplay.json"), airplay::air().volumes())) {
+        eprintln!("How loud the speaker is could not be kept for next time: {why}");
+    }
+    Ok(())
+}
+
+/// The output the engine plays to, or would.
+fn plays_to(chosen: Option<&str>) -> Option<String> {
+    sound::devices(listed(), chosen)["plays_to"].as_str().map(str::to_string)
+}
+
+fn headphones_file(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
+    Ok(folder.join("headphones.json"))
+}
+
+/// Which headphones the sound of which output is corrected for.
+#[derive(Default)]
+struct Corrected(Mutex<correct::Chosen>);
+
+impl Corrected {
+    fn now(&self) -> correct::Chosen {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn pick(&self, output: &str, to: Option<&str>) -> Result<correct::Chosen, String> {
+        let mut chosen = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        chosen.pick(output, to)?;
+        Ok(chosen.clone())
+    }
+}
+
+/// Has the backup do something, and comes back with how it stands: `audio_probe::backup` says what is told.
+async fn of_backup(app: tauri::AppHandle, what: impl FnOnce(&Arc<backup::Backup>) -> Result<(), String> + Send + 'static) -> Result<Json, String> {
+    let backup = app.state::<Arc<backup::Backup>>().inner().clone();
+    // A drive that sleeps takes seconds to answer.
+    tauri::async_runtime::spawn_blocking(move || what(&backup).map(|()| backup.told())).await.map_err(|_| "The backup stopped part way.".to_string())?
+}
+
+#[tauri::command]
+async fn backup(app: tauri::AppHandle) -> Result<Json, String> {
+    of_backup(app, |_| Ok(())).await
+}
+
+#[tauri::command]
+async fn backup_folder(app: tauri::AppHandle, path: Option<std::path::PathBuf>) -> Result<Json, String> {
+    of_backup(app, move |backup| backup.choose(path.as_deref())).await
+}
+
+/// Asks for the folder with Windows' own panel. Closed without one, everything stays as it is.
+#[tauri::command]
+async fn backup_pick(app: tauri::AppHandle) -> Result<Json, String> {
+    #[cfg(target_os = "windows")]
+    let over = app.get_webview_window("main").and_then(|window| window.hwnd().ok()).map_or(0, |window| window.0 as isize);
+    of_backup(app, move |backup| {
+        #[cfg(target_os = "windows")]
+        if let Some(folder) = pc::pick_folder(over, "Choose where the backup goes")? {
+            backup.choose(Some(&folder))?;
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = backup;
+        Ok(())
+    })
+    .await
+}
+
+/// With `checks` every copy that is there is read again.
+#[tauri::command]
+async fn backup_start(app: tauri::AppHandle, checks: Option<bool>) -> Result<Json, String> {
+    let (desk, signed) = (app.state::<Arc<media::Desk>>().inner().clone(), app.clone());
+    of_backup(app, move |backup| backup.start(desk, move || signed.state::<Session>().server().ok(), checks.unwrap_or_default())).await
+}
+
+#[tauri::command]
+async fn backup_stop(app: tauri::AppHandle) -> Result<Json, String> {
+    of_backup(app, |backup| {
+        backup.stop();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn backup_videos(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+    of_backup(app, move |backup| backup.with_videos(on)).await
+}
+
+#[tauri::command]
+async fn backup_remind(app: tauri::AppHandle, on: bool) -> Result<Json, String> {
+    of_backup(app, move |backup| backup.remind(on)).await
+}
+
+/// No reminder for a week.
+#[tauri::command]
+async fn backup_later(app: tauri::AppHandle) -> Result<Json, String> {
+    of_backup(app, |backup| backup.later()).await
 }
 
 /// A choice that can't be written down still holds while the app runs. The reason goes to the Terminal.
@@ -1834,6 +2004,9 @@ fn device((chosen, _): (Option<String>, Option<bool>)) -> Result<(Box<dyn Output
 /// The same on Windows, where ATLAS has it to itself when that is on and can be had (`audio_probe::alone`).
 #[cfg(target_os = "windows")]
 fn device((chosen, alone): (Option<String>, Option<bool>)) -> Result<(Box<dyn Output>, Option<String>), String> {
+    if let Some(speaker) = chosen.as_deref().and_then(|name| airplay::air().open(name)) {
+        return Ok((Box::new(speaker), None));
+    }
     let (device, note) = audio_probe::output::open_chosen(chosen.as_deref())?;
     Ok((Box::new(audio_probe::output::either(device, alone == Some(true))), note))
 }
@@ -2510,6 +2683,8 @@ fn main() {
         .manage(Arc::new(looks::Looks::default()))
         .manage(Arc::new(stories::Stories::default()))
         .manage(Arc::new(credits::Credits::default()))
+        .manage(Arc::new(backup::Backup::default()))
+        .manage(Corrected::default())
         .manage(Arc::new(rules::Shelf::default()))
         .manage(Arc::new(wishes::Sleeves::default()))
         .manage(Arc::new(inbox::Inbox::default()))
@@ -2548,12 +2723,24 @@ fn main() {
                 Err(why) => eprintln!("Songs are not kept on disk: the app's cache folder could not be found ({why})."),
             }
             match app.path().app_config_dir() {
-                Ok(dir) => app.state::<picks::Picks>().open(dir.join("picks")),
+                Ok(dir) => {
+                    app.state::<picks::Picks>().open(dir.join("picks"));
+                    app.state::<Arc<backup::Backup>>().open(&dir);
+                }
                 Err(why) => eprintln!("Nothing can be picked for artists: the app's settings folder could not be found ({why})."),
             }
             // The device chosen the last time the app ran, when one was.
             if let Some(text) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
-                app.state::<Chosen>().set(|now| *now = (sound::kept(&text), now.1.map(|_| sound::kept_alone(&text))));
+                // A speaker stands in somebody's room: it is chosen again each time ATLAS is opened, and never by itself.
+                app.state::<Chosen>().set(|now| *now = (sound::kept(&text).filter(|name| !name.ends_with(airplay::MARK)), now.1.map(|_| sound::kept_alone(&text))));
+            }
+            if let Some(kept) = app.path().app_config_dir().ok().and_then(|dir| std::fs::read_to_string(dir.join("airplay.json")).ok()) {
+                airplay::air().had_volumes(&kept);
+            }
+            if let Some(text) = headphones_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
+                let kept = correct::Chosen::read(&text);
+                app.state::<Arc<Deck>>().correct(kept.clone());
+                *app.state::<Corrected>().0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = kept;
             }
             // Autoplay as it was set the last time the app ran. A new app starts with it on.
             if let Some(text) = autoplay_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
@@ -2708,6 +2895,7 @@ fn main() {
             connect_here,
             connect_there,
             connect_name,
+            connect_again,
             video_trouble,
             moving_cover,
             moving_far,
@@ -2782,6 +2970,17 @@ fn main() {
             queue_mix,
             sound_out,
             sound_pick,
+            airplay_volume,
+            headphones,
+            headphones_pick,
+            backup,
+            backup_folder,
+            backup_later,
+            backup_pick,
+            backup_remind,
+            backup_start,
+            backup_stop,
+            backup_videos,
             sound_alone,
             update::update,
             update::update_show,

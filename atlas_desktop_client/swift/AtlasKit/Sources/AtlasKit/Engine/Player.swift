@@ -8,6 +8,9 @@ import Observation
 public final class Player {
     /// All but where the song is.
     public private(set) var shown = Shown()
+    /// Where the sound goes, once somebody knows better than the engine: AirPlay on the Mac.
+    @ObservationIgnored var goesBy: ((Shown.Signal) -> Shown.Signal)?
+    var signal: Shown.Signal { goesBy?(shown.signal) ?? shown.signal }
     /// How far into the song the sound is, in seconds. Not for a view's body: see `SongSteps`.
     public private(set) var at: Double = 0 { didSet {
         stands = at

@@ -43,6 +43,8 @@ public final class AppModel {
     public let updates: Updates
     /// What your other devices play, and this one as their remote control.
     let connect: ConnectModel
+    @ObservationIgnored private var lineWatch: ReachWatch?
+    let backup: BackupModel
     let record = Record()
     /// The screen after an update.
     let news: NewsModel
@@ -90,6 +92,8 @@ public final class AppModel {
     @ObservationIgnored private var other: OtherPlayer?
     #if os(macOS)
     @ObservationIgnored private var keys: KeyWatch?
+    /// Once somebody is signed in and the players are there.
+    var airPlay: AirPlay?
     #endif
     /// The cover on the bar. It waits while songs are leafed through.
     private(set) var barCover: String?
@@ -130,6 +134,8 @@ public final class AppModel {
         settings = SettingsModel(engine: engine, player: player, record: record)
         updates = Updates(engine: engine, record: record)
         connect = ConnectModel(engine: engine)
+        backup = BackupModel(engine: engine, record: record)
+        backup.isSeen = { [weak settings] in settings?.isOpen == true }
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
@@ -219,8 +225,10 @@ public final class AppModel {
             true
             #endif
         }
-        other = OtherPlayer(player: player)
+        let second = OtherPlayer(player: player)
+        other = second
         #if os(macOS)
+        airPlay = AirPlay(player: player, other: second)
         // The mini player over it does not count: nobody sees the Inbox there.
         library.trays.isSeen = { [weak self] in self?.screen.window?.occlusionState.contains(.visible) == true }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
@@ -277,6 +285,7 @@ public final class AppModel {
                 }
             }
         }
+        lineWatch = ReachWatch { [weak self] in self?.connect.line($0) }
         await checkSession()
         #if os(macOS)
         // The window is there and says who is signed in, or asks: this version works.
@@ -376,6 +385,7 @@ public final class AppModel {
     public func openSettings(_ tab: String = "Settings") {
         guard stage == .signedIn, let tab = SettingsModel.Tab(rawValue: tab) else { return }
         news.shut()
+        Task { await backup.look() }
         guard !settings.isOpen else { return }
         closeNow()
         picks.close()
@@ -446,7 +456,28 @@ public final class AppModel {
     /// One page back. From Now playing it leaves that.
     /// How far a finger has pulled the page aside, on its way back to the one before.
     var pulledBack = 0.0
-    func back() { nowIsOpen && !sheet.isLeaving ? closeNow() : settings.isOpen ? settings.shut() : library.back() }
+    func back() {
+        if searchIsTyped {
+            // What was typed has no page yet: only the search is left.
+            let isPage = resultsAreOn
+            endSearch(clears: !isPage)
+            guard isPage else { return }
+        }
+        nowIsOpen && !sheet.isLeaving ? closeNow() : settings.isOpen ? settings.shut() : library.back()
+    }
+
+    /// Somebody types in the search at the top, on an iPhone or an iPad. A Mac has no keyboard in the way, and leaves this alone.
+    var searchIsTyped = false
+    /// What was found is on show.
+    var resultsAreOn: Bool { if !nowIsOpen, !settings.isOpen, case .search? = library.here?.place { true } else { false } }
+    /// The keyboard goes. What was found stays on show; words that found nothing yet can go too.
+    func endSearch(clears: Bool = false) {
+        searchIsTyped = false
+        #if os(iOS)
+        Keyboard.endsTyping()
+        #endif
+        if clears { library.leaveSearch() }
+    }
     var canGoBack: Bool { library.canGoBack || nowCovers || settings.isOpen }
 
     /// The cover whose light lies over the window, when it is an album's page that is on show.

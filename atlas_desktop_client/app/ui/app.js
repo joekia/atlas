@@ -51,7 +51,7 @@ function saidForNow(words, stays = 3000) {
 let soundAsking = false;
 
 // Keeps the sound output devices as the Rust side tells them, for the settings (settings.js).
-let soundTold = { said: "", wrong: false, devices: [] };
+let soundTold = { said: "", wrong: false, devices: [] }, soundAgain = 0;
 function showSound(told) {
   soundTold = { devices: [], ...told };
   drawSettings();
@@ -59,10 +59,29 @@ function showSound(told) {
   for (const line of told.lines || []) {
     note(line);
   }
+  askCorrected();
+  // The speakers of the house are still being looked for.
+  clearTimeout(soundAgain);
+  if (told.looks) soundAgain = setTimeout(openSound, 1900);
 }
 
-// Chooses the device the engine plays to, or with no name goes back to the usual rule. It holds from the
-// next song on.
+// The headphones whose sound can be corrected, for the output it goes to (engine/src/correct.rs). It is chosen for each output on
+// its own, and off until then.
+let corrected = null;
+async function askCorrected(what = "headphones", given = {}) {
+  try {
+    corrected = await tauri.core.invoke(what, given);
+    if (what !== "headphones") note(`headphones: ${corrected.said}`);
+  } catch (why) {
+    note(`headphones: FAILED, ${why}`);
+    if (corrected) corrected = { ...corrected, said: String(why) };
+  }
+  drawSettings();
+}
+const correctFor = (to) => askCorrected("headphones_pick", { output: corrected.output, to });
+
+// Chooses the device the engine plays to, or with no name goes back to the usual rule. The song that plays goes on there from
+// its place. When a speaker can't be reached, nothing changes.
 async function pickSound(name) {
   if (soundAsking) {
     return;
@@ -71,11 +90,8 @@ async function pickSound(name) {
   note(name ? `sound out: chosen, ${name}` : "sound out: follows the system's own again");
   try {
     showSound(await tauri.core.invoke("sound_pick", { name }));
-    if (playing.by === "engine" && playing.can_jump) {
-      showSound({ ...soundTold, lines: [], said: `${soundTold.said} The song that plays now stays where it is. The next one goes there.` });
-    }
   } catch (why) {
-    showSound({ ...soundTold, lines: [], said: `The device could not be chosen: ${why}`, wrong: true });
+    showSound({ ...soundTold, lines: [], said: `The device could not be chosen: ${why}.`.replace(/\.\.$/, "."), wrong: true });
     note(`sound out: FAILED to choose, ${why}`);
   }
   soundAsking = false;

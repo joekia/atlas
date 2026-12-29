@@ -44,20 +44,10 @@ struct RoadmapView: View {
                           what: "Rebuilt with Apple's own tools, as on the Mac. It is ready to be put on them, and has not been tried on one yet. The artist's page, with the songs an artist is best known for, is being built.",
                           list: "In it already", ideas: ["Songs you download, made small for the phone", "The lock screen, swipes, and a Now playing you can drag away", "Favorites, playlists, and Orbits over the whole screen"], draws: .hand)
     static let next = [
-        Work(name: "Your devices know each other", what: "What plays on one shows on the others, and you can control it from there. After that AirPlay, on Apple's devices first and on Windows last.", draws: .devices),
-        Work(name: "No crackle between two songs", what: "It can be heard when the next song has another sample rate, on the Mac and on the PC."),
-        Work(name: updates, what: "As ATLAS on Windows does already."),
+        Work(name: "Your iPhone and iPad join your devices", what: "The PC and the Mac show each other what plays, and one controls the other. The iPhone and iPad come next.", draws: .devices),
+        Work(name: "Putting a backup back", what: "One press that brings a backup into a new library. Until then its READ ME says where everything is."),
     ]
     static let later = [Work(name: "The iPhone and iPad app without a cable", what: "Through Apple's TestFlight, which also brings its updates.", needs: "Apple asks 99 dollars a year for it. To decide when we get there.")]
-    /// A Mac that has this version has that already.
-    private static let updates = "The Mac app updates itself"
-    private static var nextHere: [Work] {
-        #if os(macOS)
-        next.filter { $0.name != updates }
-        #else
-        next
-        #endif
-    }
 
     /// The next `count` Fridays that bring an idea, from the day `from`: a month's last one has none from January 29, 2027 on, it is
     /// for cleaning up. A Friday's own idea is out by ten in the morning.
@@ -89,7 +79,7 @@ struct RoadmapView: View {
                 say("An idea every Friday, but not on a month's last one. ATLAS says what is new when one is in.").padding(.bottom, 16)
                 VStack(spacing: 0) { ForEach(Array(soon.enumerated()), id: \.element.id) { idea($1, on: days.indices.contains($0) ? days[$0] : nil, isFirst: $0 == 0, isTop: $0 == 0) } }
             }
-            list(Self.nextHere)
+            list(Self.next)
             top("Later")
             list(Self.later)
             if !waiting.isEmpty {

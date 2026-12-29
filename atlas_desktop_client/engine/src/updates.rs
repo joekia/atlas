@@ -94,6 +94,9 @@ pub struct Update {
     pub commit: String,
     /// What changed, in a line.
     pub title: String,
+    /// The app's version, as "0.4.0". Updates from before Dec 29, 2026 don't say it.
+    #[serde(default)]
+    pub version: Option<String>,
     /// The Rust side its pages are for.
     pub native: String,
     /// The pages: each file's name, and the SHA-256 of what is in it.
@@ -298,6 +301,9 @@ struct Kept {
     /// What did not work: "pages 17", "app 3f2a...".
     #[serde(default)]
     bad: BTreeSet<String>,
+    /// Which number and version each Rust side went out with last, for the few newest: this app's own is among them.
+    #[serde(default)]
+    went: Vec<(String, u64, Option<String>)>,
 }
 
 struct Trial {
@@ -496,6 +502,10 @@ impl Updates {
             inner.ready = None;
         }
         inner.building = building;
+        inner.kept.went.retain(|(native, ..)| *native != update.native);
+        inner.kept.went.push((update.native, update.number, update.version));
+        let old = inner.kept.went.len().saturating_sub(6);
+        inner.kept.went.drain(..old);
         inner.newest = Some((update.number, update.title, update.made));
         inner.kept.seen = update.number;
         self.keep(&inner.kept);
@@ -687,8 +697,14 @@ impl Updates {
             () if inner.arrived.is_some() => "fetching",
             () => "current",
         };
+        let went = |native: &str| inner.kept.went.iter().find(|(theirs, ..)| theirs == native);
+        let ready = inner.ready.as_ref().and(inner.arrived.as_ref()).and_then(|arrived| went(&arrived.native));
         json!({
             "state": state,
+            "canary": matches!(self.channel, Channel::Canary | Channel::MacCanary),
+            // The number of this app, once a look has found it. And the new app that can take its place now.
+            "running": self.native.as_deref().and_then(went).map(|(_, number, _)| number),
+            "ready": ready.map(|(_, number, version)| json!({"number": number, "version": version})),
             "why": inner.trouble.as_ref().map(Trouble::said),
             "last_time": inner.last_time,
             // What is on show: the last update taken in, or null for the pages the app came with.

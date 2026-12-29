@@ -80,6 +80,7 @@ public struct RootView: View {
         .ignoresSafeArea()
         #else
         .ignoresSafeArea(.keyboard)
+        .background { TouchesBeside { [weak app] in app?.touched(beside: $0) } }
         .background { Fingers { [weak app] in app?.room.touched = .now } scrolls: { [weak app] in app?.room.touch() } points: { [weak app] in app?.room.points($0) } }
         // A video's and the picture's across the room is the whole screen.
         .statusBarHidden(app.screen.isOn || app.isBare || app.watch.on != nil)
@@ -180,6 +181,12 @@ struct SignedIn: View {
                     .padding(.top, head + 14).padding(.trailing, edge)
             }
             #if os(iOS)
+            // While somebody types and nothing was found yet, a touch on the page only ends that.
+            if app.searchIsTyped, !app.resultsAreOn {
+                Color.clear.contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onChanged { _ in app.endSearch() })
+                    .accessibilityElement().accessibilityLabel("End the search").accessibilityAddTraits(.isButton).accessibilityAction { app.endSearch() }
+                    .padding(.top, head).padding(.bottom, isSmall ? 0 : deck)
+            }
             if !app.nowIsOpen, !app.mapIsOn, app.library.canGoBack || app.settings.isOpen { BackPull(app: app).padding(.top, head).padding(.bottom, deck) }
             QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14)
             #endif

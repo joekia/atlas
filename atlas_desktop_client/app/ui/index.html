@@ -40,7 +40,9 @@
   <link rel="stylesheet" href="room.css">
   <link rel="stylesheet" href="watch.css">
   <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="backup.css">
   <script src="updates.js"></script>
+  <script src="refresh.js"></script>
 </head>
 <body class="ma-root">
   <img id="cover-light" alt="" hidden>
@@ -367,6 +369,11 @@
       <button class="ma-btn" id="bar-news-open" type="button">What's new</button>
       <button class="ma-icon" id="bar-news-shut" type="button" aria-label="Close" title="Close"></button>
     </div>
+    <div class="bar-news bar-update" id="bar-update">
+      <p class="body" role="status">An update is available <span class="ma-data" id="bar-update-new"></span></p>
+      <button class="ma-btn" id="bar-update-open" type="button">See it</button>
+      <button class="ma-icon" id="bar-update-shut" type="button" aria-label="Close" title="Close"></button>
+    </div>
     <audio id="player" preload="metadata"></audio>
   </footer>
   <script src="lyrics.js"></script>
@@ -416,6 +423,7 @@
   <script src="absent.js"></script>
   <script src="imports.js"></script>
   <script src="queue.js"></script>
+  <script src="backup.js"></script>
   <script src="settings.js"></script>
   <script src="lines.js"></script>
   <script src="library.js"></script>
@@ -428,5 +436,6 @@
   <script src="story.js"></script>
   <script src="room.js"></script>
   <script src="pop.js"></script>
+  <script src="update-note.js"></script>
 </body>
 </html>

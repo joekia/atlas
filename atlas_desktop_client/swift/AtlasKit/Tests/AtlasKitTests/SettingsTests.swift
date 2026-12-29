@@ -79,7 +79,7 @@ struct SettingsTests {
         for row in rows {
             #expect(settings.contains("{ id: \"\(row.id)\", name: \"\(row.name)\""), "\(row.name)")
             #expect(settings.contains("words: \"\(row.words)\""), "\(row.name)")
-            #expect(row.id == "sound-out" || settings.contains("\"\(row.what())\""), "\(row.name)")
+            #expect(["sound-out", "headphones"].contains(row.id) || settings.contains("\"\(row.what())\""), "\(row.name)")
         }
         #expect(Set(rows.map(\.name)).count == rows.count)
         let road = try String(contentsOf: SameTests.pages.appending(path: "roadmap.js"), encoding: .utf8)
@@ -92,6 +92,26 @@ struct SettingsTests {
         #expect(RoadmapView.ideas.count == road.components(separatedBy: "{ release: ").count - 1)
         for idea in RoadmapView.ideas { #expect(road.contains("release: \(idea.release), name: \"\(idea.name)\"") && road.contains("\"\(idea.what)\""), "\(idea.name)") }
         for one in [RoadmapView.now] + RoadmapView.next + RoadmapView.later { for words in [one.name, one.what] + one.ideas + [one.list, one.needs].compactMap(\.self) { #expect(road.contains("\"\(words)\""), "\(words)") } }
+    }
+
+    @Test func theSoundIsCorrectedForTheHeadphonesThatAreChosen() async throws {
+        let (app, stage) = try await open(), settings = app.settings
+        app.openSettings()
+        try await until("the headphones") { settings.headphones.can.count == 2 }
+        #expect(settings.headphones.on == nil && !settings.headphones.said.isEmpty)
+        let row = try #require(app.allSettings.flatMap(\.rows).first { $0.id == "headphones" })
+        guard case .from(let all, let now, let press) = row.kind else { return #expect(Bool(false), "a list") }
+        #expect(all().map(\.words) == ["Off", "AirPods Max", "DT 770 Pro X"] && now() == "")
+        for words in ["eq", "airpods max", "correction"] { #expect(row.fits([words], in: "Sound"), "\(words)") }
+        // A machine without any sound output has nothing to correct.
+        if settings.headphones.output != nil {
+            press("dt-770-pro-x")
+            try await until("the choice") { now() == "dt-770-pro-x" }
+            #expect(row.what().contains("DT 770 Pro X") && row.what().contains("not bit-perfect"))
+            press("")
+            try await until("off again") { now() == "" }
+        }
+        stage.settle()
     }
 
     @Test func theySearchAndSet() async throws {

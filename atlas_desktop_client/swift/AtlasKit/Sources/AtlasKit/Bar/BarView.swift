@@ -209,7 +209,7 @@ struct SignalPath: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let signal = player.shown.signal
+        let signal = player.signal
         Button { open.toggle() } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(signal.format).underline(hovered).type(.mono, 11, line: 15.95)

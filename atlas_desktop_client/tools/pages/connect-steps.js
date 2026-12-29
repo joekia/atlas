@@ -10,6 +10,7 @@ module.exports = async ({ part, open, is, shot }) => {
   const text = (id) => see((id) => byId(id).textContent, id);
   const sent = () => see(() => window.FAKE_ASKED.filter(([name]) => name === "connect_send").map(([, { what }]) => what));
   const rows = () => see(() => [...document.querySelectorAll(".device-row")].map((row) => row.innerText.replace(/\s*\n\s*/g, " | ")));
+  const cards = () => see(() => [...document.querySelectorAll(".device-card")].map((card) => card.innerText.replace(/\s*\n\s*/g, " | ")));
   const ALL = ["play", "pause", "next", "previous", "seek", "repeat", "shuffle", "jump", "load"];
   const song = (n, title) => ({ id: `s-${n}`, title, artist: "Tall Houses", album: "Low Rooms", albumId: `al-${n}`, cover: `al-${n}`, length: 200 });
   const mac = { device: "mac", here: true, name: "MacBook Pro", kind: "mac", takes: ALL, playing: true, at: 40, repeat: "off", shuffle: false, song: song(31, "Lanterns"), sound: "FLAC 24/96", queue: { stamp: "a", index: 2, of: 12 } };
@@ -28,14 +29,22 @@ module.exports = async ({ part, open, is, shot }) => {
 
   // The others.
   await tells(mac, phone, pad);
-  await until(() => document.querySelectorAll(".device-row").length > 4);
+  await until(() => document.querySelectorAll(".device-card").length === 4);
   await wait(300);
   await shot(page, "devices");
   const seen = await rows();
-  is("each device says what it plays", /^MacBook Pro \| Lanterns · Tall Houses \| PLAY HERE$/i.test(seen[0]) && /^iPhone \| Paused · Salt Roads · Tall Houses \| PLAY HERE$/i.test(seen[1]) && /^iPad \| 2 h ago$/.test(seen[2]));
-  is("the red bars are at the one that plays, and nowhere else", await see(() => [...document.querySelectorAll(".device-row")].map((row) => Boolean(row.querySelector(".plays-mark"))).join() === "true,false,false,false,false,false"));
-  is("the sound of this PC is under them", seen.length === 6 && /^What the system plays through \| in use$/i.test(seen[3]) && seen[4] === "Scarlett Solo USB");
-  is("one that is gone can't be pressed", await see(() => !document.querySelectorAll(".device-row")[2].querySelector("button")));
+  const each = await cards();
+  is("each device has a card like this PC's: the song, the artist, the album and the time", /^MacBook Pro \| 0:4\d \/ 3:20 \| Lanterns \| Tall Houses · Low Rooms \| PLAY HERE$/i.test(each[1]) && /^iPhone \| 0:12 \/ 3:20 \| Salt Roads \| Tall Houses · Low Rooms \| Paused \| PLAY HERE$/i.test(each[2]) && /^iPad \| 2 h ago$/i.test(each[3]));
+  if (!/PLAY HERE/i.test(each[1])) console.log(JSON.stringify(each));
+  is("and its cover, as large as this PC's", await see(() => { const [own, mac, phone] = [...document.querySelectorAll(".device-what > .cover")].map((one) => one.getBoundingClientRect().width); return own > 40 && own === mac && own === phone; }));
+  is("the red bars are at the one that plays, and nowhere else among the others", await see(() => [...document.querySelectorAll(".device-card")].slice(1).map((card) => Boolean(card.querySelector(".plays-mark"))).join() === "true,false,false"));
+  const ran = () => see(() => [...document.querySelectorAll(".device-card .device-top .ma-data")].slice(1, 3).map((time) => time.textContent));
+  const [first, still] = await ran();
+  await wait(1300);
+  const later = await ran();
+  is("the time runs on where music plays, and stands where it is paused", later[0] > first && later[1] === still);
+  is("the sound of this PC is under them", seen.length === 3 && /^What the system plays through \| in use$/i.test(seen[0]) && seen[1] === "Scarlett Solo USB");
+  is("one that is gone can't be pressed", await see(() => !document.querySelectorAll(".device-card")[3].querySelector("button")));
   await page.locator(".device-row button", { hasText: "Scarlett" }).click();
   is("an output is picked there", await see(() => window.FAKE_ASKED.some(([name, given]) => /^sound_/.test(name) && Object.values(given || {}).includes("Scarlett Solo USB"))));
 
@@ -46,7 +55,8 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a press on a device gives the bar to it", await until(() => byId("title").textContent === "Lanterns") && await see(() => byId("mode").textContent === "On the Mac" && byId("readout").textContent === "FLAC 24/96" && byId("device-held").textContent === "MacBook Pro" && byId("play").title.startsWith("Pause on MacBook Pro")));
   await wait(500);
   await shot(page, "devices-control");
-  is("the card is the Mac's, and this PC is a row with the way back", (await page.locator(".device-card").innerText()).includes("you control it") && /^This PC \| Paused · .+ \| BACK$/i.test((await rows())[0]));
+  is("the panel shows the card of the one that was pressed", await see(() => byId("devices").scrollTop === 0));
+  is("the card on top is the Mac's, and this PC has one with the way back", /^MacBook Pro \| you control it/i.test((await cards())[0]) && /^This PC \| .+ \/ .+ \| Paused \| BACK$/i.test((await cards())[1]));
   const at = await see(() => timeOnBar().at);
   await wait(700);
   is("its time runs on by itself", await see((at) => timeOnBar().at > at + 0.5 && timeOnBar().at < at + 3, at) && await see(() => Number(byId("seek").value) >= 40));
@@ -84,7 +94,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await see(() => (window.FAKE_FAR_REFUSES = null));
 
   // Back, and to the phone, which goes away.
-  await page.locator(".device-row .device-key", { hasText: "Back" }).click();
+  await page.locator(".device-card .device-key", { hasText: "Back" }).click();
   is("Back gives the bar to this PC again", (await text("title")) === own && await see(() => byId("device-held").textContent === "" && !byId("volume").disabled));
   await page.locator("[data-at='take phone']").click();
   await until(() => byId("title").textContent === "Salt Roads");
@@ -100,7 +110,7 @@ module.exports = async ({ part, open, is, shot }) => {
   // Play here.
   await page.locator("[data-at='take mac']").click();
   await see(() => { window.FAKE_FAR_WAITS = new Promise((go) => (window.FAKE_FAR_GO = go)); });
-  await page.locator(".device-card .device-key").click();
+  await page.locator("[data-at='here mac']").click();
   is("Play here says that it takes a moment", await until(() => /One moment/i.test(document.querySelector(".device-card .device-key").textContent) && document.querySelector(".device-card .device-key").disabled));
   await see(() => window.FAKE_FAR_GO());
   is("asks for the Mac's music, and the bar is this PC's", await until(() => !byId("device-held").textContent) && await see(() => window.FAKE_ASKED.filter(([name]) => name === "connect_here").map(([, given]) => given.device).join() === "mac"));
@@ -128,8 +138,27 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, `devices-${width}`);
   }
 
-  // Over the map, and in a page that is loaded again.
+  // The speakers of the house, on Windows (engine/src/airplay.rs). They come a moment after the panel.
   await page.setViewportSize({ width: 1280, height: 720 });
+  await see(() => { window.FAKE_SPEAKERS = ["Kitchen (AirPlay)", "Living Room (AirPlay)"]; return openSound(); });
+  const sounds = () => see(() => [...document.querySelectorAll("#devices .device-row")].map((row) => row.innerText.replace(/\s*\n\s*/g, " / ")).join(" | "));
+  is("the speakers of the house come into the list by themselves", await until(() => byId("devices").innerText.includes("Living Room")) && (await sounds()).includes("Kitchen / AirPlay"));
+  await see(() => [...document.querySelectorAll("#devices .device-take")].find((key) => key.textContent.includes("Kitchen")).click());
+  is("a press has the song go on there, and its own loudness is there", await until(() => document.querySelector(".device-loud input")?.value === "35") && (await sounds()).includes("Kitchen / AirPlay / in use") &&
+    (await see(() => byId("devices").innerText.includes("Play is heard there two seconds after the press."))));
+  await see(() => document.querySelector(".device-loud").scrollIntoView({ block: "center" }));
+  await shot(page, "devices-speakers");
+  await see(() => { const slide = document.querySelector(".device-loud input"); window.SLIDE = slide; slide.value = "50"; slide.dispatchEvent(new Event("input")); drawDevices(); });
+  is("it is set as the hand moves, and stays under the hand", (await see(() => window.SLIDE.isConnected && JSON.stringify(window.FAKE_ASKED.filter(([name]) => name === "airplay_volume").at(-1)[1]))) === '{"percent":50}');
+  await see(() => { window.FAKE_UNREACHED = "Living Room could not be had: it does not answer"; [...document.querySelectorAll("#devices .device-take")].find((key) => key.textContent.includes("Living Room")).click(); });
+  is("one that does not answer is said so, and the one before stays in use", await until(() => byId("devices").innerText.includes("The device could not be chosen: Living Room could not be had: it does not answer.")) &&
+    (await sounds()).includes("Kitchen / AirPlay / in use"));
+  await see(() => { delete window.FAKE_UNREACHED; delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
+
+  await see(() => dispatchEvent(new Event("online")));
+  is("the network comes back: what is asked of Atlas is asked anew", await until(() => window.FAKE_ASKED.some(([name]) => name === "connect_again")));
+
+  // Over the map, and in a page that is loaded again.
   await see(() => keepPlace());
   await page.reload();
   await wait(600);

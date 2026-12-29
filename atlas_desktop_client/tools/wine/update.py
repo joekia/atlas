@@ -29,6 +29,7 @@ place = f"{user}/AppData/Local/Programs/{PROGRAM.removesuffix('.exe')}/{PROGRAM}
 # What this one takes, and what the one beside it takes.
 CHANNELS = [("local.atlas.desktop", "updates"), ("local.atlas.canary", "canary")]
 (ID, BRANCH), OTHER = CHANNELS if PROGRAM == "ATLAS.exe" else CHANNELS[::-1]
+CALLED = "Update" if PROGRAM == "ATLAS.exe" else "Canary"
 files = {}
 asked_for = []
 sum_of = lambda held: hashlib.sha256(held).hexdigest()
@@ -79,7 +80,7 @@ def publish(number, native, program=None, instead={}, to=(ID, BRANCH)):
         built = {"branch": "windows-build", "path": f"ATLAS-windows-{number}.zip", "sha256": sum_of(held)}
         files[("windows-build", built["path"])] = held
     words = json.dumps({"app": to[0], "format": 1, "number": number, "made": "2026-12-26T12:00:00-05:00", "commit": "abc1234",
-                        "title": f"Update {number}", "native": native, "pages": pages, "mac": None, "windows": built})
+                        "title": f"Update {number}", "version": f"9.{number}.0", "native": native, "pages": pages, "mac": None, "windows": built})
     open("said", "w").write(words)
     subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", "key.pem", "-in", "said", "-out", "signed"], check=True)
     files[(to[1], "update.json")] = json.dumps({"update": words, "signature": open("signed", "rb").read().hex()}).encode()
@@ -135,15 +136,20 @@ call("update_check")
 told = comes_to("app")
 is_("the next one is fetched, unpacked and tried, and waits for ATLAS to close", told["state"] == "app", told)
 is_("until then nothing has changed place", same(place, "old.exe"))
+is_("the note says that it is there, and which one", page.wait("byId('bar-update').classList.contains('is-on')", 5) and page.js("byId('bar-update-new').textContent") == f"9.3.0 · {CALLED} 3", page.js("byId('bar-update').textContent"))
+page.js("byId('bar-update-open').click()")
+is_("its panel opens", page.wait("byId('ask').open && document.querySelector('.update-icon').naturalWidth > 0", 5) and page.js("document.querySelector('.update-new').textContent") == f"9.3.0 · {CALLED} 3")
+time.sleep(1)
+page.shot("/wine/out/update-panel.png")
 try:
-    page.js("void window.__TAURI__.core.invoke('update_restart')")
+    page.js("void document.querySelector('.ask-update button').click()")
 except EOFError:
     pass
 try:
     app.wait(40)
 except subprocess.TimeoutExpired:
     pass
-is_("Restart closes it", app.poll() is not None)
+is_("Update closes it", app.poll() is not None)
 is_("the new one is in its place", same(place, "new.exe"))
 kept = [one for one in glob.glob(f"{user}/AppData/Roaming/{ID}/updates/**", recursive=True) if os.path.isfile(one) and os.path.getsize(one) == os.path.getsize("old.exe")]
 is_("and the old one is kept, as the way back", any(same(one, "old.exe") for one in kept), kept)
@@ -151,6 +157,7 @@ page = Page()
 is_("the new one opens by itself", page.wait(READY, 60))
 told = comes_to("current")
 is_("it still has the key for GitHub, and nothing is new to it", told["state"] == "current" and told["newest"]["number"] == 3, told)
+is_("it knows its own number, and says nothing about an update", told["running"] == 3 and told["ready"] is None and not page.js("byId('bar-update').classList.contains('is-on')"), told)
 time.sleep(3)
 page.shot("/wine/out/update-new.png")
 try:

@@ -21,8 +21,8 @@ use crate::home::{Home, listed, lock, now, seed};
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
     "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "chain", "chain_ends", "connect", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
-    "folder_rename", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
+    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_put", "playlist_remove", "playlist_rename", "playlists", "queue", "queue_add", "queue_clear",
@@ -35,6 +35,7 @@ pub const NAMES: &[&str] = &[
 /// What the Tauri app answers to and this does not: a window's own affair, or bytes, which go another way.
 pub const ELSEWHERE: &[(&str, &str)] = &[
     ("badge", "the number on the Dock's icon is the version's to set"),
+    ("backup_pick", "the system's own panel for a folder, which the version opens"),
     ("cover_bytes", "`Home::media` gives the bytes"),
     ("pick_bytes", "`Home::media` gives the bytes"),
     ("pick_file", "`Home::keep_pick` takes the bytes"),
@@ -53,6 +54,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("window_keys", "a window, on Windows"),
     ("window_snaps", "a window, on Windows"),
     ("sound_alone", "exclusive mode, which only Windows has"),
+    ("airplay_volume", "ATLAS's own AirPlay, for Windows: Apple's devices have Apple's"),
     ("window_twice", "a window"),
     ("update_alive", "`Home::update_alive`"),
     ("update_restart", "`Home::update_close`, when the app has closed what it has open"),
@@ -179,12 +181,29 @@ impl Home {
                 None => self.playing.shuffle_on(),
             },
             "player_other" => Ok(self.playing.other_says(&with.get::<Said>("said")?)),
-            "player_switch" => Ok(self.playing.switch(with.get("engine")?)),
+            // With `at` the song goes on there. Without it, it begins anew.
+            "player_switch" => Ok(match with.get::<Option<f64>>("at")? {
+                Some(at) => self.playing.switch_at(with.get("engine")?, at),
+                None => self.playing.switch(with.get("engine")?),
+            }),
             "player_lines" => Ok(self.playing.lines(with.get("since")?)),
             "love" => self.playing.love(),
             "love_song" => self.playing.love_song(&with.text("id")?, with.get("on")?),
             _ => self.of_this_computer(what, with),
         }
+    }
+
+    /// The output the engine plays to, or would.
+    fn plays_to(&self) -> Option<String> {
+        sound::devices(listed(), lock(&self.parts.chosen).clone().as_deref())["plays_to"].as_str().map(str::to_string)
+    }
+
+    fn backup_after(&self, done: Result<(), String>) -> Answer {
+        done.map(|()| self.backup.told())
+    }
+
+    fn headphones(&self) -> Json {
+        lock(&self.headphones).told(self.plays_to().as_deref())
     }
 
     /// Signing in, the settings, and what is known without asking Navidrome.
@@ -204,6 +223,11 @@ impl Home {
                 Ok(setting.told())
             }
             "connect" => Ok(self.connected()?.list()),
+            // The network changed: what is asked of Atlas is asked anew.
+            "connect_again" => {
+                self.connected()?.again();
+                Ok(Json::Null)
+            }
             "connect_send" => yes(self.connected()?.send(&with.get("what")?)),
             "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
             "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
@@ -212,9 +236,39 @@ impl Home {
             "sound_pick" => {
                 let name = with.get::<Option<String>>("name")?.filter(|name| !name.is_empty() && name.len() <= 500);
                 lock(&self.parts.chosen).clone_from(&name);
-                self.deck.chosen_anew();
+                // The song that plays goes on there from its place, without a gap.
+                self.deck.move_there();
                 self.keep("sound-out.json", &sound::keep(name.as_deref(), None));
                 Ok(sound::devices(listed(), name.as_deref()))
+            }
+            "headphones" => Ok(self.headphones()),
+            // For the output it plays to now, or for one that is named.
+            "headphones_pick" => {
+                let to = with.get::<Option<String>>("to")?;
+                let output = with.get::<Option<String>>("output")?.or_else(|| self.plays_to()).ok_or("There is no sound output to correct.")?;
+                let kept = {
+                    let mut chosen = lock(&self.headphones);
+                    chosen.pick(&output, to.as_deref())?;
+                    chosen.clone()
+                };
+                self.keep("headphones.json", &kept.text());
+                self.deck.correct(kept);
+                Ok(self.headphones())
+            }
+            // A copy of everything in a folder: `audio_probe::backup` says what is told.
+            "backup" => Ok(self.backup.told()),
+            "backup_folder" => self.backup_after(self.backup.choose(with.get::<Option<std::path::PathBuf>>("path")?.as_deref())),
+            "backup_videos" => self.backup_after(self.backup.with_videos(with.get("on")?)),
+            "backup_remind" => self.backup_after(self.backup.remind(with.get("on")?)),
+            "backup_later" => self.backup_after(self.backup.later()),
+            "backup_stop" => {
+                self.backup.stop();
+                Ok(self.backup.told())
+            }
+            // `checks`: every copy that is there is read again.
+            "backup_start" => {
+                let signed = self.parts.clone();
+                self.backup_after(self.backup.start(self.parts.desk.clone(), move || signed.server().ok(), with.get::<Option<bool>>("checks")?.unwrap_or_default()))
             }
             "room" => Ok(lock(&self.room).setting.told()),
             "room_set" => {
