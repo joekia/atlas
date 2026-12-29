@@ -288,3 +288,102 @@ fn a_long_queue_comes_from_the_list_of_the_library() {
     let told = pc.table.playing.told();
     assert_eq!((told["songs"].as_array().unwrap().len(), &told["player"]["song"]["id"], &told["songs"][0]["title"]), (650, &json!("s-49"), &json!("Song 649")));
 }
+
+/// As Navidrome tells a song of an album with two discs: its cover has a colon in it.
+fn of_a_disc(id: &str) -> Json {
+    let mut song = song(id);
+    (song["cover"], song["album_id"]) = (json!("dc-5Q8gRLN050Vf2IZ0o6Hg1p:1"), json!("5Q8gRLN050Vf2IZ0o6Hg1p"));
+    song
+}
+
+/// Joey, Dec 28, 2026: "my macbook pro wasn't pulling the latest song playing and was stuck on the first song". Atlas refused
+/// whatever was said of a song with such a cover.
+#[test]
+fn a_song_of_a_disc_is_seen_at_once() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.table.playing.change(|queue| queue.play(&json!([song("s-2"), of_a_disc("s-3"), of_a_disc("s-4")]), 0)).unwrap();
+    mac.until(&pc, "the first song", |device| device["song"]["id"] == "s-2" && device["playing"] == true);
+    for (at, id) in [(1, "s-3"), (2, "s-4"), (0, "s-2")] {
+        let began = Instant::now();
+        pc.table.jump(at);
+        let seen = mac.until(&pc, "the song after it", |device| device["song"]["id"] == id);
+        assert!(began.elapsed() < Duration::from_millis(1500), "{id} took {:?}", began.elapsed());
+        if at > 0 {
+            assert_eq!(seen["song"]["cover"], "al-5Q8gRLN050Vf2IZ0o6Hg1p");
+        }
+    }
+    assert!(atlas.desk.lock().unwrap().refused.is_empty());
+}
+
+#[test]
+fn what_atlas_does_not_take_is_said_with_less() {
+    let atlas = Atlas::new();
+    atlas.change(|desk| desk.fussy = true);
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.table.playing.change(|queue| queue.play(&json!([of_a_disc("s-3"), of_a_disc("s-4")]), 0)).unwrap();
+    let seen = mac.until(&pc, "the song without its cover", |device| device["song"]["id"] == "s-3" && device["playing"] == true);
+    assert!(seen["song"]["cover"].is_null() && seen["song"]["title"] == "S-3", "{seen}");
+    pc.table.jump(1);
+    mac.until(&pc, "the next one", |device| device["song"]["id"] == "s-4");
+    // Each is refused once, and not over and over.
+    thread::sleep(Duration::from_millis(700));
+    let refused = atlas.desk.lock().unwrap().refused.len();
+    thread::sleep(Duration::from_millis(1000));
+    assert!((2..=8).contains(&refused) && atlas.desk.lock().unwrap().refused.len() == refused, "{refused}");
+    let lines = pc.table.playing.lines(0).to_string();
+    assert_eq!(lines.matches("Atlas did not take all").count(), 1, "{lines}");
+}
+
+/// After sleep, or on another Wi-Fi, an open question goes nowhere and nothing says so.
+#[test]
+fn a_dead_line_is_left_when_the_network_changed() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2", "s-3"]);
+    pc.stands_still();
+    atlas.change(|desk| (desk.dead, desk.rev) = (true, desk.rev + 1));
+    thread::sleep(Duration::from_millis(500));
+    atlas.change(|desk| desk.dead = false);
+    pc.table.jump(1);
+    thread::sleep(Duration::from_millis(1500));
+    assert_ne!(mac.sees(&pc)["song"]["id"], "s-3", "its question is on the dead line");
+    let began = Instant::now();
+    // More than once, as a Wi-Fi does that comes and goes.
+    (0..5).for_each(|_| mac.connect.again());
+    mac.until(&pc, "the song", |device| device["song"]["id"] == "s-3");
+    assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
+    // It listens on, once, and does what it is told.
+    pc.connect.again();
+    mac.connect.send(&json!({"to": pc.me(), "do": "previous"})).unwrap();
+    mac.until(&pc, "the song before", |device| device["song"]["id"] == "s-2");
+}
+
+/// Nobody presses anything: the first song is over, and the next one begins.
+#[test]
+fn a_song_that_follows_by_itself_is_seen_at_once() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.table.playing.change(|queue| queue.play(&json!([song("s-2"), of_a_disc("s-3"), song("s-4")]), 0)).unwrap();
+    for id in ["s-3", "s-4"] {
+        pc.table.until("the song after it", |shown| shown["song"]["id"] == id);
+        let began = Instant::now();
+        let seen = mac.until(&pc, "it on the other device", |device| device["song"]["id"] == id);
+        assert!(began.elapsed() < Duration::from_secs(1) && seen["playing"] == true, "{id} took {:?}: {seen}", began.elapsed());
+    }
+}
+
+#[test]
+fn atlas_that_is_started_again_while_a_song_plays_has_it_back_at_once() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.table.playing.change(|queue| queue.play(&json!([of_a_disc("s-3"), of_a_disc("s-4")]), 0)).unwrap();
+    mac.until(&pc, "the first song", |device| device["song"]["id"] == "s-3");
+    atlas.change(|desk| *desk = Desk { boot: "b2".into(), rev: 1, number: desk.number + 1000, ..Desk::default() });
+    let began = Instant::now();
+    pc.table.jump(1);
+    mac.until(&pc, "the song that came meanwhile", |device| device["song"]["id"] == "s-4" && device["playing"] == true);
+    assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+}

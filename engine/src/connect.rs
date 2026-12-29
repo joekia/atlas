@@ -19,10 +19,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value as Json, json};
 
@@ -34,7 +34,7 @@ use crate::system::Press;
 
 /// How long a question stays open at Atlas, and how long to wait for its answer.
 const OPEN: u64 = 25;
-const PATIENCE: Duration = Duration::from_secs(40);
+const PATIENCE: Duration = Duration::from_secs(OPEN + 5);
 /// Between two looks at the player, and so the least between two times that Atlas is told something.
 const LOOK: Duration = Duration::from_millis(250);
 /// A song that is further from where it should be by now than this, in seconds, was jumped in.
@@ -43,6 +43,10 @@ const JUMPED: f64 = 1.5;
 const AGAIN: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(15)];
 /// An Atlas that knows nothing of this is asked again after so long: it may be a newer one by then.
 const TOO_OLD: Duration = Duration::from_secs(60);
+/// A clock that jumps this far between two looks: the computer slept, or the phone put the app to sleep.
+const SLEPT: Duration = Duration::from_secs(5);
+/// The least between two questions that are opened anew. Atlas takes four at once from a device.
+const ANEW: Duration = Duration::from_secs(3);
 /// How long a press may take on the other device, and a queue that is handed over.
 const PRESS: Duration = Duration::from_secs(5);
 const QUEUE: Duration = Duration::from_secs(12);
@@ -139,6 +143,10 @@ struct Held {
     songs: String,
     /// How often Atlas was told something.
     told: u64,
+    /// Why Atlas took a report only without its covers, or not at all: said once in the record.
+    noted: String,
+    /// When a question was opened anew, or will be.
+    anew: Option<Instant>,
 }
 
 /// See the top of this file.
@@ -149,6 +157,8 @@ pub struct Connect<T: House> {
     /// Another one for each run: the numbers a queue gives its songs begin anew with it.
     run: String,
     over: AtomicBool,
+    /// The number of the question that counts. One that was asked before has gone nowhere, and its answer is dropped.
+    turn: AtomicU64,
 }
 
 impl<T: House> Connect<T> {
@@ -158,25 +168,90 @@ impl<T: House> Connect<T> {
             own: Own::open(file, kind, computer)?,
             boot: String::new(), rev: 0, after: 0, did: 0, refused: String::new(),
             devices: Vec::new(), heard: Instant::now(), on: false,
-            said: None, songs: String::new(), told: 0,
+            said: None, songs: String::new(), told: 0, noted: String::new(), anew: None,
         };
         let run = new_salt().map_err(|why| why.to_string())?;
-        Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false) }))
+        Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false), turn: AtomicU64::new(0) }))
     }
 
     /// Listens to Atlas and tells it what plays from now on, on two threads, for as long as somebody has this.
     pub fn start(self: &Arc<Self>) {
-        for what in [Self::listens as fn(&Arc<Self>, &mut usize) -> Duration, Self::speaks] {
-            let weak = Arc::downgrade(self);
-            thread::spawn(move || {
-                let mut failed = 0;
-                while let Some(this) = weak.upgrade().filter(|this| !this.over.load(Ordering::SeqCst)) {
-                    let rest = what(&this, &mut failed);
-                    drop(this);
-                    thread::sleep(rest);
+        self.listen_on(0);
+        let weak = Arc::downgrade(self);
+        thread::spawn(move || {
+            let (mut failed, mut turn) = (0, 0);
+            while let Some(this) = Self::still(&weak) {
+                let rest = this.speaks(&mut failed);
+                drop(this);
+                // What went wrong on another line says nothing about this one.
+                if Self::rests(&weak, rest, &mut turn) {
+                    failed = 0;
                 }
-            });
+            }
+        });
+    }
+
+    /// The line may be another one: a question that is open goes nowhere then, and nothing says so. A new one is opened at once,
+    /// and what the old one may still bring is dropped. The version calls this when the network changed; that the computer slept
+    /// is seen in here.
+    pub fn again(self: &Arc<Self>) {
+        let rest = {
+            let (mut held, now) = (self.held(), Instant::now());
+            if held.anew.is_some_and(|due| due > now) {
+                return;
+            }
+            let due = held.anew.map_or(now, |last| (last + ANEW).max(now));
+            held.anew = Some(due);
+            due - now
+        };
+        let weak = Arc::downgrade(self);
+        thread::spawn(move || {
+            thread::sleep(rest);
+            if let Some(this) = Self::still(&weak) {
+                this.listen_on(this.turn.fetch_add(1, Ordering::SeqCst) + 1);
+            }
+        });
+    }
+
+    fn listen_on(self: &Arc<Self>, mut turn: u64) {
+        let weak = Arc::downgrade(self);
+        thread::spawn(move || {
+            let mut failed = 0;
+            while let Some(this) = Self::still(&weak).filter(|this| this.is_turn(turn)) {
+                let rest = this.listens(turn, &mut failed);
+                drop(this);
+                if Self::rests(&weak, rest, &mut turn) {
+                    return;
+                }
+            }
+        });
+    }
+
+    fn still(weak: &Weak<Self>) -> Option<Arc<Self>> {
+        weak.upgrade().filter(|this| !this.over.load(Ordering::SeqCst))
+    }
+
+    fn is_turn(&self, turn: u64) -> bool {
+        self.turn.load(Ordering::SeqCst) == turn
+    }
+
+    /// Rests so long, or until a question is opened anew: then it is true. A clock that jumped says that this device slept.
+    fn rests(weak: &Weak<Self>, rest: Duration, turn: &mut u64) -> bool {
+        let (began, mut before) = (Instant::now(), SystemTime::now());
+        while let Some(left) = rest.checked_sub(began.elapsed()).filter(|left| !left.is_zero()) {
+            thread::sleep(left.min(LOOK));
+            let Some(this) = Self::still(weak) else { return false };
+            let now = SystemTime::now();
+            if now.duration_since(before).is_ok_and(|gone| gone > SLEPT) {
+                this.again();
+            }
+            before = now;
+            if !this.is_turn(*turn) {
+                *turn = this.turn.load(Ordering::SeqCst);
+                return true;
+            }
         }
+        false
     }
 
     /// The app closes: the others see it as away at once. It takes a second at the most.
@@ -226,7 +301,7 @@ impl<T: House> Connect<T> {
             "playing": has && shown["goes"] == true, "at": (shown["at"].as_f64().unwrap_or(0.0).max(0.0) * 10.0).round() / 10.0,
             "volume": shown["volume"]["percent"], "repeat": repeat, "shuffle": shuffle, "sound": if has { text(&shown["signal"]["format"]) } else { String::new() },
             "song": has.then(|| json!({"id": song["id"], "title": text(&song["title"]), "artist": text(&song["artist"]), "album": text(&song["album"]),
-                "albumId": song["album_id"], "cover": song["cover"], "length": shown["length"]})),
+                "albumId": id_of(&song["album_id"]), "cover": cover_of(song), "length": shown["length"]})),
             "queue": (of > 0).then(|| json!({"stamp": stamp, "index": index, "of": of})), "from": from,
             "did": did, "said": refused,
         });
@@ -257,13 +332,22 @@ impl<T: House> Connect<T> {
                     let (first, _) = window(queue.len(), queue.at().unwrap_or(0));
                     queue.songs().iter().skip(first).take(SONGS).map(|song| song["id"].clone()).collect()
                 });
+                // The queue was changed between two looks at it.
+                if now["songs"].as_array().map(Vec::len) != now["queue"]["of"].as_u64().map(|of| of as usize) {
+                    return Duration::from_millis(10);
+                }
             }
         }
-        let sent = Who::Atlas.sent(&server, "/api/connect/now", &now, Duration::from_secs(10));
+        let tells = |now: &Json| Who::Atlas.sent(&server, "/api/connect/now", now, Duration::from_secs(10));
+        let mut sent = tells(&now);
+        // Atlas takes all of it or nothing, and the others would go on showing the song before. So it gets the least there is to say.
+        if let Ok((400, why)) = &sent {
+            self.notes(format!("Atlas did not take all of what is said about this song: {}", why["error"].as_str().unwrap_or("it gave no reason")));
+            sent = tells(&barely(&now));
+        }
         let mut held = self.held();
         match sent {
-            // The queue was changed between two looks at it, or Atlas can't make sense of a song. It has a look at the next.
-            Ok((200 | 400, answer)) => {
+            Ok((200, answer)) => {
                 *failed = 0;
                 let wants = answer["wants"].as_array().is_some_and(|wants| wants.iter().any(|what| what == "songs"));
                 held.songs = if wants { String::new() } else { stamp };
@@ -274,18 +358,30 @@ impl<T: House> Connect<T> {
                 LOOK
             }
             Ok((404, _)) => TOO_OLD,
-            _ => {
+            other => {
                 held.said = None;
+                if let Ok((status, why)) = other {
+                    drop(held);
+                    self.notes(format!("Atlas does not take what this device says ({status}): {}", why["error"].as_str().unwrap_or("it gave no reason")));
+                    return later(failed);
+                }
                 drop(held);
                 later(failed)
             }
         }
     }
 
+    /// A line for the record, once for as long as it stays the same.
+    fn notes(&self, why: String) {
+        if std::mem::replace(&mut self.held().noted, why.clone()) != why {
+            self.playing.note(&format!("connect: {why}"));
+        }
+    }
+
     // ---- What Atlas says
 
     /// One question to Atlas, open until there is something new. Answers with how long to wait until the next.
-    fn listens(self: &Arc<Self>, failed: &mut usize) -> Duration {
+    fn listens(self: &Arc<Self>, turn: u64, failed: &mut usize) -> Duration {
         let Some(server) = self.server() else {
             self.is_on(false);
             return Duration::from_secs(1);
@@ -294,7 +390,12 @@ impl<T: House> Connect<T> {
             let held = self.held();
             (format!("/api/connect?device={}&boot={}&since={}&after={}&wait={OPEN}", held.own.id, held.boot, held.rev, held.after), held.told)
         };
-        let answer = match Who::Atlas.asked(&server, &path, PATIENCE) {
+        let came = Who::Atlas.asked(&server, &path, PATIENCE);
+        // Another one was opened meanwhile. A command in this answer comes with that one too.
+        if !self.is_turn(turn) {
+            return Duration::ZERO;
+        }
+        let answer = match came {
             Ok((200, answer)) if answer["boot"].is_string() => answer,
             other => {
                 self.is_on(false);
@@ -521,6 +622,32 @@ impl Held {
 fn window(len: usize, at: usize) -> (usize, usize) {
     let first = if len <= SONGS { 0 } else { (at / 1000 * 1000).min(len - SONGS) };
     (first, at - first.min(at))
+}
+
+/// An id as Atlas takes one, or nothing.
+fn id_of(id: &Json) -> Json {
+    let fits = |id: &&str| (1..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte));
+    id.as_str().filter(fits).into()
+}
+
+/// The cover of a song. A song of an album with more than one disc has one of its disc, "dc-<album>:2", and Atlas takes no colon:
+/// then it is the album's.
+fn cover_of(song: &Json) -> Json {
+    let its = id_of(&song["cover"]);
+    if its.is_string() || song["cover"].is_null() {
+        return its;
+    }
+    id_of(&song["album_id"]).as_str().map(|album| id_of(&format!("al-{album}").into())).unwrap_or_default()
+}
+
+/// What Atlas has to know, without all that can be left out.
+fn barely(now: &Json) -> Json {
+    let mut now = now.clone();
+    (now["from"], now["sound"]) = (Json::Null, "".into());
+    if now["song"].is_object() {
+        (now["song"]["cover"], now["song"]["albumId"]) = (Json::Null, Json::Null);
+    }
+    now
 }
 
 fn later(failed: &mut usize) -> Duration {
