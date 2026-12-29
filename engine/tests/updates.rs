@@ -504,6 +504,46 @@ fn a_new_app_is_waited_for_and_then_fetched() {
     assert_eq!((next_time.arrived(), world.asked().len()), (Some(newer), before + 1));
 }
 
+/// What the note about a new version shows: which one is ready, and which one this is.
+#[test]
+fn the_new_version_and_this_one_are_named() {
+    let world = World::new("named");
+    let publish = |number: u64, native: &str, version: Option<&str>, zip: Option<&[u8]>| {
+        let mut update = world.update(number, native, &[("index.html", "<!doctype html>")]);
+        if let Some(version) = version {
+            update["version"] = version.into();
+        }
+        if let Some(zip) = zip {
+            world.put("mac-build", "ATLAS.zip", zip);
+            update["mac"] = json!({"branch": "mac-build", "path": "ATLAS.zip", "sha256": sum(zip)});
+        }
+        world.put("updates", "update.json", &world.envelope(&update));
+    };
+    let app = world.open();
+    let told = app.told(true);
+    assert_eq!((&told["running"], &told["ready"], &told["canary"]), (&Value::Null, &Value::Null, &json!(false)), "before the first look nothing is known");
+
+    publish(7, NATIVE, None, None);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.told(true)["running"].clone(), app.told(true)["ready"].clone()), (json!(7), Value::Null));
+
+    // Fetched is not ready: it is named once it can take this one's place.
+    publish(8, "native-2", Some("0.5.0"), Some(b"a new app"));
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!(app.told(true)["ready"], Value::Null);
+    app.unpacked(Ok(PathBuf::from("/somewhere/ATLAS.app")));
+    let told = app.told(true);
+    assert_eq!((&told["state"], &told["running"], &told["ready"]), (&json!("app"), &json!(7), &json!({"number": 8, "version": "0.5.0"})));
+
+    // The next one is not built yet. What Update puts in is still 8, and that is what is said.
+    publish(9, "native-3", Some("0.6.0"), None);
+    app.look(&world.feed(), &quiet).unwrap();
+    assert_eq!((app.told(true)["ready"]["number"].clone(), app.told(true)["newest"]["number"].clone()), (json!(8), json!(9)));
+
+    // Opened again without it, this app still knows its own number, though GitHub no longer names it.
+    assert_eq!(world.open().told(true)["running"], 7);
+}
+
 #[test]
 fn a_new_app_that_could_not_be_unpacked_is_tried_again_when_that_is_asked_for() {
     let world = World::new("app-again");

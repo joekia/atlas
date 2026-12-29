@@ -23,6 +23,7 @@ const CHANGES = [
       "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again."
     ],
     "better": [
+      "A note at the bottom left says when a new version is ready. A press on it shows the new version and this one, and Update closes ATLAS and opens the new one.",
       "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept.",
       "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music."
     ]

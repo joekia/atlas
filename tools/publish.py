@@ -485,7 +485,7 @@ def make(commit, title, before, windows, changes=None):
     update = {
         "app": to.app, "format": 1, "number": before["number"] + 1 if before else 1,
         "made": time.strftime("%Y-%m-%dT%H:%M:%S%z")[:-2] + ":" + time.strftime("%z")[-2:],
-        "commit": commit[:7], "title": title, "native": native.native_id(commit),
+        "commit": commit[:7], "title": title, "version": version_of(commit), "native": native.native_id(commit),
         "pages": {name: sum_of(held) for name, held in sorted(pages.items())}, "mac": None, "windows": windows,
     }
     words = json.dumps(update, ensure_ascii=False)

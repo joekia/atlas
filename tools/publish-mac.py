@@ -185,7 +185,7 @@ def put_app(channel, held, commit, before):
     return {"branch": channel.build, "path": path, "sha256": publish.sum_of(held)}
 
 
-def send(channel, commit, held, told, title, before):
+def send(channel, commit, held, told, title, version, before):
     """The app first, and then the update that names it. Without the first there is no second."""
     now = time.strftime("%z")
     made = time.strftime("%Y-%m-%dT%H:%M:%S") + now[:-2] + ":" + now[-2:]
@@ -195,7 +195,7 @@ def send(channel, commit, held, told, title, before):
     number = before["number"] + 1 if before else 1
     if before:
         feed("reset", "-q", "--hard", f"origin/{channel.branch}")
-    update = {"app": channel.app, "format": 1, "number": number, "made": made, "commit": commit, "title": title, "native": commit, "pages": {},
+    update = {"app": channel.app, "format": 1, "number": number, "made": made, "commit": commit, "title": title, "version": version, "native": commit, "pages": {},
               "mac": put_app(channel, held, commit, before)}
     words = json.dumps(update, ensure_ascii=False)
     envelope = json.dumps({"update": words, "signature": publish.sign(words.encode(), commit)}, ensure_ascii=False).encode()
@@ -217,14 +217,14 @@ def look(commit, number):
     held, version = read_app(CANARY, commit, told)
     if read_app(RELEASE, commit, told)[1] != version:
         raise NotRight("its two apps are not of the same version")
-    return told, held, entry_of(commit, number, version)["name"]
+    return told, held, entry_of(commit, number, version)["name"], version
 
 
 def canary(commit, sends):
     out = newest(RELEASE)
     if out and not publish.holds(commit, out["commit"]):
         stop(f"Mac update {out['number']}, {out['title']}, is not in {commit[:7]}, which would take it out again. Nothing was sent")
-    told, held, title = look(commit, out["number"] + 1 if out else 1)
+    told, held, title, version = look(commit, out["number"] + 1 if out else 1)
     if not sends:
         print(f"publish-mac: the build of {commit[:7]} is right: {title}. Nothing was sent")
         return
@@ -232,7 +232,7 @@ def canary(commit, sends):
     if before and before["commit"] == commit:
         print(f"publish-mac: it is out, as Mac Canary {before['number']}: {before['title']}")
         return
-    send(CANARY, commit, held, told, title, before)
+    send(CANARY, commit, held, told, title, version, before)
 
 
 def go(number):
@@ -247,7 +247,7 @@ def go(number):
     if before and not publish.holds(commit, before["commit"]):
         stop(f"Mac update {before['number']}, {before['title']}, is newer than that Canary, which would take it out of ATLAS again. Nothing was sent")
     held, version = read_app(RELEASE, commit, told)     # by the sums of the day of the Canary
-    send(RELEASE, commit, held, told, entry_of(commit, before["number"] + 1 if before else 1, version)["name"], before)
+    send(RELEASE, commit, held, told, entry_of(commit, before["number"] + 1 if before else 1, version)["name"], version, before)
 
 
 def main():
