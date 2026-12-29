@@ -230,6 +230,8 @@ impl Tray {
                     let mut gone = one["gone"].as_array().cloned().unwrap_or_default();
                     gone.push(sent["rel"].clone());
                     one["gone"] = gone.into();
+                    // Doctor looks the folder up again.
+                    one["until"] = (now() + 6).into();
                 }
                 said("Moved it to the trash.")
             }
@@ -269,7 +271,7 @@ impl Tray {
         };
         let all: Vec<Json> = (1..=files).map(|nth| json!({"rel": format!("{nth:02} Song {nth}.flac"), "size": 34_000_000, "audio": true})).chain([json!({"rel": "cover.jpg", "size": 400_000, "audio": false}), json!({"rel": "notes.txt", "size": 1200, "audio": false})]).collect();
         let lookup = if one["state"] == "waiting" { Json::Null } else { json!({"albums": [{"n": 0, "dir": ".", "tags": {"artist": best["artist"], "album": best["album"]}, "files": (1..=files).map(on_disk).collect::<Vec<_>>(), "asisDups": had, "candidates": candidates}]}) };
-        Some(json!({"key": key, "name": one["name"], "files": files, "size": one["size"], "changed": one["changed"], "error": one["error"], "stale": false, "searched": one["searched"], "job": one["job"], "looking": false, "bundle": one["bundle"], "all": all, "lookup": lookup}))
+        Some(json!({"key": key, "name": one["name"], "files": files, "size": one["size"], "changed": one["changed"], "error": one["error"], "stale": one["until"].as_i64().is_some_and(|until| now() < until), "searched": one["searched"], "job": one["job"], "looking": false, "bundle": one["bundle"], "all": all, "lookup": lookup}))
     }
 
     fn soulseek(&mut self, sent: &Json) -> Reply {
