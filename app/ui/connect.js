@@ -228,7 +228,6 @@ function playsMark() {
 }
 
 const farWho = (song) => [song.artist, song.album].filter(Boolean).join(" · ");
-const farLine = (song, goes) => [goes ? "" : "Paused", song.title || "No title", song.artist].filter(Boolean).join(" · ");
 
 // "Play here", for a device that has something to bring.
 function farHere(device) {
@@ -240,8 +239,9 @@ function farHere(device) {
   return key;
 }
 
-// The device you hear or control, in the light of the cover.
-function deviceCard({ sign: name, called, song, goes, end, keys }) {
+// A device in the light of the cover of what it plays (Joey, Dec 29, 2026, of this card: "Show these by default instead of the
+// condensed covers"). With `takes` a press on it anywhere but on its keys does that.
+function deviceCard({ sign: name, called, song, goes, away, end, keys, takes, help, at }) {
   const card = el("div", "device-card"), top = el("div", "device-top"), what = el("div", "device-what"), words = el("div", "device-words"), title = el("p", "device-title");
   if (song?.cover) {
     const light = el("img", "device-light");
@@ -251,25 +251,33 @@ function deviceCard({ sign: name, called, song, goes, end, keys }) {
   }
   top.append(farSign(name), el("h3", "", called), end);
   if (goes) title.append(playsMark());
-  title.append(el("span", "", song ? song.title || "No title" : "Nothing is playing"));
+  title.append(el("span", "device-song", song ? song.title || "No title" : "Nothing is playing"));
   words.append(title);
   if (song) {
     words.append(el("p", "small", farWho(song)));
     what.append(coverImage(song.cover, null, song.album_id));
   }
   what.append(words);
-  card.append(top, what);
+  card.append(top);
+  if (!away) card.append(what);
+  card.classList.toggle("is-away", Boolean(away));
+  if (takes) {
+    const over = press("device-over", takes);
+    over.title = help;
+    over.setAttribute("aria-label", help);
+    over.dataset.at = at;
+    card.append(over);
+  }
   if (keys) card.append(keys);
   return card;
 }
 
-function deviceRow({ sign: name, called, line, goes, away, takes, help, end, at }) {
+// Where the sound goes.
+function deviceRow({ sign: name, called, line, takes, help, end, at }) {
   const row = el("div", "device-row"), take = takes ? press("device-take", takes) : el("div", "device-take"), words = el("span", "device-words"), under = el("span", "small device-line");
   if (help) take.title = help;
   if (takes) take.dataset.at = at;
-  row.classList.toggle("is-away", Boolean(away));
   words.append(el("span", "device-name", called));
-  if (goes) under.append(playsMark());
   if (line) under.append(el("span", "", line)), words.append(under);
   take.append(farSign(name), words);
   row.append(take);
@@ -290,22 +298,38 @@ function heldKeys(device) {
   return row;
 }
 
-// What the panel was drawn from last, and the time on this PC's card.
-let devicesDrawn = "", deviceTime = null;
+const deviceKeys = (key) => {
+  const row = el("div", "device-keys");
+  row.append(key);
+  return row;
+};
+
+// What the panel was drawn from last, and the times on its cards, each with how it is asked for.
+let devicesDrawn = "", devicesTop = null, deviceTimes = [];
+function deviceTime(words) {
+  const time = el("span", "ma-data");
+  deviceTimes.push([time, words]);
+  return time;
+}
+const ownTime = () => (current() ? `${clock(playingAt())} / ${clock(songLength())}` : "");
+// The list can be a newer one by then, so the device is looked for anew.
+function farTime(id) {
+  const device = farOthers().find((one) => one.device === id);
+  return device?.song ? `${clock(farAt(device))} / ${clock(device.song.length || 0)}` : "";
+}
+
 function drawDevices() {
   if (document.readyState === "loading" || !devicesOnShow()) return;
   const held = farHeld(), own = current(), goes = playing.goes, others = farOthers().map(farShown);
   const now = JSON.stringify([others.map((one) => ({ ...one, at: 0, age: 0, away: one.here ? 0 : farAgo(one.away) })), far.list?.on, far.held, far.brings, far.said, own && [own.id, own.title, own.artist, own.album, own.cover], goes, { ...soundTold, speaker: Boolean(soundTold.speaker) }]);
   if (now === devicesDrawn) return;
-  devicesDrawn = now;
+  [devicesDrawn, deviceTimes] = [now, []];
   const box = byId("devices"), at = box.contains(document.activeElement) ? document.activeElement.dataset.at : null, scrolled = box.scrollTop, parts = [];
   if (held) {
     const device = farShown(held);
     parts.push(deviceCard({ sign: farKind(device).sign, called: farName(device), song: onBar().song, goes: farGoes(device), end: el("span", "ma-data", "you control it"), keys: heldKeys(device) }));
   } else {
-    const time = el("span", "ma-data");
-    deviceTime = time;
-    parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes, end: time }));
+    parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes, end: deviceTime(ownTime) }));
   }
   if (far.said) parts.push(el("p", "small device-said is-wrong", far.said));
   parts.push(el("p", "ma-label device-part", "Your ATLAS"));
@@ -314,15 +338,15 @@ function drawDevices() {
     back.textContent = "Back";
     back.title = "The keys on the bar work here again";
     back.dataset.at = "back";
-    parts.push(deviceRow({ sign: "pc", called: "This PC", line: own ? farLine(own, goes) : "Nothing plays here", goes: own && goes, end: back }));
+    parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes: own && goes, end: deviceTime(ownTime), keys: deviceKeys(back) }));
   }
   for (const one of others) {
     if (held && one.device === held.device) continue;
     const can = one.here && one.song;
-    parts.push(deviceRow({
-      sign: farKind(one).sign, called: farName(one), goes: farGoes(one), away: !one.here, at: `take ${one.device}`,
-      line: !one.here ? farAgo(one.away) : one.song ? farLine(one.song, farGoes(one)) : "Nothing plays there",
-      takes: can ? () => farControl(one.device) : null, help: can ? `Control ${farName(one)} from here` : "", end: farGives(one) ? farHere(one) : null,
+    parts.push(deviceCard({
+      sign: farKind(one).sign, called: farName(one), song: one.here && one.song ? { ...one.song, album_id: one.song.albumId } : null, goes: farGoes(one), away: !one.here,
+      end: one.here ? deviceTime(() => farTime(one.device)) : el("span", "ma-data", farAgo(one.away)), keys: farGives(one) ? deviceKeys(farHere(one)) : null,
+      takes: can ? () => farControl(one.device) : null, help: `Control ${farName(one)} from here`, at: `take ${one.device}`,
     }));
   }
   if (!far.list?.on) parts.push(el("p", "small device-none", "Atlas can't be asked right now. Your devices come back by themselves."));
@@ -335,7 +359,9 @@ function drawDevices() {
   if (soundTold.speaker) parts.push(speakerLoud());
   if (soundTold.said) parts.push(el("p", `small device-none${soundTold.wrong ? " is-wrong" : ""}`, soundTold.said));
   box.replaceChildren(...parts);
-  box.scrollTop = scrolled;
+  // Another card is on top now: that is the one to look at.
+  box.scrollTop = devicesTop === far.held ? scrolled : 0;
+  devicesTop = far.held;
   if (at) [...box.querySelectorAll("[data-at]")].find((one) => one.dataset.at === at)?.focus({ preventScroll: true });
   drawDeviceTime();
 }
@@ -355,7 +381,10 @@ function speakerLoud() {
 }
 
 function drawDeviceTime() {
-  if (deviceTime?.isConnected) deviceTime.textContent = current() ? `${clock(playingAt())} / ${clock(songLength())}` : "";
+  for (const [time, words] of deviceTimes) {
+    const now = words();
+    if (time.textContent !== now) time.textContent = now;
+  }
 }
 
 // The panel came on show.
@@ -378,5 +407,6 @@ function connectDevices() {
   setInterval(() => {
     const held = farHeld();
     if (held && farGoes(farShown(held))) drawTime();
+    else if (devicesOnShow()) drawDeviceTime();
   }, 250);
 }
