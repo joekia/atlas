@@ -137,6 +137,9 @@ pub mod radio;
 /// What is kept on this device because the listener asked for it. Needs the Navidrome client, which fetches it.
 #[cfg(feature = "navidrome")]
 pub mod downloads;
+/// A copy of everything in a folder that was chosen. Needs the Navidrome client, which knows where Atlas is.
+#[cfg(feature = "navidrome")]
+pub mod backup;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;

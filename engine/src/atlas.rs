@@ -160,12 +160,12 @@ pub(crate) enum Got {
 
 /// How much of a file is asked for first: 512 KB. After that, as much as comes in a quarter of a second, and 8 MB at the
 /// most: so a song that wants the line has it that soon, and a fast line isn't kept waiting.
-const STEP: u64 = 512 * 1024;
+pub(crate) const STEP: u64 = 512 * 1024;
 const LARGEST: u64 = 8 * 1024 * 1024;
 const BEAT: Duration = Duration::from_millis(250);
 
 /// How much to ask for next, when so many bytes took this long.
-fn next_step(bytes: u64, took: Duration) -> u64 {
+pub(crate) fn next_step(bytes: u64, took: Duration) -> u64 {
     let fits = bytes as f64 * BEAT.as_secs_f64() / took.as_secs_f64().max(0.001);
     (fits as u64).min(bytes * 4).clamp(STEP, LARGEST)
 }
@@ -250,7 +250,8 @@ pub(crate) fn fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, St
     Ok(Got::New(mark))
 }
 
-enum Part {
+/// What came of asking for a part of a file.
+pub(crate) enum Part {
     /// The bytes, how long the whole file is, and its mark.
     Of(Vec<u8>, u64, String),
     Same,
@@ -262,11 +263,14 @@ enum Part {
 /// A file of Atlas's from one place on, to be read as it comes, with how long all of it is. None when Atlas has no such
 /// file. `agent` keeps its line open from one call to the next.
 pub(crate) fn from_on(agent: &ureq::Agent, server: &Server, path: &str, from: u64) -> Result<Option<(u64, impl Read + use<>)>, String> {
-    let response = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-")).call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    let mut response = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-")).call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
     match response.status().as_u16() {
         206 => {}
         404 => return Ok(None),
-        status => return Err(refused(status, &Value::Null)),
+        status => {
+            let body = response.body_mut().with_config().limit(64 * 1024).read_to_vec().unwrap_or_default();
+            return Err(refused(status, &serde_json::from_slice(&body).unwrap_or_default()));
+        }
     }
     let range = response.headers().get("Content-Range").and_then(|value| value.to_str().ok()).unwrap_or_default();
     let total = range.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
@@ -274,7 +278,7 @@ pub(crate) fn from_on(agent: &ureq::Agent, server: &Server, path: &str, from: u6
 }
 
 /// The bytes of a file from one place to another, both included, when that is another file than `have`.
-fn part(agent: &ureq::Agent, server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> Result<Part, String> {
+pub(crate) fn part(agent: &ureq::Agent, server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> Result<Part, String> {
     let mut asked = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-{to}"));
     if let Some(mark) = have {
         asked = asked.header("If-None-Match", format!("\"{mark}\""));
