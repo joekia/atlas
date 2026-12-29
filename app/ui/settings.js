@@ -16,6 +16,7 @@
 //   slide       a slider: { now, set, said }
 //   some        any of these at once: { has, set, among }
 //   press       a key: { words, press }
+// `name`, `what` and the words of a key may be functions: then they say how it stands. A part may have a `note` under it.
 // `words` are other words that find it, `off` is whether it can't be set now, and `more` is what stands under it.
 const theSettings = () => [
   { name: "Playing", rows: [
@@ -29,6 +30,8 @@ const theSettings = () => [
   { name: "Sound", rows: [
     { id: "sound-out", name: "Plays through", what: () => soundTold.said, wrong: () => soundTold.wrong, words: "output device speakers headphones dac scarlett airpods audio",
       now: () => soundTold.devices.find((device) => device.chosen)?.name || "", from: () => [["", "What the system plays through"], ...soundTold.devices.map(({ name }) => [name, name])], set: (name) => pickSound(name || null) },
+    { id: "headphones", name: "Headphone correction", what: () => corrected?.said || "", words: "eq equalizer equaliser airpods max beyerdynamic dt 770 pro x autoeq sound",
+      now: () => corrected?.on || "", from: () => [["", "Off"], ...(corrected?.can || []).map(({ id, name }) => [id, name])], set: (id) => correctFor(id || null), off: () => !corrected?.output },
     // The Mac needs none: there the device follows the song's rate while others are heard too.
     ...(ON_WINDOWS ? [{ id: "sound-alone", name: "Exclusive mode", what: "ATLAS has the device to itself while it plays, so each file gets there bit-perfect. Other programs are silent until you pause. Without it Windows mixes and resamples.", words: "bit-perfect wasapi shared lossless",
       on: () => soundTold.alone !== false, set: (on) => setAlone(on) }] : []),
@@ -78,6 +81,7 @@ const theSettings = () => [
       now: () => roomOn.set?.shows, from: () => ROOM_SHOWS, set: (shows) => setRoom({ shows }) },
     { id: "room-now", name: "Show it now", what: "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", press: { words: "Show", press: () => wantRoom(true, true) } },
   ] },
+  backupSettings(),
   { name: "Updates", rows: [
     { id: "update-change", name: "GitHub key", what: `ATLAS fetches its updates with it. It is kept in ${KEPT_IN} and nowhere else.`, words: "token password github_pat keychain",
       press: { words: "Change", press: () => openKeyForm(byId("update-form").hidden) }, off: () => !updates || ["source", "key"].includes(updates.state), more: () => byId("update-form") },
@@ -152,8 +156,7 @@ function settingKeys(row) {
   }
   if (row.press) {
     const key = press("ma-btn", row.press.press);
-    key.textContent = row.press.words;
-    return [key, () => {}, key];
+    return [key, () => (key.textContent = saysOf(row.press.words)), key];
   }
   // Keys side by side: one of them is on, or any of them.
   const box = el("div", row.some ? "set-some" : "set-among"), among = row.some ? row.some.among : row.among;
@@ -189,10 +192,10 @@ function makeSetting(row, group) {
   const made = {
     node, group,
     // Everything it can be found by.
-    text: () => [row.name, saysOf(row.what), group.name, row.words, ...(row.some ? row.some.among : row.among || []).map(([, one]) => one)].join(" ").toLowerCase(),
+    text: () => [saysOf(row.name), saysOf(row.what), group.name, row.words, ...(row.some ? row.some.among : row.among || []).map(([, one]) => one)].join(" ").toLowerCase(),
     draw(wanted = []) {
       draw();
-      litWords(name, row.name, wanted);
+      litWords(name, saysOf(row.name), wanted);
       litWords(what, saysOf(row.what), wanted);
       what.classList.toggle("is-wrong", Boolean(row.wrong && row.wrong()));
       const off = Boolean(row.off && row.off());
@@ -210,6 +213,7 @@ function makeSettings() {
     const part = el("section", "set-group"), name = el("h2", "set-title", group.name);
     part.setAttribute("aria-label", group.name);
     part.append(name, ...group.rows.map((row) => makeSetting(row, group)));
+    if (group.note) part.append(el("p", "small set-note", group.note));
     group.part = part;
     const key = press("set-jump", () => part.scrollIntoView({ behavior: isCalm() ? "auto" : "smooth", block: "start" }));
     key.textContent = group.name;
@@ -361,6 +365,7 @@ async function openSettings(tab = "Settings") {
   drawBack();
   openSound();
   askUpdates();
+  backupDoes();
 }
 
 // Called before anything else is put on show, so it closes the Now playing view too.

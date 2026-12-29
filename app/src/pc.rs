@@ -12,17 +12,17 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use windows::Media::{MediaPlaybackType, SystemMediaTransportControls};
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::RandomAccessStreamReference;
-use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CANCELLED, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject};
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::Win32::UI::Shell::{DefSubclassProc, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink};
+use windows::Win32::UI::Shell::{DefSubclassProc, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SIGDN_FILESYSPATH, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
 };
@@ -32,6 +32,33 @@ use windows::core::{HSTRING, Interface, PCWSTR, factory, w};
 pub fn name(id: &str) {
     if let Err(why) = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(id)) } {
         eprintln!("Windows does not take the app's name: {why}");
+    }
+}
+
+/// Windows' own panel for choosing a folder, over this window. None when it was closed without one. It holds up whoever asks, so
+/// it has a thread of its own, with the kind of COM such a panel wants.
+pub fn pick_folder(over: isize, words: &str) -> Result<Option<PathBuf>, String> {
+    let title = HSTRING::from(words);
+    let asked = std::thread::spawn(move || unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let picked: windows::core::Result<Option<PathBuf>> = (|| {
+            let panel: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            panel.SetOptions(panel.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+            panel.SetTitle(&title)?;
+            panel.Show((over != 0).then(|| HWND(over as *mut _)))?;
+            let path = panel.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let folder = path.to_string().map(PathBuf::from);
+            CoTaskMemFree(Some(path.0 as *const _));
+            Ok(folder.ok())
+        })();
+        CoUninitialize();
+        picked
+    });
+    match asked.join() {
+        Ok(Ok(folder)) => Ok(folder),
+        Ok(Err(why)) if why.code() == ERROR_CANCELLED.to_hresult() => Ok(None),
+        Ok(Err(why)) => Err(format!("Windows could not ask for a folder: {}.", why.message())),
+        Err(_) => Err("Windows could not ask for a folder.".to_string()),
     }
 }
 

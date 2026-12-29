@@ -914,6 +914,26 @@
       return answers.update();
     },
     update_restart: () => null,
+    // The headphones whose sound can be corrected, and which are chosen for the one output there is.
+    headphones: () => {
+      const on = window.FAKE_CORRECTED || null, can = [["airpods-max", "AirPods Max"], ["dt-770-pro-x", "DT 770 Pro X"]].map(([id, name]) => ({ id, name, fits: false }));
+      return { output: "Scarlett Solo", on, can, said: on ? `Scarlett Solo is corrected for the ${can.find((one) => one.id === on).name}. That is not bit-perfect.` : "Off. Choose the headphones that are plugged into Scarlett Solo." };
+    },
+    headphones_pick: ({ to }) => { window.FAKE_CORRECTED = to; return answers.headphones(); },
+    // The backup: `FAKE_BACKUP` is laid over one that has no folder yet. `FAKE_BACKUP_REFUSES` is why a press comes to nothing.
+    backup: () => ({ folder: null, last: null, parts: [], runs: null, wrong: null, videos: false, remind: true, due: false, ...window.FAKE_BACKUP }),
+    ...Object.fromEntries([
+      ["pick", () => ({ folder: { path: "E:\\", place: "E:\\ATLAS Backup", name: "Samsung T7 (E:)", here: true, free_bytes: 12e11 } })],
+      ["start", ({ checks }) => ({ due: false, runs: { what: checks ? "checks" : "looks", name: "", done: 0, of: 0, bytes_done: 0, bytes_of: 0, seconds_left: null } })],
+      ["stop", () => ({ runs: null })],
+      ["later", () => ({ due: false })],
+      ["videos", ({ on }) => ({ videos: on })],
+      ["remind", ({ on }) => ({ remind: on })],
+    ].map(([name, does]) => [`backup_${name}`, (given) => {
+      if (window.FAKE_BACKUP_REFUSES) throw window.FAKE_BACKUP_REFUSES;
+      window.FAKE_BACKUP = { ...window.FAKE_BACKUP, ...does(given || {}) };
+      return answers.backup();
+    }])),
     // Your devices: `FAKE_FAR_LIST`, or Atlas was never reached. A press is refused with the words in `FAKE_FAR_REFUSES`, and
     // answered once `FAKE_FAR_WAITS` is over.
     connect: () => window.FAKE_FAR_LIST || { me: "pc", name: "This PC", on: false, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }] },

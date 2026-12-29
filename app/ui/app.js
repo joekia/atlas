@@ -59,7 +59,23 @@ function showSound(told) {
   for (const line of told.lines || []) {
     note(line);
   }
+  askCorrected();
 }
+
+// The headphones whose sound can be corrected, for the output it goes to (engine/src/correct.rs). It is chosen for each output on
+// its own, and off until then.
+let corrected = null;
+async function askCorrected(what = "headphones", given = {}) {
+  try {
+    corrected = await tauri.core.invoke(what, given);
+    if (what !== "headphones") note(`headphones: ${corrected.said}`);
+  } catch (why) {
+    note(`headphones: FAILED, ${why}`);
+    if (corrected) corrected = { ...corrected, said: String(why) };
+  }
+  drawSettings();
+}
+const correctFor = (to) => askCorrected("headphones_pick", { output: corrected.output, to });
 
 // Chooses the device the engine plays to, or with no name goes back to the usual rule. It holds from the
 // next song on.
