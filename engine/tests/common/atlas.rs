@@ -21,6 +21,8 @@ pub struct Desk {
     pub dead: bool,
     /// Song ids that it takes no covers for, whatever they are.
     pub fussy: bool,
+    /// It is an Atlas from before a report had "app", and refuses what it does not know.
+    pub before_app: bool,
     /// Why it did not take something.
     pub refused: Vec<String>,
 }
@@ -93,7 +95,11 @@ impl Atlas {
                         let devices: Vec<Json> = desk.devices.iter().map(|(id, now, when, here, ..)| {
                             let age = when.unwrap().elapsed().as_millis() as u64;
                             if !here {
-                                return json!({"device": id, "here": false, "name": now["name"], "kind": now["kind"], "away": age});
+                                let mut gone = json!({"device": id, "here": false, "name": now["name"], "kind": now["kind"], "away": age});
+                                if now["app"].is_object() {
+                                    gone["app"] = now["app"].clone();
+                                }
+                                return gone;
                             }
                             let mut told = now.clone();
                             (told["here"], told["age"]) = (true.into(), age.into());
@@ -108,7 +114,7 @@ impl Atlas {
             }
             "/now" => {
                 assert!(!call.body.windows(6).any(|part| part == b"sesame" || part == b"/rest/"), "a sign-in went to Atlas");
-                if let Some(why) = wrong(&body, desk.fussy) {
+                if let Some(why) = wrong(&body, desk.fussy).or_else(|| (desk.before_app && !body["app"].is_null()).then(|| "app isn't known.".to_string())) {
                     desk.refused.push(why.clone());
                     return refused(400, &why);
                 }

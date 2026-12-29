@@ -387,3 +387,38 @@ fn atlas_that_is_started_again_while_a_song_plays_has_it_back_at_once() {
     mac.until(&pc, "the song that came meanwhile", |device| device["song"]["id"] == "s-4" && device["playing"] == true);
     assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
 }
+
+/// A phone says which ATLAS it has, also once it is closed, and asks the Mac that has a newer one for it.
+#[test]
+fn a_phone_asks_the_mac_for_the_new_atlas() {
+    let atlas = Atlas::new();
+    let (_server, mac, phone) = two(&atlas, &["s-1"], &["s-2"]);
+    assert!(phone.sees(&mac)["app"].is_null());
+    let why = phone.connect.send(&json!({"to": mac.me(), "do": "bring"})).unwrap_err();
+    assert!(why.contains("can't do that"), "{why}");
+
+    phone.connect.says(json!({"commit": "old", "front": true}));
+    mac.connect.says(json!({"brings": {"commit": "new"}, "phones": {}}));
+    mac.until(&phone, "what the phone has", |device| device["app"]["commit"] == "old");
+    phone.until(&mac, "what the Mac brings", |device| device["app"]["brings"]["commit"] == "new" && device["takes"].as_array().unwrap().contains(&json!("bring")));
+    phone.connect.send(&json!({"to": mac.me(), "do": "bring"})).unwrap();
+    assert_eq!(*mac.table.app.asked.lock().unwrap(), [phone.me()]);
+    // Playing goes on being told as before.
+    phone.connect.bye();
+    let gone = mac.until(&phone, "the phone to be gone", |device| device["here"] == false);
+    assert_eq!(gone["app"]["commit"], "old");
+}
+
+/// The songs are what counts: an Atlas that takes no "app" gets the rest.
+#[test]
+fn an_atlas_that_does_not_know_app_still_hears_what_plays() {
+    let atlas = Atlas::new();
+    atlas.change(|desk| desk.before_app = true);
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.connect.says(json!({"commit": "old"}));
+    pc.connect.send(&json!({"to": mac.me(), "do": "pause"})).unwrap();
+    pc.table.playing.change(|queue| queue.play(&json!([of_a_disc("s-3")]), 0)).unwrap();
+    let seen = mac.until(&pc, "the song", |device| device["song"]["id"] == "s-3");
+    assert!(seen["app"].is_null(), "{seen}");
+}
