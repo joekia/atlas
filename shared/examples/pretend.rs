@@ -10,6 +10,8 @@
 mod common;
 #[path = "../../engine/tests/common/atlas.rs"]
 mod atlas;
+#[path = "parts/backup.rs"]
+mod backup;
 #[path = "parts/brought.rs"]
 mod brought;
 #[path = "parts/moves.rs"]
@@ -246,7 +248,7 @@ fn main() {
             std::thread::sleep(waits);
         }
         // First: one that takes long keeps nobody else waiting.
-        if let Some(reply) = connect.answer(call).or_else(|| moves.answer(call, &files)).or_else(|| videos.answer(call, &files)) {
+        if let Some(reply) = connect.answer(call).or_else(|| moves.answer(call, &files)).or_else(|| videos.answer(call, &files)).or_else(|| backup::answer(call, &files)) {
             return reply;
         }
         let id = call.param("id").unwrap_or("");
