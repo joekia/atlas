@@ -240,6 +240,7 @@ impl Chosen {
             (Some(output), Some(one)) => format!("{output} is corrected for the {}. That is not bit-perfect.", one.name),
             (Some(output), None) if small.contains("airpods pro") => format!("Nobody has published a measurement of the AirPods Pro 3 yet, so there is no correction for {output}."),
             (Some(output), None) if LIST.iter().any(fits) => format!("Off. There is a correction for {output}."),
+            (Some(output), None) if small.contains("speaker") => format!("Off. It is for headphones, and the sound goes to {output} now."),
             (Some(output), None) => format!("Off. Choose the headphones that are plugged into {output}."),
         };
         let can: Vec<Json> = LIST.iter().map(|one| json!({"id": one.id, "name": one.name, "fits": fits(one)})).collect();
@@ -358,6 +359,7 @@ mod tests {
         let told = chosen.told(Some("Joey\u{2019}s AirPods Max"));
         assert_eq!((&told["on"], &told["can"][0]["fits"], &told["can"][1]["fits"]), (&Json::Null, &json!(true), &json!(false)));
         assert!(chosen.told(Some("Joey\u{2019}s AirPods Pro"))["said"].as_str().unwrap().contains("no correction"));
+        assert_eq!(chosen.told(Some("MacBook Pro Speakers"))["said"], "Off. It is for headphones, and the sound goes to MacBook Pro Speakers now.");
         chosen.pick("Scarlett Solo", Some("dt-770-pro-x")).unwrap();
         let told = chosen.told(Some("Scarlett Solo"));
         assert_eq!((told["on"].as_str(), told["said"].as_str()), (Some("dt-770-pro-x"), Some("Scarlett Solo is corrected for the DT 770 Pro X. That is not bit-perfect.")));
