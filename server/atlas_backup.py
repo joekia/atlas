@@ -3,7 +3,8 @@
 Joey, Dec 28, 2026: "Safety Copies first.", "Backup all" (the music too). The copying is the app's (engine/src/backup.rs in
 atlas_desktop_client): Atlas only says what there is and hands it out. It writes nothing but a file of its own that is gone again.
 
-GET api/backup: {"v": 1, "music": [[path, bytes, changed], ...], "videos": the same}. The paths are inside the music library and
+GET api/backup: {"v": 1, "music": [[path, bytes, changed], ...], "videos": the same, "holds": {"playlists": how many, "loved": [songs,
+  albums, artists], "plays": how many}, or null when Navidrome's database can't be read now}. The paths are inside the music library and
   the folder of music videos, with "/" between their parts. "changed" is in milliseconds. 503 with {"error"} when a folder can't
   be read or suddenly has nothing in it: an empty list must never look like an empty library.
 GET api/backup/file?part=music&name=PATH: one of them, whole or a part of it (Range). Its ETag is "changed-bytes".
@@ -76,6 +77,7 @@ class Backup:
                 return 503, {"error": "The %s can't be read right now." % ("music library" if part == "music" else "folder of music videos")}
         if not said["music"]:
             return 503, {"error": "The music library shows no files at all, so nothing is copied."}
+        said["holds"] = holds(self.nd_db)
         return 200, said
 
     def file(self, part, name):
@@ -218,6 +220,17 @@ def navidrome_told(db):
     # The songs once, and each play as [when, number of the song, user].
     number = {i: n for n, i in enumerate(sorted({p[1] for p in plays}))}
     yield "plays.json", packed({"songs": [of(i) for i in number], "plays": [[t, number[i], users.get(u, "")] for u, i, t in plays]})
+
+
+def holds(db):
+    """How much of it there is, for a page to show."""
+    try:
+        with reading(db) as con:
+            loved = dict(con.execute("select item_type, count(*) from annotation where starred group by item_type"))
+            return {"playlists": con.execute("select count(*) from playlist").fetchone()[0], "loved": [loved.get(k, 0) for k in ("media_file", "album", "artist")],
+                    "plays": con.execute("select count(*) from scrobbles").fetchone()[0]}
+    except (Unsure, sqlite3.Error):
+        return None
 
 
 def parsed(rule):

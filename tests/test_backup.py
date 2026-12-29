@@ -102,6 +102,7 @@ check("every file of the library, with its size and when it changed", code == 20
     ["Tall Houses/Low Rooms/01 Lanterns.flac", 20000, 1700000000000], ["Tall Houses/Low Rooms/cover.jpg", 3, 1700000000000], ["草東/醜奴兒/01 #1 & 50%?.flac", 3, 1700000000000]], told)
 check("  without the trash, the Mac's leftovers and links", "trash" not in str(told) and "DS_Store" not in str(told) and "link" not in str(told))
 check("no folder of music videos is no videos", told["videos"] == [])
+check("how many playlists, hearts and plays there are", told["holds"] == {"playlists": 2, "loved": [1, 0, 1], "plays": 3}, told["holds"])
 check("a file is handed out by its name on the list", the.file("music", "草東/醜奴兒/01 #1 & 50%?.flac") == (os.path.join(MUSIC, "草東/醜奴兒/01 #1 & 50%?.flac"), 1700000000000))
 for name in ("../videos", "../../outside.txt", "/etc/passwd", "Tall Houses/../../../outside.txt", ".doctor-trash/old/01.flac", "link.flac", "Tall Houses", "", "nothing.flac", "a\0b"):
     if the.file("music", name) is not None:
