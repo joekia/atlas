@@ -142,6 +142,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.4",
  "image",
+ "libc",
  "md-5",
  "objc2",
  "objc2-avf-audio",

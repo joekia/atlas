@@ -134,6 +134,7 @@ public final class AppModel {
         updates = Updates(engine: engine, record: record)
         connect = ConnectModel(engine: engine)
         backup = BackupModel(engine: engine, record: record)
+        backup.isSeen = { [weak settings] in settings?.isOpen == true }
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
