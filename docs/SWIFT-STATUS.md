@@ -1,6 +1,6 @@
 # ATLAS in Swift: how it stands
 
-Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 28, 2026.
+Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 29, 2026.
 
 ## Where it is
 
@@ -103,6 +103,15 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **What today's app does and this one does not** (counted, not from memory: every command and every setting of today's pages is in this one, but for these): it updates itself; it gets the Friday ideas by itself, so "On this day" (Jan 1) and each one after has to be built here too. The settings kept by today's pages (what lists show, the tabs, the look of Now playing) are not carried over. Not tried here: the Scarlett.
 - **Update 72 is released on the Mac** (Dec 27, `50c50f6`): Song Radio, with the light under the tabs. The one before is kept for `swift/release.sh --back`.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
+
+## Dec 29: cards, the update screen, phones, the new look (Mac Canary 8, 9 and `c95e7c9`)
+
+- **Devices:** every device has the whole card, as This Mac has.
+- **The update pop-up:** a note at the bottom left once a new version is ready, and a box with the logo, both versions and Update. Behind it moving strokes, drawn live (`Look/Strokes.swift`; Windows has the same numbers). They stand still under Reduce Motion.
+- **iPhone and iPad show the same note and box.** The Mac's Canary says over Connect which ATLAS is the newest, the phone says which it has. Needs Atlas's `phones1`, which waits for Joey's yes. Until then a phone hears nothing.
+- **Installing over Wi-Fi is built and off** (`Connect/Phones.swift`, `swift/phone/put.sh`): Joey wants the screen, not installs. With the switch on (Settings, Updates) the Mac installs by itself, never while the phone plays or has ATLAS on its screen. No phone was ever touched by it. Read only: iPhone and iPad mini answer the Mac over the network while locked. Not known: whether an install works locked, and whether Apple renews the signature this way. A phone that plays downloaded songs while it can't reach Atlas is not seen as playing.
+- **The new look:** rounded corners behind a switch in Settings, Canary, off by default. All of it is in `Look/Refresh.swift`: 6, 10 and 16. Astra draws on the branch `design-refresh`; sizes are taken over by hand.
+- `install-phone.sh` writes the commit into the app, so that the phone knows which one it is.
 
 ## The Mac's app updates itself (Dec 28)
 
@@ -249,6 +258,8 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 7. **To know, nothing to do.** The app is signed with the certificate Xcode made on this Mac, so the Mac does not ask about the keychain after each new build. It is the same certificate that lets the app update itself.
 
 ## For the engine
+
+- Dec 29: `6881de5` and `d402268` (Connect: `says`, "bring", `House::brings` with a default that does nothing). `shared/` only: `a6164c0`, `9ab4c7b`.
 
 - **Dec 28:** `correct.rs`, headphone correction (`a308596`, `1aa8f5e`), and its two commands in `shared/` (`8d0aecd`). Passed to the app session, which brings it to Windows.
 - **Dec 28, Connect** (`abd3a44`): merged into `backup` by the app session, and out in Windows Canary 10 (their word).
