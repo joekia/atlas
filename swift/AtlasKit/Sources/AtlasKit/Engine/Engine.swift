@@ -29,6 +29,8 @@ enum Told: Sendable {
     case connect(ConnectModel.List)
     /// Another device pressed something while a music video is on show here.
     case videoPress(String, Double?)
+    /// A phone asks this Mac for the new ATLAS.
+    case bring(String)
 }
 
 /// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
@@ -169,6 +171,7 @@ private final class Ear: Listener {
         case "video-press": if case .object(let words)? = try? JSONDecoder().decode(Json.self, from: news), case .text(let press)? = words["press"] {
             if case .number(let seconds)? = words["seconds"] { tells.yield(.videoPress(press, seconds)) } else { tells.yield(.videoPress(press, nil)) }
         }
+        case "bring": if case .object(let words)? = try? JSONDecoder().decode(Json.self, from: news), case .text(let to)? = words["to"] { tells.yield(.bring(to)) }
         case "connect": if let list = try? JSONDecoder().decode(ConnectModel.List.self, from: news) { tells.yield(.connect(list)) }
         default: break
         }

@@ -23,6 +23,8 @@ public enum Start {
     static let changesTheLibrary = true
 
     static let canary = "local.atlas.swift.canary"
+    /// The app as it is used: not a test, and not a trial on the pretend server.
+    static var isReal: Bool { ["local.atlas.swift", canary].contains(Bundle.main.bundleIdentifier) && ProcessInfo.processInfo.environment["ATLAS_TRY"] == nil }
     /// ATLAS Canary, where changes are tried first, is the same program in another wrapping (`swift/canary.sh`). It goes by its own
     /// name here, so its folders and its sign-in are its own. Whatever else this runs in is ATLAS.
     static func name(of bundle: String?) -> String { bundle == canary ? canary : "local.atlas.swift" }
@@ -30,7 +32,8 @@ public enum Start {
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     /// The commit it was built from, when `canary.sh` built it.
     static var commit: String? {
-        Bundle.main.url(forResource: "commit", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let written = Bundle.main.object(forInfoDictionaryKey: "ATLASCommit") as? String, !written.isEmpty { return written }
+        return Bundle.main.url(forResource: "commit", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// When that commit was written, in milliseconds since 1970.
@@ -177,6 +180,12 @@ public enum Start {
             #endif
             case "press": app.player.press(of)
             case "devices": app.press(.devices)
+            // A Mac that has a newer one for this phone, as it would say so. "mac open" opens the box too, "mac on" is how it goes on.
+            case "mac":
+                var mac = ConnectModel.Device(device: "mac-0001", here: true, name: "MacBook Pro Canary", kind: "mac", takes: ["bring"])
+                mac.app = .written(About(brings: Build(commit: "new", written: 2, version: "0.2.0", number: 10), phones: of == "on" ? ["me"  : .init(state: "installs")] : [:]))
+                app.updates.heard(.init(me: "me", on: true, devices: [mac]), commit: "old", written: 1)
+                if of == "open" { app.asksForUpdate() }
             case "foot": app.closeNow()
             case "control": if let one = app.connect.others.first(where: { $0.isHere && $0.song != nil }) { app.connect.control(one.id) }
             case "theirs": app.barPlayer.press(of)

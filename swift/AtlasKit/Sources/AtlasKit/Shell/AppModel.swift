@@ -41,6 +41,7 @@ public final class AppModel {
     /// The Settings, in the place of the library's page, and what happened.
     let settings: SettingsModel
     public let updates: Updates
+    let phones = Phones()
     /// What your other devices play, and this one as their remote control.
     let connect: ConnectModel
     @ObservationIgnored private var lineWatch: ReachWatch?
@@ -278,8 +279,14 @@ public final class AppModel {
             for await news in told {
                 switch news {
                 case .player(let news): self?.player.took(news)
-                case .update(let stand): self?.updates.took(stand)
-                case .connect(let list): self?.connect.took(list)
+                case .update(let stand):
+                    self?.updates.took(stand)
+                    self?.phones.numbered(stand.running)
+                    self?.asksAnew()
+                case .connect(let list):
+                    self?.connect.took(list)
+                    self?.toldOfUpdates(list)
+                case .bring(let id): self?.phones.brings(to: id)
                 case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
@@ -291,8 +298,55 @@ public final class AppModel {
         // The window is there and says who is signed in, or asks: this version works.
         engine.updateAlive()
         await updates.ask()
+        await beginsPhones()
+        #else
+        saysItsApp()
         #endif
     }
+
+    // MARK: The iPhone's and iPad's ATLAS comes from the Mac (`Phones`)
+
+    /// On a phone the new one comes from a Mac's Canary for now.
+    var isCanary: Bool {
+        #if os(macOS)
+        Start.name == Start.canary
+        #else
+        true
+        #endif
+    }
+
+    private func toldOfUpdates(_ list: ConnectModel.List) {
+        #if os(macOS)
+        phones.took(list)
+        #else
+        updates.heard(list, commit: Start.commit, written: Start.written.map { Double($0) / 1000 })
+        asksAnew()
+        #endif
+    }
+
+    #if os(macOS)
+    /// Only for the app that Joey uses, and never in a trial.
+    private func beginsPhones() async {
+        guard readies, Start.isReal, let commit = Start.commit, let written = Start.written else { return }
+        phones.runs = { await Phones.script($0) }
+        phones.notes = { [record] in record.note($0) }
+        phones.tells = { [engine] about in Task { let _: Json? = try? await engine.ask("connect_app", ["app": about]) } }
+        phones.asks = { [engine] in try? await engine.ask("connect") }
+        await phones.begins(Build(commit: commit, written: Double(written) / 1000, version: Start.version, number: updates.stand.running))
+    }
+    #else
+    /// Tells the Mac which ATLAS this is, whether it is on the screen and whether it plays, each time one of these changes.
+    private func saysItsApp() {
+        let mine = About.mine(plays: player.shown.goes)
+        withObservationTracking { _ = player.shown.goes } onChange: { [weak self] in Task { @MainActor in self?.saysItsApp() } }
+        if sight == nil { sight = NotificationCenter.default.addObserver(forName: Sight.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.saysItsApp() } } }
+        guard mine.commit != nil, mine != saidOfApp else { return }
+        saidOfApp = mine
+        Task { [engine] in let _: Json? = try? await engine.ask("connect_app", ["app": .written(mine)]) }
+    }
+    @ObservationIgnored private var saidOfApp: About?
+    @ObservationIgnored private var sight: (any NSObjectProtocol)?
+    #endif
 
     func checkSession() async {
         stage = .starting("Checking the sign-in.")
@@ -661,12 +715,29 @@ public final class AppModel {
         songs()
         lyrics.follow(player.song, after: player.lineup)
     }
-    /// The box with the new version and this one. Later puts the note away too; Settings still has the key.
+    /// The box with the new version and this one. Only the cross puts the note away, and Settings still has the key.
     func asksForUpdate() {
-        guard updates.isReady else { return }
-        let isCanary = Start.name == Start.canary
-        let asked = Asks.Question.update(isCanary ? "ATLAS Canary" : "ATLAS", new: updates.newest(isCanary: isCanary), here: updates.own(Start.version, isCanary: isCanary))
-        Task { if await library.asks.ask(asked) == .yes { updates.restart() } else { updates.putsAway() } }
+        guard updates.isReady || updates.mac != nil, !updates.isComing else { return }
+        let new = updates.newest(isCanary: isCanary)
+        let words = updates.mac.map { "\($0.name) puts it on over Wi-Fi. ATLAS closes meanwhile, and what plays is paused." } ?? "ATLAS closes and opens again. Your song waits where it was."
+        let number = (Bundle.main.object(forInfoDictionaryKey: "ATLASNumber") as? String).flatMap(Int.init)
+        askedFor = new
+        Task {
+            guard await library.asks.ask(.update(Start.name == Start.canary ? "ATLAS Canary" : "ATLAS", new: new, here: updates.own(Start.version, isCanary: isCanary, commit: Start.commit, number: number), words: words)) == .yes else { return }
+            guard updates.mac != nil else { return updates.restart() }
+            if player.shown.goes { await player.press("pause") }
+            await updates.brings { [engine] mac in
+                do throws(Because) {
+                    let _: Json = try await engine.ask("connect_send", ["what": .object(["to": .text(mac), "do": .text("bring")])])
+                    return nil
+                } catch { return error.why }
+            }
+        }
+    }
+    @ObservationIgnored private var askedFor: String?
+    /// A newer one got ready while the box is open: the box shows that one.
+    private func asksAnew() {
+        if case .update? = library.asks.now, updates.newest(isCanary: isCanary) != askedFor { asksForUpdate() }
     }
 
     /// The screen after an update is all over the page by now, so the map under it rests.

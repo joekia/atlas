@@ -27,6 +27,8 @@ final class ConnectModel {
         var queue: Queue?
         /// For one that is gone: how many milliseconds ago it was last heard from.
         var away: Double?
+        /// What it says of its ATLAS (`About`), as it came: what can't be read there is no reason to lose the list.
+        var app: Json?
 
         var id: String { device }
         var isHere: Bool { here ?? true }

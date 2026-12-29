@@ -52,8 +52,8 @@ struct SettingsTests {
     let bench = Bench()
         let app = AppModel(engine: bench.engine), all = app.everySetting, phone = all.fold(onPhone: true), pad = all.fold(onPhone: false)
         func ids(_ parts: [SettingsPart]) -> Set<String> { Set(parts.flatMap(\.rows).map(\.id)) }
-        #expect(ids(all).subtracting(ids(phone)) == ["inbox-badge", "update-change", "tabs-look", "tabs-now"])
-        #expect(ids(all).subtracting(ids(pad)) == ["inbox-badge", "update-change"])
+        #expect(ids(all).subtracting(ids(phone)) == ["inbox-badge", "update-change", "phones-update", "tabs-look", "tabs-now"])
+        #expect(ids(all).subtracting(ids(pad)) == ["inbox-badge", "update-change", "phones-update"])
         #expect(!phone.contains { $0.rows.isEmpty })
         let out = phone.flatMap(\.rows).first { $0.id == "sound-out" }
         if case .says = out?.kind {} else { Issue.record("There is a choice where iOS leaves none.") }
@@ -73,7 +73,8 @@ struct SettingsTests {
         #expect(Change.all.count > 20 && Change.all[0].update >= 67 && !NewRelease.all.isEmpty)
         let app = AppModel(engine: bench.engine)
         let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8))
-        let rows = app.allSettings.flatMap(\.rows)
+        // Only a Mac brings a phone its ATLAS.
+        let rows = app.allSettings.flatMap(\.rows).filter { $0.id != "phones-update" }
         #expect(rows.count == settings.components(separatedBy: "{ id: \"").count - 1)
         for part in app.allSettings { #expect(settings.contains("{ name: \"\(part.name)\", rows: [")) }
         for row in rows {

@@ -354,21 +354,25 @@ private struct UpdateNote: View {
     let app: AppModel
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
     var body: some View {
-        HStack(spacing: 16) {
-            HStack(spacing: 10) {
-                Text("An update is available").bodyText().foregroundStyle(palette.ink)
-                Text(app.updates.newest(isCanary: Start.name == Start.canary)).data().foregroundStyle(palette.inkMuted)
+        let updates = app.updates, row = window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))
+        row {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(updates.note).bodyText().foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+                if window.isSmall { which }
             }
             .accessibilityElement(children: .combine)
-            HStack(spacing: 8) {
-                BracketKey(words: "See it", press: app.asksForUpdate)
-                SignKey(sign: "out", words: "Close", size: CGSize(width: 32, height: 32), icon: 14, press: app.updates.putsAway)
+            if !window.isSmall { which }
+            if !updates.isComing {
+                HStack(spacing: 8) {
+                    BracketKey(words: "See it", press: app.asksForUpdate)
+                    SignKey(sign: "out", words: "Close", size: CGSize(width: 32, height: 32), icon: 14, press: updates.putsAway)
+                }
             }
         }
-        .lineLimit(1)
         .padding(EdgeInsets(top: 13, leading: 17, bottom: 13, trailing: 13))
-        .fixedSize()
+        .frame(maxWidth: window.isSmall ? .infinity : min(0.7 * window.width, 680), alignment: .leading).fixedSize(horizontal: !window.isSmall, vertical: true)
         .background(Color(0x101215))
         .overlay { Rectangle().strokeBorder(Color(0xffffff, (hovered ? 0x66 : 0x30) / 255.0)).allowsHitTesting(false) }
         .contentShape(.rect)
@@ -376,4 +380,5 @@ private struct UpdateNote: View {
         .onHover { hovered = $0 }
         .hand()
     }
+    private var which: some View { Text(app.updates.newest(isCanary: app.isCanary)).data().foregroundStyle(palette.inkMuted).lineLimit(1) }
 }

@@ -13,7 +13,6 @@ APP="$WORK/ATLAS.app"
 ditto build/xcode-device/Build/Products/Release-iphoneos/ATLAS.app "$APP"
 rm -rf "$APP/_CodeSignature" "$APP/embedded.mobileprovision"
 if [ -n "${ATLAS_COMMIT:-}" ]; then
-  echo "$ATLAS_COMMIT" >"$APP/commit.txt"
   plutil -replace ATLASCommit -string "$ATLAS_COMMIT" "$APP/Info.plist"
   if WHEN="$(git show -s --format=%ct "$ATLAS_COMMIT" 2>/dev/null)"; then plutil -replace ATLASWritten -string "$WHEN" "$APP/Info.plist"; fi
 fi

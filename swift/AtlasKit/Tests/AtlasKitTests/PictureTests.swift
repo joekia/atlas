@@ -893,16 +893,18 @@ struct PictureTests {
         await app.start()
         #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
         app.library.go(.library)
-        (app.updates.keeps, app.updates.here, app.updates.closes) = ({ _ in }, "2f5ffdfed357 8", {})
-        app.updates.took(.init(state: "app", newest: .init(number: 9, made: "2026-12-29T01:00:00-05:00"), commit: "2f5ffdfed357", version: "0.2.0"))
+        (app.updates.keeps, app.updates.putAway, app.updates.closes) = ({ _ in }, nil, {})
+        app.updates.took(.init(state: "app", newest: .init(number: 9), ready: .init(number: 9, version: "0.2.0"), running: 8, commit: "2f5ffdfed357"))
         try await Task.sleep(for: .milliseconds(1500))
         try stage.keep("update-note")
         app.asksForUpdate()
         try await Task.sleep(for: .milliseconds(500))
         try stage.keep("update-box")
+        try await Task.sleep(for: .seconds(4))
+        try stage.keep("update-box-later")
         app.library.asks.answer(nil)
         try await Task.sleep(for: .milliseconds(600))
-        #expect(!app.updates.isNoted)
+        #expect(app.updates.isNoted)
     }
 
     @Test func theDevices() async throws {

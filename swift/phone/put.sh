@@ -4,7 +4,8 @@
 # Mac knows.
 #   put.sh can                 whether this Mac can do it at all. Quick, and asks no phone
 #   put.sh find MODEL          the phones of this model (iPhone19,2) that answer: one id on each line
-#   put.sh put MODEL [NUMBER]  signs it, installs it on them, and opens nothing. NUMBER is the update it came with
+#   put.sh put MODEL [NUMBER]  signs it, installs it on them, and opens nothing. NUMBER is the update it came with. Says when
+#                              the signature ends
 #   put.sh open MODEL          opens ATLAS there. On a locked phone that does not work, and is no error
 #   put.sh sign ID OUT.app     only signs it, for this phone
 # What goes wrong is one plain sentence on the error output. What is in the app on the phone stays.
@@ -145,7 +146,11 @@ case "${1:-}" in
         if grep -qi 'lock' "$WORK/put.txt"; then stop "The phone is locked. Unlock it, and it goes on."; fi
         stop "The phone did not take it. It is tried again later."
       }
-    done ;;
+      one="$(profile "$ID")"
+      rm -rf "$WORK/ATLAS.app" "$WORK/out"
+    done
+    # When the signature ends, in seconds since 1970.
+    echo "${one%% *}" ;;
   open) for ID in $(find_them "$2"); do "$XCRUN" devicectl device process launch --device "$ID" --timeout 20 "$ID_OF_APP" >/dev/null 2>&1; done; true ;;
   *) stop "put.sh: say can, find, put, open or sign" ;;
 esac

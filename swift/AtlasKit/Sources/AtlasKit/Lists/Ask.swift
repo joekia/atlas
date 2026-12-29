@@ -12,7 +12,7 @@ final class Asks {
         case folder(title: String, [Folder])
         case songs(Int, [ListCard])
         /// A new version of ATLAS is ready: its name, which one it is, and which one this is.
-        case update(String, new: String, here: String)
+        case update(String, new: String, here: String, words: String)
         /// One of two, with a word on what it is about.
         case either(String, String, String)
     }
@@ -75,7 +75,8 @@ struct AskView: View {
                     .id(asks.turn)
                     .frame(maxWidth: 386)
                     .padding(17)
-                    .background(Palette().surface1)
+                    .background { if case .update = question { UpdateGround() } else { Palette().surface1 } }
+                    .clipped()
                     .overlay { Rectangle().strokeBorder(isRed(question) ? Palette().signal : Palette().lineStrong) }
                     .contentShape(.rect)
                     .padding(24)
@@ -88,6 +89,17 @@ struct AskView: View {
     }
 
     private func isRed(_ question: Asks.Question) -> Bool { if case .sure(_, _, _?) = question { true } else { false } }
+}
+
+/// The flow, darker where words stand on it.
+private struct UpdateGround: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            Strokes()
+            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black.opacity(0), location: 0.4), .init(color: .black.opacity(0.7), location: 0.56), .init(color: .black.opacity(0.7), location: 1)], startPoint: .top, endPoint: .bottom)
+        }
+    }
 }
 
 private struct Asked: View {
@@ -121,27 +133,29 @@ private struct Asked: View {
                 Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) { BracketKey(words: yes, isRed: warning != nil) { asks.answer(.yes) }; cancel }
             }
-        case .update(let name, let new, let here):
+        case .update(let name, let new, let here, let words):
             VStack(spacing: 0) {
                 #if os(macOS)
                 // The icon the app has: Canary's is orange.
                 Image(nsImage: NSApplication.shared.applicationIconImage).resizable().interpolation(.high).frame(width: 88, height: 88).accessibilityHidden(true)
+                #else
+                if let icon = UIImage(named: "AppIcon60x60") { Image(uiImage: icon).resizable().interpolation(.high).frame(width: 88, height: 88).clipShape(.rect(cornerRadius: 20)).accessibilityHidden(true) }
                 #endif
-                Text(name).type(.display, 28, line: 28, tracking: 0.03).textCase(.uppercase).padding(.top, 10).accessibilityAddTraits(.isHeader)
+                Text(name).type(.display, 28, line: 28, tracking: 0.03).textCase(.uppercase).padding(.top, 14).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     version("New version", new, palette.ink)
                     version("Current version", here, palette.inkMuted)
                 }
                 .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
-                .padding(.top, 16)
-                Text("ATLAS closes and opens again. Your song waits where it was.").small().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
+                .padding(.top, 30)
+                Text(words).fixedSize(horizontal: false, vertical: true).small().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
                 HStack(spacing: 8) {
                     BracketKey(words: "Update", isLarge: true) { asks.answer(.yes) }
                     BracketKey(words: "Later", isLarge: true) { asks.answer(nil) }
                     Spacer(minLength: 0)
                 }
             }
-            .padding(.top, 6)
+            .padding(.top, 34)
         case .either(let words, let first, let second):
             VStack(alignment: .leading, spacing: 12) {
                 Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)

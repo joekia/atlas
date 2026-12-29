@@ -39,7 +39,8 @@ PUT="$WORK/app/put.sh"
 is "the phone that answers, and no simulator" "$("$PUT" find iPhone19,2)" "$ONE"
 is "one that does not answer is not there" "$("$PUT" find iPad19,2)" ""
 is "and is said so" "$("$PUT" put iPad19,2 2>&1)" "The phone is not on this network."
-"$PUT" put iPhone19,2 9; is "it is put on" $? 0
+UNTIL="$("$PUT" put iPhone19,2 9)"; is "it is put on" $? 0
+is "it says when the signature ends" "$([ "${UNTIL:-0}" -gt "$(date +%s)" ] && echo later)" later
 is "with the number of its update" "$(cat "$WORK/number")" 9
 is "Apple was not asked" "$([ -e "$WORK/renewed" ] && echo asked)" ""
 touch "$WORK/locked"; is "a locked phone" "$("$PUT" put iPhone19,2 2>&1)" "The phone is locked. Unlock it, and it goes on."

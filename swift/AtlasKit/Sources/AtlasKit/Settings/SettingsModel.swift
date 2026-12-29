@@ -262,6 +262,7 @@ extension AppModel {
         ] + backup.settings + [
             .init(name: "Updates", rows: [
                 .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") { Task { if let key = await self.library.asks.secret("GitHub key", words: "Save") { await self.updates.keep(key: key) } } }, off: { !self.updates.takes }),
+                .init("phones-update", "Update the iPhone and iPad", "This Mac puts the new ATLAS on them over Wi-Fi, while ATLAS is open here. Never while they play or have ATLAS on the screen.", words: "phone ipad wi-fi install xcode", .on({ self.phones.isOn }, { self.phones.isOn = $0 }), off: { self.phones.build == nil }),
             ]),
         ]
     }
@@ -281,7 +282,7 @@ extension [SettingsPart] {
     /// As they are on an iPhone or an iPad. iOS chooses what the sound goes through, and an app there has no number in a Dock and
     /// no updates of its own. An iPhone has no tabs at the top.
     @MainActor func fold(onPhone: Bool) -> [SettingsPart] {
-        let gone: Set<String> = onPhone ? ["inbox-badge", "update-change", "tabs-look", "tabs-now"] : ["inbox-badge", "update-change"]
+        let gone: Set<String> = onPhone ? ["inbox-badge", "update-change", "tabs-look", "tabs-now", "phones-update"] : ["inbox-badge", "update-change", "phones-update"]
         // What is another way there than on a computer.
         let says = [
             "room-comes": "On a cable, leave ATLAS open and alone while music plays, and the whole screen becomes the cover or the artist, with words you can read from the couch. It stays away while the sleep timer runs.",
