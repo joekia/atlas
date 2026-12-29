@@ -895,7 +895,7 @@ struct PictureTests {
         #expect(await app.player.play([songs[0]], at: 0))
         app.library.go(.library)
         app.connect.took(ConnectTests.list(pc: songs[1], phone: songs[2]))
-        let second = OtherPlayer(player: app.player, silent: true), airPlay = AirPlay(player: app.player, sound: second.sound)
+        let second = OtherPlayer(player: app.player, silent: true), airPlay = AirPlay(player: app.player, other: second)
         app.airPlay = airPlay
         app.press(.devices)
         try await Task.sleep(for: .milliseconds(1500))

@@ -6,7 +6,8 @@ import AVFoundation
 @MainActor
 final class OtherPlayer {
     private let player: Player
-    let sound = AVPlayer()
+    private(set) var sound = AVPlayer()
+    private let silent: Bool
     private let parts: Parts
     private var number = 0, song = "", on = false, jumps = 0
     /// Where the song is to start, until the player knows it.
@@ -18,24 +19,37 @@ final class OtherPlayer {
     private var watch: [NSKeyValueObservation] = []
     private var ends: [any NSObjectProtocol] = []
     private var ticks: Any?
+    /// The engine takes the song back: this one is heard until the engine is.
+    private var lingers = false
+    /// Where the engine's song was, and when it said so.
+    private var engineAt: (at: Double, when: ContinuousClock.Instant)?
 
     /// `silent` is for tests.
     init(player: Player, silent: Bool = false) {
-        (self.player, parts) = (player, Parts(player.engine))
+        (self.player, parts, self.silent) = (player, Parts(player.engine), silent)
         sound.isMuted = silent
         player.follows.append { [weak self] _ in self?.steer() }
     }
 
     private func steer() {
-        let loud = Float(player.shown.volume.percent / 100)
+        // By the cube, as the engine's (`play::decibels`): the dial is as loud in both.
+        let loud = Float(pow(player.shown.volume.percent / 100, 3))
         if sound.volume != loud { sound.volume = loud }
-        guard let to = player.shown.other else { return stop() }
+        if player.shown.by == "engine", player.shown.moves, player.at != engineAt?.at { engineAt = (player.at, .now) }
+        guard let to = player.shown.other else {
+            if !lingers || !player.shown.goes || player.shown.moves { stop() }
+            return
+        }
+        lingers = false
         if to.number != number {
             let same = to.song == song && ready
+            // It runs beside the engine already, or waits there: only what is far off has to be put right.
+            let isThere = number == 0 && same && abs(sound.currentTime().seconds - player.at) < 0.4
+            sound.isMuted = silent
             (number, song, on, jumps, over) = (to.number, to.song, to.on, to.jumps, false)
             if same {
                 starts = 0
-                go(to: player.at, says: false)
+                if !isThere { go(to: player.at, says: false) }
             } else {
                 starts = player.at
                 load(to.song)
@@ -53,8 +67,89 @@ final class OtherPlayer {
         }
     }
 
+    // MARK: Beside the engine
+
+    /// Has a song ready, paused, while the engine plays it.
+    func ready(_ id: String) {
+        guard number == 0, song != id || !(ready || loadsNow) else { return }
+        (song, on, starts) = (id, false, 0)
+        load(id)
+    }
+
+    /// It is not wanted after all.
+    func drop() { if number == 0, !song.isEmpty { clear() } }
+
+    /// Plays the song along with the engine, at the same place, until the engine lets go of it. `hushed`: nobody is to hear it
+    /// yet, as both would come out of this Mac. Gives the place it is at, or nothing when it could not in time. A song that is
+    /// paused is only put in its place.
+    func runs(along id: String, hushed: Bool) async -> Double? {
+        guard number == 0, !id.isEmpty else { return nil }
+        ready(id)
+        guard await until(5, { self.ready }), song == id, number == 0 else { return nil }
+        guard player.shown.goes else {
+            let at = player.at
+            await sound.seek(to: CMTime(seconds: at, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+            return at
+        }
+        sound.isMuted = silent || hushed
+        var ahead = 0.15
+        for _ in 0..<3 {
+            await sound.seek(to: CMTime(seconds: engineIsAt + ahead, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+            guard song == id, number == 0 else { return nil }
+            sound.play()
+            guard await until(6, { self.sound.timeControlStatus == .playing }), song == id, number == 0 else { return nil }
+            try? await Task.sleep(for: .milliseconds(150))
+            let off = sound.currentTime().seconds - engineIsAt
+            if abs(off) < 0.08 { break }
+            ahead = min(max(0, ahead - off), 4)
+        }
+        return sound.currentTime().seconds
+    }
+
+    /// Where the engine's song is by now.
+    private var engineIsAt: Double {
+        guard let engineAt, player.shown.moves else { return player.at }
+        let gone = ContinuousClock.now - engineAt.when
+        return engineAt.at + Double(gone.components.seconds) + Double(gone.components.attoseconds) / 1e18
+    }
+
+    /// The engine is about to take the song back. Gives the place where it is to begin.
+    func stays() -> Double? {
+        guard number != 0, ready else { return nil }
+        lingers = on
+        let at = sound.currentTime().seconds
+        return at.isFinite && starts == 0 ? at + (on ? 0.1 : 0) : nil
+    }
+
+    /// Waits until the engine is heard, and lets go of the song and of the speaker.
+    func goes() async {
+        _ = await until(4) { self.number == 0 }
+        lingers = false
+        if number != 0, player.shown.other == nil { clear() }
+        guard number == 0 else { return }
+        clear()
+        let next = AVPlayer()
+        (next.isMuted, next.volume) = (silent, sound.volume)
+        sound = next
+    }
+
+    private func until(_ seconds: Double, _ isSo: () -> Bool) async -> Bool {
+        let ends = ContinuousClock.now + .seconds(seconds)
+        while !isSo() {
+            if ContinuousClock.now > ends || Task.isCancelled { return false }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return true
+    }
+
+    private var loadsNow: Bool { sound.currentItem?.status == .unknown }
+
     private func stop() {
         guard number != 0 else { return }
+        clear()
+    }
+
+    private func clear() {
         (number, song, on, starts, ready) = (0, "", false, 0, false)
         loaded += 1
         letGo()

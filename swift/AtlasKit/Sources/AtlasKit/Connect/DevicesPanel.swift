@@ -236,7 +236,7 @@ private struct SoundRows: View {
         row("What the system plays through", sign: "speaker", on: !isPicked, name: nil)
         ForEach(devices, id: \.name) { row($0.name, sign: "box", on: $0.chosen, name: $0.name) }
         if let airPlay {
-            Row(sign: "airplay", name: "AirPlay…", help: "Opens Apple's list of speakers", press: { airPlay.pick() }) { Text("HomePods and others, only for ATLAS") } end: { if isAway { inUse } }
+            Row(sign: "airplay", name: "AirPlay…", help: "Opens Apple's list of speakers", press: { airPlay.pick() }) { Text(isAway ? airPlay.speaker ?? "Only for ATLAS" : "HomePods and others, only for ATLAS") } end: { if isAway { inUse } }
                 .background { AirPlay.Key(airPlay: airPlay).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
         }
         if isAway {
@@ -247,8 +247,9 @@ private struct SoundRows: View {
     private func row(_ words: String, sign: String, on: Bool, name: String?) -> some View {
         let isAway = airPlay?.isOn == true, inUse = on && !isAway
         return Row(sign: sign, name: words, help: inUse ? "" : "Play through this", press: inUse ? nil : {
-            airPlay?.leave()
+            // The output first, so that the engine begins there and not on the one before.
             if !on { settings.pick(sound: name) }
+            airPlay?.leave()
         }) { EmptyView() } end: { if inUse { self.inUse } }
     }
 

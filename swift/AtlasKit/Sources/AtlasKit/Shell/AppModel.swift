@@ -43,6 +43,7 @@ public final class AppModel {
     public let updates: Updates
     /// What your other devices play, and this one as their remote control.
     let connect: ConnectModel
+    @ObservationIgnored private var lineWatch: ReachWatch?
     let backup: BackupModel
     let record = Record()
     /// The screen after an update.
@@ -227,7 +228,7 @@ public final class AppModel {
         let second = OtherPlayer(player: player)
         other = second
         #if os(macOS)
-        airPlay = AirPlay(player: player, sound: second.sound)
+        airPlay = AirPlay(player: player, other: second)
         // The mini player over it does not count: nobody sees the Inbox there.
         library.trays.isSeen = { [weak self] in self?.screen.window?.occlusionState.contains(.visible) == true }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
@@ -284,6 +285,7 @@ public final class AppModel {
                 }
             }
         }
+        lineWatch = ReachWatch { [weak self] in self?.connect.line($0) }
         await checkSession()
         #if os(macOS)
         // The window is there and says who is signed in, or asks: this version works.
