@@ -113,6 +113,14 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **The new look:** rounded corners behind a switch in Settings, Canary, off by default. All of it is in `Look/Refresh.swift`: 6, 10 and 16. Astra draws on the branch `design-refresh`; sizes are taken over by hand.
 - `install-phone.sh` writes the commit into the app, so that the phone knows which one it is.
 
+## Joey's iPad report (Dec 29, `7c2acfc`)
+
+- **Now playing on an iPad** lies over the page (`WideNow`), under the header and the bar, and is pulled down from anywhere (`Shell/WindowPull.swift`). Over the words too, while they follow the song; once somebody has scrolled them they scroll. A list has to be at its top first. The iPhone's queue has the same now; its words scroll, as before. A Mac's Now playing is as it was.
+- **The left edge goes back:** 44 points wide on an iPad, also from Now playing. A song's row had taken that swipe on both, since it looked where the finger was and not where it came down.
+- **A music video** without places (another cut) goes on where it was left. One that Atlas compares only while it runs tells its places late, and the song still goes on where the video was.
+- **Play Next** has its arrow at the top of the list, the same drawing as Windows.
+- Tried with touches on the simulators, iPad mini upright and on its side, and iPhone. Not on a real one.
+
 ## The Mac's app updates itself (Dec 28)
 
 Built and tried on this Mac, and not switched on: nothing is published for it yet.
