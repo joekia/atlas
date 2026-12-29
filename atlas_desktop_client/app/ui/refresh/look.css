@@ -49,6 +49,12 @@
 
   --settle: cubic-bezier(.22, .8, .24, 1);
   --travel: 240ms var(--settle);
+  --detail-time: 600ms;
+  --detail-follow: 60ms;
+  --detail-inset: clamp(24px, 4vw, 64px);
+  --sleeve-start: .82;
+  --heading-start: .94;
+  --update-press: 1.08;
   --press: 120ms ease-out;
   --down: .94;
   --lift: 2px;
@@ -164,6 +170,7 @@
   box-shadow: var(--shadow-float);
   color: var(--ink);
 }
+body:has(#now:not([hidden])) #bar { background: transparent; }
 /* Keep the waveform usable even with both Devices and the launcher visible. */
 @media (min-width: 900px) {
   #bar { grid-template-columns: minmax(0, var(--song-share)) auto minmax(min-content, 1fr) auto auto auto; }
@@ -462,6 +469,34 @@
   .shelf, .settings-all, .settings-log {
     animation: refresh-arrive var(--travel);
   }
+  /* Keep the top bar, queue and transport steady. Move the sleeve wrapper
+     once, even when its small image is replaced by the full-size cover. */
+  #view > .album-head.release > .release-cover {
+    animation: sleeve-enter var(--detail-time) var(--settle) backwards;
+  }
+  #view > .album-head.release > .about, #view > .artist-page > .artist-hero {
+    transform-origin: right top;
+    animation: heading-enter var(--detail-time) var(--settle) backwards;
+  }
+  #view > .artist-page > :is(.artist-kind, .grid) {
+    animation: refresh-arrive var(--travel) var(--detail-follow) backwards;
+  }
+  /* Rows are already clickable as the sleeve lands. Keep their targets still. */
+  #view > .album-songs {
+    animation: tracks-enter var(--travel) var(--detail-follow) backwards;
+  }
+  /* Press the moving strokes without moving the icon, facts or actions. */
+  .ask-update .update-ground { transition: scale var(--travel); }
+  .ask-update .update-ground:active { scale: var(--update-press); }
+}
+@keyframes sleeve-enter {
+  from { opacity: 0; translate: var(--detail-inset) var(--space-4); scale: var(--sleeve-start); }
+}
+@keyframes heading-enter {
+  from { opacity: 0; scale: var(--heading-start); }
+}
+@keyframes tracks-enter {
+  from { opacity: 0; }
 }
 @keyframes refresh-arrive {
   from { opacity: 0; translate: 0 var(--space-2); }
