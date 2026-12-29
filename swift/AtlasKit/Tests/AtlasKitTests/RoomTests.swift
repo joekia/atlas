@@ -123,13 +123,15 @@ struct RoomTests {
         #expect(!room.wanted && app.searches == 0, "It ends, and nothing else is done.")
         try await until("the page") { isGone(app) }
         // A change of mind on the way, before the window was changed.
-        room.times.called = 1
+        // Were it not cut short, it would take 3 seconds more. Cut, it is a third of one, and what a busy Mac adds.
+        room.times.called = 3
         app.openRoom()
         try await Task.sleep(for: .milliseconds(200))
         let began = Date.now
         room.want(false)
         try await until("the page") { isGone(app) }
-        #expect(Date.now.timeIntervalSince(began) < 0.7 && !app.screen.isOn)
+        let took = Date.now.timeIntervalSince(began)
+        #expect(took < 2 && !app.screen.isOn, "took \(took)")
         // It stays away from a video.
         #expect(!app.isCovered)
         stage.settle()
