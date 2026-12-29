@@ -93,7 +93,7 @@ struct BridgeTests {
         airPlay.leave()
         try await until("the engine again") { player.shown.by == "engine" && player.shown.moves && player.at > 0.5 }
         #expect(player.at > 11.5 && player.at < 25, "and so it does on the way back: \(player.at)")
-        #expect(!airPlay.isOn && player.signal.mode == "Bit-perfect")
+        try await until("the readout") { !airPlay.isOn && player.signal.mode == "Bit-perfect" }
         // Chosen anew in Settings, the engine has it too, and what was picked before does not count any more.
         await airPlay.goOver()
         try await until("Apple's player") { airPlay.isOn }

@@ -44,7 +44,7 @@ struct RoadmapView: View {
                           what: "Rebuilt with Apple's own tools, as on the Mac. It is ready to be put on them, and has not been tried on one yet. The artist's page, with the songs an artist is best known for, is being built.",
                           list: "In it already", ideas: ["Songs you download, made small for the phone", "The lock screen, swipes, and a Now playing you can drag away", "Favorites, playlists, and Orbits over the whole screen"], draws: .hand)
     static let next = [
-        Work(name: "Your devices know each other", what: "What plays on one shows on the others, and you can control it from there. After that AirPlay, on Apple's devices first and on Windows last.", draws: .devices),
+        Work(name: "Your iPhone and iPad join your devices", what: "The PC and the Mac show each other what plays, and one controls the other. The iPhone and iPad come next. After that AirPlay, on Apple's devices first and on Windows last.", draws: .devices),
         Work(name: "No crackle between two songs", what: "It can be heard when the next song has another sample rate, on the Mac and on the PC."),
         Work(name: updates, what: "As ATLAS on Windows does already."),
     ]
