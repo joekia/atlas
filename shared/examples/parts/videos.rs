@@ -1,7 +1,8 @@
 //! Music videos, as Atlas gives them. No song has one unless `PRETEND_VIDEOS` names it, with how it is:
-//! "s-1 s-2:late s-3:gone s-4:broken s-5:another s-6:bare s-7:narrow s-8:long s-9:cut". Late takes a second and a half to begin, gone
+//! "s-1 s-2:late s-3:gone s-4:broken s-5:another s-6:bare s-7:narrow s-8:long s-9:cut s-10:soon". Late takes a second and a half to begin, gone
 //! is on the list and not in the folder, broken can't be played, another has a second one when the first is said to be
-//! wrong, bare has no still, narrow is 4:3, long is a large file, and cut is another cut of its song.
+//! wrong, bare has no still, narrow is 4:3, long is a large file, cut is another cut of its song, and
+//! soon is compared with its song only by the time it is asked for the third time.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex};
@@ -17,11 +18,11 @@ static WHICH: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
 });
 
 /// The songs whose first video was said to be wrong.
-pub struct Videos(Mutex<BTreeSet<String>>);
+pub struct Videos(Mutex<BTreeSet<String>>, Mutex<u32>);
 
 impl Videos {
     pub fn new() -> Videos {
-        Videos(Mutex::new(BTreeSet::new()))
+        Videos(Mutex::new(BTreeSet::new()), Mutex::new(0))
     }
 
     /// What Atlas says of a song's video, or null.
@@ -33,7 +34,7 @@ impl Videos {
         }
         let (width, height) = if how == "narrow" { (960, 720) } else { (1280, 720) };
         json!({"name": format!("{}{:019}.mp4", if wrong { 'b' } else { 'a' }, at + 1), "called": format!("{song}.mp4"), "seconds": if how == "long" { 60.0 } else { 12.0 }, "width": width, "height": height,
-            "at": if how == "cut" { json!([]) } else { json!([[0.0, 0.0]]) }})
+            "at": if how == "cut" { json!([]) } else if how == "soon" && *self.1.lock().unwrap() < 3 { Json::Null } else { json!([[0.0, 0.0]]) }})
     }
 
     pub fn answer(&self, call: &Call, files: &BTreeMap<String, Vec<u8>>) -> Option<Reply> {
@@ -44,6 +45,7 @@ impl Videos {
             return Some(Reply::json(&json!({"mark": format!("v-{:?}", self.0.lock().unwrap()), "songs": songs, "left": []}).to_string()));
         }
         if let Some(song) = call.path.strip_prefix("/atlas/api/video/") {
+            *self.1.lock().unwrap() += 1;
             return Some(told(self.of(song)));
         }
         if call.path == "/atlas/api/video" {
