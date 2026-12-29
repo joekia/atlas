@@ -73,15 +73,15 @@ const NOW = {
 const NEXT = [
   {
     name: "Your iPhone and iPad join your devices",
-    what: "The PC and the Mac show each other what plays, and one controls the other. The iPhone and iPad come next. After that AirPlay, on Apple's devices first and on Windows last.",
+    what: "The PC and the Mac show each other what plays, and one controls the other. The iPhone and iPad come next.",
     draw({ covers }) {
       const view = roadmapView("devices", covers.slice(4, 5));
       view.append(roadmapScreen("mac", covers[4] || covers[0]), roadmapScreen("tablet", covers[4] || covers[0]), roadmapScreen("phone", covers[4] || covers[0]));
       return view;
     },
   },
-  { name: "No crackle between two songs", what: "It can be heard when the next song has another sample rate, on the Mac and on the PC." },
-  { name: "The Mac app updates itself", what: "As ATLAS on Windows does already." },
+  { name: "AirPlay from the PC", what: "Send the music to a speaker in the house. The Mac has it first." },
+  { name: "Putting a backup back", what: "One press that brings a backup into a new library. Until then its READ ME says where everything is." },
 ];
 
 const LATER = [
