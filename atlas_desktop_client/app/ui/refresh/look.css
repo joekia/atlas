@@ -47,6 +47,32 @@
   --switch-height: 24px;
   --thumb: 16px;
 
+  --section-title: clamp(28px, 2.4vw, 40px);
+  --collection-radius: var(--round-player);
+  --collection-pad: var(--space-3);
+  --tool-height: calc(var(--key) + 2 * var(--space-1));
+  --month-art: 176px;
+  --month-small: 108px;
+  --month-title: clamp(36px, 6cqw, 56px);
+  --playlist-art: clamp(152px, 17vw, 264px);
+  --playlist-title: clamp(40px, 5vw, 80px);
+  --pin-art: 104px;
+  --tile-title: 15px;
+  --favorite-title: clamp(60px, 12cqw, 128px);
+  --favorite-cover: clamp(108px, 15cqw, 164px);
+  --tray-width: 640px;
+  --tray-type: clamp(20px, 3cqw, 26px);
+  --tray-title: 18px;
+  --tray-search: clamp(180px, 24cqw, 280px);
+  --tray-art: 120px;
+  --tray-state: 8px;
+  --reading-title: 30px;
+  --queue-pad: var(--space-3);
+  --queue-art: 56px;
+  --queue-line: 2px;
+  --queue-count: 24px;
+  --lyric-type: clamp(22px, 2.4vw, 44px);
+
   --settle: cubic-bezier(.22, .8, .24, 1);
   --travel: 240ms var(--settle);
   --detail-time: 320ms;
@@ -55,7 +81,8 @@
   --sleeve-start: .9;
   --heading-start: .97;
   --update-press: 1.08;
-  --press: 120ms ease-out;
+  --press-time: 120ms;
+  --press: var(--press-time) ease-out;
   --down: .94;
   --lift: 2px;
   --focus-gap: 2px;
@@ -70,7 +97,7 @@
 
 /* Covers. In a list they are small, on a card and a page they are large. */
 .cover, .cover-key { border-radius: var(--round-m); }
-:is(.track, .past-row, .bar, .queue-song, .queue-now, .device-what) .cover { border-radius: var(--round-s); }
+:is(.track, .past-row, .bar, .queue-song, .queue-now, .device-what) .cover { border-radius: var(--round-key); }
 .folder-covers { border-radius: var(--round-m); overflow: hidden; }
 .folder-covers .cover { border-radius: var(--round-xs); }
 
@@ -262,7 +289,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 .shelf-all:hover, .shelf-name:hover ~ .shelf-all { background: var(--surface-2); border-color: var(--line-strong); }
 .shelf .grid.one-row {
   display: flex;
-  overflow-x: auto;
+  overflow: auto;
   overscroll-behavior-x: contain;
   scroll-timeline: --shelf inline;
   scroll-snap-type: x mandatory;
@@ -303,6 +330,319 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 .shelf .track { border-radius: var(--round-field); }
 .shelf .track:focus-within { background: var(--surface-2); }
 .shelf .track .cover { border-radius: calc(var(--round-field) - var(--space-2)); }
+
+/* A common heading and rule across the collections and the Inbox. Keep
+   the grid gaps used to measure card positions in grids.js. */
+:is(.fav-columns, .tray, .month-end, .view:has(> .pins, > .month)) .artist-kind h3 {
+  font-size: var(--section-title);
+}
+:is(.fav-columns, .tray, .month-end, .view:has(> .pins, > .month)) .artist-kind::after {
+  content: "";
+  flex: 1;
+  align-self: center;
+  border-top: var(--rule) dotted var(--line-strong);
+}
+.tray .artist-kind .line { order: 1; }
+:is(.month, .fav-band, .pins, .tray) .ma-btn, #now-follow {
+  border-radius: var(--round-m);
+  min-height: var(--panel-key);
+}
+:is(.month, .fav-band, .pins, .tray) .ma-btn::before,
+:is(.month, .fav-band, .pins, .tray) .ma-btn::after,
+#now-follow::before, #now-follow::after { content: none; }
+:is(.fav-band, .fav-artist, .pin, .month, .tray-card, .fix-card, .wish-out) .box-light {
+  border-radius: inherit;
+}
+
+/* Playlists. In the normal list the creation tools fit beside the
+   title. When a notice or import tabs intervene, give them their own row. */
+#where-line:has(~ #view > .release-actions [data-sign=listAdd]) #where {
+  font: 700 var(--section-title)/1 var(--font-display);
+  letter-spacing: normal;
+  color: var(--ink);
+}
+#view > .release-actions:has([data-sign=listAdd]) {
+  align-self: flex-start;
+  margin: 0;
+  padding: var(--space-1);
+  gap: var(--space-1);
+  background: var(--surface-1);
+  border-radius: var(--round-l);
+}
+#view > .release-actions:has([data-sign=listAdd]) .ma-icon {
+  width: var(--key);
+  height: var(--key);
+  border-color: transparent;
+  border-radius: var(--round-field);
+}
+#view > .release-actions:has([data-sign=listAdd]) .ma-icon:enabled:hover { background: var(--line); }
+#where-line:has(+ #library-said:empty + #view > .release-actions:first-child [data-sign=listAdd]) {
+  min-height: var(--tool-height);
+}
+#library-said:empty + #view > .release-actions:first-child:has([data-sign=listAdd]) {
+  align-self: flex-end;
+  position: relative;
+  margin: calc(-1 * (var(--tool-height) + var(--space-3))) calc(var(--key) + var(--space-3)) 0 0;
+}
+.offline #view > .release-actions:has([data-sign=listAdd]):first-child { display: none; }
+
+.month, .fav-band, .pin { border-radius: var(--collection-radius); }
+.month { --side: calc(var(--month-art) + var(--collection-pad)); }
+.month-cover {
+  width: var(--month-art);
+  height: var(--month-art);
+  margin: var(--collection-pad) 0 var(--collection-pad) var(--collection-pad);
+  border-radius: calc(var(--collection-radius) - var(--collection-pad));
+  overflow: hidden;
+  align-self: center;
+}
+.month-cover .cover { border-radius: inherit; }
+.month-cover.is-new { border: var(--rule) dashed var(--line-strong); }
+.month-in { justify-content: center; gap: var(--space-4); padding: var(--space-3) 0 var(--space-3) var(--space-6); }
+.month-name { font-size: var(--month-title); }
+.month-top { align-items: center; padding-right: var(--space-4); flex-wrap: wrap; gap: var(--space-2); }
+.month-top .ma-btn { color: var(--ink-inverse); background: var(--ink); }
+.month-top .ma-btn:hover { background: white; }
+.month-more .month-strip { margin-left: calc(var(--space-6) - var(--rule)); }
+.month-strip:has(> p:only-child) {
+  display: block;
+  padding: 0 var(--space-4) 0 0;
+  mask-image: none;
+}
+.month-strip .cover { border-radius: var(--round-key); }
+.month-more .mini { border-radius: var(--radius-pill); }
+.month-old, .list-spot :is(.cover, .folder-covers) { border-radius: var(--round-l); }
+.month-old { overflow: hidden; }
+.month-old .cover { border-radius: 0; }
+.months-old, .month-strip, .fav-strip { scroll-snap-type: x proximity; }
+.month-old, .month-song, .fav-song { scroll-snap-align: start; }
+.view > :is(.month, .months-old, .pins) + .artist-kind { margin-top: var(--space-3); }
+.pin { padding: var(--collection-pad); }
+.pin-open { grid-template-columns: var(--pin-art) minmax(0, 1fr); gap: var(--space-4); }
+.pin-open .cover { border-radius: calc(var(--collection-radius) - var(--collection-pad)); }
+.pin .mini { top: calc(var(--collection-pad) + var(--space-2)); left: calc(var(--pin-art) + var(--collection-pad) - var(--play-key)); }
+.pin .mini[data-sign=edit] { left: calc(var(--pin-art) + var(--collection-pad) - 2 * var(--play-key)); }
+.list-spot .folder-covers .cover { border-radius: var(--round-xs); }
+:is(.list-spot, .fav-song, .fav-columns) .card-title { font-size: var(--tile-title); font-weight: 600; }
+:is(.list-spot, .fav-columns) .card > :is(.card-title, .small) { padding-inline: var(--space-1); }
+.edit-menu { border-radius: var(--round-l); padding: var(--space-2); }
+.edit-row { border-radius: calc(var(--round-l) - var(--space-2)); }
+.album-head:has(> .edit-cover) { gap: var(--space-6); grid-template-columns: var(--playlist-art) minmax(0, 1fr); }
+.edit-cover :is(.cover, .edit-over) { border-radius: var(--round-l); }
+.album-head:has(> .edit-cover) .display-m { font-size: var(--playlist-title); }
+.album-head:has(> .edit-cover) + .tracks .track { border-radius: var(--round-m); }
+@container (max-width: 620px) {
+  .month { --month-art: var(--month-small); }
+  .month-in { padding-left: var(--space-4); }
+  .month-more .month-strip { margin-left: var(--space-4); }
+  .month-top .artist-keys { gap: var(--space-1); }
+}
+
+/* Favorites. Use the actual title in the colour band once. Keep the
+   list settings accessible above the transport keys. */
+#where-line:has(+ #library-said:empty + #view > .fav-band) {
+  align-self: flex-end;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: 2;
+  margin-bottom: calc(-1 * (var(--key) + var(--space-3)));
+}
+#where-line:has(+ #library-said:empty + #view > .fav-band) #where { display: none; }
+#where-line:has(~ #view > .fav-band) #shows { background: var(--scrim); border-radius: var(--round-field); }
+.fav-band { padding: var(--space-6) 0 var(--space-6) var(--space-6); }
+.fav-top { margin-bottom: var(--space-6); padding-right: var(--space-6); }
+.fav-name { font-size: var(--favorite-title); }
+.fav-strip, .fav-artists { gap: var(--space-4); }
+.fav-song { flex-basis: var(--favorite-cover); }
+.fav-song .cover, .fav-artist, .fav-artist:hover::after,
+.fav-columns .grid .cover { border-radius: var(--round-l); }
+.fav-artist-words { left: var(--space-4); bottom: var(--space-4); gap: var(--space-2); }
+.fav-columns { margin-top: var(--space-3); }
+@container (max-width: 760px) {
+  .fav-top { flex-wrap: wrap; align-items: center; }
+  .fav-top > :first-child { width: calc(100% - var(--key)); }
+  .fav-top .artist-keys .is-main { width: var(--space-12); height: var(--space-12); }
+}
+
+/* Inbox and the optional Apple Music import tab. The highlight follows
+   the active button without measuring the names or replacing hit targets. */
+.box-head { align-items: center; justify-content: space-between; border: 0; gap: var(--space-4); }
+.box-head .wish-tabs, .wish-tabs.list-tabs {
+  --choices: 5;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--choices), minmax(0, 1fr));
+  align-items: center;
+  box-sizing: border-box;
+  max-width: var(--tray-width);
+  gap: 0;
+  margin: 0;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--round-l);
+  background: var(--surface-1);
+}
+.wish-tabs.list-tabs { --choices: 2; max-width: calc(var(--tray-width) / 2); }
+.offline .wish-tabs.list-tabs { display: none; }
+.wish-tabs:is(.list-tabs, .box-head > *)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: var(--space-1) auto var(--space-1) var(--space-1);
+  width: calc((100% - 2 * var(--space-1)) / var(--choices));
+  transform: translateX(calc(var(--column, 0) * 100%));
+  border-radius: calc(var(--round-l) - var(--space-1));
+  background: var(--line);
+}
+.wish-tabs:has(> :nth-child(2).is-on) { --column: 1; }
+.wish-tabs:has(> :nth-child(3).is-on) { --column: 2; }
+.wish-tabs:has(> :nth-child(4).is-on) { --column: 3; }
+.wish-tabs:has(> :nth-child(5).is-on) { --column: 4; }
+:is(.box-head, .list-tabs) .past-view {
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--key);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--round-field);
+  font-size: var(--tray-type);
+}
+.wish-tabs .past-view:focus-visible { outline-offset: calc(-1 * var(--focus-gap)); }
+.wish-tabs .past-view.has-news::after { border-radius: var(--radius-pill); }
+.box-head .past-ask { flex-basis: var(--tray-search); padding-bottom: 0; }
+.box-head .past-ask .field {
+  height: var(--key);
+  border-color: var(--line);
+  border-radius: var(--round-field);
+  background: var(--surface-1);
+}
+.box-head .past-ask .field:focus-visible { border-color: var(--ink-muted); }
+.box-head .past-ask .ma-icon { inset: var(--space-1) var(--space-1) auto auto; }
+.tray, .tray > .tray-panel { gap: var(--space-6); }
+.box-slim { margin: 0 0 calc(-1 * var(--space-2)); flex-wrap: wrap; gap: var(--space-2); }
+.box-slim > .ma-data { flex: 1 1 auto; }
+.tray-card, .fix-card, .wish-out {
+  border-radius: var(--collection-radius);
+  padding: var(--collection-pad);
+}
+.tray-card { grid-template-columns: var(--tray-art) minmax(0, 1fr); gap: var(--space-4); }
+.tray-card > .tray-keys { flex-wrap: wrap; }
+.tray-words { gap: var(--space-1); }
+.tray-state::before { width: var(--tray-state); height: var(--tray-state); border-radius: var(--radius-pill); }
+.tray-title { font-size: var(--tray-title); line-height: 1.2; }
+.tray :is(.tray-cover, .wish-sleeve) { border-radius: calc(var(--collection-radius) - var(--collection-pad)); }
+.tray :is(.tray-cover, .wish-sleeve) > :is(.cover, .wish-bare, .wish-sleeve) { border-radius: inherit; }
+.tray :is(.tray-came, .wish-card) .wish-sleeve { border-radius: var(--round-l); }
+.tray-came.is-news::before { border-radius: var(--radius-pill); }
+.tray .box-row .wish-sleeve, .tray :is(.ma-icon, .mini) { border-radius: var(--round-key); }
+.tray .tray-keys .ma-icon { width: var(--panel-key); height: var(--panel-key); }
+.tray .box-row { border-radius: var(--round-m); }
+.tray .box-row:is(:hover, :focus-within) { background-color: var(--surface-1); }
+@container (max-width: 800px) {
+  .box-head { flex-wrap: wrap; }
+  .box-head .past-views { max-width: none; flex: 1 0 100%; order: 1; }
+  .box-head .past-ask { margin-left: auto; }
+}
+@container (max-width: 620px) {
+  .tray-card { --tray-art: var(--month-small); }
+  .box-head .past-view { height: var(--space-12); flex-direction: column; gap: var(--space-1); }
+  .box-head .past-view.has-news::after { position: absolute; top: var(--space-1); right: var(--space-1); }
+}
+
+/* Queue and Lyrics share a shell. Let the cover colour through it when
+   Now playing is open. Keep the scroll area separate from the footer. */
+.side > :is(.queue-box, .words-box) {
+  border-radius: var(--collection-radius);
+  padding: var(--queue-pad) var(--queue-pad) 0;
+}
+#page:has(#now:not([hidden])) .queue-box { background: rgb(5 5 5 / .32); }
+.queue-box { gap: var(--space-2); }
+.queue-top, .now-words > .line { gap: var(--space-1); }
+.queue-top > .ma-data { align-self: center; padding: 0 0 0 var(--space-1); }
+.queue-name, #now-words > .line > .ma-label {
+  margin: 0;
+  font: 700 var(--reading-title)/1 var(--font-display);
+  letter-spacing: normal;
+  color: var(--ink);
+}
+.queue-box .ma-icon, .now-words > .line > .ma-icon,
+.queue-before, .queue-grip, .queue-more, .queue-row .queue-out {
+  border-radius: var(--round-m);
+}
+:is(.queue-top, .now-words > .line) .ma-icon.is-on {
+  background: var(--ink);
+  color: var(--ink-inverse);
+  border-color: transparent;
+}
+:is(.queue-top, .now-words > .line) .ma-icon:enabled:hover:not(.is-on, .is-danger),
+.queue-before:enabled:hover, .queue-more:hover, .queue-row .queue-out:hover { background: var(--line); }
+.queue-now-part { gap: var(--space-1); }
+.queue-before { margin-right: 0; }
+.queue-now {
+  grid-template-columns: var(--queue-art) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-radius: calc(var(--collection-radius) - var(--queue-pad));
+}
+.queue-now > .cover {
+  width: var(--queue-art);
+  border-radius: calc(var(--collection-radius) - var(--queue-pad) - var(--space-2));
+}
+.queue-now .queue-title { font-size: var(--space-4); }
+.queue-far { height: var(--queue-line); }
+.queue { margin: 0 calc(-1 * var(--queue-pad)) 0 0; padding-right: var(--space-4); }
+.queue > .queue-part { padding: var(--space-3) 0 var(--space-2); }
+.queue-part-words { gap: var(--space-1); }
+.queue-part-cover, .queue-part-cover .cover, .queue-row:not(.queue-now) > .cover { border-radius: var(--round-key); }
+.queue > .queue-row {
+  grid-template-columns: var(--queue-count) var(--play-key) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-1) var(--space-2) 0;
+  border-radius: var(--round-field);
+}
+.queue > .queue-row:focus-within:not(.is-held) { background: var(--surface-2); }
+.queue > .queue-row .queue-title { font-weight: 500; }
+.queue-foot { padding: var(--space-2) 0; margin: calc(-1 * var(--space-2)) 0 0; gap: var(--space-2); }
+.queue-foot #queue-sleep { margin-left: auto; }
+
+/* Keep the lyric follower's geometry, including the first and final lines.
+   Use legible falloff instead of blurring every line during a seek. */
+#now-album { border-radius: var(--round-s); }
+#now-words > .line {
+  padding-bottom: var(--space-3);
+  border-bottom: var(--rule) solid var(--line);
+}
+#now > #now-words > .line { padding-top: var(--queue-pad); }
+#now > #now-words .is-timed > :is(.word-line, .word-break) { font-size: var(--lyric-type); }
+#words .word-line { border-radius: var(--round-field); }
+#words.is-timed > button.word-line { filter: none; }
+#words.is-timed:not(.is-read) > button:not(.is-now, :focus-visible, :hover) {
+  opacity: max(.42, calc(1 - var(--far) * .11));
+}
+#words button:is(:focus-visible, :hover) { background: rgb(255 255 255 / .07); }
+#now-follow { margin-inline: var(--space-1); }
+@media (prefers-reduced-motion: no-preference) {
+  .wish-tabs::before { transition: transform var(--travel); }
+  :is(.month, .pins, .fav-band, .fav-artist, .tray) .box-light { transition: opacity var(--travel); }
+  :is(.list-spot, .fav-columns, .fav-song, .month-play, .month-open) .cover,
+  .pin .mini, .list-spot .mini {
+    transition: scale var(--press), opacity var(--press);
+  }
+  :is(.list-spot .card, .fav-columns .card, .fav-song, .month-play, .month-open):hover .cover {
+    scale: var(--shelf-press);
+  }
+  :is(.tray, .queue-box, .now-words, .fav-band, .pin, .month, .release-actions:has([data-sign=listAdd])) :is(.ma-btn, .ma-icon) {
+    transition: scale var(--press), background-color var(--press), color var(--press);
+  }
+  :is(.tray, .queue-box, .now-words, .fav-band, .pin, .month, .release-actions:has([data-sign=listAdd])) :is(.ma-btn, .ma-icon):enabled:active { scale: var(--down); }
+  #words.is-timed > button { transition: opacity var(--press), color var(--press), background-color var(--press); }
+  #words .word-piece::after { transition-duration: var(--press-time); }
+}
 
 /* Settings shares the player's inset selector. Search stays right as
    the sections change. The update opens into a single continuous outline. */
