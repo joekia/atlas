@@ -22,7 +22,9 @@ const CHANGES = [
       "Headphone correction, in the Settings under Sound: for the AirPods Max and the DT 770 Pro X. It is off until you choose, each output has its own, and the player bar says Corrected while it is on. That is not bit-perfect.",
       "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The next song goes to the one you press, and each keeps its own loudness. The sound is heard two seconds later there. When ATLAS is opened anew it plays on this PC again."
     ],
-    "better": []
+    "better": [
+      "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept."
+    ]
   },
   {
     "update": 75, "version": "0.4.0", "date": "2026-12-28", "name": "Devices",

@@ -958,6 +958,7 @@
       if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
       return null;
     },
+    connect_again: () => null,
     connect_here: async () => {
       await window.FAKE_FAR_WAITS;
       if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;

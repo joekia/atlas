@@ -63,7 +63,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
 
 /// Answered here and not by the Tauri app, which has no downloads, and no top songs on an artist's page: they are for a phone. When it gets one of these too,
 /// it goes from this list.
-pub const FIRST_HERE: [&str; 6] = ["artist_top", "connect_again", "download_add", "download_remove", "download_way", "downloads"];
+pub const FIRST_HERE: [&str; 5] = ["artist_top", "download_add", "download_remove", "download_way", "downloads"];
 
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.

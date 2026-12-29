@@ -174,6 +174,9 @@ function tookFar(list) {
   drawFar();
 }
 
+// The network came back, or is another one. A computer that slept is noticed by the engine itself.
+addEventListener("online", () => tauri.core.invoke("connect_again").catch(() => {}));
+
 async function askFar() {
   try {
     tookFar(await tauri.core.invoke("connect"));

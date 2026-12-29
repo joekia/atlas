@@ -142,6 +142,9 @@ module.exports = async ({ part, open, is, shot }) => {
   is("it is set as the hand moves, and stays under the hand", (await see(() => window.SLIDE.isConnected && JSON.stringify(window.FAKE_ASKED.filter(([name]) => name === "airplay_volume").at(-1)[1]))) === '{"percent":50}');
   await see(() => { delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
 
+  await see(() => dispatchEvent(new Event("online")));
+  is("the network comes back: what is asked of Atlas is asked anew", await until(() => window.FAKE_ASKED.some(([name]) => name === "connect_again")));
+
   // Over the map, and in a page that is loaded again.
   await see(() => keepPlace());
   await page.reload();

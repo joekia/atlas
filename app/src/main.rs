@@ -515,6 +515,16 @@ async fn connect(app: tauri::AppHandle) -> Result<Json, String> {
     afar(&app, |connect| Ok(connect.list())).await
 }
 
+/// The network is another one, or came back: what is asked of Atlas is asked anew, instead of waiting on a line that is dead.
+#[tauri::command]
+async fn connect_again(app: tauri::AppHandle) -> Result<(), String> {
+    afar(&app, |connect| {
+        connect.again();
+        Ok(())
+    })
+    .await
+}
+
 /// One press for one device: `{to, do, ...}`. Answers once it was done there.
 #[tauri::command]
 async fn connect_send(app: tauri::AppHandle, what: Json) -> Result<(), String> {
@@ -2879,6 +2889,7 @@ fn main() {
             connect_here,
             connect_there,
             connect_name,
+            connect_again,
             video_trouble,
             moving_cover,
             moving_far,
