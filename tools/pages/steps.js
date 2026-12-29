@@ -4401,6 +4401,21 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await shot(page, "fixes-small");
       await page.close();
     }
+    // Two folders out and a third one in, one right after the other, while Doctor is still at the first (Joey, Dec 29).
+    const three = await open(WIDE);
+    await three.click("#go-inbox");
+    await three.locator(".tray-card").nth(2).waitFor({ timeout: 8000 });
+    await three.evaluate(() => { window.FAKE_HOLD = new Promise((done) => (window.FAKE_LETS = done)); });
+    const toTell = () => three.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "inbox_tell").map(([, { what }]) => what.act).join());
+    for (const n of [1, 2]) {
+      await three.locator(".tray-card").nth(n).locator(".is-danger").click();
+      await three.locator("#ask button", { hasText: "Throw it out" }).click();
+      await three.waitForFunction(() => !byId("ask").open);
+    }
+    await three.locator(".tray-card").nth(0).locator("button", { hasText: "Import" }).click();
+    is("two folders go out and a third comes in while Doctor is still at the first", (await toTell()) === "out,out,ready");
+    await three.evaluate(() => { window.FAKE_LETS(); delete window.FAKE_HOLD; });
+    await three.close();
   }
 
   // Music videos.
