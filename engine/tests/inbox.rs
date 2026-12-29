@@ -510,3 +510,30 @@ fn one_thing_that_takes_long_does_not_hold_up_the_next() {
         slow.join().unwrap();
     });
 }
+
+#[test]
+fn two_presses_that_meet_an_old_token_both_end_well() {
+    // Doctor started again since it gave its token: `old` is what it gave before.
+    let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let again = started.clone();
+    let is = FakeNavidrome::start_with_open_lines(move |call: &Call| {
+        let now = if again.load(Ordering::SeqCst) { "new" } else { "old" };
+        if call.path == "/doctor/api/state" {
+            std::thread::sleep(Duration::from_millis(100));
+            return Reply::json(&json!({"token": now}).to_string());
+        }
+        let said: Value = serde_json::from_slice(&call.body).unwrap();
+        if said["token"] == now { Reply::json(r#"{"ok":true,"msg":"Moving 1 to the trash…"}"#) } else { Reply::page(409, "application/json", br#"{"ok":false,"stale":true,"msg":"Doctor restarted."}"#) }
+    });
+    let (server, inbox) = (Server::new(&is.base, "joey-test", "zebra-7").unwrap(), Inbox::default());
+    let out = |key: &str| inbox.tell(&server, &json!({"act": "out", "keys": [key]}));
+    out("first").unwrap();
+    started.store(true, Ordering::SeqCst);
+    std::thread::scope(|scope| {
+        let all: Vec<_> = ["a", "b", "c"].into_iter().map(|key| scope.spawn(move || out(key))).collect();
+        assert!(all.into_iter().all(|one| one.join().unwrap().is_ok()));
+    });
+    // Each was done once, none twice.
+    let done: Vec<Value> = sent(&is).into_iter().filter(|one| one["token"] == "new").map(|one| one["keys"][0].clone()).collect();
+    assert_eq!((done.len(), ["a", "b", "c"].iter().all(|key| done.contains(&json!(key)))), (3, true));
+}
