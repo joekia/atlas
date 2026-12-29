@@ -111,6 +111,7 @@ struct Engine {
     /// What it does with the song, in a line, and whether that leaves it untouched.
     readout: String,
     exact: bool,
+    corrected: bool,
     mix: Json,
 }
 
@@ -602,6 +603,7 @@ impl Player {
         }
         self.engine.readout = deck["short"].as_str().unwrap_or("").to_string();
         self.engine.exact = deck["exact"] == true;
+        self.engine.corrected = deck["corrected"].is_string();
         self.engine.mix = deck["mix"].clone();
     }
 
@@ -868,7 +870,7 @@ impl Player {
         let (song, queue) = (here.song(), here.queue);
         let engine = !self.engine.song.is_empty() && self.engine.song == here.id();
         let by = if engine && !self.engine.readout.is_empty() {
-            By::Engine { exact: self.engine.exact, mixing: self.engine.mix["on"] == true }
+            By::Engine { exact: self.engine.exact, mixing: self.engine.mix["on"] == true, corrected: self.engine.corrected }
         } else if self.other.holds() {
             By::Other
         } else {

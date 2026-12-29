@@ -68,6 +68,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
 
+use crate::correct;
 use crate::account::sentence;
 use crate::decode::{Checksum, DecodeError, Decoder, Format, khz};
 use crate::mix::{self, Blend, Found, Hints, Kind, Reached, Stream};
@@ -171,6 +172,10 @@ struct Shared {
     percent: AtomicU32,
     /// The same as a gain (`play::gain`), which every song's queue reads as it plays.
     volume: Arc<AtomicU32>,
+    /// Which headphones stand for which output, and the output the engine plays to, or played to last.
+    chosen: Mutex<(correct::Chosen, String)>,
+    /// The number of those for that output, or 0, which every song's queue reads as it plays.
+    corrects: Arc<AtomicU32>,
     /// How often the way to a device was chosen anew (`Deck::chosen_anew`).
     choices: AtomicU64,
 }
@@ -326,15 +331,31 @@ impl Shared {
         self.told.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// One more line for the record.
-    /// Says, when a song starts with the volume below full, that it is not bit-perfect for that.
+    /// The engine plays to this output, or others are chosen: which headphones it is corrected for from now on.
+    fn correct_for(&self, change: impl FnOnce(&mut correct::Chosen, &mut String)) {
+        let mut chosen = self.chosen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (kept, output) = &mut *chosen;
+        change(kept, output);
+        self.corrects.store(kept.number(output), Ordering::SeqCst);
+    }
+
+    /// The headphones it is corrected for.
+    fn corrected(&self) -> Option<&'static correct::Headphones> {
+        correct::numbered(self.corrects.load(Ordering::SeqCst))
+    }
+
+    /// Says, when a song starts with the volume below full or corrected, that it is not bit-perfect for that.
     fn say_volume(&self) {
+        if let Some(headphones) = self.corrected() {
+            self.say(&format!("corrected for the {}: NOT bit-perfect.", headphones.name));
+        }
         let percent = self.percent.load(Ordering::SeqCst);
         if percent < 100 {
             self.say(&format!("the volume is at {percent} percent: NOT bit-perfect while it is below full."));
         }
     }
 
+    /// One more line for the record.
     fn say(&self, text: &str) {
         let mut told = self.told();
         told.said += 1;
@@ -420,6 +441,8 @@ impl Deck {
             mixes: Mutex::new(None),
             percent: AtomicU32::new(100),
             volume: Arc::new(AtomicU32::new(play::FULL)),
+            chosen: Mutex::default(),
+            corrects: Arc::default(),
             choices: AtomicU64::new(0),
         });
         let theirs = shared.clone();
@@ -562,6 +585,17 @@ impl Deck {
         jump_to(&mut told, &feed, place);
     }
 
+    /// Says which headphones stand for which output. It holds at once, for the song that plays and for those after it.
+    pub fn correct(&self, chosen: correct::Chosen) {
+        let before = self.shared.corrects.load(Ordering::SeqCst);
+        self.shared.correct_for(|kept, _| *kept = chosen);
+        let now = self.shared.corrected();
+        let differs = before != self.shared.corrects.load(Ordering::SeqCst);
+        if differs && self.shared.told().readout.is_some() {
+            self.shared.say(&now.map_or("no longer corrected for headphones.".to_string(), |one| format!("corrected for the {}: NOT bit-perfect.", one.name)));
+        }
+    }
+
     /// Sets the volume, in percent: 100 is full, and more than that is 100. It holds at once, for the song
     /// that plays and for those after it. At full every sample goes to the device as it came. Below full
     /// the engine turns the samples down, and no song is bit-perfect: the record says so when the volume
@@ -601,7 +635,11 @@ impl Deck {
         // A mix that has been played is over.
         let mix = told.mix.as_ref().filter(|mix| told.feed.is_some() && mix.plays.is_none_or(|(_, to)| handed < to));
         let mixing = mix.is_some_and(|mix| mix.plays.is_some_and(|(from, _)| handed >= from));
-        let bar = told.readout.as_ref().map(|shown| if mixing { shown.in_a_mix() } else { shown.at_volume(percent) });
+        let bar = told.readout.as_ref().map(|shown| match self.shared.corrected() {
+            _ if mixing => shown.in_a_mix(),
+            Some(headphones) => shown.corrected(headphones.name, percent),
+            None => shown.at_volume(percent),
+        });
         json!({
             "state": state,
             "play": told.play,
@@ -613,6 +651,8 @@ impl Deck {
             // Below full volume no song is bit-perfect, and the line says so.
             "short": bar.as_ref().map(|(_, short)| short.as_str()),
             "exact": bar.as_ref().map(|(exact, _)| *exact),
+            // The name of the headphones the sound is corrected for, or null.
+            "corrected": self.shared.corrected().map(|one| one.name),
             // The volume in percent, and how many dB down that is: null when silent.
             "volume": percent,
             "db": play::decibels(percent),
@@ -1017,7 +1057,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
             }
         };
         let before = output.rate_now();
-        let feed = Feed::with_volume(plan.rate, plan.device_channels, stalled, shared.volume.clone());
+        shared.correct_for(|_, output_now| *output_now = output.name());
+        let feed = Feed::with_volume(plan.rate, plan.device_channels, stalled, shared.volume.clone(), shared.corrects.clone());
         match output.start(&plan, feed.clone()) {
             Ok(rate) => break (song, plan, offers.unwrap_or_default(), before, feed, rate),
             Err(why) if output.other_way() => {
@@ -1079,6 +1120,8 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
 
     let mut never = output.never_exact();
     let mut device = output.name();
+    // An iPhone says only now which one it is.
+    shared.correct_for(|_, output_now| output_now.clone_from(&device));
     let (verdict, readout) = song.readout(&plan, &device, device_rate, never);
     if let Some(note) = note {
         shared.say(&note);
@@ -1092,7 +1135,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
         let mut told = shared.told();
         (told.play, told.state, told.readout) = (number, State::Playing, Some(readout.clone()));
     }
-    answer(json!({"then": "engine", "play": number, "said": readout.line, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)) && shared.percent.load(Ordering::SeqCst) == 100, "paused": paused}));
+    answer(json!({"then": "engine", "play": number, "said": readout.line, "bit_perfect": matches!(verdict, Verdict::BitPerfect(_)) && shared.percent.load(Ordering::SeqCst) == 100 && shared.corrected().is_none(), "paused": paused}));
     let length_of = |format: &Format| format.frames.map(|frames| frames as f64 / f64::from(format.sample_rate));
     if !goes_on {
         shared.tell(Played::Started { play: number, song: name.clone(), length: length_of(&format) });
@@ -1189,6 +1232,7 @@ fn play_one(asked: Asked, shared: &Shared, devices: &Devices) -> Option<Asked> {
                     Err(why) => break Outcome::Lost(why),
                 }
                 (device, never) = (output.name(), output.never_exact());
+                shared.correct_for(|_, output_now| output_now.clone_from(&device));
                 for playing in [Some(&mut now), ahead.as_mut()].into_iter().flatten() {
                     playing.readout = playing.song.readout(&plan, &device, device_rate, never).1;
                 }

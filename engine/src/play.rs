@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use symphonia::core::io::MediaSource;
 
+use crate::correct::Filters;
 use crate::decode::{self, Checksum, Decoder, Format};
 use crate::source::Tally;
 
@@ -225,6 +226,12 @@ impl Shown {
         (false, format!("{}. Not bit-perfect: one song is going over into the next.", self.to))
     }
 
+    /// What the bar shows while the sound is corrected for these headphones, with the volume at this many percent.
+    pub fn corrected(&self, headphones: &str, percent: u32) -> (bool, String) {
+        let not = if self.exact { format!("{}. Not bit-perfect: corrected for the {headphones}.", self.to) } else { format!("{} And corrected for the {headphones}.", self.short) };
+        (false, if percent >= 100 { not } else { format!("{not} The volume here is at {}.", level(percent)) })
+    }
+
     /// What the bar shows with the app's volume at this many percent: whether the song is bit-perfect,
     /// and the line. At full the volume changes nothing. Below full no song is bit-perfect, and the line
     /// is a sentence that says so.
@@ -232,10 +239,7 @@ impl Shown {
         if percent >= 100 {
             return (self.exact, self.short.clone());
         }
-        let level = match decibels(percent) {
-            Some(db) => format!("{percent} percent ({db:.1} dB)"),
-            None => "0 percent, silent".to_string(),
-        };
+        let level = level(percent);
         if self.exact {
             (false, format!("{}. Not bit-perfect: the volume here is at {level}.", self.to))
         } else {
@@ -268,6 +272,13 @@ pub fn decibels(percent: u32) -> Option<f64> {
         0 => None,
         100.. => Some(0.0),
         percent => Some(60.0 * (f64::from(percent) / 100.0).log10()),
+    }
+}
+
+fn level(percent: u32) -> String {
+    match decibels(percent) {
+        Some(db) => format!("{percent} percent ({db:.1} dB)"),
+        None => "0 percent, silent".to_string(),
     }
 }
 
@@ -445,6 +456,8 @@ pub struct Feed {
     patience: Duration,
     /// The gain asked for, out of `FULL`. Whoever made the queue can change it while it plays.
     volume: Arc<AtomicU32>,
+    /// The headphones the sound is corrected for, by their number (`correct::numbered`), or 0. The same.
+    corrects: Arc<AtomicU32>,
     /// See `heard_after`, in millionths of a second.
     late: AtomicU32,
 }
@@ -495,6 +508,7 @@ struct FeedState {
     started: bool,
     /// The gain the last sample went out with. It follows the gain asked for, a little with each sample.
     gain: u32,
+    filters: Filters,
 }
 
 impl Feed {
@@ -506,12 +520,13 @@ impl Feed {
     /// As `new`, for a caller that says itself how long `push` and `finish` wait for a device that has
     /// stopped asking for samples.
     pub fn with_patience(rate: u32, channels: u16, patience: Duration) -> Arc<Feed> {
-        Feed::with_volume(rate, channels, patience, Arc::new(AtomicU32::new(FULL)))
+        Feed::with_volume(rate, channels, patience, Arc::new(AtomicU32::new(FULL)), Arc::default())
     }
 
     /// As `with_patience`, with a volume the caller holds and can change while the queue plays: a gain
-    /// out of `FULL` (see `gain`). At `FULL` every sample goes to the device as it came.
-    pub fn with_volume(rate: u32, channels: u16, patience: Duration, volume: Arc<AtomicU32>) -> Arc<Feed> {
+    /// out of `FULL` (see `gain`), and with headphones to correct for (see `correct::numbered`). At `FULL`, and with
+    /// none, every sample goes to the device as it came.
+    pub fn with_volume(rate: u32, channels: u16, patience: Duration, volume: Arc<AtomicU32>, corrects: Arc<AtomicU32>) -> Arc<Feed> {
         let second = rate as usize * usize::from(channels);
         Arc::new(Feed {
             state: Mutex::new(FeedState {
@@ -540,12 +555,14 @@ impl Feed {
                 started: false,
                 // A song starts at the volume asked for, with nothing to follow.
                 gain: volume.load(Ordering::Relaxed).min(FULL),
+                filters: Filters::new(rate, channels),
             }),
             changed: Condvar::new(),
             room: second * QUEUE_SECONDS as usize,
             head_start: second / HEAD_START as usize,
             patience,
             volume,
+            corrects,
             late: AtomicU32::new(0),
         })
     }
@@ -736,7 +753,9 @@ impl Feed {
     /// for a head start again. If music does come again, the silence in between is one gap.
     fn pull_at<T>(&self, out: &mut [T], now: Option<Instant>, convert: impl Fn(i32) -> T) -> usize {
         let began = Instant::now();
-        let mut state = self.state();
+        let mut held = self.state();
+        // One name for all of it, so that the queue and the filters can be had at the same time.
+        let state = &mut *held;
         // How long since the device last asked. `flowing` still says what the last asking was given: when
         // that was music, more was due by now, and the wait was a stop in the sound.
         if let Some(now) = now && let Some(last) = state.asked.replace(now) {
@@ -759,12 +778,25 @@ impl Feed {
         }
         let real = if state.flowing { out.len().min(state.queue.len()) } else { 0 };
         let asked = self.volume.load(Ordering::Relaxed).min(FULL);
-        if state.gain == FULL && asked == FULL {
-            // Full volume: each sample goes out as it came.
+        let corrects = self.corrects.load(Ordering::Relaxed);
+        if real > 0 && !state.started {
+            state.filters.begin(corrects);
+        }
+        if state.filters.works(corrects) {
+            let mut gain = state.gain;
+            for (slot, sample) in out.iter_mut().zip(state.queue.drain(..real)) {
+                gain = if gain < asked { (gain + RAMP).min(asked) } else { gain.saturating_sub(RAMP).max(asked) };
+                *slot = convert(turned(state.filters.next(sample, corrects), gain));
+            }
+            state.gain = gain;
+        } else if state.gain == FULL && asked == FULL {
+            state.filters.skip(real);
+            // Full volume, and nothing to correct: each sample goes out as it came.
             for (slot, sample) in out.iter_mut().zip(state.queue.drain(..real)) {
                 *slot = convert(sample);
             }
         } else {
+            state.filters.skip(real);
             let mut gain = state.gain;
             for (slot, sample) in out.iter_mut().zip(state.queue.drain(..real)) {
                 gain = if gain < asked { (gain + RAMP).min(asked) } else { gain.saturating_sub(RAMP).max(asked) };
@@ -805,7 +837,7 @@ impl Feed {
             // By the real clock, whatever `now` was: this is about this code, not about the device.
             state.slowest_answer = state.slowest_answer.max(began.elapsed());
         }
-        drop(state);
+        drop(held);
         self.changed.notify_all();
         real
     }
@@ -1538,9 +1570,45 @@ mod tests {
     }
 
     #[test]
+    fn a_correction_is_heard_at_once_and_off_is_the_very_samples() {
+        let corrects = Arc::new(AtomicU32::new(0));
+        let feed = Feed::with_volume(48000, 2, STALLED, Arc::new(AtomicU32::new(FULL)), corrects.clone());
+        let music: Vec<i32> = (0..60_000).map(|at| (at % 97 - 48) * (1 << 23) + at).collect();
+        feed.push(&music).unwrap();
+        let mut out = vec![0; 10_000];
+        let mut taken = 0;
+        let mut pull = |corrected| {
+            corrects.store(corrected, Ordering::Relaxed);
+            assert_eq!(feed.pull(&mut out, |sample| sample), 10_000);
+            taken += 10_000;
+            out[8_500..] == music[taken - 1_500..taken] && out == music[taken - 10_000..taken]
+        };
+        assert!(pull(0), "untouched");
+        assert!(!pull(1), "corrected");
+        assert!(!pull(0), "goes out slowly");
+        assert!(pull(0), "and is untouched again");
+        assert!(!pull(2));
+        // A jump: what the filters remember of the old place is not heard in the new one.
+        feed.flush();
+        feed.refill();
+        feed.push(&[0; 40_000]).unwrap();
+        let mut still = vec![1; 1_000];
+        feed.pull(&mut still, |sample| sample);
+        assert_eq!(still, [0; 1_000]);
+    }
+
+    #[test]
+    fn the_bar_says_that_it_is_corrected() {
+        let format = flac(24, 96_000, 2);
+        let exact = shown(&format, "Scarlett Solo", Some(96000), &Verdict::BitPerfect(None));
+        assert_eq!(exact.corrected("DT 770 Pro X", 100), (false, format!("{}. Not bit-perfect: corrected for the DT 770 Pro X.", exact.to)));
+        assert_eq!(exact.corrected("DT 770 Pro X", 50).1, format!("{}. Not bit-perfect: corrected for the DT 770 Pro X. The volume here is at 50 percent (-18.1 dB).", exact.to));
+    }
+
+    #[test]
     fn at_full_volume_samples_go_untouched_and_below_it_they_are_turned_down_with_no_click() {
         let volume = Arc::new(AtomicU32::new(FULL));
-        let feed = Feed::with_volume(8, 1, STALLED, volume.clone());
+        let feed = Feed::with_volume(8, 1, STALLED, volume.clone(), Arc::default());
         let loud = i32::MAX - 12_345;
         feed.push(&[loud, -loud, 7, i32::MIN]).unwrap();
         let mut out = [0i32; 4];
@@ -1572,7 +1640,7 @@ mod tests {
         }
         assert_eq!(last, loud);
         // A queue made while the volume is down starts down: nothing loud gets out first.
-        let quiet = Feed::with_volume(8, 1, STALLED, Arc::new(AtomicU32::new(0)));
+        let quiet = Feed::with_volume(8, 1, STALLED, Arc::new(AtomicU32::new(0)), Arc::default());
         quiet.push(&[loud; 4]).unwrap();
         let mut out = [1i32; 4];
         assert_eq!(quiet.pull(&mut out, |sample| sample), 4);
