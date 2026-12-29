@@ -21,7 +21,7 @@ use crate::home::{Home, listed, lock, now, seed};
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
     "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
@@ -62,7 +62,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
 
 /// Answered here and not by the Tauri app, which has no downloads, and no top songs on an artist's page: they are for a phone. When it gets one of these too,
 /// it goes from this list.
-pub const FIRST_HERE: [&str; 5] = ["artist_top", "download_add", "download_remove", "download_way", "downloads"];
+pub const FIRST_HERE: [&str; 6] = ["artist_top", "connect_again", "download_add", "download_remove", "download_way", "downloads"];
 
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.
@@ -218,6 +218,11 @@ impl Home {
                 Ok(setting.told())
             }
             "connect" => Ok(self.connected()?.list()),
+            // The network changed: what is asked of Atlas is asked anew.
+            "connect_again" => {
+                self.connected()?.again();
+                Ok(Json::Null)
+            }
             "connect_send" => yes(self.connected()?.send(&with.get("what")?)),
             "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
             "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
