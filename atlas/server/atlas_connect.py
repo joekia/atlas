@@ -24,6 +24,7 @@ COMMANDS = ("play", "pause", "next", "previous", "seek", "volume", "repeat", "sh
 NEWEST_ONLY = ("seek", "volume")
 DEVICE = re.compile(r"[A-Za-z0-9-]{8,64}")
 SONG = re.compile(r"[A-Za-z0-9_-]{1,64}")
+COVER = re.compile(r"[A-Za-z0-9_:-]{1,100}")     # a disc's has a colon: dc-<album>:2_<when>
 
 
 class Wrong(Exception):
@@ -74,8 +75,9 @@ def read_song(song):
     told = {"id": matching(song.get("id"), SONG, "song.id")}
     for part in ("title", "artist", "album"):
         told[part] = words(song.get(part) or "", 300, "song." + part)
-    for part in ("albumId", "cover"):
-        told[part] = matching(song[part], SONG, "song." + part) if song.get(part) else None
+    # Only shown. One that can't be passed on is left out: the others are to know the song all the same.
+    for part, pattern in (("albumId", SONG), ("cover", COVER)):
+        told[part] = song[part] if isinstance(song.get(part), str) and pattern.fullmatch(song[part]) else None
     told["length"] = None if song.get("length") is None else number(song["length"], 0, 1e6, "song.length")
     return told
 

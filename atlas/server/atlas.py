@@ -57,7 +57,7 @@ import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in 
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
 
-VERSION = "0.6.78"
+VERSION = "0.6.79"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")

@@ -53,13 +53,16 @@ it was last heard from ("2 h ago").
 Send it at the start, and whenever one of these changes: another song, play, pause, a jump, the volume, the queue. **Not** as the song goes
 on, and not more than four times a second (a slider). One at a time: wait for the answer before the next.
 
-- `song` is `null` when nothing is loaded. `cover` is Navidrome's id for the cover. Every field but `id` may be left out.
+- `song` is `null` when nothing is loaded. `cover` is Navidrome's id for the cover (`al-…`, `mf-…`, or `dc-<album>:<disc>_…` for a disc of
+  several). Every field but `id` may be left out. A `cover` or `albumId` that is no id is left out by Atlas, and the rest counts.
 - `sound` is what the player bar says about the file. `from` is where the queue comes from, as the queue has it (`Queue::told`): up to
   eight words or whole numbers, no lists.
 - `queue.stamp` is any word that changes when the songs in the queue or their order change. `songs` are the ids of the whole queue in the
   order they play, 5,000 at most, sent when the stamp is new. `index` is the one that plays.
 - `did` is the number of the last command it did or refused, 0 before the first. `said` belongs to that one command: a sentence for the screen
   when it could not be done, and empty when it was. The next command that works empties it.
+
+A 400 means that nothing of it was taken: the others still see what was said before. Never count it as said.
 
 The answer is `{"ok": true, "boot": …, "wants": []}`. With `songs` in `wants`, Atlas does not have the songs of this stamp: send the same
 again with them.
