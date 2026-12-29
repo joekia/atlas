@@ -99,13 +99,14 @@ struct BridgeTests {
         #expect(!airPlay.isOn && player.shown.by == "engine" && player.shown.moves && player.signal == bar && first.rate == 0)
 
         // What is heard, looked at every few milliseconds: how long neither of the two plays, and how far the place jumps.
-        var quiet = Duration.zero, far = 0.0, words: Set<String> = [], modes: [String] = []
+        var quiet = Duration.zero, late = Duration.zero, far = 0.0, words: Set<String> = [], modes: [String] = []
         let watch = Task {
             var was = ContinuousClock.now, at = player.at, since = was
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(4))
                 let now = ContinuousClock.now, isHeard = player.shown.by == "engine" && player.shown.moves || other.sound.timeControlStatus == .playing
                 if !isHeard { quiet += now - was }
+                late = max(late, now - was)
                 was = now
                 if player.at != at { far = max(far, abs(player.at - at - Double((now - since).components.attoseconds) / 1e18 - Double((now - since).components.seconds))); (at, since) = (player.at, now) }
                 words.insert(player.shown.volume.words)
@@ -124,11 +125,13 @@ struct BridgeTests {
         try await Task.sleep(for: .milliseconds(800))
         watch.cancel()
         #expect(quiet < .milliseconds(120), "and back: \(quiet)")
-        #expect(far < 0.5, "the place jumped by \(far) s")
+        // On a busy Mac a look comes late, and the place seems to have jumped by as much.
+        let blind = Double(late.components.attoseconds) / 1e18 + Double(late.components.seconds)
+        #expect(far < 0.3 + 2 * blind, "the place jumped by \(far) s, with looks up to \(blind) s apart")
         #expect(words == ["-10.8 dB"] && modes == [bar.mode, "AirPlay", bar.mode], "\(words) \(modes)")
         #expect(other.sound !== first, "the speaker is let go of with its player")
         airPlay.shut()
-        print("airplay: quiet for \(quiet), the place off by \(far) s at most")
+        print("airplay: quiet for \(quiet), the place off by \(far) s at most, looked at every \(blind) s at the worst")
 
         // Chosen anew in Settings, the engine has it too, and the speaker that is still picked does not take it back.
         airPlay.opened()
