@@ -336,6 +336,16 @@
     groups: FIELDS.map(([words, fields]) => ({ words, fields: fields.map(([id, words, listed, ways]) => ({ id, words, from_list: Boolean(listed), ways: WAYS[ways].map(([id, words, takes]) => ({ id, words, takes })) })) })),
     orders: ORDERS.map(([id, words]) => ({ id, words })),
   };
+  // The first answer has none of them yet, and says that they are looked for.
+  let speakersAsked = 0;
+  const withSpeakers = (told) => {
+    if (!window.FAKE_SPEAKERS) return told;
+    const looks = !speakersAsked++, chosen = window.FAKE_CHOSEN ?? null;
+    if (!looks) told.devices.push(...window.FAKE_SPEAKERS.map((name) => ({ name, said: `${name}. It is heard there two seconds later.`, chosen: false })));
+    for (const one of told.devices) one.chosen = one.name === chosen;
+    if (chosen) told.said = `The engine would play to ${chosen}: it is the one chosen here. It is heard there two seconds later.`;
+    return { ...told, looks, chosen, ...(chosen?.endsWith("(AirPlay)") && { speaker: { volume: 35 } }) };
+  };
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
     session: () => (location.hash === "#signed-out"
@@ -854,7 +864,7 @@
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_alone: ({ on }) => ({ ...answers.sound_out(), alone: (window.FAKE_ALONE = on) }),
-    sound_out: () => ({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    sound_out: () => withSpeakers({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
     queue_jump: ({ at }) => (goTo(at), answer()),
     queue_ended: () => (goTo(queue.at + 1), answer()),
     // The song from a place in it: the current one jumps there, another one is lined up and played.
@@ -914,6 +924,12 @@
       return answers.update();
     },
     update_restart: () => null,
+    // The outputs again, with the speakers of the house: `FAKE_SPEAKERS`, which are there from the second time on.
+    sound_pick: ({ name }) => {
+      window.FAKE_CHOSEN = name;
+      return answers.sound_out();
+    },
+    airplay_volume: () => null,
     // The headphones whose sound can be corrected, and which are chosen for the one output there is.
     headphones: () => {
       const on = window.FAKE_CORRECTED || null, can = [["airpods-max", "AirPods Max"], ["dt-770-pro-x", "DT 770 Pro X"]].map(([id, name]) => ({ id, name, fits: false }));

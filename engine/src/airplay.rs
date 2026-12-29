@@ -218,6 +218,12 @@ fn ask_around(wait: Duration) -> Vec<Found> {
     found
 }
 
+/// The one that ATLAS has while it runs: whatever plays, there is one line to one speaker.
+pub fn air() -> &'static Arc<Air> {
+    static AIR: OnceLock<Arc<Air>> = OnceLock::new();
+    AIR.get_or_init(Arc::default)
+}
+
 /// The speakers of the house, and the line to the one that plays.
 #[derive(Default)]
 pub struct Air {
@@ -230,9 +236,14 @@ pub struct Air {
 }
 
 impl Air {
-    /// Looks for speakers, unless it did so less than half a minute ago. Takes as long as `wait`. True when it looked.
+    /// Whether it is time to look again: the last look is half a minute old.
+    pub fn is_due(&self) -> bool {
+        lock(&self.looked).is_none_or(|at| at.elapsed() >= Duration::from_secs(30))
+    }
+
+    /// Looks for speakers, unless it did so just now. Takes as long as `wait`. True when it looked.
     pub fn look(&self, wait: Duration) -> bool {
-        if lock(&self.looked).is_some_and(|at| at.elapsed() < Duration::from_secs(30)) || self.looks.swap(true, Ordering::SeqCst) {
+        if !self.is_due() || self.looks.swap(true, Ordering::SeqCst) {
             return false;
         }
         let found = ask_around(wait);
@@ -290,11 +301,12 @@ impl Air {
     }
 
     /// The volumes, to be kept, and as they were kept.
-    pub fn volumes(&self) -> HashMap<String, u32> {
-        lock(&self.loud).clone()
+    pub fn volumes(&self) -> String {
+        serde_json::to_string(&*lock(&self.loud)).unwrap_or_default()
     }
 
-    pub fn had_volumes(&self, kept: HashMap<String, u32>) {
+    pub fn had_volumes(&self, kept: &str) {
+        let kept: HashMap<String, u32> = serde_json::from_str(kept).unwrap_or_default();
         *lock(&self.loud) = kept.into_iter().map(|(name, percent)| (name, percent.min(100))).collect();
     }
 

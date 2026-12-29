@@ -292,7 +292,7 @@ let devicesDrawn = "", deviceTime = null;
 function drawDevices() {
   if (document.readyState === "loading" || !devicesOnShow()) return;
   const held = farHeld(), own = current(), goes = playing.goes, others = farOthers().map(farShown);
-  const now = JSON.stringify([others.map((one) => ({ ...one, at: 0, age: 0, away: one.here ? 0 : farAgo(one.away) })), far.list?.on, far.held, far.brings, far.said, own && [own.id, own.title, own.artist, own.album, own.cover], goes, soundTold]);
+  const now = JSON.stringify([others.map((one) => ({ ...one, at: 0, age: 0, away: one.here ? 0 : farAgo(one.away) })), far.list?.on, far.held, far.brings, far.said, own && [own.id, own.title, own.artist, own.album, own.cover], goes, { ...soundTold, speaker: Boolean(soundTold.speaker) }]);
   if (now === devicesDrawn) return;
   devicesDrawn = now;
   const box = byId("devices"), at = box.contains(document.activeElement) ? document.activeElement.dataset.at : null, scrolled = box.scrollTop, parts = [];
@@ -325,15 +325,30 @@ function drawDevices() {
   if (!far.list?.on) parts.push(el("p", "small device-none", "Atlas can't be asked right now. Your devices come back by themselves."));
   else if (!others.length) parts.push(el("p", "small device-none", "ATLAS on your other devices shows here once it is open there."));
   parts.push(el("p", "ma-label device-part", "Sound of this PC"));
-  const sounds = [{ name: "", called: "What the system plays through", sign: "speaker", chosen: !soundTold.devices.some((one) => one.chosen) }, ...soundTold.devices.map((one) => ({ ...one, called: one.name, sign: "box" }))];
+  const sounds = [{ name: "", called: "What the system plays through", sign: "speaker", chosen: !soundTold.devices.some((one) => one.chosen) }, ...soundTold.devices.map((one) => (one.name.endsWith(AIRPLAY) ? { ...one, called: one.name.slice(0, -AIRPLAY.length), line: "AirPlay", sign: "speaker" } : { ...one, called: one.name, sign: "box" }))];
   for (const one of sounds) {
-    parts.push(deviceRow({ sign: one.sign, called: one.called, takes: one.chosen ? null : () => pickSound(one.name), help: one.chosen ? "" : "Play through this", end: one.chosen ? el("span", "ma-data device-used", "in use") : null, at: `sound ${one.name}` }));
+    parts.push(deviceRow({ sign: one.sign, called: one.called, line: one.line, takes: one.chosen ? null : () => pickSound(one.name), help: one.chosen ? "" : "Play through this", end: one.chosen ? el("span", "ma-data device-used", "in use") : null, at: `sound ${one.name}` }));
   }
+  if (soundTold.speaker) parts.push(speakerLoud());
   if (soundTold.said) parts.push(el("p", `small device-none${soundTold.wrong ? " is-wrong" : ""}`, soundTold.said));
   box.replaceChildren(...parts);
   box.scrollTop = scrolled;
   if (at) [...box.querySelectorAll("[data-at]")].find((one) => one.dataset.at === at)?.focus({ preventScroll: true });
   drawDeviceTime();
+}
+
+// How loud the speaker is that is played to over AirPlay. The dial of the player bar stays what it is: this is the speaker's own.
+const AIRPLAY = " (AirPlay)";
+function speakerLoud() {
+  const row = el("label", "device-loud"), slide = document.createElement("input");
+  Object.assign(slide, { type: "range", className: "slide", min: 0, max: 100, step: 1, value: soundTold.speaker.volume });
+  slide.dataset.at = "speaker loud";
+  slide.addEventListener("input", () => {
+    soundTold.speaker.volume = Number(slide.value);
+    tauri.core.invoke("airplay_volume", { percent: soundTold.speaker.volume }).catch((why) => note(`airplay: ${why}`));
+  });
+  row.append(el("span", "small", "How loud the speaker is"), slide);
+  return row;
 }
 
 function drawDeviceTime() {

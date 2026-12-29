@@ -54,6 +54,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("window_keys", "a window, on Windows"),
     ("window_snaps", "a window, on Windows"),
     ("sound_alone", "exclusive mode, which only Windows has"),
+    ("airplay_volume", "ATLAS's own AirPlay, for Windows: Apple's devices have Apple's"),
     ("window_twice", "a window"),
     ("update_alive", "`Home::update_alive`"),
     ("update_restart", "`Home::update_close`, when the app has closed what it has open"),

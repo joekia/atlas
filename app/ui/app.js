@@ -51,7 +51,7 @@ function saidForNow(words, stays = 3000) {
 let soundAsking = false;
 
 // Keeps the sound output devices as the Rust side tells them, for the settings (settings.js).
-let soundTold = { said: "", wrong: false, devices: [] };
+let soundTold = { said: "", wrong: false, devices: [] }, soundAgain = 0;
 function showSound(told) {
   soundTold = { devices: [], ...told };
   drawSettings();
@@ -60,6 +60,9 @@ function showSound(told) {
     note(line);
   }
   askCorrected();
+  // The speakers of the house are still being looked for.
+  clearTimeout(soundAgain);
+  if (told.looks) soundAgain = setTimeout(openSound, 1900);
 }
 
 // The headphones whose sound can be corrected, for the output it goes to (engine/src/correct.rs). It is chosen for each output on

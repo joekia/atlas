@@ -200,6 +200,9 @@ fn what_is_played_gets_there_as_it_is_and_the_line_stays_for_the_next_song() {
     assert!(until(|| !heard.again.lock().unwrap().is_empty()), "a packet that got lost comes again");
     air.set_volume("Kitchen (AirPlay)", 0);
     assert!(until(|| heard.told.lock().unwrap().iter().any(|(_, words)| words.contains("volume: -144.000000"))));
+    let kept = Air::default();
+    kept.had_volumes(&air.volumes());
+    assert_eq!((kept.volume("Kitchen"), kept.volume("Bath (AirPlay)")), (0, 35));
     air.let_go();
     assert!(until(|| heard.told.lock().unwrap().last().unwrap().0 == "TEARDOWN"));
 }

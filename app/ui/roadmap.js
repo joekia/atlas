@@ -80,7 +80,6 @@ const NEXT = [
       return view;
     },
   },
-  { name: "AirPlay from the PC", what: "Send the music to a speaker in the house. The Mac has it first." },
   { name: "Putting a backup back", what: "One press that brings a backup into a new library. Until then its READ ME says where everything is." },
 ];
 

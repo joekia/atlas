@@ -128,8 +128,21 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, `devices-${width}`);
   }
 
-  // Over the map, and in a page that is loaded again.
+  // The speakers of the house, on Windows (engine/src/airplay.rs). They come a moment after the panel.
   await page.setViewportSize({ width: 1280, height: 720 });
+  await see(() => { window.FAKE_SPEAKERS = ["Kitchen (AirPlay)", "Living Room (AirPlay)"]; return openSound(); });
+  const sounds = () => see(() => [...document.querySelectorAll("#devices .device-row")].map((row) => row.innerText.replace(/\s*\n\s*/g, " / ")).join(" | "));
+  is("the speakers of the house come into the list by themselves", await until(() => byId("devices").innerText.includes("Living Room")) && (await sounds()).includes("Kitchen / AirPlay"));
+  await see(() => [...document.querySelectorAll("#devices .device-take")].find((key) => key.textContent.includes("Kitchen")).click());
+  is("a press has the next song go to one, and its own loudness is there", await until(() => document.querySelector(".device-loud input")?.value === "35") && (await sounds()).includes("Kitchen / AirPlay / in use") &&
+    (await see(() => byId("devices").innerText.includes("It is heard there two seconds later."))));
+  await see(() => document.querySelector(".device-loud").scrollIntoView({ block: "center" }));
+  await shot(page, "devices-speakers");
+  await see(() => { const slide = document.querySelector(".device-loud input"); window.SLIDE = slide; slide.value = "50"; slide.dispatchEvent(new Event("input")); drawDevices(); });
+  is("it is set as the hand moves, and stays under the hand", (await see(() => window.SLIDE.isConnected && JSON.stringify(window.FAKE_ASKED.filter(([name]) => name === "airplay_volume").at(-1)[1]))) === '{"percent":50}');
+  await see(() => { delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
+
+  // Over the map, and in a page that is loaded again.
   await see(() => keepPlace());
   await page.reload();
   await wait(600);
