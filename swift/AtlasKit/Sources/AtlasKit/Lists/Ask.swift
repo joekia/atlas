@@ -12,7 +12,7 @@ final class Asks {
         case folder(title: String, [Folder])
         case songs(Int, [ListCard])
         /// A new version of ATLAS is ready: its name, which one it is, and which one this is.
-        case update(String, new: String, here: String, words: String)
+        case update(String, new: String, here: String, words: String, can: Bool)
         /// One of two, with a word on what it is about.
         case either(String, String, String)
     }
@@ -133,7 +133,7 @@ private struct Asked: View {
                 Text(words).bodyText().fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) { BracketKey(words: yes, isRed: warning != nil) { asks.answer(.yes) }; cancel }
             }
-        case .update(let name, let new, let here, let words):
+        case .update(let name, let new, let here, let words, let can):
             VStack(spacing: 0) {
                 #if os(macOS)
                 // The icon the app has: Canary's is orange.
@@ -150,8 +150,8 @@ private struct Asked: View {
                 .padding(.top, 30)
                 Text(words).fixedSize(horizontal: false, vertical: true).small().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
                 HStack(spacing: 8) {
-                    BracketKey(words: "Update", isLarge: true) { asks.answer(.yes) }
-                    BracketKey(words: "Later", isLarge: true) { asks.answer(nil) }
+                    if can { BracketKey(words: "Update", isLarge: true) { asks.answer(.yes) } }
+                    BracketKey(words: can ? "Later" : "Close", isLarge: true) { asks.answer(nil) }
                     Spacer(minLength: 0)
                 }
             }

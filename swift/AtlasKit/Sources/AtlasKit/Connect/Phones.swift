@@ -28,14 +28,18 @@ struct About: Codable, Equatable, Sendable {
 /// The Mac's part in keeping the iPhone and iPad up to date (Joey, Dec 29, 2026). They say over Connect which ATLAS they have. This
 /// Mac has the newest one for them in its Resources, signs it with Xcode's account and installs it over the network: by itself, but
 /// never on a phone that plays or has ATLAS on its screen, or when the phone asks. It also installs the same one anew before the
-/// signature ends. Without Xcode, or in an ATLAS that has none for a phone, all of this is off.
+/// signature ends. It installs only once that is switched on (Joey, Dec 29: "The update screen, not OTA"), and never without Xcode.
+/// It always says which ATLAS is the newest, so that a phone can show that there is one.
 @MainActor @Observable
 final class Phones {
     struct Known: Codable, Equatable, Sendable { var name: String; var about: About }
     typealias Runs = @Sendable ([String]) async -> (ok: Bool, said: String)
 
-    /// What this Mac can bring. None: it can't.
+    /// The newest that this Mac knows of: its own.
     private(set) var build: Build?
+    /// It has Xcode, an account that signs, and an ATLAS for the phone in it.
+    private(set) var can = false
+    var puts: Bool { isOn && can }
     private(set) var ways: [String: About.Way] = [:]
     /// Atlas forgets a phone that is away when it starts again, and after a week. The end of a signature has to be known all the same.
     @ObservationIgnored private(set) var known: [String: Known]
@@ -62,14 +66,15 @@ final class Phones {
 
     init(known: [String: Known]? = nil) {
         self.known = known ?? UserDefaults.standard.data(forKey: "phones-known").flatMap { try? JSONDecoder().decode([String: Known].self, from: $0) } ?? [:]
-        isOn = UserDefaults.standard.string(forKey: "phones-update") != "off"
+        isOn = UserDefaults.standard.string(forKey: "phones-update") == "on"
         runs = { _ in (false, "") }
     }
 
     /// From now on this Mac brings this one, when it can.
     func begins(_ build: Build) async {
-        guard await runs(["can"]).ok else { return }
         self.build = build
+        says()
+        can = await runs(["can"]).ok
         says()
         looks()
         ticks = Task { [weak self] in
@@ -116,7 +121,7 @@ final class Phones {
 
     /// The first that needs one and can have it now.
     private func looks() {
-        guard isOn, build != nil, !works else { return }
+        guard puts, build != nil, !works else { return }
         guard let id = known.keys.sorted().first(where: { needs(known[$0]!.about) && (rests[$0] ?? 0) <= now() && alike($0).allSatisfy(isFree) }) else { return }
         job = Task { await puts(id, asked: false) }
     }
@@ -128,7 +133,7 @@ final class Phones {
     func brings(to id: String) { Task { await puts(id, asked: true) } }
 
     func puts(_ id: String, asked: Bool) async {
-        guard let build, !works, let phone = known[id], let model = phone.about.model else { return }
+        guard puts, let build, !works, let phone = known[id], let model = phone.about.model else { return }
         works = true
         defer { works = false; looks() }
         if asked { way(id, .init(state: "installs")) }
@@ -167,7 +172,8 @@ final class Phones {
 
     private func says() {
         guard let build else { return }
-        tells(isOn ? Json.written(About(brings: build, phones: ways)) : .none)
+        // With `phones` in it Connect takes the press "bring".
+        tells(.written(About(brings: build, phones: puts ? ways : nil)))
     }
 
     #if os(macOS)

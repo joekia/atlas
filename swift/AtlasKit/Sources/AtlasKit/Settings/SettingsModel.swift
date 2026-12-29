@@ -266,7 +266,7 @@ extension AppModel {
         ] : []) + [
             .init(name: "Updates", rows: [
                 .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") { Task { if let key = await self.library.asks.secret("GitHub key", words: "Save") { await self.updates.keep(key: key) } } }, off: { !self.updates.takes }),
-                .init("phones-update", "Update the iPhone and iPad", "This Mac puts the new ATLAS on them over Wi-Fi, while ATLAS is open here. Never while they play or have ATLAS on the screen.", words: "phone ipad wi-fi install xcode", .on({ self.phones.isOn }, { self.phones.isOn = $0 }), off: { self.phones.build == nil }),
+                .init("phones-update", "Update the iPhone and iPad", "This Mac puts the new ATLAS on them over Wi-Fi, while ATLAS is open here. Off, they only say that there is one. Never while they play or have ATLAS on the screen.", words: "phone ipad wi-fi install xcode", .on({ self.phones.isOn }, { self.phones.isOn = $0 }), off: { !self.phones.can }),
             ]),
         ]
     }

@@ -12,6 +12,8 @@ import Testing
 
     private func phones(_ bench: Bench, known: [String: Phones.Known] = [:]) async -> Phones {
         let phones = Phones(known: known)
+        #expect(!phones.isOn, "it installs nothing until it is switched on")
+        defer { phones.isOn = true; UserDefaults.standard.removeObject(forKey: "phones-update") }
         phones.runs = { words in await MainActor.run { bench.ran.append(words); return words[0] == "put" ? bench.answer : (true, "") } }
         phones.tells = { if let about: About = $0.read() { bench.said.append(about) } }
         phones.asks = { bench.list }
@@ -59,7 +61,9 @@ import Testing
         #expect(await settles(phones, bench, list(phone(here: false, busy: false))) .isEmpty, "the other one of that model still counts as playing")
         phones.isOn = false
         defer { UserDefaults.standard.removeObject(forKey: "phones-update") }
-        #expect(await settles(phones, bench, list(phone(), phone("phone-02"))) == [] && bench.said.last?.brings == build)
+        #expect(await settles(phones, bench, list(phone(), phone("phone-02"))) == [])
+        await phones.puts("phone-01", asked: true)
+        #expect(bench.ran.isEmpty && bench.said.last == About(brings: build), "it says that there is one, and takes no press")
     }
 
     @Test func theNewestIsLeftAloneUntilItsSignatureEnds() async {
@@ -96,13 +100,13 @@ import Testing
         #expect(bench.ran.count == 2, "one that never said what it is gets nothing")
     }
 
-    @Test func aMacThatCannotSaysNothing() async {
+    @Test func aMacThatCannotOnlySaysWhatThereIs() async {
         let bench = Bench(), phones = Phones(known: [:])
         phones.tells = { if let about: About = $0.read() { bench.said.append(about) } }
         phones.runs = { _ in (false, "Xcode is not on this Mac.") }
         await phones.begins(build)
         phones.took(list(phone()))
-        #expect(phones.build == nil && bench.said.isEmpty)
+        #expect(!phones.puts && bench.said.last == About(brings: build))
     }
 
     // MARK: The phone's side
@@ -117,7 +121,18 @@ import Testing
         }
         updates.heard(mac(), commit: "old", written: 1_000)
         #expect(updates.isNoted && updates.note == "An update is available" && updates.newest(isCanary: true) == "0.2.0 · Canary 9" && updates.own("0.1.0", isCanary: true, commit: "0123456789", number: nil) == "0.1.0 · 0123456" && updates.own("0.2.0", isCanary: true, commit: "x", number: 8) == "0.2.0 · Canary 8")
-        for list in [mac(takes: ["load"]), mac(here: false)] { updates.heard(list, commit: "old", written: 1_000); #expect(!updates.isNoted) }
+        updates.heard(mac(here: false), commit: "old", written: 1_000)
+        #expect(!updates.isNoted)
+        // A Mac that installs nothing: the phone says so all the same, with a cable as the way, and once.
+        updates.heard(mac(takes: ["load"]), commit: "old", written: 1_000)
+        #expect(updates.isNoted && updates.mac?.puts == false)
+        await updates.brings { _ in Issue.record("nothing is sent"); return nil }
+        app.asksForUpdate()
+        while app.library.asks.now == nil { await Task.yield() }
+        if case .update(_, let new, _, let words, let can)? = app.library.asks.now { #expect(new == "0.2.0 · Update 9" && !can && words.contains("Connect this iPhone")) } else { Issue.record("no box") }
+        app.library.asks.answer(nil)
+        while updates.isNoted { await Task.yield() }
+        updates.putAway = nil
         updates.heard(mac(), commit: build.commit, written: build.written)
         #expect(!updates.isNoted, "it has that one")
         updates.heard(mac(), commit: "newer", written: 9_000)

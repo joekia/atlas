@@ -26,8 +26,8 @@ public final class Updates {
     /// The update whose note was put away: its number, or on a phone its commit. A newer one has a note of its own.
     @ObservationIgnored var keeps: (String) -> Void = { UserDefaults.standard.set($0, forKey: "update-put-away") }
     var putAway = UserDefaults.standard.string(forKey: "update-put-away")
-    /// The Mac that has a newer ATLAS for this phone.
-    struct Mac: Equatable, Sendable { var id: String, name: String, build: Build, way: About.Way? }
+    /// The Mac that has a newer ATLAS for this phone. `puts`: it installs it when asked. If not, a cable does.
+    struct Mac: Equatable, Sendable { var id: String, name: String, build: Build, way: About.Way?, puts: Bool }
     private(set) var mac: Mac?
     /// Update was pressed, and the Mac has not said yet how it goes.
     private var asked = false
@@ -102,8 +102,8 @@ public final class Updates {
     func heard(_ list: ConnectModel.List, commit: String?, written: Double?) {
         guard list.on == true, let commit, let written else { return mac = nil }
         let all = list.devices.compactMap { device -> Mac? in
-            guard device.device != list.me, device.isHere, device.takes?.contains("bring") == true, let about = device.about, let build = about.brings, build.commit != commit, build.written > written else { return nil }
-            return Mac(id: device.device, name: device.called, build: build, way: about.phones?[list.me])
+            guard device.device != list.me, device.isHere, let about = device.about, let build = about.brings, build.commit != commit, build.written > written else { return nil }
+            return Mac(id: device.device, name: device.called, build: build, way: about.phones?[list.me], puts: device.takes?.contains("bring") == true)
         }
         let new = all.max { $0.build.written < $1.build.written }
         if new?.way != nil || new == nil { asked = false }
@@ -120,7 +120,7 @@ public final class Updates {
 
     /// Has the Mac put it on. `sends` is a press for that Mac; it answers with why it was not taken.
     func brings(_ sends: (String) async -> String?) async {
-        guard let mac, !isComing else { return }
+        guard let mac, mac.puts, !isComing else { return }
         asked = true
         guard let why = await sends(mac.id) else { return }
         asked = false

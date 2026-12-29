@@ -77,8 +77,8 @@ final class KeyWatch {
         }
         if app.mapIsOn, app.library.asks.now == nil, let took = mapTook(event, app) { return took }
         // Return is the box's one key.
-        if [36, 76].contains(event.code), !event.repeats, case .update? = app.library.asks.now {
-            app.library.asks.answer(.yes)
+        if [36, 76].contains(event.code), !event.repeats, case .update(_, _, _, _, let can)? = app.library.asks.now {
+            app.library.asks.answer(can ? .yes : nil)
             return true
         }
         guard let key = shortcut(event.code, event.letter, event.flags) else { return false }

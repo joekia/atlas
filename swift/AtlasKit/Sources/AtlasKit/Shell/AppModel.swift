@@ -721,11 +721,21 @@ public final class AppModel {
     func asksForUpdate() {
         guard updates.isReady || updates.mac != nil, !updates.isComing else { return }
         let new = updates.newest(isCanary: isCanary)
-        let words = updates.mac.map { "\($0.name) puts it on over Wi-Fi. ATLAS closes meanwhile, and what plays is paused." } ?? "ATLAS closes and opens again. Your song waits where it was."
+        let can = updates.mac?.puts ?? true
+        #if os(iOS)
+        let phone = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #else
+        let phone = "iPhone"
+        #endif
+        let words = !can ? "Connect this \(phone) to your Mac to get it." : updates.mac.map { "\($0.name) puts it on over Wi-Fi. ATLAS closes meanwhile, and what plays is paused." } ?? "ATLAS closes and opens again. Your song waits where it was."
         let number = (Bundle.main.object(forInfoDictionaryKey: "ATLASNumber") as? String).flatMap(Int.init)
         askedFor = new
         Task {
-            guard await library.asks.ask(.update(Start.name == Start.canary ? "ATLAS Canary" : "ATLAS", new: new, here: updates.own(Start.version, isCanary: isCanary, commit: Start.commit, number: number), words: words)) == .yes else { return }
+            guard await library.asks.ask(.update(Start.name == Start.canary ? "ATLAS Canary" : "ATLAS", new: new, here: updates.own(Start.version, isCanary: isCanary, commit: Start.commit, number: number), words: words, can: can)) == .yes else {
+                // There is nothing to press: it was read, and is not said again. A newer one takes its place unread.
+                if !can, askedFor == new, updates.newest(isCanary: isCanary) == new { updates.putsAway() }
+                return
+            }
             guard updates.mac != nil else { return updates.restart() }
             if player.shown.goes { await player.press("pause") }
             await updates.brings { [engine] mac in

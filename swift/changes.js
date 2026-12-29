@@ -18,7 +18,7 @@ const CHANGES = [
       "Headphone correction, in Settings under Sound: evens out the sound for the AirPods Max or the DT 770 Pro X. It is off until you choose it, for each output on its own. While it is on the player bar says Corrected, because it is not bit-perfect.",
       "AirPlay, in Devices: send only ATLAS to a HomePod or another speaker, and leave the other sounds on this Mac.",
       "When an update is ready, a note at the bottom left says so. Press it for the new version and the current one, and Update, which closes ATLAS and opens it again.",
-      "ATLAS on this Mac keeps the iPhone and iPad up to date over Wi-Fi, while it is open. They show the same note, and Update there asks this Mac. It never installs while they play or have ATLAS on the screen. It needs Xcode, and has a switch in Settings under Updates.",
+      "The iPhone and iPad say when there is a newer ATLAS, with the same note. A Mac with Xcode can also install it on them over Wi-Fi: that is off until you switch it on, in Settings under Updates.",
       "ATLAS Canary has a switch for the new look, in Settings under Canary: rounded corners, the start of a design refresh. It is off until you switch it on."
     ],
     "better": [
