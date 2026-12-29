@@ -64,7 +64,7 @@ fn nothing(said: String, chosen: Option<&str>) -> Json {
 /// the device runs at the song's rate, and nobody else is told of that.
 fn rate_now(device: &Listed) -> String {
     match &device.rate_now {
-        Ok(_) if device.name.ends_with(" (AirPlay)") => "It is heard there two seconds later.".to_string(),
+        Ok(_) if device.name.ends_with(" (AirPlay)") => "Play is heard there two seconds after the press.".to_string(),
         Ok(rate) if cfg!(target_os = "windows") => format!("Windows mixes at {rate} Hz."),
         Ok(rate) => format!("It runs at {rate} Hz now."),
         Err(why) => format!("The rate it runs at now could not be read: {}", sentence(why)),

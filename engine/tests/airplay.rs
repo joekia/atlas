@@ -2,7 +2,9 @@
 //! The one test that is left out plays to a real receiver: `tools/nas-try-airplay.sh` runs it, on a network of its own.
 #![cfg(feature = "navidrome")]
 
-use std::io::{BufRead, BufReader, Read, Write};
+mod common;
+
+use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,7 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use audio_probe::airplay::{Air, Found, MARK, RATE, answer, lossless, question};
-use audio_probe::play::{Feed, Output, Plan, Wire};
+use audio_probe::deck::Deck;
+use audio_probe::play::{Feed, Offer, Output, Plan, Wire};
+use common::plain_flac;
 
 /// What the speaker was told, and the packets it got: number, time, samples.
 #[derive(Default)]
@@ -128,7 +132,8 @@ fn listens(its: Arc<Heard>, sound: UdpSocket, control: UdpSocket, timing: UdpSoc
     });
     thread::spawn(move || {
         let mut packet = [0; 2048];
-        while let Ok(length) = sound.recv(&mut packet).or_else(|_| sound.recv(&mut packet)).or_else(|_| sound.recv(&mut packet)).or_else(|_| sound.recv(&mut packet)).or_else(|_| sound.recv(&mut packet)) {
+        // A line can be open for a while before there is music.
+        while let Some(length) = (0..60).find_map(|_| sound.recv(&mut packet).ok()) {
             let four = |at: usize| u32::from_be_bytes(packet[at..at + 4].try_into().unwrap());
             its.sound.lock().unwrap().push((u16::from_be_bytes([packet[2], packet[3]]), four(4), samples(&packet[12..length])));
         }
@@ -250,6 +255,77 @@ fn after_a_jump_nothing_of_the_old_place_is_heard() {
     feed.finish().unwrap();
     assert!(until(|| music(&heard).len() >= before + 40_000));
     assert!(music(&heard)[before..].iter().all(|sample| *sample == -5));
+}
+
+/// The sound card of this computer: it takes the music in its own time.
+#[derive(Default)]
+struct Card(Option<(Arc<AtomicBool>, thread::JoinHandle<()>)>);
+
+impl Output for Card {
+    fn name(&self) -> String {
+        "Card".to_string()
+    }
+    fn offers(&self) -> Result<Vec<Offer>, String> {
+        Ok(vec![Offer { channels: 2, min_rate: RATE, max_rate: RATE, wire: Wire::I16 }])
+    }
+    fn start(&mut self, _plan: &Plan, feed: Arc<Feed>) -> Result<Option<u32>, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stops = stop.clone();
+        let takes = thread::spawn(move || {
+            let (began, mut taken) = (Instant::now(), 0);
+            while !stops.load(Ordering::SeqCst) {
+                let due = (began.elapsed().as_secs_f64() * f64::from(RATE)) as usize * 2;
+                feed.pull_i16(&mut vec![0; due - taken], Instant::now());
+                taken = due;
+                thread::sleep(Duration::from_millis(5));
+            }
+        });
+        self.0 = Some((stop, takes));
+        Ok(Some(RATE))
+    }
+    fn stop(&mut self) {
+        if let Some((stop, takes)) = self.0.take() {
+            stop.store(true, Ordering::SeqCst);
+            let _ = takes.join();
+        }
+    }
+}
+
+#[test]
+fn a_song_goes_over_to_the_speaker_and_the_speaker_is_silent_as_soon_as_it_is_back() {
+    let (to, heard) = speaker();
+    let air = had(&to);
+    air.reach("Kitchen (AirPlay)").unwrap();
+    assert!(air.reach("Bath (AirPlay)").unwrap_err().contains("not on this network"));
+    let there = Arc::new(AtomicBool::new(false));
+    let (speaks, airs) = (there.clone(), air.clone());
+    let deck = Deck::new(Box::new(move || {
+        let out: Box<dyn Output> = if speaks.load(Ordering::SeqCst) { Box::new(airs.open("Kitchen (AirPlay)").unwrap()) } else { Box::new(Card::default()) };
+        Ok((out, None))
+    }));
+    let song = plain_flac(&counted(0, 20 * 2 * RATE as usize).iter().map(|sample| sample >> 16).collect::<Vec<_>>(), 2, 4096).0;
+    deck.play("a song", Box::new(Cursor::new(song)), Arc::default());
+    let at = || deck.told(0)["at"].as_f64().unwrap();
+    let flushes = || heard.told.lock().unwrap().iter().filter(|(method, _)| method == "FLUSH").count();
+    thread::sleep(Duration::from_millis(800));
+    there.store(true, Ordering::SeqCst);
+    deck.move_there();
+    assert!(until(|| music(&heard).len() > 3 * 2 * RATE as usize), "{} samples, {}", music(&heard).len(), deck.told(0));
+    // It got the song from about where it was then, once, in one piece.
+    let got = music(&heard);
+    let wanted: Vec<i16> = counted(0, 20 * 2 * RATE as usize).iter().map(|sample| (sample >> 16) as i16).collect();
+    assert!((0..30_000).step_by(2).any(|from| wanted[from..].starts_with(&got)), "the song as it is, from a place in it");
+    assert_eq!(flushes(), 0);
+
+    there.store(false, Ordering::SeqCst);
+    let (was, began) = (at(), Instant::now());
+    deck.move_there();
+    assert!(until(|| flushes() == 1), "the speaker is hushed");
+    assert!(began.elapsed() < Duration::from_millis(1500));
+    let had = music(&heard).len();
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(music(&heard).len(), had, "it gets no more");
+    assert!((at() - was - began.elapsed().as_secs_f64()).abs() < 0.12, "{was}, then {}", at());
 }
 
 #[test]

@@ -1797,12 +1797,18 @@ async fn sound_out(chosen: tauri::State<'_, Chosen>) -> Result<Json, String> {
 }
 
 /// Chooses the device the engine plays to, by its name, or goes back to the usual rule with nothing. The
-/// choice is kept for the next time the app is opened. It holds from the next song on: the song that
-/// plays now stays on its device. Answers as `sound_out` does.
+/// choice is kept for the next time the app is opened. The song that plays goes on there from its place, without a gap
+/// (`Deck::move_there`). A speaker of the house is reached first: when it can't be, nothing changes, and the error says
+/// why. Answers as `sound_out` does.
 #[tauri::command]
 async fn sound_pick(app: tauri::AppHandle, chosen: tauri::State<'_, Chosen>, name: Option<String>) -> Result<Json, String> {
-    chosen.set(|now| now.0 = name.filter(|name| !name.is_empty() && name.len() <= 500));
-    app.state::<Arc<Deck>>().chosen_anew();
+    let name = name.filter(|name| !name.is_empty() && name.len() <= 500);
+    #[cfg(target_os = "windows")]
+    if let Some(speaker) = name.clone().filter(|name| name.ends_with(airplay::MARK)) {
+        tauri::async_runtime::spawn_blocking(move || airplay::air().reach(&speaker)).await.map_err(|_| "Asking the speaker stopped part way".to_string())??;
+    }
+    chosen.set(|now| now.0 = name);
+    app.state::<Arc<Deck>>().move_there();
     keep_chosen(&app, &chosen);
     sound_out(chosen).await
 }
