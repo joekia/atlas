@@ -17,11 +17,11 @@ import Testing
     }
 
     /// Signed in with the Inbox open on a tab. The test may change things: it is the pretend server.
-    private func inbox(_ tab: TrayPage.Tab, reports: Bool = true) async throws -> (LibraryModel, TrayPage) {
+    private func inbox(_ tab: TrayPage.Tab, reports: Bool = true, at other: Server? = nil) async throws -> (LibraryModel, TrayPage) {
         UserDefaults.standard.removeObject(forKey: "inbox-tab")
         // All was seen. Without that mark the apps of other tests, which run beside this one, would set it by their own servers.
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: "wish-seen")
-        #expect(try await bench.signIn(server).signed_in)
+        #expect(try await bench.signIn(other ?? server).signed_in)
         if reports { bench.engine.report(true) }
         let app = AppModel(engine: bench.engine)
         await app.start()
@@ -82,6 +82,27 @@ import Testing
         await library.putBack(page, out)
         await again(page)
         #expect(!page.tray!.out.contains { $0.id == out.id })
+    }
+
+    /// Two folders out and a third one in, each pressed while Doctor has not answered the one before.
+    @Test func nothingPressedWaitsForAnother() async throws {
+        let slow = try Server(waits: 700)
+        defer { slow.stop() }
+        let (library, page) = try await inbox(.waiting, at: slow), told = page.tray!.waiting
+        let out = ["k5", "k7"].map { key in told.first { $0.key == key }! }, into = told.first { $0.key == "k1" }!
+        var doing: [Task<Void, Never>] = []
+        for one in out {
+            doing.append(Task { await library.throwOut(page, one) })
+            try await until("the question") { library.asks.now != nil }
+            library.asks.answer(.yes)
+            try await until("the press") { page.asks.contains("waiting \(one.id)") }
+        }
+        doing.append(Task { await library.importReady(page, [into.key], row: "waiting \(into.id)") })
+        try await until("all three on their way", within: 0.6) { page.asks.count == 3 }
+        for one in doing { await one.value }
+        #expect(page.asks.isEmpty && !page.notes.values.contains { $0.isWrong })
+        await again(page)
+        #expect(!page.tray!.waiting.contains { ["k1", "k5", "k7"].contains($0.key) })
     }
 
     @Test func nothingCanBeDoneWithOneThatIsNotCheckedYet() async throws {
