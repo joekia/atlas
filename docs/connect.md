@@ -64,8 +64,10 @@ on, and not more than four times a second (a slider). One at a time: wait for th
 
 - `app` (Atlas 0.6.80 on, may be left out) is what the device says about the ATLAS on it, for the Mac that keeps the phones up to date.
   Atlas passes it on and never reads it: an object of 1 KB at most. Anything else is left out, and the rest counts.
-  - An iPhone or iPad: `{"commit", "written", "until", "model", "front"}`: the commit it was built from, when that was written and when the
-    signature ends (seconds since 1970), Apple's name for the model, and whether ATLAS is on its screen.
+  - An iPhone or iPad: `{"commit", "written", "until", "model", "front", "busy"}`: the commit it was built from, when that was written and when the
+    signature ends (seconds since 1970), Apple's name for the model, whether ATLAS is on its screen, and `busy`: true while it plays
+    or has ATLAS on its screen. For a phone that is away `busy` is the last that is known, and a Mac installs nothing by itself while
+    it is true.
   - A Mac that can install on them: `{"brings": {"commit", "written", "version", "number"}, "phones": {"<device>": {"state": "waits" |
     "installs" | "failed", "why": "…"}}}`.
   - Never a serial number, an address or a name of the network: everybody who can open Atlas can read it.
