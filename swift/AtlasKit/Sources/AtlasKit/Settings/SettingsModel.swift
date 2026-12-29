@@ -96,7 +96,8 @@ final class SettingsModel {
         }
     }
 
-    /// Chooses the device the engine plays to, or with no name goes back to the usual rule. It holds from the next song on.
+    /// Chooses the device the engine plays to, or with no name goes back to the usual rule. The song that plays goes on there from its
+    /// place, playing or paused.
     func pick(sound name: String?) {
         guard !asks else { return }
         asks = true
@@ -104,7 +105,6 @@ final class SettingsModel {
         Task {
             do throws(Because) {
                 took(try await engine.ask("sound_pick", ["name": name.map(Json.text) ?? .none]))
-                if player.shown.by == "engine", player.shown.can_jump { sound.said += " The song that plays now stays where it is. The next one goes there." }
             } catch {
                 (sound.said, sound.wrong) = ("The device could not be chosen: \(error.why)", true)
                 record.note("sound out: FAILED to choose, \(error.why)")
