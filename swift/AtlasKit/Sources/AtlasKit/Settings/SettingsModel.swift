@@ -167,6 +167,14 @@ struct Setting: Identifiable {
     /// It can't be set now, or does nothing.
     var off: @MainActor () -> Bool = { false }
 
+    /// What stands under its words.
+    var under: (@MainActor () -> AnyView)?
+    func with(_ under: @escaping @MainActor () -> AnyView) -> Setting {
+        var one = self
+        one.under = under
+        return one
+    }
+
     @MainActor init(_ id: String, _ name: String, _ what: @autoclosure @escaping @MainActor () -> String, words: String, _ kind: Kind, wrong: @escaping @MainActor () -> Bool = { false }, off: @escaping @MainActor () -> Bool = { false }) {
         (self.id, self.name, self.what, self.words, self.kind, self.wrong, self.off) = (id, name, what, words, kind, wrong, off)
     }
@@ -249,6 +257,7 @@ extension AppModel {
                       .from({ [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos"), ("videos", "Music videos")] }, { room.setting?.shows ?? "" }, { shows in Task { await room.set { $0.shows = shows } } })),
                 .init("room-now", "Show it now", "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", .press("Show") { self.openRoom() }),
             ]),
+        ] + backup.settings + [
             .init(name: "Updates", rows: [
                 .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") { Task { if let key = await self.library.asks.secret("GitHub key", words: "Save") { await self.updates.keep(key: key) } } }, off: { !self.updates.takes }),
             ]),

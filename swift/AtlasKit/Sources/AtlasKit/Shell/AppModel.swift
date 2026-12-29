@@ -43,6 +43,7 @@ public final class AppModel {
     public let updates: Updates
     /// What your other devices play, and this one as their remote control.
     let connect: ConnectModel
+    let backup: BackupModel
     let record = Record()
     /// The screen after an update.
     let news: NewsModel
@@ -132,6 +133,7 @@ public final class AppModel {
         settings = SettingsModel(engine: engine, player: player, record: record)
         updates = Updates(engine: engine, record: record)
         connect = ConnectModel(engine: engine)
+        backup = BackupModel(engine: engine, record: record)
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
@@ -276,6 +278,7 @@ public final class AppModel {
                 case .player(let news): self?.player.took(news)
                 case .update(let stand): self?.updates.took(stand)
                 case .connect(let list): self?.connect.took(list)
+                case .backup(let stand): self?.backup.took(stand)
                 case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
@@ -380,6 +383,7 @@ public final class AppModel {
     public func openSettings(_ tab: String = "Settings") {
         guard stage == .signedIn, let tab = SettingsModel.Tab(rawValue: tab) else { return }
         news.shut()
+        Task { await backup.look() }
         guard !settings.isOpen else { return }
         closeNow()
         picks.close()

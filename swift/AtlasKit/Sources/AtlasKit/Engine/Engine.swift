@@ -27,6 +27,7 @@ enum Told: Sendable {
     case update(Updates.Stand)
     /// What the listener's devices play.
     case connect(ConnectModel.List)
+    case backup(BackupModel.Stand)
     /// Another device pressed something while a music video is on show here.
     case videoPress(String, Double?)
 }
@@ -170,6 +171,7 @@ private final class Ear: Listener {
             if case .number(let seconds)? = words["seconds"] { tells.yield(.videoPress(press, seconds)) } else { tells.yield(.videoPress(press, nil)) }
         }
         case "connect": if let list = try? JSONDecoder().decode(ConnectModel.List.self, from: news) { tells.yield(.connect(list)) }
+        case "backup": if let stand = try? JSONDecoder().decode(BackupModel.Stand.self, from: news) { tells.yield(.backup(stand)) }
         default: break
         }
     }
