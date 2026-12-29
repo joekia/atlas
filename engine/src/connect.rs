@@ -10,6 +10,7 @@
 //! - `connect_send` (`send`): one press for one device, `{to, do, ...}`. Answers when it was done there.
 //! - `connect_here` (`here`): this device takes over from another. Answers once sound comes out here.
 //! - `connect_there` (`there`): the other way round.
+//! - `connect_app` (`says`): what this device says of its own ATLAS, or, on a Mac, of the one it can bring to a phone.
 //! - `connect_name` (`rename`): what this device is called. An empty name brings the computer's own back.
 //!
 //! What goes wrong is a sentence for the page, and only ever comes as the answer to a press. Without Atlas everything plays
@@ -66,6 +67,10 @@ const TAKES: [&str; 9] = ["play", "pause", "next", "previous", "seek", "repeat",
 pub trait House: playing::House + Send + 'static {
     /// The list changed.
     fn connected(&self, news: Json);
+    /// The device with this id asks for the new ATLAS that this one has for it (`Connect::says`).
+    fn brings(&self, _to: &str) -> Result<(), String> {
+        Err("This ATLAS doesn't know that yet.".to_string())
+    }
     /// A music video is on show and takes this press. The song stands still under it, and is to stay so.
     fn video_takes(&self, _press: Press) -> bool {
         false
@@ -139,6 +144,8 @@ struct Held {
     /// Whether Atlas answers.
     on: bool,
     said: Option<Said>,
+    /// What this device says of its ATLAS. Atlas passes it on and does not read it.
+    app: Json,
     /// The stamp of the songs that Atlas has.
     songs: String,
     /// How often Atlas was told something.
@@ -168,7 +175,7 @@ impl<T: House> Connect<T> {
             own: Own::open(file, kind, computer)?,
             boot: String::new(), rev: 0, after: 0, did: 0, refused: String::new(),
             devices: Vec::new(), heard: Instant::now(), on: false,
-            said: None, songs: String::new(), told: 0, noted: String::new(), anew: None,
+            said: None, app: Json::Null, songs: String::new(), told: 0, noted: String::new(), anew: None,
         };
         let run = new_salt().map_err(|why| why.to_string())?;
         Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false), turn: AtomicU64::new(0) }))
@@ -296,8 +303,12 @@ impl<T: House> Connect<T> {
         let has = song["id"].is_string();
         let text = |what: &Json| what.as_str().unwrap_or_default().to_string();
         let held = self.held();
-        let now = json!({
-            "device": held.own.id, "name": held.own.called(), "kind": held.own.kind, "takes": if has { &TAKES[..] } else { &["load"] },
+        let mut takes = if has { TAKES.to_vec() } else { vec!["load"] };
+        if held.app["brings"].is_object() {
+            takes.push("bring");
+        }
+        let mut now = json!({
+            "device": held.own.id, "name": held.own.called(), "kind": held.own.kind, "takes": takes,
             "playing": has && shown["goes"] == true, "at": (shown["at"].as_f64().unwrap_or(0.0).max(0.0) * 10.0).round() / 10.0,
             "volume": shown["volume"]["percent"], "repeat": repeat, "shuffle": shuffle, "sound": if has { text(&shown["signal"]["format"]) } else { String::new() },
             "song": has.then(|| json!({"id": song["id"], "title": text(&song["title"]), "artist": text(&song["artist"]), "album": text(&song["album"]),
@@ -305,6 +316,10 @@ impl<T: House> Connect<T> {
             "queue": (of > 0).then(|| json!({"stamp": stamp, "index": index, "of": of})), "from": from,
             "did": did, "said": refused,
         });
+        // One that has nothing to say of it reports as before.
+        if !held.app.is_null() {
+            now["app"] = held.app.clone();
+        }
         (now, has && shown["moves"] == true)
     }
 
@@ -462,6 +477,7 @@ impl<T: House> Connect<T> {
             }),
             "jump" => return self.did(number, self.jumps(command)),
             "load" => return self.loads(server, command, number),
+            "bring" => return self.did(number, self.playing.house().brings(command["from"].as_str().unwrap_or_default())),
             _ => return self.did(number, Err("This ATLAS doesn't know that yet.".to_string())),
         };
         let done = if self.playing.house().video_takes(press) { Ok(()) } else { self.playing.from_afar(press) };
@@ -514,6 +530,12 @@ impl<T: House> Connect<T> {
         let mut devices = vec![mine];
         devices.extend(held.devices.iter().filter(|device| device["device"] != held.own.id.as_str()).map(|device| moved_on(device, since)));
         json!({"me": held.own.id, "name": held.own.called(), "on": held.on, "devices": devices})
+    }
+
+    /// What this device says of its ATLAS from now on: a small object, or null for nothing. With `brings` in it this device has
+    /// a new ATLAS for others, and takes the press "bring".
+    pub fn says(&self, app: Json) {
+        self.held().app = app;
     }
 
     /// Gives this device a name, or with an empty one the computer's own.
@@ -644,6 +666,10 @@ fn cover_of(song: &Json) -> Json {
 fn barely(now: &Json) -> Json {
     let mut now = now.clone();
     (now["from"], now["sound"]) = (Json::Null, "".into());
+    // An Atlas from before there was one.
+    if let Some(fields) = now.as_object_mut() {
+        fields.remove("app");
+    }
     if now["song"].is_object() {
         (now["song"]["cover"], now["song"]["albumId"]) = (Json::Null, Json::Null);
     }
