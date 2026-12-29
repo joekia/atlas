@@ -12,7 +12,16 @@
 // The app has a copy in AtlasKit/Sources/AtlasKit/Resources/Words/mac-changes.js. A test says so when the two are not the same.
 const CHANGES = [
   {
-    "update": 1, "version": "0.1.0", "date": null, "name": "ATLAS updates itself",
+    "update": 2, "version": "0.2.0", "date": null, "name": "Backup, headphones and AirPlay",
+    "new": [
+      "Backup, in Settings: a copy of your music, playlists, hearts, play history and what Atlas keeps, in a folder or on a drive you choose. Every copy is checked, and nothing in the backup is ever deleted. A line in the Inbox reminds you once a month.",
+      "Headphone correction, in Settings under Sound: evens out the sound for the AirPods Max or the DT 770 Pro X. It is off until you choose it, for each output on its own. While it is on the player bar says Corrected, because it is not bit-perfect.",
+      "AirPlay, in Devices: send only ATLAS to a HomePod or another speaker, and leave the other sounds on this Mac."
+    ],
+    "better": []
+  },
+  {
+    "update": 1, "version": "0.1.0", "date": "2026-12-28", "name": "ATLAS updates itself",
     "new": [
       "ATLAS on the Mac fetches its own updates. A new version takes the place of the old one when you close ATLAS, or when you press Restart now at the top of Settings. It never closes by itself.",
       "Every new version is checked before it goes in. One that does not work gives way to the one before it.",

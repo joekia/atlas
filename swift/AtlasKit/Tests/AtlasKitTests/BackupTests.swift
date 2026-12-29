@@ -10,9 +10,7 @@ struct BackupTests {
     private let bench = Bench()
 
     static func stand(_ more: String = "") throws -> BackupModel.Stand {
-        let parts = [("music", 4849, 162e9), ("playlists", 38, 0), ("hearts", 469, 0), ("history", 21304, 0), ("atlas", 1, 48e6)]
-            .map { #"{"id":"\#($0.0)","count":\#($0.1),"bytes":\#($0.2),"stands":"checked"}"# }.joined(separator: ",")
-        let all = #"{"folder":{"path":"/Volumes/T7/ATLAS Backup","name":"T7","free_bytes":1.2e12,"here":true},"last":{"at":1798510440,"new":214,"changed":3,"failed":[]},"parts":[\#(parts)],"runs":null,"remind":true,"due":false,"said":"","wrong":false}"#
+        let all = #"{"folder":{"path":"/Volumes/T7","place":"/Volumes/T7/ATLAS Backup","name":"T7","free":1.2e12,"here":true},"last":{"at":1798510440,"new":214,"changed":3,"files":5100,"bytes":162000000000,"older":0,"older_bytes":0,"checked":0,"missing":0,"failed":[]},"parts":[{"id":"music","count":4849,"bytes":162000000000,"stands":"checked"},{"id":"playlists","count":38,"stands":"checked"},{"id":"hearts","count":412,"albums":57,"artists":1,"stands":"checked"},{"id":"history","count":21304,"stands":"checked"},{"id":"atlas","bytes":null,"stands":"checked"}],"runs":null,"videos":false,"remind":true,"due":false,"wrong":null}"#
         var told = try JSONSerialization.jsonObject(with: Data(all.utf8)) as! [String: Any]
         if !more.isEmpty { told.merge(try JSONSerialization.jsonObject(with: Data(more.utf8)) as! [String: Any]) { $1 } }
         return try JSONDecoder().decode(BackupModel.Stand.self, from: JSONSerialization.data(withJSONObject: told))
@@ -31,19 +29,21 @@ struct BackupTests {
         #expect(backup.how.contains("214 new, 3 changed. Every copy was checked."))
         #expect(!backup.isDue)
 
-        backup.took(try Self.stand(#"{"due":true,"folder":{"path":"/Volumes/T7/ATLAS Backup","name":"T7","free_bytes":null,"here":false}}"#))
+        backup.took(try Self.stand(#"{"due":true,"folder":{"path":"/Volumes/T7","place":"/Volumes/T7/ATLAS Backup","name":"T7","free":null,"here":false}}"#))
         #expect(backup.isDue && backup.where_.contains("not connected"))
         #expect(try row("backup-folder").wrong() && row("backup-now").off() && !row("backup-folder").off())
         backup.took(try Self.stand(#"{"due":true,"remind":false}"#))
         #expect(!backup.isDue, "nobody is reminded who does not want it")
 
-        backup.took(try Self.stand(#"{"last":{"at":1798510440,"new":1,"changed":0,"failed":[{"what":"a","why":"the check did not match"},{"what":"b","why":"x"}]}}"#))
-        #expect(backup.how.contains("2 could not be copied: the check did not match. They are tried again next time."))
+        backup.took(try Self.stand(#"{"wrong":"2 files did not come. The first of them: a.flac did not come. The check did not match."}"#))
+        #expect(backup.how.contains("214 new, 3 changed. 2 files did not come.") && !backup.how.contains("Every copy was checked"))
         #expect(try row("backup-now").wrong())
+        let parts = try Self.stand().parts.map(BackupModel.names)
+        #expect(parts.map(\.much) == ["4,849 songs · 162 GB", "38", "412 songs · 57 albums · 1 artist", "21,304 plays", ""])
 
-        backup.took(try Self.stand(#"{"runs":{"part":"music","done":1204,"of":4849,"bytes_done":41e9,"bytes_of":162e9,"seconds_left":2060}}"#))
+        backup.took(try Self.stand(#"{"runs":{"what":"copies","name":"a.flac","done":1204,"of":4849,"bytes_done":41e9,"bytes_of":162e9,"seconds_left":2060}}"#))
         #expect(try row("backup-now").name == "Backing up" && !row("backup-now").off() && row("backup-folder").off())
-        #expect(BackupModel.far(try #require(backup.stand?.runs)) == "1,204 of 4,849 · 41 GB of 162 GB · about 35 minutes")
+        #expect(BackupModel.far(try #require(backup.stand?.runs)) == "Copying · 1,204 of 4,849 files · 41 GB of 162 GB · about 35 minutes")
     }
 
     @Test func itStandsInTheSettingsAndTheInbox() async throws {
@@ -52,7 +52,7 @@ struct BackupTests {
         let app = AppModel(engine: bench.engine), stage = Stage(app)
         await app.start()
         app.openSettings()
-        for (name, more) in [("none", #"{"folder":null,"last":null}"#), ("done", ""), ("runs", #"{"runs":{"part":"music","done":1204,"of":4849,"bytes_done":41e9,"bytes_of":162e9,"seconds_left":2060}}"#), ("away", #"{"due":true,"folder":{"path":"/Volumes/T7/ATLAS Backup","name":"T7","free_bytes":null,"here":false}}"#)] {
+        for (name, more) in [("none", #"{"folder":null,"last":null}"#), ("done", ""), ("runs", #"{"runs":{"what":"copies","name":"a.flac","done":1204,"of":4849,"bytes_done":41e9,"bytes_of":162e9,"seconds_left":2060}}"#), ("away", #"{"due":true,"folder":{"path":"/Volumes/T7","place":"/Volumes/T7/ATLAS Backup","name":"T7","free":null,"here":false}}"#)] {
             app.backup.took(try Self.stand(more))
             app.settings.type("backup")
             try await Task.sleep(for: .milliseconds(700))

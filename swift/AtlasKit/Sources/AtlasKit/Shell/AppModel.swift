@@ -278,7 +278,6 @@ public final class AppModel {
                 case .player(let news): self?.player.took(news)
                 case .update(let stand): self?.updates.took(stand)
                 case .connect(let list): self?.connect.took(list)
-                case .backup(let stand): self?.backup.took(stand)
                 case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
