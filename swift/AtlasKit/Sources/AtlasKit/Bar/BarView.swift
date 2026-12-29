@@ -258,7 +258,7 @@ struct SignalPath: View {
             if open {
                 words
                 .background(Color(0x101215))
-                .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
+                .edged(.card, Color(0xffffff, 0x30 / 255.0))
                 .alignmentGuide(.top) { $0.height + 8 }
             }
         }
@@ -310,7 +310,7 @@ struct BarSaid: View {
                     .fixedSize(horizontal: !window.isSmall, vertical: true)
                     .padding(17)
                     .background(Color(0x101215))
-                    .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
+                    .edged(.card, Color(0xffffff, 0x30 / 255.0))
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }

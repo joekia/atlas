@@ -557,7 +557,7 @@ private struct Chip: View {
             }
             .padding(.horizontal, 12).frame(minHeight: 34)
             .background(palette.surface2)
-            .overlay { Rectangle().strokeBorder(hovered ? palette.ink : SmartLook.edge) }
+            .edged(.key, hovered ? palette.ink : SmartLook.edge)
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help("Take it out")
@@ -593,7 +593,7 @@ private struct RuleField: View {
             .padding(.horizontal, 13)
             .frame(width: wide, height: 34)
             .background(palette.surface2)
-            .overlay { Rectangle().strokeBorder(isRed ? palette.signal : hovered ? palette.ink : SmartLook.edge) }
+            .edged(.key, isRed ? palette.signal : hovered ? palette.ink : SmartLook.edge)
             .overlay { if spot == at { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
             .onHover { hovered = $0 }
             .accessibilityLabel(label)
@@ -623,7 +623,7 @@ private struct PickBox: View {
                 .frame(height: 34)
                 .background(palette.surface2)
                 .overlay(alignment: .trailing) { Path { $0.addLines([.zero, .init(x: 10, y: 0), .init(x: 5, y: 5)]) }.fill(palette.ink).frame(width: 10, height: 5).padding(.trailing, 12) }
-                .overlay { Rectangle().strokeBorder(hovered ? palette.ink : SmartLook.edge) }
+                .edged(.key, hovered ? palette.ink : SmartLook.edge)
                 .contentShape(.rect)
         }
         .menuStyle(.button).buttonStyle(Plain()).menuIndicator(.hidden)
@@ -727,5 +727,5 @@ private struct MenuLine: View {
 }
 
 private extension View {
-    func smartMenu() -> some View { background(Palette().surface1).overlay { Rectangle().strokeBorder(Palette.dressed.lineStrong) } }
+    func smartMenu() -> some View { background(Palette().surface1).edged(.card, Palette.dressed.lineStrong) }
 }

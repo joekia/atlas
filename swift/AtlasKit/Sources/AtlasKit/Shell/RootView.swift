@@ -244,6 +244,6 @@ struct SidePlace: View {
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
         .padding(EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
         .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)
-        .overlay { Rectangle().strokeBorder(palette.line) }
+        .edged(.box, palette.line)
     }
 }

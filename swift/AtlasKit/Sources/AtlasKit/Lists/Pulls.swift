@@ -235,12 +235,12 @@ struct CarryLayer: View {
         var body: some View {
             let at = spot()
             HStack(spacing: 10) {
-                if isFolder { SignView(name: "folder", size: 20).frame(width: 56, height: 56).overlay { Rectangle().strokeBorder(palette.lineStrong) } } else { Sleeve(app: app, cover: cover, turn: turn).frame(width: 56, height: 56) }
+                if isFolder { SignView(name: "folder", size: 20).frame(width: 56, height: 56).edged(.key, palette.lineStrong) } else { Sleeve(app: app, cover: cover, turn: turn).frame(width: 56, height: 56) }
                 Text(title.count > 28 ? title.prefix(27) + "…" : title).bodyText().lineLimit(1).fixedSize()
             }
             .padding(6).padding(.trailing, 8)
             .background(Palette().surface1)
-            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            .edged(.card, palette.lineStrong)
             #if os(iOS)
             // Over the finger, which hides what is under it, and never past the edge.
             .frame(width: 280, alignment: .center)
@@ -270,7 +270,7 @@ struct CarryLayer: View {
                         .foregroundStyle(isOver ? palette.inkInverse : palette.ink)
                         .padding(.horizontal, 12).frame(height: 44)
                         .background(isOver ? palette.ink : .clear)
-                        .overlay { Rectangle().strokeBorder(isOver ? palette.ink : palette.lineStrong) }
+                        .edged(.key, isOver ? palette.ink : palette.lineStrong)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { carry.offers[offer.id] = $0 }
                         .onDisappear { carry.offers[offer.id] = nil }
                     }
@@ -278,7 +278,7 @@ struct CarryLayer: View {
             }
             .padding(14)
             .background(Palette().surface1)
-            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            .edged(.card, palette.lineStrong)
             .frame(width: max(0, carry.room.width - 16), height: max(0, carry.room.height - 12), alignment: .bottomLeading)
             .offset(x: carry.room.minX, y: carry.room.minY)
         }

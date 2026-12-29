@@ -79,7 +79,7 @@ struct PopMenuView: View {
                 .fixedSize()
                 .padding(7)
                 .background(Palette().surface1)
-                .overlay { Rectangle().strokeBorder(Palette().lineStrong) }
+                .edged(.card, Palette().lineStrong)
                 .pressedOutside(true) { if menu.key == key { menu.close() } }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Edit \(menu.name)")

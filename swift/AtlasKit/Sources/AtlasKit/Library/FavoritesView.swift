@@ -71,7 +71,7 @@ struct LovedList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).padding(1) }
-        .overlay { Rectangle().strokeBorder(Palette.dressed.line).allowsHitTesting(false) }
+        .edged(.card, Palette.dressed.line)
         .environment(\.palette, .dressed)
         .clipped()
         LazyVStack(spacing: 0) {
@@ -161,7 +161,7 @@ private struct LovedSongs: View {
         }
         .padding(EdgeInsets(top: side + 1, leading: side + 1, bottom: clamp(16, 0.016 * window.width, 22) + 2, trailing: 1))
         .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).padding(1) }
-        .overlay { Rectangle().strokeBorder(Palette.dressed.line).allowsHitTesting(false) }
+        .edged(.card, Palette.dressed.line)
         #if os(iOS)
         .overlay(alignment: .topTrailing) { SignView(name: "back", size: 16).rotationEffect(.degrees(180)).foregroundStyle(Palette.dressed.inkMuted).padding(18).allowsHitTesting(false) }
         .contentShape(.rect)

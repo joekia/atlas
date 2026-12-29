@@ -38,6 +38,7 @@ struct ATLASApp: App {
 
     private var root: some View {
         RootView(app: app)
+            .id(app.isRefreshed)
             .task {
                 app.join()
                 await app.start()

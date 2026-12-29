@@ -264,7 +264,7 @@ private struct EndCard: View {
                 .padding(.horizontal, 11).padding(.vertical, 8)
                 .foregroundStyle(on ? palette.inkInverse : palette.ink)
                 .background(on ? palette.ink : .clear)
-                .overlay { Rectangle().strokeBorder(on ? palette.ink : Color(0xffffff, 0x66 / 255.0)) }
+                .edged(.key, on ? palette.ink : Color(0xffffff, 0x66 / 255.0))
                 .padding(.top, 10)
             }
             .frame(width: big, alignment: isTo ? .trailing : .leading)
@@ -403,7 +403,7 @@ private struct EndsMenu: View {
                 .font(Face.mono.font(12)).foregroundStyle(palette.ink)
                 .focused($types)
                 .padding(.horizontal, 13).frame(height: 34)
-                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                .edged(.card, palette.lineStrong)
                 .overlay { if types { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
                 .padding(.horizontal, 12)
                 .accessibilityLabel("Type a name")
@@ -441,7 +441,7 @@ private struct EndsMenu: View {
         .padding(.top, 12)
         .padding(1)
         .background(Palette().surface1)
-        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+        .edged(.card, palette.lineStrong)
         .onAppear { types = true }
     }
 

@@ -156,7 +156,7 @@ private struct Newest: View {
             }
             .padding(10)
             .background(Color(0x050505, 0x66 / 255.0))
-            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            .edged(.key, palette.lineStrong)
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -259,7 +259,7 @@ private struct AboutPart: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                .edged(.key, palette.lineStrong)
             }
             .transition(.opacity)
         }

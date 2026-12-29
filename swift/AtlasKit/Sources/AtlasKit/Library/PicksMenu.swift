@@ -28,7 +28,7 @@ struct PicksMenu: View {
         .frame(width: 338, height: min(max(high, 1), most - 2))
         .padding(1)
         .background(Color(0x0b0b0b))
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
+        .edged(.card, Color(0xffffff, 0x40 / 255.0))
         .environment(\.palette, palette)
         .fileImporter(isPresented: Bindable(picks).isChoosing, allowedContentTypes: picks.adds.types) { chosen in
             let what = picks.adds
@@ -155,7 +155,7 @@ private struct FontRows: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: 232)
         .padding(1)
-        .overlay { Rectangle().strokeBorder(palette.line) }
+        .edged(.card, palette.line)
     }
 }
 

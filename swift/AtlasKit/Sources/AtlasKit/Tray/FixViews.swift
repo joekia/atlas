@@ -133,7 +133,7 @@ private struct FixCard: View {
         .padding(15)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background { if let cover = Covers.path(one.cover) { BoxLight(covers: app.covers, of: [cover]).padding(1).opacity(line.isGone ? 0.28 : 1).animation(.easeOut(duration: 0.25), value: line.isGone) } }
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.card, palette.line)
         .clipped()
         .environment(\.palette, palette)
         .accessibilityElement(children: .contain)
@@ -366,7 +366,7 @@ private struct TwinsCard: View {
             FixSaid(app: app, page: page, line: line)
         }
         .padding(15)
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.card, palette.line)
     }
 
     private func copy(_ copy: FixThing.Copy, of one: FixThing) -> some View {

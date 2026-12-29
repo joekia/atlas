@@ -77,7 +77,7 @@ struct AskView: View {
                     .padding(17)
                     .background { if case .update = question { UpdateGround() } else { Palette().surface1 } }
                     .clipped()
-                    .overlay { Rectangle().strokeBorder(isRed(question) ? Palette().signal : Palette().lineStrong) }
+                    .edged(.box, isRed(question) ? Palette().signal : Palette().lineStrong)
                     .contentShape(.rect)
                     .padding(24)
                     .padding(.top, edges.top).padding(.bottom, keyboard)
@@ -207,7 +207,7 @@ private struct Asked: View {
             .onSubmit(enter)
             .padding(.horizontal, 13)
             .frame(height: 34)
-            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            .edged(.key, palette.lineStrong)
             .overlay { if types { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
             .accessibilityLabel(words)
     }

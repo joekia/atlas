@@ -907,6 +907,23 @@ struct PictureTests {
         #expect(app.updates.isNoted)
     }
 
+    /// The new look, off by default. With it off nothing is drawn another way: all the other pictures are the test of that.
+    @Test func theNewLook() async throws {
+        #expect(try await bench.signIn(server).signed_in && !Refresh.isOn)
+        let app = AppModel(engine: bench.engine)
+        app.turnRefresh(true, keeps: false)
+        defer { app.turnRefresh(false, keeps: false) }
+        let stage = Stage(app)
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        app.library.go(.library)
+        try await Task.sleep(for: .milliseconds(1800))
+        try stage.keep("round-library")
+        app.openSettings()
+        try await Task.sleep(for: .milliseconds(700))
+        try stage.keep("round-settings")
+    }
+
     @Test func theDevices() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app)

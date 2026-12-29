@@ -280,23 +280,24 @@ private struct SettingRow: View {
             }
             .fixedSize()
             .padding(1)
-            .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
+            .edged(.key, Color(0xffffff, 0x40 / 255.0))
         case .from(let all, let now, let set): SettingList(name: setting.name, all: all(), now: now(), press: set)
         default: EmptyView()
         }
     }
 }
 
-/// The square switch.
+/// The square switch. In the new look it is round.
 struct SwitchSign: View {
     let on: Bool
     var hovered = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
     var body: some View {
-        Rectangle().fill(on ? palette.ink : .clear)
-            .overlay { Rectangle().strokeBorder(on || hovered ? palette.ink : Color(0xffffff, 0x80 / 255.0)) }
-            .overlay(alignment: .leading) { Rectangle().fill(on ? Color(0x0a0a0a) : Color(0xa3a8b1)).frame(width: 12, height: 12).offset(x: on ? 22 : 4) }
+        let round = Refresh.corner(0) > 0 ? 10.0 : 0
+        RoundedRectangle(cornerRadius: round).fill(on ? palette.ink : .clear)
+            .overlay { RoundedRectangle(cornerRadius: round).strokeBorder(on || hovered ? palette.ink : Color(0xffffff, 0x80 / 255.0)) }
+            .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: round).fill(on ? Color(0x0a0a0a) : Color(0xa3a8b1)).frame(width: 12, height: 12).offset(x: on ? 22 : 4) }
             .frame(width: 38, height: 20)
             .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.16), value: on)
     }
@@ -364,7 +365,7 @@ private struct SettingList: View {
                     Path { $0.addLines([.init(x: 1.5, y: 5), .init(x: 5, y: 1.5), .init(x: 8.5, y: 5)]); $0.addLines([.init(x: 1.5, y: 9), .init(x: 5, y: 12.5), .init(x: 8.5, y: 9)]) }
                         .stroke(palette.ink).frame(width: 10, height: 14).padding(.trailing, 11)
                 }
-                .overlay { Rectangle().strokeBorder(hovered ? palette.ink : Color(0xffffff, 0x40 / 255.0)) }
+                .edged(.key, hovered ? palette.ink : Color(0xffffff, 0x40 / 255.0))
                 .frame(maxWidth: 260, alignment: .trailing)
                 .contentShape(.rect)
         }
@@ -408,7 +409,7 @@ private struct Drops: View {
                 }
                 .padding(1)
                 .background(palette.surface1)
-                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                .edged(.key, palette.lineStrong)
                 if settings.dropsAreOpen {
                     VStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
@@ -563,7 +564,7 @@ private struct LogPart: View {
             .defaultScrollAnchor(.top, for: .alignment)
             .frame(minHeight: 200, maxHeight: .infinity)
             .background(palette.surface1)
-            .overlay { Rectangle().strokeBorder(palette.line) }
+            .edged(.card, palette.line)
         }
     }
 }

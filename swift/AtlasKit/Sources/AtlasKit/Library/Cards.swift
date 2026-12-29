@@ -9,7 +9,7 @@ struct Sleeve: View {
     var of: String?
     var body: some View {
         Color.clear.aspectRatio(1, contentMode: .fit).overlay { CoverView(covers: app.covers, path: Covers.path(cover, turn: turn)) }
-            .overlay { if let of, cover?.isEmpty == false { MovingSmall(app: app, album: of) } }.clipped()
+            .overlay { if let of, cover?.isEmpty == false { MovingSmall(app: app, album: of) } }.cutAsPicture()
     }
 }
 
@@ -79,6 +79,7 @@ struct ArtistCard: View {
         Button { app.library.go(.artist(artist.id)) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 PhotoView(app: app, photo: app.library.photos[artist.id] ?? sleeve.map { Photo(cover: $0) }, grows: hovered)
+                    .cutAsPicture()
                     .overlay(alignment: .topLeading) {
                         if !letter.isEmpty { Text(letter).font(Face.display.font(18)).frame(height: 18).padding(EdgeInsets(top: 5, leading: 7, bottom: 5, trailing: 7)).frame(minWidth: 26).foregroundStyle(palette.ink).background(palette.ground) }
                     }

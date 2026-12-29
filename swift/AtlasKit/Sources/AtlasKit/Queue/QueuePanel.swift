@@ -171,7 +171,7 @@ private struct BeforeKey: View {
             }
             .foregroundStyle(on || hovered ? palette.ink : palette.inkMuted)
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .overlay { Rectangle().strokeBorder(on || hovered ? Color(0xffffff, 0x36 / 255.0) : .clear) }
+            .edged(.key, on || hovered ? Color(0xffffff, 0x36 / 255.0) : .clear)
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -212,7 +212,7 @@ private struct NowCard: View {
         .background { CardLight(app: app, cover: song.cover) }
         .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).accessibilityHidden(true) }
         .clipped()
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x2e / 255.0)) }
+        .edged(.box, Color(0xffffff, 0x2e / 255.0))
         .background { OtherButton { _ in app.openSongMenu(nth, at: "card") } }
     }
 }

@@ -105,7 +105,7 @@ struct BracketKey: View {
                 .padding(.horizontal, isLarge ? 17 : isTight ? 10 : side).padding(.vertical, isLarge ? 12 : isTight ? 8 : (high - 14) / 2)
                 .frame(minWidth: least > 0 ? least : nil)
                 .background(isRed ? (hovered ? Color(0xff6a52) : palette.signal) : on ? palette.ink : ground ?? (hovered && can ? palette.surface2 : .clear))
-                .overlay { Rectangle().strokeBorder(isRed ? palette.signal : ground != nil && hovered && can ? .white : edge ?? palette.lineStrong) }
+                .edged(.key, isRed ? palette.signal : ground != nil && hovered && can ? .white : edge ?? palette.lineStrong)
                 .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -157,7 +157,7 @@ struct MiniKey: View {
             Text(words).type(.mono, 10, line: 14, tracking: 0.08).textCase(.uppercase).lineLimit(1)
                 .foregroundStyle(hovered ? palette.ink : palette.inkMuted)
                 .padding(.horizontal, 9).padding(.vertical, 3)
-                .overlay { Rectangle().strokeBorder(hovered ? palette.lineStrong : palette.line) }
+                .edged(.key, hovered ? palette.lineStrong : palette.line)
                 .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -186,8 +186,8 @@ struct BoxKey: View {
             SignView(name: sign, size: icon)
                 .foregroundStyle(on ? palette.inkInverse : !can ? palette.inkFaint : hovered ? palette.ink : ink ?? palette.inkMuted)
                 .frame(width: size.width, height: size.height)
-                .background(on ? palette.ink : hovered && can ? hoverGround : .clear, in: .rect(cornerRadius: 3))
-                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(on ? palette.ink : hovered && can ? hoverEdge ?? palette.lineStrong : edge ?? palette.line) }
+                .background(on ? palette.ink : hovered && can ? hoverGround : .clear, in: .rect(cornerRadius: Refresh.corner(3)))
+                .overlay { RoundedRectangle(cornerRadius: Refresh.corner(3)).strokeBorder(on ? palette.ink : hovered && can ? hoverEdge ?? palette.lineStrong : edge ?? palette.line) }
                 .contentShape(.rect)
         }
         .buttonStyle(Plain())

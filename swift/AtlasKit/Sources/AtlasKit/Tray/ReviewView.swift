@@ -317,7 +317,7 @@ private struct ReviewHead: View {
         }
         .padding(1 + clamp(14, 0.02 * room, 24))
         .background { if let sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).padding(1).id(sleeve) } }
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.card, palette.line)
         .clipped()
         .environment(\.palette, palette)
     }
@@ -362,7 +362,7 @@ struct NoteTag: View {
     var isOdd = false
     @Environment(\.palette) private var palette
     var body: some View {
-        Text(words).type(.mono, 11, line: 15).fixedSize().foregroundStyle(isOdd ? palette.signal : palette.inkMuted).padding(.horizontal, 7).padding(.vertical, 2).overlay { Rectangle().strokeBorder(isOdd ? palette.signal.opacity(0.45) : palette.lineStrong) }
+        Text(words).type(.mono, 11, line: 15).fixedSize().foregroundStyle(isOdd ? palette.signal : palette.inkMuted).padding(.horizontal, 7).padding(.vertical, 2).edged(.key, isOdd ? palette.signal.opacity(0.45) : palette.lineStrong)
     }
 }
 

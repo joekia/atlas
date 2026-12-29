@@ -37,7 +37,7 @@ struct WishSleeve: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leavesFoot ? .topLeading : .bottomLeading)
                             .padding(EdgeInsets(top: side, leading: side, bottom: leavesFoot ? 50 : side, trailing: side))
                     }
-                    .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                    .edged(.key, palette.lineStrong)
                 }
             }
             .clipped()
@@ -394,7 +394,7 @@ struct Releases: View {
                                     PickLine(words: words, count: all.count, on: name == on.0) { (page.picked, picks) = (name, false) }
                                 }
                             }
-                            .padding(.vertical, 6).frame(width: 236).background(Palette().surface1).overlay { Rectangle().strokeBorder(Palette().lineStrong) }
+                            .padding(.vertical, 6).frame(width: 236).background(Palette().surface1).edged(.card, Palette().lineStrong)
                         }
                 }
                 .zIndex(3)
@@ -417,7 +417,7 @@ private struct PickKey: View {
     var body: some View {
         Button(action: press) {
             HStack(spacing: 9) { Text(words).label(); OpenMark(isOpen: false, ink: palette.inkMuted) }.foregroundStyle(palette.ink)
-                .padding(.horizontal, 13).frame(height: 32).background(hovered ? palette.surface2 : .clear).overlay { Rectangle().strokeBorder(palette.lineStrong) }.contentShape(.rect)
+                .padding(.horizontal, 13).frame(height: 32).background(hovered ? palette.surface2 : .clear).edged(.key, palette.lineStrong).contentShape(.rect)
         }
         .buttonStyle(Plain()).fixedSize().onHover { hovered = $0 }.hand()
     }
@@ -488,7 +488,7 @@ private struct ComingCard: View {
         .padding(13)
         // An album whose sleeve nobody has yet is lit by the songs that are here, or not at all.
         .background { BoxLight(covers: app.covers, of: ComingCard.lights(one)).padding(1) }
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.card, palette.line)
         .clipped()
         .onHover { hovered = $0 }
         .environment(\.palette, palette)

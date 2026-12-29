@@ -115,7 +115,7 @@ private struct PastHead: View {
             .padding(EdgeInsets(top: 0, leading: 13, bottom: 0, trailing: 36))
             .frame(height: 34)
             .background(palette.surface1)
-            .overlay { Rectangle().strokeBorder(types ? palette.ink : palette.lineStrong) }
+            .edged(.key, types ? palette.ink : palette.lineStrong)
             .overlay(alignment: .trailing) {
                 if !history.words.isEmpty { SignKey(sign: "out", words: "Clear", size: CGSize(width: 28, height: 28), rests: palette.inkMuted) { app.library.empty(history) }.padding(.trailing, 3) }
             }
@@ -164,7 +164,7 @@ private struct ReadAs: View {
         var body: some View {
             Button(action: press) {
                 Text(label).type(.sans, 13, line: 18).foregroundStyle(palette.ink).padding(EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11))
-                    .background(palette.surface2).overlay { Rectangle().strokeBorder(hovered ? palette.ink : palette.lineStrong) }.contentShape(.rect)
+                    .background(palette.surface2).edged(.key, hovered ? palette.ink : palette.lineStrong).contentShape(.rect)
             }
             .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help(words)
         }
@@ -194,7 +194,7 @@ private struct Band: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { ZStack { BoxLight(covers: app.covers, of: cover.isEmpty ? [] : [cover]).id(cover).transition(.opacity.animation(calm ? nil : .easeOut(duration: 0.7))) }.padding(1) }
         .animation(calm ? nil : .easeOut(duration: 0.7), value: cover)
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.card, palette.line)
         .clipped()
         .environment(\.palette, palette)
     }
@@ -354,7 +354,7 @@ private struct OutsideCard: View {
                         Text(name(one.title)).type(.display, size, line: 0.95 * size).textCase(.uppercase).foregroundStyle(palette.inkMuted).padding(0.08 * room.size.width).frame(width: room.size.width, height: room.size.height, alignment: .bottomLeading)
                     }
                 }
-                .overlay { Rectangle().strokeBorder(palette.line) }
+                .edged(.card, palette.line)
                 .clipped()
             Text(name(one.title)).type(.sansMedium, 14, line: 20).padding(.top, 4)
             Text(one.artist ?? "").small().foregroundStyle(palette.inkMuted)
@@ -387,7 +387,7 @@ private struct PastRow: View {
         let library = app.library, title = name(song.title, or: "No title"), isPlaying = song.id != nil && app.player.song?.id == song.id, isHere = song.id.map(library.saved.contains) ?? false, away = song.id != nil && !library.line.up && !isHere
         HStack(spacing: 12) {
             Text(mark).data().foregroundStyle(isPlaying ? palette.signal : palette.inkFaint).fixedSize().frame(width: markWide, alignment: .trailing)
-            Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { Color.clear.overlay { Rectangle().strokeBorder(palette.line) } } }.frame(width: 40, height: 40)
+            Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { Color.clear.edged(.key, palette.line) } }.frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 0) {
                 (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                     .foregroundStyle(song.id == nil ? palette.inkMuted : away ? palette.inkFaint : palette.ink).frame(height: 20)

@@ -284,7 +284,7 @@ struct ComposedHead<About: View>: View {
                         .opacity(asks && breathes ? 1 : asks && !calm ? 0.35 : 1)
                         .animation(asks && !calm ? .easeInOut(duration: 1.4).repeatForever(autoreverses: true) : .default, value: breathes)
                         .frame(width: side, height: side)
-                        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                        .edged(.key, palette.lineStrong)
                         .onChange(of: asks, initial: true) { breathes = asks && !calm }
                 } else { MixCovers(app: app, covers: covers, of: Covers.albums(songs), side: side).transition(.opacity.animation(.easeOut(duration: 0.4))) }
             }

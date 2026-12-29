@@ -259,7 +259,11 @@ extension AppModel {
                       .from({ [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos"), ("videos", "Music videos")] }, { room.setting?.shows ?? "" }, { shows in Task { await room.set { $0.shows = shows } } })),
                 .init("room-now", "Show it now", "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", .press("Show") { self.openRoom() }),
             ]),
-        ] + backup.settings + [
+        ] + backup.settings + (isCanary ? [
+            .init(name: "Canary", rows: [
+                .init("design-refresh", "The new look", "Rounded corners, the start of a design refresh. It is still being drawn. ATLAS opens anew in it, and the song plays on.", words: "design refresh rounded corners round theme style beta", .on({ self.isRefreshed }, { self.turnRefresh($0) })),
+            ]),
+        ] : []) + [
             .init(name: "Updates", rows: [
                 .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") { Task { if let key = await self.library.asks.secret("GitHub key", words: "Save") { await self.updates.keep(key: key) } } }, off: { !self.updates.takes }),
                 .init("phones-update", "Update the iPhone and iPad", "This Mac puts the new ATLAS on them over Wi-Fi, while ATLAS is open here. Never while they play or have ATLAS on the screen.", words: "phone ipad wi-fi install xcode", .on({ self.phones.isOn }, { self.phones.isOn = $0 }), off: { self.phones.build == nil }),

@@ -124,7 +124,7 @@ private struct Card<Time: View, Keys: View>: View {
         .padding(12)
         .background { CardLight(app: app, cover: song?.cover) }
         .clipped()
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, (hovered ? 0x66 : 0x2e) / 255.0)).allowsHitTesting(false) }
+        .edged(.card, Color(0xffffff, (hovered ? 0x66 : 0x2e) / 255.0))
     }
 
     /// Only a card that does something is a button.

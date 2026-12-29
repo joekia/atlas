@@ -112,7 +112,7 @@ struct AskField: View {
             .padding(EdgeInsets(top: 0, leading: 13, bottom: 0, trailing: 36))
             .frame(height: 34)
             .background(palette.surface1)
-            .overlay { Rectangle().strokeBorder(types ? palette.ink : palette.lineStrong) }
+            .edged(.key, types ? palette.ink : palette.lineStrong)
             .overlay(alignment: .trailing) { SignKey(sign: "search", words: key, can: can, size: CGSize(width: 28, height: 28), rests: palette.inkMuted, press: ask).padding(.trailing, 3) }
             .accessibilityLabel(name)
     }
@@ -293,7 +293,7 @@ private struct FolderCard: View {
         .padding(15)
         .frame(maxHeight: .infinity, alignment: .top)
         .background { if let sleeve = one.sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).padding(1) } }
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.card, palette.line)
         .clipped()
         .environment(\.palette, palette)
         .accessibilityElement(children: .contain)
@@ -323,7 +323,7 @@ private struct SearchChip: View {
             if library.line.up { SignKey(sign: "out", words: "Forget this search · \(one.words ?? "")", can: !page.asks.contains("clear \(one.id)"), size: CGSize(width: 30, height: 30), icon: 14, rests: palette.inkFaint) { Task { await library.clear(page, one.id) } } }
         }
         .padding(1)
-        .overlay { Rectangle().strokeBorder(hovered ? palette.lineStrong : palette.line).allowsHitTesting(false) }
+        .edged(.card, hovered ? palette.lineStrong : palette.line)
         .onHover { hovered = $0 }
     }
 }

@@ -210,7 +210,7 @@ private struct Inside: View {
         var body: some View {
             Text(words).type(.sansMedium, 15, line: 21).multilineTextAlignment(.center)
                 .padding(.horizontal, 19).padding(.vertical, 13)
-                .background(Color(0x050505, 0xb8 / 255.0)).overlay { Rectangle().strokeBorder(Color(0xffffff, 0x3d / 255.0)) }
+                .background(Color(0x050505, 0xb8 / 255.0)).edged(.box, Color(0xffffff, 0x3d / 255.0))
                 .frame(maxWidth: most)
                 .opacity(watch.wait == nil ? 0 : 1)
                 .animation(calm ? nil : .easeInOut(duration: 0.3), value: watch.wait == nil)
@@ -231,7 +231,7 @@ private struct Inside: View {
             .frame(maxWidth: .infinity)
             .padding(25)
             .background(Color(0x050505, 0xe0 / 255.0))
-            .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x5c / 255.0)) }
+            .edged(.key, Color(0xffffff, 0x5c / 255.0))
         }
     }
 }
@@ -314,7 +314,7 @@ struct NowWatchKey: View {
             .foregroundStyle(hovered ? Color(0x0a0a0a) : Color(0xf6f6f4))
             .padding(.leading, 13).padding(.trailing, 16).frame(height: 40)
             .background(hovered ? Color(0xf6f6f4) : Color(0x050505, 0xc7 / 255.0))
-            .overlay { Rectangle().strokeBorder(hovered ? Color(0xf6f6f4) : Color(0xffffff, 0x7a / 255.0)) }
+            .edged(.key, hovered ? Color(0xf6f6f4) : Color(0xffffff, 0x7a / 255.0))
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).focused($focused).focusEffectDisabled()

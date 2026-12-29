@@ -217,7 +217,7 @@ struct BackupReminder: View {
                 BracketKey(words: "Back up now", can: app.backup.stand?.folder?.here == true) { app.backup.start() }
             }
             .padding(14)
-            .overlay { Rectangle().strokeBorder(palette.line) }
+            .edged(.card, palette.line)
         }
     }
 }

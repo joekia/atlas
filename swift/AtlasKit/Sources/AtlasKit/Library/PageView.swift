@@ -175,7 +175,7 @@ private struct ShowMenu: View {
         .fixedSize()
         .padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
         .background(Palette().surface1)
-        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+        .edged(.key, palette.lineStrong)
     }
 
     private func rows(_ all: [(String, String)]) -> some View {

@@ -42,6 +42,8 @@ public final class AppModel {
     let settings: SettingsModel
     public let updates: Updates
     let phones = Phones()
+    /// The new look is on (`Refresh`). The window is made anew when it changes, and the song plays on.
+    public internal(set) var isRefreshed = Refresh.isOn
     /// What your other devices play, and this one as their remote control.
     let connect: ConnectModel
     @ObservationIgnored private var lineWatch: ReachWatch?

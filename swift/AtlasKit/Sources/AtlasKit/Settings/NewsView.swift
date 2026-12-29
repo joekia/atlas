@@ -79,7 +79,7 @@ struct NewsView: View {
         var body: some View {
             Button(action: press) {
                 SignView(name: "out", size: 16).foregroundStyle(NewsView.look.ink).frame(width: 34, height: 34).background(NewsView.ground)
-                    .overlay { Rectangle().strokeBorder(hovered ? .white : NewsView.look.lineStrong) }.contentShape(.rect)
+                    .edged(.key, hovered ? .white : NewsView.look.lineStrong).contentShape(.rect)
             }
             .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help("Close").accessibilityLabel("Close")
         }
@@ -340,7 +340,7 @@ struct BarNews: View {
                 .padding(EdgeInsets(top: 13, leading: 17, bottom: 13, trailing: 13))
                 .frame(maxWidth: window.isSmall ? .infinity : min(0.7 * window.width, 680), alignment: .leading).fixedSize(horizontal: !window.isSmall, vertical: true)
                 .background(Color(0x101215))
-                .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
+                .edged(.card, Color(0xffffff, 0x30 / 255.0))
                 .transition(.opacity)
             } else if app.updates.isNoted, app.player.said.words.isEmpty { UpdateNote(app: app).transition(.opacity) }
         }
@@ -374,7 +374,7 @@ private struct UpdateNote: View {
         .padding(EdgeInsets(top: 13, leading: 17, bottom: 13, trailing: 13))
         .frame(maxWidth: window.isSmall ? .infinity : min(0.7 * window.width, 680), alignment: .leading).fixedSize(horizontal: !window.isSmall, vertical: true)
         .background(Color(0x101215))
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, (hovered ? 0x66 : 0x30) / 255.0)).allowsHitTesting(false) }
+        .edged(.card, Color(0xffffff, (hovered ? 0x66 : 0x30) / 255.0))
         .contentShape(.rect)
         .onTapGesture(perform: app.asksForUpdate)
         .onHover { hovered = $0 }

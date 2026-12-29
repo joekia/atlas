@@ -111,7 +111,7 @@ struct MonthBand: View {
         }
         .padding(1)
         .background { BoxLight(covers: app.covers, of: lights, tint: $tint).padding(1) }
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.card, palette.line)
         .clipped()
         .environment(\.palette, palette)
         .task { await library.askPlayed() }
@@ -323,7 +323,7 @@ private struct MonthOld: View {
         .buttonStyle(Plain())
         .hand()
         .carried(library.carry, list.id, can: library.line.up) { library.put(list: list.id, in: $0) }
-        .overlay { Rectangle().strokeBorder(hovered ? palette.lineStrong : palette.line).allowsHitTesting(false) }
+        .edged(.card, hovered ? palette.lineStrong : palette.line)
         .overlay(alignment: .trailing) {
             if library.line.up {
                 BoxKey(sign: "edit", words: "Edit · \(title)", ink: Color(0xf0f1f3), edge: Color(0xffffff, 0x40 / 255.0), hoverEdge: .white) { app.menu.open(at: key, for: title, library.edits(list)) }

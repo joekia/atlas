@@ -186,7 +186,7 @@ struct RoadDrawing: View {
             }
             .background { BoxLight(covers: app.covers, of: cover.map { [$0] } ?? []) }
             .background(palette.surface1).clipped()
-            .overlay { Rectangle().strokeBorder(palette.line) }
+            .edged(.card, palette.line)
             .accessibilityHidden(true)
     }
 
@@ -205,7 +205,7 @@ struct RoadDrawing: View {
         .padding(pads).padding(1)
         .frame(width: at.width, height: at.height)
         .background(Color(0x050505, 0x8c / 255.0))
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0xa6 / 255.0)) }
+        .edged(.card, Color(0xffffff, 0xa6 / 255.0))
         .offset(x: at.minX, y: at.minY)
     }
 

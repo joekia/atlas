@@ -180,7 +180,7 @@ private struct FolderCard: View {
                     .padding(isSmall ? 8 : 13)
                 }
                 .background(isOver ? palette.surface2 : .clear)
-                .overlay { Rectangle().strokeBorder(isOver ? palette.ink : palette.lineStrong) }
+                .edged(.key, isOver ? palette.ink : palette.lineStrong)
             }
         }
         .buttonStyle(Plain())
@@ -248,7 +248,7 @@ private struct PinCard: View {
         }
         .padding(EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 19))
         .background { BoxLight(covers: app.covers, of: Covers.path(list.cover, turn: list.turn).map { [$0] } ?? [], tint: $tint).padding(1) }
-        .overlay { Rectangle().strokeBorder(Palette.dressed.line).allowsHitTesting(false) }
+        .edged(.card, Palette.dressed.line)
         .overlay(alignment: .topLeading) { CoverKeys(app: app, name: title, key: "pin \(list.id)", shows: hovered, isPinned: true, edits: { library.edits(list) }, pin: { library.pin(list, false) }).padding(.leading, 53).padding(.top, 8) }
         .onHover { hovered = $0 }
         .clipped()
@@ -393,7 +393,7 @@ private struct RulesTold: View {
             Wrap(gap: 8) {
                 ForEach(Array(rules.parts.enumerated()), id: \.offset) { at, words in
                     if at > 0 { Text(rules.any == true ? "or" : "and").small().foregroundStyle(palette.inkMuted).frame(height: 30) }
-                    Text(words).bodyText().padding(.horizontal, 12).padding(.vertical, 5).background(palette.surface2).overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                    Text(words).bodyText().padding(.horizontal, 12).padding(.vertical, 5).background(palette.surface2).edged(.key, palette.lineStrong)
                 }
             }
             if let order = rules.order, !order.isEmpty { Text(order).small().foregroundStyle(palette.inkMuted) }
