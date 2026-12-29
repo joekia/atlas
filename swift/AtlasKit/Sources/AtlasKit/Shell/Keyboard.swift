@@ -55,6 +55,42 @@ final class Keyboard {
     }
 }
 
+/// Hears of each touch in the window that was a tap, and takes it from nobody.
+struct TouchesBeside: UIViewRepresentable {
+    let hears: (UITapGestureRecognizer) -> Void
+
+    final class Joins: UIView, UIGestureRecognizerDelegate {
+        var hears: (UITapGestureRecognizer) -> Void = { _ in }
+        private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        @objc private func tapped() { hears(tap) }
+        func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        /// Nobody types: the touch is not even looked at.
+        func gestureRecognizer(_ one: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { Keyboard.types }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            tap.view?.removeGestureRecognizer(tap)
+            (tap.cancelsTouchesInView, tap.delaysTouchesEnded, tap.delegate) = (false, false, self)
+            window?.addGestureRecognizer(tap)
+        }
+    }
+    func makeUIView(context: Context) -> Joins {
+        let view = Joins()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: Joins, context: Context) { view.hears = hears }
+}
+
+extension AppModel {
+    /// A tap beside the field of the search, or of Settings' own, takes the keyboard away. The keys of the header do that themselves.
+    func touched(beside tap: UITapGestureRecognizer) {
+        guard searchIsTyped || settings.types, let window = tap.view as? UIWindow, let field = window.first as? UIView else { return }
+        let at = tap.location(in: window), its = field.convert(field.bounds, to: window)
+        guard at.y > (searchIsTyped ? its.maxY + 12 : 0), !its.insetBy(dx: -14, dy: -12).contains(at) else { return }
+        endSearch()
+    }
+}
+
 /// How the device may be held. An iPhone on its side is too low for the pages; a video and the picture across the room may lie
 /// there, and while music plays that picture comes when the iPhone is laid down (`AppModel.mayLie`).
 @MainActor

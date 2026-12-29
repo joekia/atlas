@@ -320,7 +320,7 @@ const NO_GAPS: &str = "engine: played to its end. The device was never left wait
 fn a_song_reaches_the_device_sample_for_sample_and_the_record_says_how_it_went() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
-    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "volume": 100, "db": 0.0, "device_lost": false, "at": null, "length": null, "jumpable": false, "mix": null, "lines": [], "upto": 0}));
+    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "corrected": null, "volume": 100, "db": 0.0, "device_lost": false, "at": null, "length": null, "jumpable": false, "mix": null, "lines": [], "upto": 0}));
 
     let (file, samples) = tone();
     assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": READOUT, "bit_perfect": true, "paused": false}));
@@ -345,7 +345,7 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
     let length = 300_000.0 / 44_100.0;
     assert_eq!(
         deck.told(0),
-        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "volume": 100, "db": 0.0, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "mix": null, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
+        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "corrected": null, "volume": 100, "db": 0.0, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "mix": null, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
     );
     rig.held.store(false, Ordering::SeqCst);
     until_state(&deck, 1, "ended");
@@ -2179,6 +2179,45 @@ fn a_song_played_below_full_volume_is_turned_down_and_is_never_called_bit_perfec
     until_state(&deck, 2, "ended");
     assert!(rig.opened()[1].heard == samples);
     assert!(lines(&deck)[before..].iter().all(|line| !line.contains("volume")));
+}
+
+#[test]
+fn a_song_is_corrected_only_on_the_output_that_was_told_so() {
+    let kept = |output: &str| audio_probe::correct::Chosen::read(&json!({"outputs": {output: "dt-770-pro-x"}}).to_string());
+    let rig = Rig::scarlett();
+    let deck = rig.deck();
+    deck.correct(kept("Some other speakers"));
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file.clone())["bit_perfect"], true);
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[0].heard == samples, "another output's correction changes nothing here");
+
+    deck.correct(kept("Pretend Solo"));
+    assert_eq!(play(&deck, file.clone())["bit_perfect"], false);
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[1].heard.len() == samples.len() && rig.opened()[1].heard != samples);
+    assert!(lines(&deck).contains(&"engine: corrected for the DT 770 Pro X: NOT bit-perfect.".to_string()), "{:?}", lines(&deck));
+
+    deck.correct(Default::default());
+    assert_eq!(play(&deck, file)["bit_perfect"], true);
+    until_state(&deck, 3, "ended");
+    assert!(rig.opened()[2].heard == samples, "off again, it is the very samples");
+}
+
+#[test]
+fn a_correction_chosen_while_a_song_plays_is_told_at_once() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(4_000);
+    let deck = rig.deck();
+    play(&deck, long().0);
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    assert_eq!((&deck.told(0)["exact"], &deck.told(0)["corrected"]), (&json!(true), &Value::Null));
+    deck.correct(audio_probe::correct::Chosen::read(r#"{"outputs": {"Pretend Solo": "airpods-max"}}"#));
+    let told = deck.told(0);
+    assert_eq!((&told["exact"], &told["corrected"]), (&json!(false), &json!("AirPods Max")));
+    assert_eq!(told["short"], "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz. Not bit-perfect: corrected for the AirPods Max.");
+    deck.correct(Default::default());
+    assert_eq!(deck.told(0)["exact"], true);
 }
 
 #[test]

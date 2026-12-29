@@ -22,7 +22,7 @@ use crate::home::{Home, listed, lock, now, seed};
 pub const NAMES: &[&str] = &[
     "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
     "autoplay_set", "available", "chain", "chain_ends", "connect", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
-    "folder_rename", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
+    "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_put", "playlist_remove", "playlist_rename", "playlists", "queue", "queue_add", "queue_clear",
@@ -60,8 +60,8 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
 ];
 
 /// Answered here and not by the Tauri app, which has no downloads, and no top songs on an artist's page: they are for a phone. When it gets one of these too,
-/// it goes from this list.
-pub const FIRST_HERE: [&str; 5] = ["artist_top", "download_add", "download_remove", "download_way", "downloads"];
+/// it goes from this list. The headphones come to Windows with their page.
+pub const FIRST_HERE: [&str; 7] = ["artist_top", "download_add", "download_remove", "download_way", "downloads", "headphones", "headphones_pick"];
 
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.
@@ -187,6 +187,15 @@ impl Home {
         }
     }
 
+    /// The output the engine plays to, or would.
+    fn plays_to(&self) -> Option<String> {
+        sound::devices(listed(), lock(&self.parts.chosen).clone().as_deref())["plays_to"].as_str().map(str::to_string)
+    }
+
+    fn headphones(&self) -> Json {
+        lock(&self.headphones).told(self.plays_to().as_deref())
+    }
+
     /// Signing in, the settings, and what is known without asking Navidrome.
     fn of_this_computer(self: &Arc<Self>, what: &str, with: &With) -> Answer {
         let places = &self.parts.places;
@@ -215,6 +224,20 @@ impl Home {
                 self.deck.chosen_anew();
                 self.keep("sound-out.json", &sound::keep(name.as_deref(), None));
                 Ok(sound::devices(listed(), name.as_deref()))
+            }
+            "headphones" => Ok(self.headphones()),
+            // For the output it plays to now, or for one that is named.
+            "headphones_pick" => {
+                let to = with.get::<Option<String>>("to")?;
+                let output = with.get::<Option<String>>("output")?.or_else(|| self.plays_to()).ok_or("There is no sound output to correct.")?;
+                let kept = {
+                    let mut chosen = lock(&self.headphones);
+                    chosen.pick(&output, to.as_deref())?;
+                    chosen.clone()
+                };
+                self.keep("headphones.json", &kept.text());
+                self.deck.correct(kept);
+                Ok(self.headphones())
             }
             "room" => Ok(lock(&self.room).setting.told()),
             "room_set" => {

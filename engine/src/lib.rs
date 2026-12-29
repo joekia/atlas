@@ -18,6 +18,7 @@ pub mod deck;
 pub mod decode;
 /// A device that ATLAS has to itself, or shares with other programs: the rules. Only Windows has the two ways.
 pub mod alone;
+pub mod correct;
 /// The number on the icon in the taskbar, as a picture.
 pub mod badge;
 /// Songs kept on disk, so that they are still here after the app is closed and opened again.

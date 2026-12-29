@@ -13,6 +13,14 @@ final class SettingsModel {
         var lines: [String]?
     }
 
+    /// What the sound is corrected for on the output it goes to now (`engine/src/correct.rs`).
+    struct Headphones: Decodable, Equatable {
+        struct Pair: Decodable, Equatable { let id: String, name: String, fits: Bool }
+        var output: String?, on: String?
+        var can: [Pair] = []
+        var said = ""
+    }
+
     /// None while they are shut.
     private(set) var tab: Tab?
     var isOpen: Bool { tab != nil }
@@ -24,6 +32,7 @@ final class SettingsModel {
     private(set) var dropsAreOpen = false
     var showsAllDrops = false
     private(set) var sound = SoundOut()
+    private(set) var headphones = Headphones()
     /// The part that is at the top, for the list at the left.
     private(set) var marked: String?
     var scroll = ScrollPosition(edge: .top)
@@ -82,6 +91,7 @@ final class SettingsModel {
                 sound = SoundOut(said: "The sound output devices could not be asked for: \(error.why)", wrong: true)
                 record.note("sound out: FAILED, \(error.why)")
             }
+            await askHeadphones()
             asks = false
         }
     }
@@ -98,6 +108,25 @@ final class SettingsModel {
             } catch {
                 (sound.said, sound.wrong) = ("The device could not be chosen: \(error.why)", true)
                 record.note("sound out: FAILED to choose, \(error.why)")
+            }
+            await askHeadphones()
+            asks = false
+        }
+    }
+
+    private func askHeadphones() async {
+        do throws(Because) { headphones = try await engine.ask("headphones") } catch { headphones = Headphones(said: "It could not be asked for: \(error.why)") }
+    }
+
+    /// Chooses the headphones that hang on this output, or none. It is heard at once, and holds for this output only.
+    func correct(for id: String?) {
+        guard !asks, id != headphones.on, let output = headphones.output else { return }
+        asks = true
+        record.note("headphones: \(id ?? "none") for \(output)")
+        Task {
+            do throws(Because) { headphones = try await engine.ask("headphones_pick", ["output": .text(output), "to": id.map(Json.text) ?? .none]) } catch {
+                headphones.said = "It could not be chosen: \(error.why)"
+                record.note("headphones: FAILED to choose, \(error.why)")
             }
             asks = false
         }
@@ -181,6 +210,8 @@ extension AppModel {
             .init(name: "Sound", rows: [
                 .init("sound-out", "Plays through", settings.sound.said, words: "output device speakers headphones dac scarlett airpods audio",
                       .from({ [("", "What the system plays through")] + settings.sound.devices.map { ($0.name, $0.name) } }, { settings.sound.devices.first(where: \.chosen)?.name ?? "" }, { settings.pick(sound: $0.isEmpty ? nil : $0) }), wrong: { settings.sound.wrong }),
+                .init("headphones", "Headphone correction", settings.headphones.said, words: "eq equalizer equaliser audio lab autoeq airpods max beyerdynamic dt 770 pro x scarlett",
+                      .from({ [("", "Off")] + settings.headphones.can.map { ($0.id, $0.name) } }, { settings.headphones.on ?? "" }, { settings.correct(for: $0.isEmpty ? nil : $0) }), off: { settings.headphones.output == nil }),
                 .init("sound-by", "Player", player.shown.engine ? "ATLAS's own engine plays each file as it is. A song it can't play goes to the web player." : "The web player plays the sound. It is there for when something is wrong with the engine.", words: "engine web view bit-perfect lossless",
                       .among([("engine", "Engine"), ("web", "Web")], { player.shown.engine ? "engine" : "web" }, { by in if (by == "engine") != player.shown.engine { Task { await player.ask("player_switch", ["engine": .yes(by == "engine")]) } } })),
             ]),

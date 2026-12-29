@@ -80,6 +80,34 @@ struct SmallTests {
         stage.settle()
     }
 
+    /// Back leaves the search: only that while nothing was found, and what was found together with it. A touch beside it leaves what was found.
+    @Test func theSearchIsLeftInOnePress() async throws {
+        let (app, stage) = try await open()
+        app.library.go(.library)
+        try await until("the page") { app.library.here?.content != nil }
+        app.library.go(.albums("newest"))
+        try await until("the albums") { app.library.here?.place == .albums("newest") && app.library.here?.isDrawn == true }
+        app.searchIsTyped = true
+        app.library.typed = "b"
+        app.back()
+        #expect(!app.searchIsTyped && app.library.typed.isEmpty && app.library.here?.place == .albums("newest"), "only the search is left")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(app.library.here?.place == .albums("newest"), "and nothing is searched for afterwards")
+
+        app.searchIsTyped = true
+        app.library.typed = "boats"
+        try await until("what was found") { app.resultsAreOn && app.library.here?.isDrawn == true }
+        app.endSearch()
+        #expect(!app.searchIsTyped && app.resultsAreOn && app.library.typed == "boats")
+        app.searchIsTyped = true
+        app.back()
+        #expect(!app.searchIsTyped && !app.resultsAreOn && app.library.typed.isEmpty && app.library.here?.place == .albums("newest"))
+        // Without the search, Back is what it was.
+        app.back()
+        #expect(app.library.here?.place == .library)
+        stage.settle()
+    }
+
     /// What lies over the queue is pressed with the queue open too: the soft cover in its card is larger than the card, and once
     /// took the presses all round. And a pull down on the cover shuts the page, and is no press on the cover.
     @Test(.mouse) func pressesAndPullsGoWhereTheyAreMeant() async throws {
