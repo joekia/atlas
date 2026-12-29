@@ -75,7 +75,8 @@ struct SettingsTests {
         let settings = Self.onTheMac(try String(contentsOf: SameTests.pages.appending(path: "settings.js"), encoding: .utf8))
         // Only a Mac brings a phone its ATLAS.
         let rows = app.allSettings.flatMap(\.rows).filter { $0.id != "phones-update" }
-        #expect(rows.count == settings.components(separatedBy: "{ id: \"").count - 1)
+        // "The new look" is only in a Canary, there as here.
+        #expect(rows.count + 1 == settings.components(separatedBy: "{ id: \"").count - 1 && settings.contains("{ id: \"design-refresh\", name: \"The new look\""))
         for part in app.allSettings { #expect(settings.contains("{ name: \"\(part.name)\", rows: [")) }
         for row in rows {
             #expect(settings.contains("{ id: \"\(row.id)\", name: \"\(row.name)\""), "\(row.name)")
