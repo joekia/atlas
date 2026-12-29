@@ -18,7 +18,7 @@ struct LyricsPane: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Group {
-                    if isSmall { Text("Lyrics").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).foregroundStyle(palette.ink) } else { Text("Lyrics").label().foregroundStyle(palette.inkFaint) }
+                    if isSmall { Text("Lyrics").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).foregroundStyle(palette.ink) } else { Text("Lyrics").label().foregroundStyle(palette.inkFaint).fixedSize() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !follows { BracketKey(words: "Follow") { again += 1 } }

@@ -107,17 +107,48 @@ struct WatchTests {
         let into = { WatchModel.place(ofSong: $0, in: $1, fresh: 3) }, back = { WatchModel.place(ofVideo: $0, $1, in: 200) }
         let same = video([[0, 0]]), opens = video([[0, 31.5]]), late = video([[4, 0]])
         #expect(into(60, same) == 60 && into(60, opens) == 91.5 && into(60, late) == 56)
-        #expect(into(1, opens) == 0, "One that has just begun has the opening too.")
-        #expect(into(3.5, late) == 0 && into(199, video([[0, 0]], 150)) == 0, "There is no such place in it.")
+        #expect(into(1, opens) == nil, "One that has just begun has the opening too.")
+        #expect(into(3.5, late) == 0 && into(199, video([[0, 0]], 150)) == nil, "There is no such place in it.")
         #expect(back(91.5, opens) == 60 && back(60, same) == 60)
         #expect(back(12, opens) == 0, "The song had not begun.")
         #expect(back(240, opens) == .infinity && back(230, opens) == 198.5)
-        // Another cut, or not compared yet: the video from its beginning, and the song where it was.
-        for one in [video([]), video(nil)] { #expect(into(60, one) == 0 && back(60, one) == nil && !one.follows) }
+        // Another cut, or not compared yet: the video from where it was left, or its beginning, and the song where it was.
+        for one in [video([]), video(nil)] { #expect(into(60, one) == nil && back(60, one) == nil && !one.follows) }
         // In the middle the video has 20 seconds of its own, and later it leaves out 10 of the song.
         let story = video([[0, 0], [50, 70], [110, 120]])
         #expect(into(40, story) == 40 && into(60, story) == 80 && into(105, story) == 120 && into(120, story) == 130)
         #expect(back(60, story) == 50 && back(80, story) == 60 && back(130, story) == 120)
+    }
+
+    /// Joey, Dec 29: "Music Video then back to song keeps song place but not music video place".
+    @Test func aVideoThatIsAnotherCutGoesOnWhereItWasLeft() async throws {
+        let server = try Server(videos: "s-1:cut"), (app, stage) = try await open(server, ["s-1", "s-2"])
+        app.player.jump(to: 40)
+        try await until("the jump") { app.player.at >= 40 && app.player.shown.goes }
+        await app.watch.open(app.player.song!, from: "bar")
+        try await until("the video") { plays(app) }
+        #expect(app.watch.film.at < 5)
+        app.watch.jump(to: 7)
+        try await until("the place") { app.watch.film.at > 7 }
+        await app.watch.close()
+        try await until("the song, where it was") { app.player.shown.goes && app.player.at >= 40 && app.player.at < 50 }
+        await app.watch.open(app.player.song!, from: "bar")
+        try await until("the video, where it was") { plays(app) && app.watch.film.at >= 7 }
+        await app.watch.close()
+        stage.settle()
+    }
+
+    @Test func atlasMayCompareThemWhileTheVideoRuns() async throws {
+        let server = try Server(videos: "s-1:soon"), (app, stage) = try await open(server, ["s-1", "s-2"])
+        app.watch.times.learns = 0.1
+        await app.watch.open(app.player.song!, from: "bar")
+        try await until("the video") { plays(app) }
+        try await until("where the song is in it") { app.watch.on?.video.follows == true }
+        app.watch.jump(to: 8)
+        try await until("the place") { app.watch.film.at > 8 }
+        await app.watch.close()
+        try await until("the song where the video was") { app.player.shown.goes && app.player.at >= 8 && app.player.at < 11 }
+        stage.settle()
     }
 
     @Test func theVideoBeginsWhereTheSongIs() async throws {

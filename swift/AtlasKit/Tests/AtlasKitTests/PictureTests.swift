@@ -907,6 +907,39 @@ struct PictureTests {
         #expect(app.updates.isNoted)
     }
 
+    /// An iPad's Now playing, held half way down over the page it came from.
+    @Test func thePullOnAnIPad() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        app.nowComesUp = true
+        await app.start()
+        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        app.library.go(.library)
+        try await Task.sleep(for: .milliseconds(1200))
+        app.openNow()
+        #expect(app.nowIsOpen && !app.nowCovers)
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(app.nowCovers)
+        app.headIsAway = true
+        app.pullNow(300, of: 900)
+        #expect(!app.nowCovers && !app.headIsAway && app.sheet.far == 300.0 / 900)
+        try await Task.sleep(for: .milliseconds(500))
+        try stage.keep("pull-wide")
+        // Not far enough, and then thrown.
+        app.letNowGo(100, bound: 110, of: 900)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(app.nowCovers)
+        app.pullNow(100, of: 900)
+        app.letNowGo(100, bound: 700, of: 900)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(!app.nowIsOpen && !app.sheet.moves)
+        // Pulled aside from the edge it is gone at once, and the page under it is the one before.
+        app.openNow()
+        app.pulledBack = 120
+        app.goesBack()
+        #expect(!app.nowIsOpen && app.pulledBack == 0 && app.library.here?.place == .library)
+    }
+
     /// The new look, off by default. With it off nothing is drawn another way: all the other pictures are the test of that.
     @Test func theNewLook() async throws {
         #expect(try await bench.signIn(server).signed_in && !Refresh.isOn)

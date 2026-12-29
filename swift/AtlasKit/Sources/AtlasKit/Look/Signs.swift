@@ -14,7 +14,8 @@ struct Sign: Sendable {
     }
 
     static let all: [String: [Part]] = [
-        "playNext": [.init("M1 1.5h12M1 5h5M1 9h3", stroke: 1.5, square: true), .init("M8 4v9l6-4.5z", fill: true)],
+        // The one that plays next stands at the top of the list, the last one at its foot (Joey, Dec 29).
+        "playNext": [.init("M1 5.5h5M1 9h12M1 12.5h12", stroke: 1.5, square: true), .init("M8 0v7l6-3.5z", fill: true)],
         "playLast": [.init("M1 1.5h12M1 5h12M1 8.5h5", stroke: 1.5, square: true), .init("M8 7v7l6-3.5z", fill: true)],
         "listAdd": [.init("M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5", stroke: 1.5, square: true)],
         "screen": [.init("M1 2h12v8.2H1zM4.5 12.8h5", stroke: 1.5, square: true)],

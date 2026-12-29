@@ -19,7 +19,11 @@ const CHANGES = [
       "AirPlay, in Devices: send only ATLAS to a HomePod or another speaker, and leave the other sounds on this Mac.",
       "When an update is ready, a note at the bottom left says so. Press it for the new version and the current one, and Update, which closes ATLAS and opens it again.",
       "The iPhone and iPad say when there is a newer ATLAS, with the same note. A Mac with Xcode can also install it on them over Wi-Fi: that is off until you switch it on, in Settings under Updates.",
-      "ATLAS Canary has a switch for the new look, in Settings under Canary: rounded corners, the start of a design refresh. It is off until you switch it on."
+      "ATLAS Canary has a switch for the new look, in Settings under Canary: rounded corners, the start of a design refresh. It is off until you switch it on.",
+      "Play Next has a new sign: the play arrow stands at the top of the list, and Play Last keeps it at the foot.",
+      "iPad: pull Now playing down from anywhere, the words too, and swipe in from the left edge to go back, from Now playing as well.",
+      "iPhone: the queue pulls Now playing down once it is at its top, and a swipe from the left edge is not taken by a song's row any more.",
+      "A music video opened again goes on where you left it, also when it is another cut than the song."
     ],
     "better": [
       "Devices shows a new song on your other devices at once. Until now a song from an album with several discs was never told, and the others stayed at the song before.",

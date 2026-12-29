@@ -477,12 +477,21 @@ public final class AppModel {
         if slides { sheet.leaves { [weak self] in self?.shutNow() } } else { shutNow() }
     }
 
-    private var slides: Bool { isSmall && !moving.isCalm }
+    /// Now playing comes up over the page, and a finger pulls it down: on an iPhone and an iPad. A Mac's takes the page's place.
+    @ObservationIgnored var nowComesUp = {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }()
+    private var slides: Bool { (isSmall || nowComesUp) && !moving.isCalm }
 
     /// A finger on Now playing, or on the song at the foot, which is this far from where it began.
     func pullNow(_ far: Double, of high: Double) {
         guard slides, high > 0 else { return }
         if !nowIsOpen { guard far < 0 else { return }; openNow(held: true) }
+        if headIsAway { headIsAway = false }
         sheet.held(far / high)
     }
 
@@ -493,7 +502,7 @@ public final class AppModel {
         if sheet.staysDown(far, bound: bound, of: high) { closeNow() } else { sheet.rises() }
     }
 
-    private func shutNow() {
+    func shutNow() {
         guard nowIsOpen else { return }
         nowIsOpen = false
         headIsAway = false
@@ -576,8 +585,8 @@ public final class AppModel {
     }
     /// On colour the greys of the other pages can't be read, and the thin lines are lost.
     var isLit: Bool { wearsColours || litBy != nil }
-    /// The same for the page. On a small screen Now playing lies over it, and may wear colours that the page does not.
-    var pageIsLit: Bool { isSmall ? litBy != nil : isLit }
+    /// The same for the page. Where Now playing lies over it, that may wear colours that the page does not.
+    var pageIsLit: Bool { isSmall || nowComesUp ? litBy != nil : isLit }
     /// The colour of the light, for the main key of the page.
     var tint: Color?
 
