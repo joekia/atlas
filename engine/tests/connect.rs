@@ -397,6 +397,11 @@ fn a_phone_asks_the_mac_for_the_new_atlas() {
     let why = phone.connect.send(&json!({"to": mac.me(), "do": "bring"})).unwrap_err();
     assert!(why.contains("can't do that"), "{why}");
 
+    // It knows of a newer one and installs nothing: the phone is told, and has nothing to press.
+    mac.connect.says(json!({"brings": {"commit": "new"}}));
+    let seen = phone.until(&mac, "what the Mac knows of", |device| device["app"]["brings"]["commit"] == "new");
+    assert!(!seen["takes"].as_array().unwrap().contains(&json!("bring")), "{seen}");
+
     phone.connect.says(json!({"commit": "old", "front": true}));
     mac.connect.says(json!({"brings": {"commit": "new"}, "phones": {}}));
     mac.until(&phone, "what the phone has", |device| device["app"]["commit"] == "old");

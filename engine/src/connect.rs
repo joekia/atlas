@@ -304,7 +304,7 @@ impl<T: House> Connect<T> {
         let text = |what: &Json| what.as_str().unwrap_or_default().to_string();
         let held = self.held();
         let mut takes = if has { TAKES.to_vec() } else { vec!["load"] };
-        if held.app["brings"].is_object() {
+        if held.app["brings"].is_object() && held.app["phones"].is_object() {
             takes.push("bring");
         }
         let mut now = json!({
@@ -532,8 +532,8 @@ impl<T: House> Connect<T> {
         json!({"me": held.own.id, "name": held.own.called(), "on": held.on, "devices": devices})
     }
 
-    /// What this device says of its ATLAS from now on: a small object, or null for nothing. With `brings` in it this device has
-    /// a new ATLAS for others, and takes the press "bring".
+    /// What this device says of its ATLAS from now on: a small object, or null for nothing. With `brings` in it this device
+    /// knows of a new ATLAS for others, and with `phones` too it installs it, and takes the press "bring".
     pub fn says(&self, app: Json) {
         self.held().app = app;
     }
