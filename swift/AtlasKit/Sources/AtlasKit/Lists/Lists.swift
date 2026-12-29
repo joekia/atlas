@@ -20,10 +20,23 @@ struct ListCard: Decodable, Hashable, Sendable, Identifiable {
     var folder: String?
     /// It is filled by rules.
     var rules: Rules?
+    /// AudioMuse made it, and makes it anew each week.
+    var audiomuse: Bool?
 
     struct Rules: Decodable, Hashable, Sendable { var any: Bool?; var parts: [String]; var order: String? }
 
     var from: Lineup.From { .init(kind: "playlist", id: id, name: name, cover: cover) }
+
+    /// The one that was added to last comes first. Navidrome says when each was changed, which a new name or a song taken out is
+    /// too; when the last song came it does not say. AudioMuse's come after all others: nobody adds to those by hand.
+    static func lastAddedFirst(_ lists: [ListCard]) -> [ListCard] {
+        lists.enumerated().sorted { a, b in
+            let (one, other) = (a.element, b.element), mine = one.audiomuse != true
+            if mine != (other.audiomuse != true) { return mine }
+            let (when, than) = (one.turn ?? "", other.turn ?? "")
+            return when == than ? a.offset < b.offset : when > than
+        }.map(\.element)
+    }
 }
 
 struct Folder: Decodable, Hashable, Sendable, Identifiable {

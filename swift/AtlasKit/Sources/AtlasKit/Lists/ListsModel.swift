@@ -55,7 +55,7 @@ extension LibraryModel {
     func add(_ songs: [Song]) async {
         guard !songs.isEmpty else { return }
         let lists: [ListCard]
-        do throws(Because) { lists = try await shelf().lists.filter { $0.fixed != true } } catch { return say(error.why, wrong: true) }
+        do throws(Because) { lists = ListCard.lastAddedFirst(try await shelf().lists.filter { $0.fixed != true }) } catch { return say(error.why, wrong: true) }
         let ids = Json.list(songs.map { .text($0.id) })
         switch await asks.ask(.songs(songs.count, lists)) {
         case .make(let name)?:

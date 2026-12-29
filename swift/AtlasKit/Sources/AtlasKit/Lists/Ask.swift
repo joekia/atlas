@@ -63,15 +63,16 @@ final class Asks {
 
 /// Lies over the whole window. A press outside the box puts it away.
 struct AskView: View {
-    let asks: Asks
+    let app: AppModel
     @Environment(\.keyboard) private var keyboard
     @Environment(\.edges) private var edges
 
     var body: some View {
+        let asks = app.library.asks
         if let question = asks.now {
             ZStack {
                 Color(0x050505, 0.62).contentShape(.rect).onTapGesture { asks.answer(nil) }.accessibilityHidden(true)
-                Asked(asks: asks, question: question)
+                Asked(app: app, question: question)
                     .id(asks.turn)
                     .frame(maxWidth: 386)
                     .padding(17)
@@ -103,11 +104,12 @@ private struct UpdateGround: View {
 }
 
 private struct Asked: View {
-    let asks: Asks
+    let app: AppModel
     let question: Asks.Question
     @State private var typed = ""
     @FocusState private var types: Bool
     @Environment(\.palette) private var palette
+    private var asks: Asks { app.library.asks }
 
     var body: some View {
         switch question {
@@ -177,7 +179,7 @@ private struct Asked: View {
             VStack(alignment: .leading, spacing: 12) {
                 label("Add \(plural(many, "song", "songs")) to")
                 field("Find one, or name a new one", hint: true) { if let one = Asks.one(lists, typed) { asks.answer(.list(id: one.id, name: one.name)) } }
-                Rows(many: found.count) { ForEach(found) { list in AskRow(words: name(list.name), count: list.songs) { asks.answer(.list(id: list.id, name: list.name)) } } }
+                Rows(many: found.count, each: 51) { ForEach(found) { list in AskRow(words: name(list.name), count: list.songs, sleeve: Sleeve(app: app, cover: list.cover, turn: list.turn)) { asks.answer(.list(id: list.id, name: list.name)) } } }
                 HStack(spacing: 8) {
                     BracketKey(words: new.isEmpty ? "New playlist" : "New: \(new)", can: !new.isEmpty, shrinks: true) { asks.answer(.make(typed)) }
                     cancel
@@ -208,7 +210,7 @@ private struct Asked: View {
             .padding(.horizontal, 13)
             .frame(height: 34)
             .edged(.key, palette.lineStrong)
-            .overlay { if types { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+            .overlay { if types { RoundedRectangle(cornerRadius: Refresh.corner(0)).inset(by: -2.5).stroke(palette.ink) } }
             .accessibilityLabel(words)
     }
 }
@@ -216,11 +218,12 @@ private struct Asked: View {
 /// Up to 320 high, and then they scroll.
 private struct Rows<All: View>: View {
     let many: Int
+    var each = 37.0
     @ViewBuilder let all: All
     var body: some View {
         ScrollView { LazyVStack(spacing: 0) { all } }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: min(320, Double(many) * 37))
+            .frame(maxHeight: min(320, Double(many) * each))
             .overlay(alignment: .top) { Rectangle().fill(Palette().line).frame(height: 1).offset(y: -1) }
             .padding(.top, 1)
     }
@@ -230,18 +233,21 @@ private struct AskRow: View {
     let words: String
     var count: Int?
     var deep: Int?
+    /// Its cover in front of it. The row is higher then.
+    var sleeve: Sleeve?
     let press: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         Button(action: press) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: sleeve == nil ? .top : .center, spacing: 12) {
+                if let sleeve { sleeve.background(palette.surface2).cutAsPicture().frame(width: 40, height: 40).accessibilityHidden(true) }
                 Text(words).bodyText().lineLimit(1)
                 Spacer(minLength: 0)
                 if let count { Text("\(count)").data().foregroundStyle(palette.inkFaint) }
             }
-            .padding(EdgeInsets(top: 8, leading: deep.map { $0 > 0 ? 8 + 16 * Double(min($0, 5)) : 8 } ?? 8, bottom: 8, trailing: 8))
+            .padding(sleeve == nil ? EdgeInsets(top: 8, leading: deep.map { $0 > 0 ? 8 + 16 * Double(min($0, 5)) : 8 } ?? 8, bottom: 8, trailing: 8) : EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 8))
             .background(hovered ? palette.surface2 : .clear)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
             .padding(.bottom, 1)

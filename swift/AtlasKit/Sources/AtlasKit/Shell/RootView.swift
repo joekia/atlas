@@ -212,7 +212,7 @@ struct SignedIn: View {
             if isSmall, app.nowIsOpen { NowSheet(app: app).transition(.identity) }
             CarryLayer(app: app)
             PopMenuView(menu: app.menu, foot: window.height - deck)
-            AskView(asks: app.library.asks)
+            AskView(app: app)
         }
         #if os(iOS)
         .gesture(WindowPull(app: app, window: window, deck: deck))

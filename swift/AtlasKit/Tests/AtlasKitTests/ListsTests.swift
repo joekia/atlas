@@ -171,6 +171,31 @@ struct ListsTests {
 
     private func press(_ rows: [PopMenu.Row], _ words: String) throws { try #require(rows.first { $0.words == words }).act() }
 
+    @Test func theOneAddedToLastComesFirst() throws {
+        func card(_ id: String, _ turn: String?, _ more: String = "") throws -> ListCard {
+            try JSONDecoder().decode(ListCard.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","songs":1,"counted":"1 song","turn":\#(turn.map { "\"\($0)\"" } ?? "null")\#(more)}"#.utf8))
+        }
+        let all = [try card("a", "20261201T100000Z"), try card("muse", "20261229T030000Z", #","audiomuse":true"#), try card("b", nil), try card("c", "20261229T100000512Z"), try card("d", "20261201T100000Z")]
+        #expect(ListCard.lastAddedFirst(all).map(\.id) == ["c", "a", "d", "b", "muse"])
+    }
+
+    @Test func whatWasAddedToStandsAtTheTopOfTheBox() async throws {
+        let app = try await open(.playlist("p-1")), library = app.library, song = try #require(list(app)?.tracks.first)
+        func shown() async throws -> [ListCard] {
+            var cards: [ListCard] = []
+            let doing = Task { await library.add([song]) }
+            try await until("the box") { if case .songs(_, let lists)? = library.asks.now { cards = lists }; return !cards.isEmpty }
+            library.asks.answer(nil)
+            await doing.value
+            return cards
+        }
+        let before = try await shown(), last = try #require(before.last { $0.audiomuse != true })
+        #expect(before[0].id != last.id && before.allSatisfy { $0.fixed != true })
+        try await does(app, .list(id: last.id, name: last.name)) { await library.add([song]) }
+        let after = try await shown()
+        #expect(after[0].id == last.id && after[0].turn != last.turn && Set(after.map(\.id)) == Set(before.map(\.id)))
+    }
+
     @Test func aPlaylistIsMadeInAFolderFilledAndDeleted() async throws {
         let app = try await open(.folder("f-1")), library = app.library
         try await does(app, .name("Rainy days")) { await library.newList(in: "f-1") }

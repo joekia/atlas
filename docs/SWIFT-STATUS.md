@@ -4,6 +4,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## Where it is
 
+- **Dec 29, "Add to playlist" with covers** (Joey: "with the most recently added to playlist"): each row has the playlist's cover, and the one added to last is on top, on Mac, iPhone and iPad. By `turn`, Navidrome's time of the last change, asked for anew each time; a new name or a song taken out counts too, as Navidrome tells no other time. AudioMuse's come after the others. Windows does the same. A press on a real list was not tried.
 - **Dec 29, Joey's Inbox fault** ("I can only delete one item and it blocks me out of downloading other ones"): done on Mac, iPhone and iPad, packed as `d4e31ad` for the Mac Canary. On a folder's page one deleted file took all the other bins away until Doctor had looked the folder up again; now they stay. And one slow answer of Doctor's held up every press after it; not any more. Tried on the pretend server only.
 - **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
 - **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too.
@@ -268,7 +269,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For the engine
 
-- Dec 29: `f0240204` of `backup` is in here as a cherry-pick (the Inbox: a press does not wait for the page's own question). It is in no build yet, and goes with the next Mac Canary.
+- Dec 29: `f0240204` of `backup` is in here as a cherry-pick (the Inbox: a press does not wait for the page's own question). It goes with the Mac Canary after 13.
 - Dec 29, the Inbox (`engine/` only, commit "Inbox: files go one after another"): `inbox::review` also says `busy` (a job of Doctor's has the folder); `waits` stays as it was. `have_doctor` does not hold the token while Doctor is at work. The pages of today's app still go by `waits` (`inbox.js`, the bins on a folder's page) and need `busy` there.
 - Dec 29: `6881de5` and `d402268` (Connect: `says`, "bring", `House::brings` with a default that does nothing). `shared/` only: `a6164c0`, `9ab4c7b`.
 

@@ -180,6 +180,7 @@ public enum Start {
             #endif
             case "press": app.player.press(of)
             case "devices": app.press(.devices)
+            case "add": if let song = app.library.here?.songs.first { app.library.addToPlaylist([song]) }
             // A Mac that has a newer one for this phone, as it would say so. "mac open" opens the box too, "mac on" is how it goes on.
             case "mac":
                 var mac = ConnectModel.Device(device: "mac-0001", here: true, name: "MacBook Pro Canary", kind: "mac", takes: of == "cable" ? [] : ["bring"])
