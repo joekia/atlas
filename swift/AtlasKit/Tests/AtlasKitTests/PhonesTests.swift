@@ -49,6 +49,46 @@ import Testing
         #expect(await settles(phones, bench, list(phone())) == [])
     }
 
+    /// Joey's iPad, December 29: it had the new one, and what Atlas still had of it was from before.
+    @Test func whatAPhoneSaidBeforeItGotItIsOld() async {
+        let bench = Bench(), phones = await phones(bench)
+        var clock = Self.now
+        phones.now = { clock }
+        var gone = phone(here: false)
+        gone.away = 3_600_000
+        #expect(await settles(phones, bench, list(gone)) == [["put", "iPhone19,2", "9"]])
+        // Hours later nobody has opened ATLAS there: it is not put on again.
+        clock += 4 * 3600
+        gone.away = 5 * 3_600_000
+        #expect(await settles(phones, bench, list(gone)) == [] && phones.known["phone-01"]?.about.written == build.written)
+        // Atlas still holds it for here, just after the install.
+        clock = Self.now + 30
+        #expect(await settles(phones, bench, list(phone())) == [] && phones.known["phone-01"]?.about.written == build.written)
+        // It was opened since, and says that it is still the old one: then that is so.
+        clock = Self.now + 4 * 3600
+        gone.away = 60_000
+        #expect(await settles(phones, bench, list(gone)) == [["put", "iPhone19,2", "9"]])
+        clock += 3600
+        #expect(await settles(phones, bench, list(phone(written: 2_000))) == [] && phones.known["phone-01"]?.given == nil)
+    }
+
+    @Test func aLockedPhoneIsTriedAgainSoonAndSaysNothing() async {
+        let bench = Bench(), phones = await phones(bench)
+        var clock = Self.now
+        phones.now = { clock }
+        bench.answer = (false, "The phone is locked. Unlock it, and it goes on.")
+        #expect(await settles(phones, bench, list(phone())).count == 1 && phones.ways.isEmpty)
+        clock += 300
+        #expect(await settles(phones, bench, list(phone())) == [])
+        clock += 301
+        bench.answer = (true, "\(Self.now + 7 * Phones.day)")
+        #expect(await settles(phones, bench, list(phone())).count == 1)
+        // Somebody who pressed Update is told.
+        bench.answer = (false, "The phone is locked. Unlock it, and it goes on.")
+        await phones.puts("phone-01", asked: true)
+        #expect(phones.ways["phone-01"]?.state == "failed")
+    }
+
     @Test func neverWhilePlayingOrOnTheScreen() async {
         let bench = Bench(), phones = await phones(bench)
         #expect(await settles(phones, bench, list(phone(playing: true))) == [])

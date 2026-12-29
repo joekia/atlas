@@ -32,7 +32,12 @@ struct About: Codable, Equatable, Sendable {
 /// It always says which ATLAS is the newest, so that a phone can show that there is one.
 @MainActor @Observable
 final class Phones {
-    struct Known: Codable, Equatable, Sendable { var name: String; var about: About }
+    struct Known: Codable, Equatable, Sendable {
+        var name: String
+        var about: About
+        /// When this Mac put on it what stands in `about`. Until the phone has said something since, that is what counts.
+        var given: Double?
+    }
     typealias Runs = @Sendable ([String]) async -> (ok: Bool, said: String)
 
     /// The newest that this Mac knows of: its own.
@@ -96,12 +101,22 @@ final class Phones {
         self.list = list
         let was = known
         for device in list.devices where ["iphone", "ipad"].contains(device.kind ?? "") && device.device != list.me {
-            if let about = device.about, about.commit != nil { known[device.device] = Known(name: device.called, about: about) }
+            if let about = device.about, about.commit != nil, !isOld(about, of: device) { known[device.device] = Known(name: device.called, about: about) }
         }
         if known != was { keeps(known) }
         // It has what it was to get: nothing more to say of it.
         for (id, way) in ways where way.state == "failed" && known[id].map({ !needs($0.about) }) ?? true { ways[id] = nil; says() }
         looks()
+    }
+
+    /// What Atlas has of it is from before this Mac put a new one on it: the app has not been opened since. Taken for new, the same
+    /// one would be put on again and again.
+    private func isOld(_ about: About, of device: ConnectModel.Device) -> Bool {
+        guard let known = known[device.device], let given = known.given else { return false }
+        if !device.isHere { return device.away.map { now() - $0 / 1000 < given } ?? true }
+        // Atlas holds a phone for here a while after its app was closed by the install.
+        let less = (about.written ?? 0) < (known.about.written ?? 0) || (about.until ?? .infinity) < (known.about.until ?? 0) - 60
+        return less && now() - given < 120
     }
 
     /// Behind, or with a signature that soon ends. One that is newer than this Mac's is left alone.
@@ -149,13 +164,16 @@ final class Phones {
         let done = await runs(["put", model] + (build.number.map { ["\($0)"] } ?? []))
         guard done.ok else {
             notes("phones: \(phone.name) did not get it. \(done.said)")
-            rests[id] = now() + 1800
-            return way(id, .init(state: "failed", why: done.said.isEmpty ? "It did not work." : done.said))
+            // A phone lies locked most of the time. That is nothing to tell somebody who asked for nothing, and it is tried again soon.
+            let isLocked = done.said.contains("locked")
+            rests[id] = now() + (isLocked ? 600 : 1800)
+            return way(id, isLocked && !asked ? nil : .init(state: "failed", why: done.said.isEmpty ? "It did not work." : done.said))
         }
         notes("phones: \(phone.name) has it")
         for id in alike(id) {
             guard var one = known[id] else { continue }
             (one.about.commit, one.about.written, one.about.until, one.about.busy) = (build.commit, build.written, Double(done.said) ?? now() + 5 * Self.day, false)
+            one.given = now()
             known[id] = one
             rests[id] = now() + 1800
         }

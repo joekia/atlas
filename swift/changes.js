@@ -32,7 +32,8 @@ const CHANGES = [
       "Another sound output, picked in Devices or in the Settings, takes the song that plays at once and from its place. Until now only the next song went there.",
       "Each device in Devices has the whole card, as This Mac has: the cover, the song, how far it is, and Play here.",
       "Inbox: you can throw out one file after another, or the whole folder, while Doctor looks the folder up again. Until now the first one held up all the others.",
-      "Inbox: one thing that takes long does not hold up what you press after it."
+      "Inbox: one thing that takes long does not hold up what you press after it.",
+      "Update the iPhone and iPad: one that has the new ATLAS does not get it a second time, and one that is locked is tried again after ten minutes."
     ]
   },
   {
