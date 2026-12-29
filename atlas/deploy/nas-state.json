@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "connect2",
-  "installed": "2026-12-28",
+  "release": "phones1",
+  "installed": "2026-12-29",
   "versions": {
-    "atlas_server": "0.6.79",
+    "atlas_server": "0.6.80",
     "atlas_app": "0.6.71",
     "doctor": "2.25.0",
     "inbox": "2.17.0",
     "intake": "2.7"
   },
   "files": {
-    "scripts/atlas.py": "bf812c1019186d2e0c8a20718d145d0733d6d6cd8a42451eab2037dd2040fe5b",
+    "scripts/atlas.py": "5530429b85d9148615f71c95d66f74d33aab315897bbd4c1652df8a0de4e7c20",
     "scripts/library_doctor.py": "59c232c1631ebea9288edf0f41ea3d367b20094c0de39c24b17ba8064c737b06",
     "scripts/doctor_inbox.py": "8152fe99616f43bad10da4819752369a755c4329728d87a7dd1aed1598333515",
     "scripts/doctor_intake.py": "bac1d573356a4021f9743f95f1f4c7b4d728634f8333cf4ecc03c52a6809924e",
@@ -39,7 +39,7 @@
     "scripts/doctor_repair.py": "89e57b1094d19301ae37a8cfa9dcc199725489b4ff596fbc095222486e86826b",
     "scripts/atlas_english.py": "107ac61eba7c7f768242fd0743f715974b24b87f26d203152610921afacc18ac",
     "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff",
-    "scripts/atlas_connect.py": "cc51c14413f779da0758b537994ef54e5bf34070b7701dd12f94f48a831e9f5d"
+    "scripts/atlas_connect.py": "cca0540fada9386c9c77dfb7796241e7a8c8767bb94656d6e7e5d3b0ac2ab822"
   },
   "app": "64300e3e29c0272b1945076913ce519e182b849599b2994850aee4b94a7af324",
   "history": [
@@ -1072,6 +1072,14 @@
       "commit": "7f44f3a1a4908669307bda1a435f4ba7a5bb3823",
       "sha256": "a8b03ae2a3195bfd9ceeee382d5625686e307ef0dae8708c4b2a171971b503d1",
       "note": "Connect: a song of an album with several discs reaches the other devices"
+    },
+    {
+      "release": "phones1",
+      "action": "installed",
+      "date": "2026-12-29",
+      "commit": "5f4384ce4d2078882a58bc53d440ccf9e200652c",
+      "sha256": "170c8482f45def3cb18f824b447e375d7dd978f4528b6b80ba93d984ff5de8c1",
+      "note": "Connect: a device can say which ATLAS it has, so that a phone can show that a new version is there"
     }
   ]
 }

@@ -134,6 +134,28 @@ for what, odd in (("an address", "https://a/b.jpg"), ("a way out of a folder", "
     song = the.listed()[0]["song"]
     check("a cover that is %s is left out, and the song counts" % what, code == 200 and song["title"] == "Song with " + what and song["cover"] is None and song["albumId"] is None, (code, told, song))
 
+print("The app on a device (phones1)")
+the = connect.Connect(clock)
+old = {"commit": "a" * 40, "written": 1798000000, "until": 1798600000, "model": "iPhone19,2", "front": True}
+brings = {"brings": {"commit": "b" * 40, "written": 1798100000, "version": "0.2.0", "number": 9}, "phones": {PHONE: {"state": "waits", "why": ""}}}
+the.post("now", says(PHONE, kind="iphone", app=old))
+the.post("now", says(MAC, kind="mac", takes=["play", "bring"], app=brings))
+the.post("now", says(PC))
+of = lambda who: [one for one in the.listed() if one["device"] == who][0]
+check("the others get what a device says about its app", of(PHONE)["app"] == old and of(MAC)["app"] == brings and "app" not in of(PC), the.listed())
+code, told = the.post("do", {"from": PHONE, "to": MAC, "do": "bring", "path": "/etc"})
+check("a phone can ask a Mac for the new one, and only that goes along", code == 200 and the.listen(MAC, the.boot, 0, 0, 0)[1]["commands"] == [{"n": told["n"], "from": PHONE, "do": "bring"}], told)
+check("  not one that has no bring among what it takes", the.post("do", {"from": PHONE, "to": PC, "do": "bring"})[0] == 409)
+the.post("bye", {"device": PHONE})
+check("a phone that is closed still says which app it has, and nothing else", of(PHONE) == {"device": PHONE, "here": False, "name": "phone", "kind": "iphone", "away": of(PHONE)["away"], "app": old}, of(PHONE))
+deep = {}
+for _ in range(100000):
+    deep = {"a": deep}
+for what, odd in (("a word", "new"), ("a list", [old]), ("over 1 KB", {"a": "x" * 1100}), ("without an end", {"a": float("inf")}), ("a hundred thousand deep", deep), ("empty", {})):
+    code, told = the.post("now", says(PHONE, kind="iphone", at=77, app=odd))
+    check("an app that is %s is left out, and the rest counts" % what, code == 200 and "app" not in of(PHONE) and of(PHONE)["at"] == 77, told)
+del deep
+
 print("What is not as it should be")
 the = connect.Connect(clock)
 the.post("now", says(PC))
