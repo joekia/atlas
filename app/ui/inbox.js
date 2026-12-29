@@ -514,6 +514,9 @@ function drawReviewPage(place) {
   // While something that was pressed is on its way to Doctor, nothing else can be: a page drawn anew must not bring the
   // key back.
   let atIt = false;
+  // One file after another can be thrown out, also while Doctor looks the folder up again: `goes` are on their way to the
+  // trash, `went` are there, until the page says so itself.
+  const goes = new Set(), went = new Set();
   const head = el("header", "tray-review-head"), cover = el("div", "tray-review-cover"), about = el("div", "tray-words");
   head.append(cover, about);
   const wrong = el("p", "small"), field = el("form", "past-ask online-only");
@@ -610,18 +613,24 @@ function drawReviewPage(place) {
     head.append(el("h3", "", one.id === "asis" ? "The files" : "Track by track"));
     const outKey = (file, name) => {
       const key = trayIcon("bin", `Throw this file out · ${name}`, async () => {
-        if (await throwOut(name)) does(key, { act: "out-file", file });
+        if (!(await throwOut(name)) || goes.has(file) || went.has(file)) return;
+        goes.add(file);
+        draw();
+        if (await trayDoes(key, wrong, () => trayTell({ key: page.key, act: "out-file", file }))) went.add(file);
+        goes.delete(file);
+        draw();
       }, "is-danger tray-file-out");
       return key;
     };
-    const row = (at, title, time, file, id, notes, gone) => {
+    const row = (at, title, time, file, id, notes, out) => {
+      const gone = out || went.has(id);
       const line = el("div", "tray-track"), name = el("span", "tray-track-file", gone ? "In the trash" : file || "Missing");
       line.classList.toggle("is-missing", !file || gone);
       line.classList.toggle("is-odd", notes.length > 0 && Boolean(file) && !gone);
       const song = el("span", "tray-track-title", title);
       song.append(...(gone ? [] : notes).map((note) => el("span", "tray-note", note)));
       line.append(el("span", "ma-data tray-track-at", at), song, el("span", "ma-data", time), name);
-      if (id && !gone && !page.waits && !atIt) line.append(outKey(id, file));
+      if (id && !gone && !goes.has(id) && !page.busy && !atIt) line.append(outKey(id, file));
       return line;
     };
     list.append(...one.tracks.map((track) => row(track.at, track.title || track.file, track.time, track.file, track.id, [track.astray, track.off].filter(Boolean), track.gone)),
@@ -648,11 +657,11 @@ function drawReviewPage(place) {
     const was = document.activeElement, spot = was === words && [words.selectionStart, words.selectionEnd];
     const nameOf = (key) => key.getAttribute("aria-label") || key.textContent, held = !spot && root.contains(was) && nameOf(was);
     const take = trayKey(have.length ? TRAY_COPIES[dupOf()][1] : "Import", () => importIt(take), "is-on");
-    take.disabled = page.waits || !album || atIt;
+    take.disabled = page.waits || !album || atIt || goes.size + went.size > 0;
     const out = trayIcon("bin", "Throw the folder out", async () => {
       if (await throwOut(page.folder)) does(out, { act: "out", keys: [page.key] });
     }, "is-danger");
-    out.disabled = (page.waits && !page.why) || atIt;
+    out.disabled = page.busy || atIt || goes.size > 0;
     keys.append(take, out);
     // Songs of one album that came one by one, put together by Doctor.
     let together = null;
@@ -732,6 +741,7 @@ function drawReviewPage(place) {
     if (!page && now.searched) words.value = now.searched;
     // What a press was answered with is over once Doctor is done with it.
     if (page && page.waits && !now.waits) tellText(wrong, "");
+    if (!now.waits) went.clear();
     page = now;
     draw();
   };

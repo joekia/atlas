@@ -4168,6 +4168,28 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("a folder that was put together from several downloads says so, and can be taken apart", await until(() => document.querySelector(".tray-together"), null) && await page.evaluate(() => document.querySelector(".tray-together").textContent === "Put together from 4 downloads of this album. Take apart"));
     await page.locator(".tray-together .link").click();
     is("which is Doctor's to do", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "inbox_tell" && given.what.act === "apart" && given.what.key === "k4")));
+    // One file after another (Joey, Dec 29: "I can only delete one item and it blocks me out").
+    const binOf = (name) => page.locator(`.tray-file-out[aria-label="Throw this file out · ${name}"]`), bins = (many) => until((many) => document.querySelectorAll(".tray-file-out").length === many, many);
+    const throwsOut = async (name) => {
+      await binOf(name).click();
+      await key("#ask", "Throw it out").click();
+      await until(() => !byId("ask").open);
+    };
+    await page.evaluate(() => { window.FAKE_REVIEW = {}; window.FAKE_HOLD = new Promise((done) => (window.FAKE_LETS = done)); });
+    await until(() => !document.querySelector(".tray-together"));
+    await bins(6);
+    await throwsOut("99 Bonus.flac");
+    is("while a file is on its way to the trash the others can still go, and nothing is imported", await bins(5) && await page.evaluate(() => document.querySelector(".tray-review-head .ma-btn").disabled));
+    await throwsOut("01 Song 1 (1).flac");
+    is("two go at once", await bins(4));
+    await page.evaluate(() => { window.FAKE_LETS(); delete window.FAKE_HOLD; });
+    is("both say that they are in the trash", await until(() => [...document.querySelectorAll(".tray-track-file")].filter((one) => one.textContent === "In the trash").length === 2));
+    is("and while Doctor looks the folder up again, the next one can go", await until(() => document.querySelector(".tray-review-head .tray-state").textContent === "Being looked up", null, 20000) && await bins(4) && await page.evaluate(() => document.querySelector(".tray-review-head .ma-btn").disabled && !document.querySelector(".tray-review-head .is-danger").disabled));
+    await throwsOut("06 Song 6.flac");
+    is("each is told to Doctor once", await bins(3) && (await asked("inbox_tell")).filter(({ what }) => what.act === "out-file").map(({ what }) => what.file).join() === "CD/99.flac,CD/03.flac,CD/06.flac");
+    await shot(page, "inbox-review-thrown");
+    await page.evaluate(() => (window.FAKE_REVIEW = { waits: true, busy: true, doing: "Importing" }));
+    is("while Doctor has the folder in hand none can go, nor the folder", await bins(0) && await page.evaluate(() => document.querySelector(".tray-review-head .is-danger").disabled));
     await page.evaluate(() => (window.FAKE_REVIEW = null));
     is("once it is imported the page goes back to the Inbox", await until(() => here.kind === "inbox" && document.querySelectorAll(".tray-card").length > 0, null, 8000));
     await page.evaluate(() => { delete window.FAKE_REVIEW; return go({ kind: "review", id: "k-gone" }); });
