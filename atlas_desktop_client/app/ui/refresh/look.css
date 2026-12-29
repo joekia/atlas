@@ -1,23 +1,69 @@
-/* The design refresh (Joey, Dec 29, 2026: "I want to start moving into rounded corners as a design refresh"). It is off until it
-   is switched on in ATLAS Canary's Settings, and only then does a page load this, after every other stylesheet (refresh.js). So
-   whatever is in here changes nothing for who has it off.
-
-   This is the first plain rounding. docs/REFRESH.md says how to go on from here. */
+/* Canary loads this last, only when The new look is on. Keep the measurements
+   together for the native clients. Existing --space-* steps are multiples of 4. */
 :root {
-  /* Keys, fields and what lies in a list. Then covers, cards and what opens over the page. Then the large boxes. */
+  --round-xs: 4px;
   --round-s: 6px;
   --round-m: 10px;
+  --round-key: 8px;
+  --round-field: 12px;
   --round-l: 16px;
+  --round-player: 24px;
   --radius-0: var(--round-s);
   --radius-sm: var(--round-s);
   --radius-cover: var(--round-m);
+
+  --rule: 1px;
+  --tab-dot: 4px;
+  --tab-step: clamp(72px, 6.6vw, 116px);
+  --tab-pc: clamp(72px, 5.8vw, 108px);
+  --tab-icons: clamp(44px, 4vw, 64px);
+  --tab-compact: 68px;
+  --tab-wide: 144px;
+  --key: 36px;
+  --play-key: 40px;
+  --panel-key: 32px;
+  --panel-gap: var(--space-1);
+  --deck: clamp(96px, 12vh, 112px);
+  --deck-gap: var(--space-2);
+  --deck-pad: var(--space-3);
+  --deck-height: calc(var(--deck) - 2 * var(--deck-gap));
+  --sleeve: calc(var(--deck-height) - 2 * var(--deck-pad));
+  --deck-space: clamp(12px, 1.25vw, 24px);
+  --shelf-heading: 30px;
+  --shelf-target: 176px;
+  --shelf-side: 364px; /* SIDE_TAKES in grids.js */
+  --shelf-press: .975;
+  --shelf-key: 28px;
+  --setting-heading: 26px;
+  --setting-copy: 13px;
+  --setting-leading: 18px;
+  --setting-tab: 104px;
+  --setting-tab-small: 88px;
+  --setting-step: 36px;
+  --switch-width: 40px;
+  --switch-height: 24px;
+  --thumb: 16px;
+
+  --settle: cubic-bezier(.22, .8, .24, 1);
+  --travel: 240ms var(--settle);
+  --press: 120ms ease-out;
+  --down: .94;
+  --lift: 2px;
+  --focus-gap: 2px;
+}
+
+@media (max-width: 1100px) {
+  :root { --deck-space: var(--space-2); --panel-gap: 0px; }
+}
+@media (max-width: 960px) {
+  :root { --panel-key: 28px; --deck-space: var(--space-1); }
 }
 
 /* Covers. In a list they are small, on a card and a page they are large. */
 .cover, .cover-key { border-radius: var(--round-m); }
 :is(.track, .past-row, .bar, .queue-song, .queue-now, .device-what) .cover { border-radius: var(--round-s); }
 .folder-covers { border-radius: var(--round-m); overflow: hidden; }
-.folder-covers .cover { border-radius: 4px; }
+.folder-covers .cover { border-radius: var(--round-xs); }
 
 /* What opens over the page, and what the bar says. */
 .menu, .edit-menu, .picks-fonts, .bar-news, .signal-detail, .bar-said:not(:empty), .carry-foot, .carry-offer, .in-hand { border-radius: var(--round-m); }
@@ -31,7 +77,6 @@
 /* Keys and chips. */
 .ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare { border-radius: var(--round-s); }
 :is(.top, .fix-song, .tray-came, .tray-keys, .watch) .ma-icon { border-radius: var(--round-s); }
-.set-among { border-radius: var(--round-s); overflow: hidden; }
 .set-some .set-key { border-radius: var(--round-s); }
 
 /* Photos of artists, and what they stand in. */
@@ -41,5 +86,368 @@
 
 /* What a setting is set with. */
 .set-list { border-radius: var(--round-s); }
-.switch { border-radius: 999px; }
+.switch { border-radius: var(--radius-pill); }
 .switch::before { border-radius: 50%; }
+
+/* One dot belongs to the whole row. The six hit areas share a pitch, so
+   switching between names, icons and both needs no measured text widths. */
+.top::after, .top nav .is-on::before { content: none; }
+.top nav {
+  --step: var(--tab-step);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, var(--step));
+}
+.top nav:is(.shows-both, .shows-names, .shows-icons) { gap: 0; }
+.top nav.shows-icons { --step: var(--tab-icons); }
+.has-keys .top nav { --tab-step: var(--tab-pc); }
+@media (max-width: 1080px) {
+  .top nav { --step: var(--tab-compact); }
+}
+@media (min-width: 2101px) {
+  .top nav.shows-both { --step: var(--tab-wide); }
+  .top nav.shows-both button .tab-count { left: auto; right: var(--space-1); }
+}
+.top nav button { margin-inline: var(--space-1); justify-content: center; color: var(--ink-muted); border-radius: var(--round-key); }
+.top nav .is-on, .top nav button:hover { color: var(--ink); }
+.top nav button .tab-count { border-radius: var(--radius-pill); }
+.top nav.shows-names .tab-count { left: auto; right: 0; }
+.top nav:has(#go-explore.is-on) { --column: 1; }
+.top nav:has(#go-library.is-on) { --column: 2; }
+.top nav:has(#go-playlists.is-on) { --column: 3; }
+.top nav:has(#go-favorites.is-on) { --column: 4; }
+.top nav:has(#go-inbox.is-on) { --column: 5; }
+.top nav::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: var(--tab-dot);
+  height: var(--tab-dot);
+  left: calc((var(--step) - var(--tab-dot)) / 2);
+  bottom: calc(-1 * var(--tab-dot));
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translateX(calc(var(--column, 0) * var(--step)));
+  opacity: 0;
+}
+.top nav:has(.is-on)::after { opacity: 1; }
+
+/* The right edge has a single search field with the submit key inside. */
+.top .search, #settings-search {
+  box-sizing: border-box;
+  height: var(--key);
+  background: var(--surface-1);
+  border: var(--rule) solid var(--line);
+  border-radius: var(--round-field);
+}
+.top .search:focus-within, #settings-search:focus { border-color: var(--ink-muted); }
+.top .search .field, .top #search-go { border: 0; }
+.top #search-go { flex: none; border-radius: calc(var(--round-field) - var(--rule)); }
+.top #search-go:focus-visible { outline-offset: calc(-1 * var(--focus-gap)); }
+.top .ma-icon { border-radius: var(--round-field); }
+
+/* The player sits in the room the app already reserves for it. Cover,
+   text and right-hand controls line up with the library above. */
+#bar {
+  inset-inline: calc(var(--edge) - var(--deck-pad));
+  bottom: var(--deck-gap);
+  height: var(--deck-height);
+  gap: var(--deck-space);
+  padding-inline: var(--deck-pad);
+  border: 0;
+  outline: var(--rule) solid var(--line);
+  border-radius: var(--round-player);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+}
+.bar-song { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto; }
+.bar-song:has(#watch-key:not([hidden])) { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto auto; }
+.bar :is(.cover, .cover-key) { border-radius: calc(var(--round-player) - var(--deck-pad)); }
+.bar .ma-icon.is-main { width: var(--play-key); height: var(--play-key); }
+.bar .ma-icon:enabled:hover:not(.is-main) { background-color: var(--line); border-color: transparent; }
+#signal-path summary { padding: var(--space-1); border-radius: var(--round-key); }
+#signal-path[open] summary, #signal-path summary:hover { background: var(--line); }
+#signal-path summary:hover #readout { text-decoration: none; }
+.time-scale { border-radius: var(--round-xs); outline-offset: var(--focus-gap); }
+
+/* A single travelling key follows the selected panel. Credits goes away
+   in Now playing. Devices is optional and Mini is a separate window. */
+.bar-side {
+  --step: calc(var(--panel-key) + var(--panel-gap));
+  --credits: 1;
+  isolation: isolate;
+  position: relative;
+  align-items: center;
+  gap: var(--panel-gap);
+  padding: var(--space-1);
+  background: var(--ground);
+  border-radius: var(--round-l);
+}
+.bar-side:has(#toggle-people[hidden]) { --credits: 0; }
+.bar-side:has(#toggle-people[aria-pressed=true]) { --column: 1; }
+.bar-side:has(#toggle-yours[aria-pressed=true]) { --column: calc(1 + var(--credits)); }
+.bar-side:has(#toggle-queue[aria-expanded=true]) { --column: calc(2 + var(--credits)); }
+.bar-side:has(#toggle-devices[aria-pressed=true]) { --column: calc(3 + var(--credits)); }
+.bar-side::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: var(--space-1);
+  width: var(--panel-key);
+  height: var(--panel-key);
+  border-radius: calc(var(--round-l) - var(--space-1));
+  background: var(--ink);
+  transform: translateX(calc(var(--column, 0) * var(--step)));
+  opacity: 0;
+}
+.bar-side:has([aria-pressed=true]:not(#toggle-pop), [aria-expanded=true])::before { opacity: 1; }
+#bar .bar-side .ma-icon {
+  width: var(--panel-key);
+  height: var(--panel-key);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--round-l) - var(--space-1));
+  background: transparent;
+  /* Contrast follows the key itself, including the icons it passes. */
+  mix-blend-mode: difference;
+}
+#bar .bar-side .ma-icon:hover { color: var(--ink); }
+#bar .bar-side :is([aria-pressed=true], [aria-expanded=true]):not(#toggle-pop) { color: var(--ink); }
+#bar .bar-side #toggle-pop[aria-pressed=true] { background: var(--line); }
+#bar .ma-icon:focus-visible { outline: var(--rule) solid var(--ink); outline-offset: var(--focus-gap); }
+
+/* Library. Every shelf has its own scroll position. The dotted rule
+   fills as it moves, wherever the web view supports scroll timelines. */
+.shelf { container: shelf / inline-size; timeline-scope: --shelf; }
+.shelf-head { align-items: center; gap: var(--space-3); }
+.shelf-name { font-size: var(--shelf-heading); color: var(--ink); }
+.shelf-head .ma-data { color: var(--ink-muted); }
+.shelf-head::after {
+  content: "";
+  flex: 1;
+  border-top: var(--rule) dotted var(--line-strong);
+}
+.shelf-all {
+  order: 1;
+  min-height: var(--shelf-key);
+  padding-inline: var(--space-3);
+  border: var(--rule) solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+}
+.shelf-all:hover, .shelf-name:hover ~ .shelf-all { background: var(--surface-2); border-color: var(--line-strong); }
+.shelf .grid.one-row {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-timeline: --shelf inline;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.shelf .one-row::-webkit-scrollbar { display: none; }
+/* Fit whole sleeves. The fallback for older web views uses the app's
+   own grid measure. Flex keeps queue grid animations off the scroller. */
+.shelf .one-row > * { flex: 0 0 var(--card); scroll-snap-align: start; }
+@supports (width: calc(1px * (1px / 1px))) {
+  .shelf .one-row > * {
+    --room: 100cqw;
+    --visible: max(1, round(nearest, var(--room) / var(--shelf-target), 1));
+    flex-basis: calc((var(--room) + var(--space-4)) / var(--visible) - var(--space-4));
+  }
+  /* Aim at the final width once, without recounting on each frame of the queue slide. */
+  @media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+    .queue-moves.side-shut .shelf { --shelf-side: 0px; }
+    .queue-moves .shelf .one-row > * {
+      --room: calc(100vw - 2 * var(--edge) - var(--shelf-side));
+      transition: flex-basis var(--slide);
+    }
+  }
+}
+.shelf :is(.card, .artist-card) { border-radius: var(--round-l); }
+.shelf :is(.cover, .photo) { border-radius: var(--round-l); }
+.shelf .photo-of { border-radius: inherit; }
+.shelf :is(.card-title, .artist-card-name, .card > .small, .artist-card > .ma-data) {
+  padding-inline: var(--space-1);
+}
+.shelf .card-title { font-weight: 600; }
+.shelf :is(.card, .artist-card):focus-visible { outline: none; }
+.shelf :is(.card, .artist-card):focus-visible :is(.cover, .photo) {
+  outline: var(--focus-gap) solid var(--ink);
+  outline-offset: calc(-1 * var(--focus-gap));
+}
+.shelf :is(.card, .artist-card):hover :is(.card-title, .artist-card-name) { text-decoration: none; }
+.shelf .track { border-radius: var(--round-field); }
+.shelf .track:focus-within { background: var(--surface-2); }
+.shelf .track .cover { border-radius: calc(var(--round-field) - var(--space-2)); }
+
+/* Settings shares the player's inset selector. Search stays right as
+   the sections change. The update opens into a single continuous outline. */
+#settings-tabs {
+  --step: var(--setting-tab);
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  gap: 0;
+  padding: var(--space-1) 0 var(--space-1) var(--space-1);
+  border: 0;
+  margin-bottom: var(--space-1);
+}
+#settings-tabs::before, #settings-tabs::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+#settings-tabs::before {
+  inset: 0 auto 0 0;
+  width: calc(3 * var(--step) + 2 * var(--space-1));
+  border-radius: var(--round-l);
+  background: var(--surface-1);
+}
+#settings-tabs::after {
+  left: var(--space-1);
+  width: var(--step);
+  height: var(--key);
+  background: var(--line);
+  border-radius: calc(var(--round-l) - var(--space-1));
+  transform: translateX(calc(var(--column, 0) * var(--step)));
+}
+#settings-tabs:has(.past-view:nth-child(2).is-on) { --column: 1; }
+#settings-tabs:has(.past-view:nth-child(3).is-on) { --column: 2; }
+#settings-tabs .past-view {
+  width: var(--step);
+  height: var(--key);
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(var(--round-l) - var(--space-1));
+  padding: 0;
+  margin: 0;
+  border: 0;
+  font-size: var(--setting-heading);
+}
+#settings-search { margin-bottom: 0; }
+@container settings (max-width: 560px) {
+  #settings-tabs { --step: var(--setting-tab-small); }
+}
+.settings-all { gap: var(--space-6); }
+.drop-now { border-radius: var(--round-l); border-color: var(--line); }
+.drop-open { border-radius: var(--round-l); }
+.drop-now:has(.drop-open:hover) { border-color: var(--line-strong); }
+.drop-now:has([aria-expanded=true]) { border-end-start-radius: 0; border-end-end-radius: 0; }
+.drop-words { border-inline-color: var(--line); border-bottom-color: var(--line); }
+.drops-before { border-radius: 0 0 var(--round-l) var(--round-l); }
+.drop-figure, .drop-title, .set-title { color: var(--ink); }
+.set-jump {
+  border: 0;
+  height: var(--setting-step);
+  padding: 0 var(--space-3);
+  border-radius: var(--round-field);
+}
+.set-jump:enabled:hover:not(.is-on) { background: var(--surface-1); }
+.set-jump.is-on { font-weight: 600; }
+/* Follow the current section while scrolling, counting only the sections
+   available on this computer. Leave room for additional sections. */
+.settings-index { isolation: isolate; }
+.settings-index:has(.is-on:nth-child(2 of :not([hidden]))) { --row: 1; }
+.settings-index:has(.is-on:nth-child(3 of :not([hidden]))) { --row: 2; }
+.settings-index:has(.is-on:nth-child(4 of :not([hidden]))) { --row: 3; }
+.settings-index:has(.is-on:nth-child(5 of :not([hidden]))) { --row: 4; }
+.settings-index:has(.is-on:nth-child(6 of :not([hidden]))) { --row: 5; }
+.settings-index:has(.is-on:nth-child(7 of :not([hidden]))) { --row: 6; }
+.settings-index:has(.is-on:nth-child(8 of :not([hidden]))) { --row: 7; }
+.settings-index:has(.is-on:nth-child(9 of :not([hidden]))) { --row: 8; }
+.settings-index:has(.is-on:nth-child(10 of :not([hidden]))) { --row: 9; }
+.settings-index:has(.is-on:nth-child(-n+10 of :not([hidden])))::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: var(--setting-step);
+  border-radius: var(--round-field);
+  background: var(--line);
+  transform: translateY(calc(var(--row, 0) * 100%));
+}
+.set-jump.is-on:nth-child(n+11 of :not([hidden])) { background: var(--line); }
+.set-name { font-weight: 500; }
+.set-what { font-size: var(--setting-copy); line-height: var(--setting-leading); }
+.set-row { padding-block: var(--space-3); }
+.set-among {
+  padding: var(--space-1);
+  gap: var(--space-1);
+  background: var(--surface-1);
+  border: 0;
+  border-radius: var(--round-field);
+  overflow: visible;
+}
+.set-among .set-key { border-radius: calc(var(--round-field) - var(--space-1)); }
+.set-among .set-key + .set-key { border-left: 0; }
+.set-key:enabled:hover:not(.is-on) { background: var(--line); }
+.settings .switch {
+  width: var(--switch-width);
+  height: var(--switch-height);
+  border: 0;
+  background: var(--line);
+}
+.settings .switch::before {
+  left: var(--space-1);
+  top: var(--space-1);
+  width: var(--thumb);
+  height: var(--thumb);
+  background: var(--ink-muted);
+}
+.settings .switch:checked { background: var(--ink); }
+.settings .switch:checked::before {
+  background: var(--ink-inverse);
+  transform: translateX(calc(var(--switch-width) - var(--switch-height)));
+}
+.settings .switch:enabled:hover { outline: var(--rule) solid var(--ink-muted); }
+
+@supports (animation-timeline: scroll()) and (timeline-scope: --shelf) {
+  @media (prefers-reduced-motion: no-preference) {
+    .shelf:has(.one-row) .shelf-head::after {
+      /* A solid line under the dots. The rule is still visible at rest. */
+      background: linear-gradient(var(--ink-muted) 0 0) left / 0% 100% no-repeat border-box;
+      animation: shelf-position linear both;
+      animation-timeline: --shelf;
+    }
+  }
+}
+@keyframes shelf-position {
+  from { background-size: 0% 100%; }
+  to { background-size: 100% 100%; }
+}
+
+/* Sliding state, local press feedback and quiet arrivals. Nothing here
+   intercepts taps, scroll events or the live position of the volume dial. */
+@media (prefers-reduced-motion: no-preference) {
+  .top nav::after, .bar-side::before, #settings-tabs::after {
+    transition: opacity var(--press);
+  }
+  .top nav:has(.is-on)::after,
+  .bar-side:has([aria-pressed=true]:not(#toggle-pop), [aria-expanded=true])::before,
+  #settings-tabs::after {
+    transition: transform var(--travel), opacity var(--press);
+  }
+  .top nav button, .bar .ma-icon, .shelf-all, .set-jump, .set-key, #settings-tabs .past-view {
+    transition: color var(--press), background-color var(--travel), border-color var(--travel), scale var(--press);
+  }
+  .settings-index::before { transition: transform var(--travel); }
+  .top .search, #settings-search, .drop-now { transition: border-color var(--travel); }
+  .top nav svg, .shelf-all::after { transition: translate var(--travel); }
+  .shelf .track .mini { transition: opacity var(--press); }
+  .shelf :is(.cover, .photo), .top .ma-icon { transition: scale var(--press); }
+  .drop-sign { transition: transform var(--travel); }
+  .top nav button:hover svg { translate: 0 calc(-1 * var(--lift)); }
+  .shelf-all:hover::after { translate: var(--lift) 0; }
+  .shelf :is(.card, .artist-card):hover :is(.cover, .photo) { scale: var(--shelf-press); }
+  :is(.top, .bar, .shelf-head, .settings) button:enabled:active,
+  .shelf :is(.card, .artist-card):active :is(.cover, .photo) { scale: var(--down); }
+  .shelf, .settings-all, .settings-log {
+    animation: refresh-arrive var(--travel);
+  }
+}
+@keyframes refresh-arrive {
+  from { opacity: 0; translate: 0 var(--space-2); }
+}
