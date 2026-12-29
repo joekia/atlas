@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "nddates1",
+  "release": "listin1",
   "installed": "2026-12-28",
   "versions": {
-    "atlas_server": "0.6.77",
-    "atlas_app": "0.6.70",
+    "atlas_server": "0.6.78",
+    "atlas_app": "0.6.71",
     "doctor": "2.25.0",
     "inbox": "2.17.0",
     "intake": "2.7"
   },
   "files": {
-    "scripts/atlas.py": "1a72d2aa02dfd9ee6e31d61d139a5b9f6a48146c6c5bd2ec0a060341ef652e2b",
+    "scripts/atlas.py": "3578a6f50924688a16c47446911e0fc9b9c28c228ea8367de573a37fd2952e6d",
     "scripts/library_doctor.py": "59c232c1631ebea9288edf0f41ea3d367b20094c0de39c24b17ba8064c737b06",
     "scripts/doctor_inbox.py": "8152fe99616f43bad10da4819752369a755c4329728d87a7dd1aed1598333515",
     "scripts/doctor_intake.py": "bac1d573356a4021f9743f95f1f4c7b4d728634f8333cf4ecc03c52a6809924e",
@@ -41,7 +41,7 @@
     "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff",
     "scripts/atlas_connect.py": "2d37efc72e11953cd58e334573df260b2722f3e6017f82d32a5ed607ae932ea7"
   },
-  "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
+  "app": "64300e3e29c0272b1945076913ce519e182b849599b2994850aee4b94a7af324",
   "history": [
     {
       "release": "doctor-2.0",
@@ -1056,6 +1056,14 @@
       "commit": "f880e8da42685d8fea3829a2a3e69a9931b05129",
       "sha256": "550278d08e113b08ddafe447ac0e6562eaf1b62145f58a9db8317ab16a13fb5e",
       "note": "Atlas reads Navidrome 0.66's dates: old listens go in again"
+    },
+    {
+      "release": "listin1",
+      "action": "installed",
+      "date": "2026-12-28",
+      "commit": "a5ba129588f6194f9a68977b40184251d6e3092f",
+      "sha256": "c161a7ab5bc73d41dae6a7e7c910787dd12e15c91e2e1ddb759ba8fe396435b8",
+      "note": "The Wishlist page takes a whole list of albums at once"
     }
   ]
 }
