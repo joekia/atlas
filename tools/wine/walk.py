@@ -167,7 +167,8 @@ time.sleep(4)
 page.js("clearInterval(LOOKS)")
 # How far the place that is shown strays from the clock: nothing jumps, and nothing stands.
 OFF = "(() => { const off = PLACES.map(([when, at]) => at - when); return Math.max(...off) - Math.min(...off); })()"
-is_("its place went on all the while", float(page.js(OFF)) < 0.6, f"it strayed {page.js(OFF)} s")
+SEEN = "PLACES.filter(([, at], nth) => !nth || at !== PLACES[nth - 1][1]).map(([when, at]) => `${(when - PLACES[0][0]).toFixed(2)}: ${at.toFixed(2)}`).join(', ')"
+is_("its place went on all the while", float(page.js(OFF)) < 0.6, f"it strayed {page.js(OFF)} s: {page.js(SEEN)}")
 print("      ", text("readout"), "|", text("engine-readout"))
 shot("6-airplay")
 page.click("#play")
@@ -182,7 +183,7 @@ page.js("[...document.querySelectorAll('#devices .device-take')].find((key) => k
 is_("a press brings the same song back to this PC", page.wait("!byId('engine-readout').textContent.includes('AirPlay')", 12), text("engine-readout"))
 time.sleep(2)
 page.js("clearInterval(LOOKS)")
-is_("and its place went on all the while", float(page.js(OFF)) < 0.6, f"it strayed {page.js(OFF)} s")
+is_("and its place went on all the while", float(page.js(OFF)) < 0.6, f"it strayed {page.js(OFF)} s: {page.js(SEEN)}")
 page.js("byId('toggle-devices').click()")
 page.write("#search", "Long Way Round")
 page.click("#search-go")
