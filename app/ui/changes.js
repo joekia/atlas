@@ -20,7 +20,7 @@ const CHANGES = [
       "A backup only adds and updates. A song you delete from your library stays in the backup.",
       "A line in the Inbox when the last backup is a month old. It can be switched off.",
       "Headphone correction, in the Settings under Sound: for the AirPods Max and the DT 770 Pro X. It is off until you choose, each output has its own, and the player bar says Corrected while it is on. That is not bit-perfect.",
-      "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The next song goes to the one you press, and each keeps its own loudness. The sound is heard two seconds later there."
+      "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The next song goes to the one you press, and each keeps its own loudness. The sound is heard two seconds later there. When ATLAS is opened anew it plays on this PC again."
     ],
     "better": []
   },

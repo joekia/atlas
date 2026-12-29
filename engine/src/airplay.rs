@@ -187,9 +187,21 @@ fn own_addresses() -> Vec<Ipv4Addr> {
     own
 }
 
+/// Has the question to everybody go out by this network. Else Windows picks one, and that may be a VPN.
+#[cfg(target_os = "windows")]
+fn goes_out_by(socket: &UdpSocket, own: Ipv4Addr) {
+    use std::os::windows::io::AsRawSocket;
+    use windows::Win32::Networking::WinSock::{IP_MULTICAST_IF, IPPROTO_IP, SOCKET, setsockopt};
+    unsafe { setsockopt(SOCKET(socket.as_raw_socket() as usize), IPPROTO_IP.0, IP_MULTICAST_IF, Some(&own.octets())) };
+}
+
+/// Elsewhere the address it is bound to does that.
+#[cfg(not(target_os = "windows"))]
+fn goes_out_by(_socket: &UdpSocket, _own: Ipv4Addr) {}
+
 /// Asks all networks this computer is in, and listens for so long.
 fn ask_around(wait: Duration) -> Vec<Found> {
-    let sockets: Vec<UdpSocket> = own_addresses().into_iter().filter_map(|own| UdpSocket::bind((own, 0)).ok()).collect();
+    let sockets: Vec<UdpSocket> = own_addresses().into_iter().filter_map(|own| UdpSocket::bind((own, 0)).ok().inspect(|socket| goes_out_by(socket, own))).collect();
     let (began, mut found) = (Instant::now(), Vec::<Found>::new());
     for socket in &sockets {
         let _ = socket.set_read_timeout(Some(Duration::from_millis(40)));

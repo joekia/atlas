@@ -347,7 +347,7 @@ function speakerLoud() {
     soundTold.speaker.volume = Number(slide.value);
     tauri.core.invoke("airplay_volume", { percent: soundTold.speaker.volume }).catch((why) => note(`airplay: ${why}`));
   });
-  row.append(el("span", "small", "How loud the speaker is"), slide);
+  row.append(el("span", "small", "Speaker volume"), slide);
   return row;
 }
 

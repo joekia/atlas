@@ -2715,7 +2715,8 @@ fn main() {
             }
             // The device chosen the last time the app ran, when one was.
             if let Some(text) = chosen_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
-                app.state::<Chosen>().set(|now| *now = (sound::kept(&text), now.1.map(|_| sound::kept_alone(&text))));
+                // A speaker stands in somebody's room: it is chosen again each time ATLAS is opened, and never by itself.
+                app.state::<Chosen>().set(|now| *now = (sound::kept(&text).filter(|name| !name.ends_with(airplay::MARK)), now.1.map(|_| sound::kept_alone(&text))));
             }
             if let Some(kept) = app.path().app_config_dir().ok().and_then(|dir| std::fs::read_to_string(dir.join("airplay.json")).ok()) {
                 airplay::air().had_volumes(&kept);
