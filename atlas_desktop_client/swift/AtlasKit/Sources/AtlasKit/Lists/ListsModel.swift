@@ -99,6 +99,7 @@ extension LibraryModel {
         } catch { return say(error.why, wrong: true) }
         guard case .folder(let to)? = await asks.ask(.folder(title: "Move \(list.name) to", folders)) else { return }
         guard await change("playlist_put", ["id": .text(list.id), "folder": to.map(Json.text) ?? .none], as: Json.self) != nil else { return }
+        if to != list.folder { keeps(.init(id: list.id, what: .list(was: list.folder))) }
         // On the page of all of them it has another place now.
         if let here, [.playlists, .folder].contains(here.place.kind) { await refreshed() }
         say(folders.first { $0.id == to }.map { "\(list.name) is in \($0.name) now." } ?? "\(list.name) is in no folder now.")
@@ -113,7 +114,9 @@ extension LibraryModel {
     /// The song at a place goes to another place. Both are counted from 0.
     func move(in page: ListPage, _ from: Int, to: Int, _ pulls: Pulls) async {
         guard page.tracks.indices.contains(from), page.tracks.indices.contains(to), let at = page.tracks[from].at, let goal = page.tracks[to].at else { return }
-        guard await change("playlist_move", ["id": .text(page.card.id), "at": .number(Double(at)), "song": .text(page.tracks[from].id), "to": .number(Double(goal))], as: Json.self) != nil else { return }
+        let song = page.tracks[from].id
+        guard await change("playlist_move", ["id": .text(page.card.id), "at": .number(Double(at)), "song": .text(song), "to": .number(Double(goal))], as: Json.self) != nil else { return }
+        keeps(.init(id: song, what: .song(list: page.card.id, at: goal, was: at)))
         let typed = pulls.focused != nil
         await refreshed()
         if typed { pulls.wants = to }
@@ -150,8 +153,61 @@ extension LibraryModel {
     }
 
     /// What was dragged was let go over a folder, or over the top.
-    func put(list id: String, in folder: String?) { Task { await changeAndShow("playlist_put", ["id": .text(id), "folder": folder.map(Json.text) ?? .none]) } }
-    func put(folder id: String, in parent: String?) { Task { await changeAndShow("folder_move", ["id": .text(id), "parent": parent.map(Json.text) ?? .none]) } }
+    func put(list id: String, in folder: String?) {
+        guard case .lists(let told)? = here?.content, let list = told.lists.first(where: { $0.id == id }) else { return }
+        Task { await put(.init(id: id, what: .list(was: list.folder)), in: folder) }
+    }
+    func put(folder id: String, in parent: String?) {
+        guard case .lists(let told)? = here?.content, let one = told.folders.first(where: { $0.id == id }) else { return }
+        Task { await put(.init(id: id, what: .folder(was: one.parent)), in: parent) }
+    }
+
+    /// A playlist, a folder or a song in a playlist that was moved, and where it stood before.
+    struct Moved: Equatable {
+        enum What: Equatable { case list(was: String?), folder(was: String?), song(list: String, at: Int, was: Int) }
+        var id: String
+        var what: What
+        /// The playlist it is a song of.
+        var list: String? { if case .song(let list, _, _) = what { list } else { nil } }
+    }
+
+    private func put(_ one: Moved, in folder: String?) async {
+        let to = folder.map(Json.text) ?? .none
+        switch one.what {
+        case .list(let was): guard was != folder, await changeAndShow("playlist_put", ["id": .text(one.id), "folder": to]) else { return }
+        case .folder(let was): guard was != folder, await changeAndShow("folder_move", ["id": .text(one.id), "parent": to]) else { return }
+        case .song: return
+        }
+        keeps(one)
+    }
+
+    private func keeps(_ one: Moved) { moved = (moved + [one]).suffix(30) }
+
+    /// Takes back the last move of what is on show: the playlists and folders, or the songs of one playlist. Pressed again it
+    /// takes back the one before. False when there is none.
+    func undoMove() -> Bool {
+        let list: String?
+        switch here?.place {
+        case .playlists, .folder: list = nil
+        case .playlist(let id): list = id
+        default: return false
+        }
+        // A second press waits for the first: the places of the songs are counted from what it leaves.
+        guard line.up, here?.isDrawn == true, let at = moved.lastIndex(where: { $0.list == list }) else { return false }
+        guard !takesBack else { return true }
+        takesBack = true
+        let one = moved.remove(at: at)
+        Task {
+            // One that can't be taken back any more, because its folder is gone, says so and is not tried again.
+            switch one.what {
+            case .list(let was): await changeAndShow("playlist_put", ["id": .text(one.id), "folder": was.map(Json.text) ?? .none])
+            case .folder(let was): await changeAndShow("folder_move", ["id": .text(one.id), "parent": was.map(Json.text) ?? .none])
+            case .song(let list, let at, let was): await changeAndShow("playlist_move", ["id": .text(list), "at": .number(Double(at)), "song": .text(one.id), "to": .number(Double(was))])
+            }
+            takesBack = false
+        }
+        return true
+    }
 
     // MARK: A cover of one's own
 

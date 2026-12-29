@@ -1,6 +1,6 @@
 # ATLAS in Swift: how it stands
 
-Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 27, 2026.
+Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 28, 2026.
 
 ## Where it is
 
@@ -47,11 +47,52 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **A window that does not fill the iPad's screen** (two apps side by side, or pulled smaller) was tried from 375 to 780 points. Below 744, the narrowest iPad held upright, it folds as on the iPhone; the tabs lay over the search field before. The three buttons in the window's corner lay over the key for back; the top row and Now playing leave them room now.
 - **The 13-inch iPad** was looked at upright and on its side: nothing to repair.
 - **The iPad's and the iPhone's part was read for faults** (Dec 26), each find checked a second time. Repaired, and tried by touch in the simulator: a song in the queue had no way out, no menu and could not be moved with a finger; the down arrow in a video turned ATLAS's own volume down for good; the keyboard stayed over what a search had found; the map's lower keys lay under the foot in a narrow window; "Show me" showed nothing there; an iPhone on its side got the iPad's layout (its pages stay upright now, a video and Across the room may lie on the side); the last place in a song was not saved when the app was put aside. Repaired but not tried: Across the room coming over somebody who scrolls with a trackpad or has just come back, its drift and the light standing still after the app was put aside, What's new coming over somebody who types, and what is typed in Soulseek's field being lost when the iPad is turned.
-- **On Joey's iPhone 18 Pro and iPad mini** since Dec 26, at Joey's word: `swift/install-phone.sh`. It is signed with the free Personal Team, so it opens for seven days, until Jan 2 in the evening; the script puts it on again, and what is in the app stays. It sends no plays, hearts or playlist changes: Joey's word below is for the Mac.
+- **On Joey's iPhone 18 Pro and iPad mini** since Dec 26, at Joey's word: `swift/install-phone.sh`. It is signed with the free Personal Team, so it opens for seven days, until Jan 2 in the evening; the script puts it on again, and what is in the app stays. Since Dec 27 it changes the real library, as the Mac does (below).
 - **The Mac app counts plays and changes the library** since Dec 26, at Joey's word ("switch on hearts, playlist changes, repairs, imports, searches and play counts in the Mac app"). One line switches it: `Start.changesTheLibrary`. Before that all 36 commands were laid beside today's app: the same places send them, with the same words, through the same engine, and the same questions come before something is thrown out, deleted, replaced or undone. None was left off. A play is told by `scrobble` alone, once a song; `reportPlayback` is never sent. All of it was tried on the pretend server only, never on Joey's library.
 - **It has the Dial, the icon of update 70,** on the Mac, the iPhone and the iPad (`swift/App/Assets.xcassets`). The Mac's files are those of `app/icons/ATLAS.iconset`. iOS takes one full square of 1024 and rounds it itself; it was drawn from `hub/logo-drafts/r3-dial.svg` and laid beside `app/icons/icon.png`. Looked at in the Mac's own sizes and on the simulator's iPhone; not on an iPad, which uses the same file. The devices get it with the next `swift/install-phone.sh`. When the icon changes, these files have to be changed too.
 - **Updates 67 to 70 of `main` are in.** Of update 69 the Inbox has the downloads that Doctor has not checked yet: nothing can be done with those, as in today's app. How today's app spares the processor is not taken over; this one draws in its own way.
 - **It is called ATLAS now,** at Joey's word (Dec 27: "Rename atlas swift to just atlas and have it brought in as a main mac app"). The identifier stays `local.atlas.swift`, and with it the sign-in, the settings and the downloads. The two apps share nothing: no folder, no cache, no keychain entry.
+- **Update 72 is commit `be15fea`, in Canary only until Joey says GO** (Dec 27). Canary and the release are made of that commit, not of a later one: `swift/canary.sh be15fea`.
+  - A cog stands for Settings, and two sliders for what a list shows, as in the other app.
+  - Asking for a page again says nothing over it. "Asking Navidrome." is only said on an empty page.
+  - What is picked up goes along with the hand as a small cover: playlists, folders, and songs in a playlist. The folders that are out of sight stand at the foot of the page meanwhile ("Drop it in").
+  - The video of the song that plays begins where the song is, and the song goes on where the video was left. A song in its first 3 seconds has its video from the beginning. Atlas tells where the one is in the other (`Video.at`, the rule of `across` in `engine/src/videos.rs`). Another cut of the song, or one that is not compared yet, starts at the beginning, and the song goes on where it was.
+  - Settings, Across the room, "It shows", "Music videos": the song's own video in the place of the artist's, without sound and in step, as in the other app. A video is 40 to 110 MB.
+  - Song Radio: a key on every song, and a line in the menus. The song plays, or plays on, and 25 like it follow (`engine/src/radio.rs`, by the app session; command `song_radio`).
+  - **Joey's first try was one NO GO** (`be15fea`, Dec 27). Repaired since:
+    - The tabs and Settings. Each press in the top row was heard only after 0.36 to 0.52 seconds, in 72 and just as much in ATLAS at `03a6850`: the row waited whether a second click would come, which makes the window larger. An AppKit strip behind the keys does that now (`Shell/WindowPlace.swift`), and the keys hear at once. After that a tab also waited for Navidrome. Now the tabs' pages are asked for shortly after the start and kept; a press shows what is there, and what is new comes in behind it. A trial build with 640 albums and 25 ms for each answer, from the press to the drawn page: 72 to 121 ms for the tabs and Settings, and 123 to 237 ms for the Inbox. `swift/compare/clicks.sh` measures it.
+    - Escape while a playlist is dragged. With the cursor in the search field it only left the field, and the playlist was moved. It lets go first now, wherever the cursor is.
+    - Command (or Control) and Z takes back the last move of what is on show: playlists and folders, or the songs of one playlist, up to 30 moves. While words stand in a field it is the field's.
+    - The song after a music video. It went on only when the picture was back in its cover, about 0.45 seconds by the times in the code. Now it goes on with the press and the video's sound fades into it: 0.02 seconds until the engine plays, with the pretend server.
+    - The thin light under the tabs, from 0.35 seconds on, as in the other app.
+- **iPhone and iPad, batch 1** (Joey, Dec 27: "Add downloads as highest prio + the queue scroll"), done and tried in the simulator (iPhone 18 Pro, iPad mini) with the pretend server:
+  - The queue and the playlists scroll with a finger again. Holding a song and pulling it moves it.
+  - Downloads: a key on the page of an album, an artist and a playlist, and a line in a song's menu. The songs come as Opus at 320 and stay until they are taken off. A tick on a cover and an arrow behind a title say what is here. They play without a line.
+  - Which way a song comes that is not downloaded: Opus on cellular and on a hotspot. On a Wi-Fi that is new the app asks once, FLAC or Opus, and keeps the answer. A Wi-Fi is known by its router, as iOS tells no app its name without asking where you are. Until there is an answer it is Opus.
+  - Settings, Downloads: the answer for this Wi-Fi, downloading over cellular (off), how much is here, and Take off.
+  - The bar says "Opus 48 kHz, not bit-perfect" for them. A FLAC that is already on the device plays as FLAC, on cellular too.
+  - Not proven: that Joey's Navidrome sends Opus at 320 when it is asked, and how long the first song takes on cellular. An Opus song comes whole before it starts, as Navidrome can't say how long it will be; the next one is fetched ahead. Downloading goes on only while ATLAS is open or plays.
+- **iPhone and iPad, batch 2, and what of batch 3 needed no draft** (Joey, Dec 27). In, and tried in the simulator (iPhone 18 Pro) with the pretend server:
+  - Pulling a song to the right adds it to the queue, pulling it further makes it the next one. To the left it gets a heart (`Look/Swipes.swift`).
+  - A press on the tab one is on glides to the top.
+  - On the iPhone what is said about something that was done stands over the foot for a while, and no longer pushes the page down.
+  - Now playing comes up over the page, goes with the finger and is thrown down (`Shell/Sheet.swift`). The large cover glides into the short row when the queue or the words take its place. With Reduce Motion it opens and shuts as before.
+  - The song and the tabs float at the foot, in glass (iOS 26; before that the older blur), and the page goes on under them. What is open is lit, and the light glides from tab to tab.
+  - An iPhone laid on its side while music plays shows Across the room; upright again, the page is where it was. A touch sends it away, and the pages then stay upright until the iPhone is. With the rotation lock on it does not come. The iPad keeps its key for it, as its pages have room both ways.
+  - The band of Favorites is one key that opens all of its songs as a list (`Place.loved`). Its own three keys stay.
+  - Playlists are drawn small, three beside each other, and a key beside "All playlists" makes them large again. The app keeps the choice. Small ones have no pencil and no pin: those are on the playlist's page.
+  - A playlist or a folder that is held can be carried into a folder. It never worked on a touch screen before: the button under the finger kept it.
+  - The intro: the iPhone starts black (it was white), and the map's opening plays with nothing over it. Header, foot, news and the question about the Wi-Fi wait for its end.
+  - Covers that move do so on the lock screen too, over all of it (iOS 26 and later). iOS takes only 3:4, so the copy for it is marked to show the middle (`Moving/Tall.swift`): an eighth of the cover is lost at each side. Nothing is encoded anew. The large video over Wi-Fi, the small one over cellular, and only when iOS asks for it.
+  - Motion: a page comes in from the right when one goes deeper, from the left when one goes back, and from below on another tab. What is pressed gives way a little. With Reduce Motion pages only fade in.
+  - **Joey's list of Dec 27, evening.** In, and tried in the simulator (iPhone 18 Pro): the "…" menu on Now playing (artist, album, download the album); the signal path box stays on the screen; the heart stands beside the title; a song pulled to the right shows two keys (play last, play next) and stays open, pulled on it plays next; a row of the queue is pulled to either side to take it out; from the left edge a finger goes back a page; Now playing is pulled down from any empty place, its keys too (the lists in it still scroll); a cover that did not come is asked for again.
+  - **Opus:** nothing was loaded twice. Until the first sound the line showed the library's file. It says "Opus 320" now. A song that is here whole as FLAC already still plays as FLAC. Opus comes in one piece, so a song starts only when all of it is here: to be made better in the engine.
+  - **Orbits over the whole screen** (Joey's yes of Dec 27, passed on by the main chat: "same model/zoom as it is currently"). In: no frame, one key at the bottom right for all its settings. Where the songs stand was measured in the version before and in this one, for decades, years and sound: the same on the iPhone, and on the iPad upright and on its side. The option for such a map on the Mac is not built.
+  - **The artist page** (Joey, Dec 27: "Yes, build it"; draft `hub/ios-list-dec-26/artist-page-draft-dec-27.png`). iPhone and iPad only (`Library/ArtistTouch.swift`); the Mac's page is as it was. The picture or video over the whole width, the name in the middle, heart, play and shuffle; the rest behind three dots. Then the newest release, the top songs, each kind of release in a row that is pushed sideways, videos, About, the connected artists, and what is not in the library.
+  - **Top songs** come from Atlas (`api/topsongs`, Atlas 0.6.75; engine `wishes::top`, asked as `artist_top`): five, and up to twenty with More. One that is not in the library is grey and has the bookmark. Atlas needs a ListenBrainz token for it, which Joey has to put in. Until then, and while Atlas is still asking (up to 12 seconds the first time), the songs played most here stand there, headed "Most played" (`Library/TopSongs.swift`). Not tried yet: a real answer.
+  - The heart on the lock screen: built, not seen. The simulator does not draw those keys.
+  - **Changes are on for the iPhone and the iPad too** (Joey, Dec 27: "Yes"): plays, hearts, playlists, the Inbox, imports and the wishlist act on the real library, as on the Mac (`Start.changesTheLibrary`). Every delete asks first. Tried in the simulator against the pretend server only: a play, a heart, the bookmark, and the question before a playlist goes.
+  - **Plays without a connection count too** (Joey, Dec 27: "Go ahead"). Such a play is written down on the device (`listens-kept.json`, beside the settings) and told to Navidrome with its own time, up to a minute after there is a connection again, also after the app was closed. Navidrome does not look for the same play sent twice, so the song is first asked when it was last played: if that is this play, it is not sent. The Mac has it as well.
 - **ATLAS Canary** (Dec 27, Joey's word: changes are tried there first, then released into ATLAS). A second app beside ATLAS with an orange Dial, `local.atlas.swift.canary`, and a sign-in, settings and downloads of its own. The library is the real one, and every question before something is deleted is there as in ATLAS. Three commands, all on this Mac, no GitHub minutes:
   - `swift/canary.sh` builds the newest of `main` in a folder of its own, puts it into Applications and opens it. With a commit or branch behind it, that one. It builds ATLAS from the same commit at the same time and keeps it ready.
   - `swift/release.sh` puts that ATLAS into Applications: the commit that Canary has, not built again. If the two are not the same commit it stops. `swift/release.sh --back` brings the ATLAS before it back.
@@ -60,7 +101,48 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - What is built stays out of the Mac's list of apps (`swift/forget-builds.sh`, called by the builds). Joey's search showed ATLAS six times and more, most of it builds of mine.
 - **The swap in Applications is done** (Joey, Dec 27, with `swift/release.sh`; ATLAS and Canary at `03a6850`). `swift/install-mac.sh` does it: today's ATLAS is moved to "ATLAS (before Swift).app" and stays whole; `--back` turns it round. Neither app may be open, and it checks that: today's puts a waiting update in its place as it closes. The first time it copies autoplay, mixing, the sound's way out, the daily mix, pins and what was picked for artists out of today's folder, where this one has none of its own. Tried on copies, there and back; today's app and its data came out the same, byte for byte. **After the swap never run `tools/package-mac.sh --install`:** it replaces whatever is at `/Applications/ATLAS.app`, and that is this one then.
 - **What today's app does and this one does not** (counted, not from memory: every command and every setting of today's pages is in this one, but for these): it updates itself; it gets the Friday ideas by itself, so "On this day" (Jan 1) and each one after has to be built here too. The settings kept by today's pages (what lists show, the tabs, the look of Now playing) are not carried over. Not tried here: the Scarlett.
+- **Update 72 is released on the Mac** (Dec 27, `50c50f6`): Song Radio, with the light under the tabs. The one before is kept for `swift/release.sh --back`.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
+
+## The Mac's app updates itself (Dec 28)
+
+Built and tried on this Mac, and not switched on: nothing is published for it yet.
+
+- **How it goes.** Every 15 minutes ATLAS asks GitHub, on a branch of its own (`mac`, Canary `mac-canary`). What is new was signed on the NAS. The app fetches it, looks that it is whole, ours, from the commit that was published, and that it starts at all. It takes the old one's place when ATLAS closes, or on "Restart now" in Settings. It never closes ATLAS by itself.
+- **When a new one does not work:** after two starts that never came to its window, the third brings the one before back, and that new one is not fetched again.
+- **No GitHub Mac build is needed.** `swift/canary.sh` builds both apps on this Mac and packs them for the NAS (`swift/pack-update.sh`), 14 MB each. So this Mac has to be on when an update is built.
+- **Tried:** `shared/tests/update.rs`, and a real, signed trial app against a pretend GitHub: the old one closed, the new one opened by itself, a broken one gave way, and it was not fetched again.
+- **The changelog** is `swift/changes.js`, with the Mac's own numbers from 1 on. Settings shows it at the top, and today's list under it. No update goes out without an entry there.
+- **The NAS's side is built:** `tools/publish-mac.py` on branch `mac-updates`, by the app session. No real build went through it yet.
+- **Handed over on Dec 28:** two builds, in `atlas-for-mac/` on the NAS. The first, `80ad6e1`, is the Canary in Applications on this Mac. The second is newer, has update 73 in it, and is to arrive by itself as Mac Canary 1. A third, `460f3e9`, has the round corners of the cover in Now playing as well. It takes the place of the second if that is not published yet, or else comes after it.
+- **Still to come, in this order:** the app session publishes the second. Joey's GitHub key goes into Canary's Settings, and later into ATLAS'. ATLAS follows after Joey's GO, and not before Friday's release is out (Jan 1).
+- **Not tried:** the real GitHub, the real key, and an app that stands in Applications.
+
+## The cover in Now playing (Dec 28)
+
+Its corners are a little round, 6 points on every device, matched to Joey's picture (`hub/refs/now-playing-cover-corner-dec-28.jpg`). A moving cover too. All other covers, and the picture for the whole screen, are as before. Seen on the Mac, and in the simulator on iPhone and iPad. On Joey's iPhone and iPad with the next build Joey asks for.
+
+## Song credits in the three dots (Dec 28)
+
+Joey: "Also move Song credits into the kebab menu", "meatball menu in now playing", "Add parity to the other apps […] no need for download on Mac/Windows."
+
+- Now playing has the menu with the three dots on every device now, beside the brush: artist, album, Song credits. iPhone and iPad have Download album in it too. The key for the credits is gone from Now playing. On the other pages of the Mac and the iPad it stays on the player bar: there is no menu there to have it.
+- Pressed again it says Close Song credits.
+
+## ATLAS Connect (begun Dec 28)
+
+See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on, build connect". The NAS first, then Windows and the Mac; iPhone and iPad when Joey asks.
+
+- **The look** is `hub/connect-draft-dec-28/3-one-button-all-devices.png`. Joey, Dec 28, through the main chat: "Draft is fine, yes."
+- **Built on the Mac (Dec 28):** `AtlasKit/Connect/`. The key on the bar, the sheet, and the bar standing for another device: `ConnectModel.remote` is a second `Player` whose presses go to that device. A press shows at once and goes back when it is refused. Tried against a list made up by the tests, not with a second device.
+- **Joined to the shared part (Dec 28):** `engine/src/connect.rs` from branch `connect`, asked through `shared/src/connect.rs`. Two whole apps on one pretend Atlas are a test (`ConnectTests.twoAppsOnOneAtlas`): one sees the other, pauses it, skips, and takes its queue over. A press is seen on the other side in about a quarter of a second there. Not tried: the real Atlas, a real second device, and the sound itself.
+- **Atlas's side is live (Dec 28, Atlas 0.6.76).** The Canary with Devices is `718b8cc`, with update 74 in it. Joey, Dec 28: "Publish it". It is out as Mac Canary 2, on the Mac's Canary channel only (Mac Canary 1 was `460f3e9`). It arrives once Joey's GitHub key is in Canary's Settings. Seen so far: the real Atlas answers from this Mac. No app has talked to it yet. The key on the bar comes once Atlas has answered. Windows has its screen in Canary 6. A real PC and a real Mac have not been tried together.
+- **How it behaves:** the volume wheel rests while another device is controlled. Music that is put on here brings the bar back to this Mac. That goes for Song radio, a song heard from a lyric line and one from Fixes too (Dec 28), as on Windows. The media keys and the mini player stay with this Mac.
+- **iPhone and iPad (Dec 28, Joey: "Pass new version for iPhone"):** the key stands on Now playing, the sheet comes up over it, and Now playing and the foot stand for the device that is controlled. On an iPad held upright it is a sheet too: the side place stands at the end of the page there. Tried with two simulators on one pretend Atlas, muted: the iPhone paused the iPad, skipped, and took its queue over. Not tried: real devices, and what Apple's list (AirPlay, Bluetooth) does.
+- **While another device is controlled on the iPhone** the words, the queue, who made it and the heart rest: they are looked at on that device. An iPhone that sleeps with nothing playing is away to the others, as the protocol says.
+- **Open:** whether an album pressed here plays on the device that is controlled (asked). AirPlay on the Mac. A place to change a device's name: an iPhone is called "iPhone" until then, iOS tells an app no more.
+- **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac it has to be tried first whether the engine can follow it. None on Windows.
+- **The protocol** is `docs/connect.md` in the atlas repository.
 
 ## The numbers
 
@@ -128,6 +210,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For Joey
 
+0. **Downloads and the queue on the iPhone and the iPad.** Connect them, then run `swift/install-phone.sh`. Answer the question about your Wi-Fi, download an album, switch on flight mode and play it. Then try a song that is not downloaded on cellular: how long until it starts?
 1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Not the one in `swift/build/trial`: it has the same name and is only for tests. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
    1. Scroll through Albums and Artists. Is it smoother than today's?
    2. Open an album, then press Back. Are you where you were?
@@ -150,11 +233,26 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 4. **To know: the Mac asked something** while I started the simulator on Dec 26, a little after 13:11. I could not see what, and pressed nothing.
 5. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
 6. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
-7. **To know, nothing to do.** The app is not signed with an Apple certificate, as there is none on this Mac. So the Mac may ask again, after each new build, whether the app may use its own sign-in in the keychain.
+7. **To know, nothing to do.** The app is signed with the certificate Xcode made on this Mac, so the Mac does not ask about the keychain after each new build. It is the same certificate that lets the app update itself.
 
 ## For the engine
 
-Nothing to pass on: the engine's sound for the iPhone and the lock file are in `main`. This branch has no change in `engine/` or `app/` that `main` does not have.
+- `engine/tests/common/atlas.rs`: the pretend Atlas out of `tests/connect.rs`, unchanged, so that `shared/` can use it (Dec 28). Tests only.
+
+**Downloads, commit `6bb818d`** (`engine/` and `shared/` only). Not for `main` before Joey's GO on update 72 or before Friday's release is out.
+
+- `subsonic.rs`: `Server::small` fetches a song as Opus at 320, whole; one without its last page is refused.
+- `media.rs`: a second folder for downloads, and `come_small`. As long as nobody calls it, every song is the file as it is: today's app plays as before. The whole file and the small one have names of their own, and a song goes the way it began until it is over.
+- `downloads.rs`: the list and the fetching. Commands `downloads`, `download_add`, `download_remove`, `download_way`, which today's app does not have (`FIRST_HERE`).
+- Seven tests in `engine/tests/downloads.rs`, among them that neither file is ever served for the other. All 1003 pass on this Mac. Not run here: the Windows build and its trial.
+
+**What a song's line says before it sounds, commit `c210d0b`** (`engine/` only). `Desk::comes_small`, `bar::signal_small`, and four lines in `playing.rs`. Where nobody chose a way, as in today's app, nothing changes. Goes with the downloads.
+
+**An artist's best known songs, commit `bab5696`** (`engine/` only; the command `artist_top` is in `shared/`, among `FIRST_HERE`). `wishes::top` and one test. Today's app does not ask for it.
+
+**Plays without a connection, commit `1e07322`** (`engine/` only; `shared/` switches it on). `Listens::keep_in`, `may_send`, `send_kept`, `Server::last_played`, `days::moment`, and four tests. Today's app never calls `keep_in`, so it does as before: a listen that can't be told is tried again while its song plays, and is lost after that.
+
+**Update channels for the Mac's app in Swift, commit `912b6b6`** (`engine/` only). `Channel::Mac` and `MacCanary` with branches of their own, no pages allowed for those two and `index.html` still asked of the others, and `Updates::written_at`: an app put in place by hand that is newer than what is published stays. Today's app never calls that, and its channels are as they were. All 1012 pass. Not run here: the Windows build and its trial.
 
 To know:
 

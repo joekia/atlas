@@ -61,7 +61,9 @@ private struct MapPage: UIViewRepresentable {
 /// The header and the bar come in with the map's opening. A view of its own, so that only this is drawn anew on the way.
 struct MapChrome: ViewModifier {
     let app: AppModel
-    func body(content: Content) -> some View { content.opacity(app.mapIsOn ? app.map.chrome : 1) }
+    var can = true
+    /// Before the first page is asked for the map is on its way already.
+    func body(content: Content) -> some View { content.opacity(can && (app.mapIsOn || app.library.here == nil) ? app.map.chrome : 1) }
 }
 
 /// With the map alone the window is moved by a strip at its top.
@@ -69,10 +71,10 @@ struct BareRow: View {
     let high: Double
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 28).contentShape(.rect)
             #if os(macOS)
-                .gesture(TapGesture(count: 2).onEnded { WindowRow.pressedTwice(NSApp.currentEvent?.window) })
-                .gesture(WindowDragGesture())
+            WindowPlace().frame(height: 28)
+            #else
+            Color.clear.frame(height: 28).contentShape(.rect)
             #endif
             Spacer(minLength: 0)
         }

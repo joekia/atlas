@@ -133,6 +133,9 @@ pub mod reader;
 /// Song Radio: a song, and songs like it after it. Needs the Navidrome client, which asks for them.
 #[cfg(feature = "navidrome")]
 pub mod radio;
+/// What is kept on this device because the listener asked for it. Needs the Navidrome client, which fetches it.
+#[cfg(feature = "navidrome")]
+pub mod downloads;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;

@@ -1,5 +1,6 @@
 import AtlasBridge
 import Foundation
+import Testing
 import os
 @testable import AtlasKit
 
@@ -11,12 +12,13 @@ final class Server: @unchecked Sendable {
 
     /// `moves`: the albums whose covers move, and how they come (`shared/examples/parts/moves.rs`).
     /// `videos`: the songs with a music video, and how it is (`shared/examples/parts/videos.rs`).
-    init(moves: String = "", videos: String = "") throws {
+    /// `waits`: milliseconds before each answer.
+    init(moves: String = "", videos: String = "", waits: Int = 0) throws {
         let swift = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let output = Pipe()
         process.executableURL = swift.deletingLastPathComponent().appending(path: "shared/target/release/examples/pretend")
         process.arguments = [swift.appending(path: "build/songs").path()]
-        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos]) { $1 }
+        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos, "PRETEND_WAIT": "\(waits)"]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         try process.run()
@@ -67,3 +69,23 @@ final class Bench: Sendable {
         return try await engine.ask("sign_in", ["address": .text(server.address), "user": "joey", "password": "sesame-7"])
     }
 }
+
+/// Tests that use the mouse go one after the other: a program has one, and the windows of two tests would mix up their presses.
+struct Mouse: TestTrait, TestScoping {
+    private actor Turn {
+        private var taken = false, waiting: [CheckedContinuation<Void, Never>] = []
+        func take() async { if taken { await withCheckedContinuation { waiting.append($0) } } else { taken = true } }
+        func give() { if waiting.isEmpty { taken = false } else { waiting.removeFirst().resume() } }
+    }
+    private static let turn = Turn()
+
+    func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {
+        await Self.turn.take()
+        do { try await function() } catch {
+            await Self.turn.give()
+            throw error
+        }
+        await Self.turn.give()
+    }
+}
+extension Trait where Self == Mouse { static var mouse: Mouse { Mouse() } }

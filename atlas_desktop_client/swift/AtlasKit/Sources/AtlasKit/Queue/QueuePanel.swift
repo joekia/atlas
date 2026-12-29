@@ -103,6 +103,8 @@ extension AppModel {
         if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
         if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
         if library.line.up { rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) }) }
+        if library.line.up { rows.append(.init("radio", "Song radio") { self.library.radio(song) }) }
+        rows += downloads.rows(song)
         rows.append(.init("out", "Take out of the queue") { self.queue.takeOut(nth) })
         menu.open(at: key, for: "\"\(name(song.title, or: "No title"))\"", rows)
     }
@@ -207,19 +209,7 @@ private struct NowCard: View {
         }
         .padding(EdgeInsets(top: 11, leading: 11, bottom: 13, trailing: 9))
         .frame(height: 84)
-        .background {
-            GeometryReader { room in
-                // On black its edges fade, so the card is darker towards them. Over the light of a page it is even.
-                let more = app.isLit ? 1.6 : 1
-                Color.clear.overlay { CoverView(covers: app.covers, path: Covers.path(song.cover)).frame(width: room.size.width * 1.6, height: room.size.width * 1.6) }
-                    .frame(width: room.size.width * more, height: room.size.height * more)
-                    .clipped()
-                    .blur(radius: 22).saturation(1.7).colorMultiply(Color(white: 0.36))
-                    .position(x: room.size.width / 2, y: room.size.height / 2)
-            }
-            // It is much larger than the card. Cut off for the eye, it would still take the presses all round.
-            .allowsHitTesting(false)
-        }
+        .background { CardLight(app: app, cover: song.cover) }
         .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).accessibilityHidden(true) }
         .clipped()
         .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x2e / 255.0)) }
@@ -243,7 +233,7 @@ private struct LeftOf: View {
     }
 }
 
-private func who(_ song: Song) -> String { [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ") }
+func who(_ song: Song) -> String { [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ") }
 
 /// A title, with an arrow behind it when its file is on this computer.
 @MainActor private func title(_ song: Song, isHere: Bool, face: Face, size: Double, line: Double, ink: Color, arrow: Color) -> some View {
@@ -267,9 +257,6 @@ private struct DotsKey: View {
 
 private struct QueueList: View {
     let app: AppModel
-    #if os(iOS)
-    @GestureState private var pulls = false
-    #endif
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -305,15 +292,10 @@ private struct QueueList: View {
             }.onEnded { _ in queue.letsGo() })
             #else
             // Held a moment first, or the list could not be scrolled.
-            .gesture(LongPressGesture(minimumDuration: 0.35).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("queue")))
-                .updating($pulls) { _, pulls, _ in pulls = true }
-                .onChanged {
-                    guard case .second(true, let drag?) = $0, queue.pull != nil || hypot(drag.translation.width, drag.translation.height) > 4 else { return }
-                    app.menu.close()
-                    queue.pulls(from: drag.startLocation.y, to: drag.location.y)
-                })
-            // Also when iOS takes the finger away from it.
-            .onChange(of: pulls) { if !pulls { queue.letsGo() } }
+            .gesture(HeldDrag(space: .named("queue"), moves: { from, to in
+                app.menu.close()
+                queue.pulls(from: from.y, to: to.y)
+            }, ends: queue.letsGo))
             #endif
         }
         .scrollPosition($queue.scroll)
@@ -399,6 +381,7 @@ private struct QueueRow: View {
         .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 16))
         .opacity(isBefore ? 0.62 : 1)
         .background(ground.shadow(color: isHeld ? .black.opacity(0xaa / 255.0) : .clear, radius: isHeld ? 11 : 0, y: isHeld ? 6 : 0))
+        .swipedOut(can: !holds) { app.queue.takeOut(nth) }
         .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(who(song)), number \(nth + 1)")

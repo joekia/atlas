@@ -55,7 +55,8 @@ final class Keyboard {
     }
 }
 
-/// How the device may be held. An iPhone on its side is too low for the pages; a video and the picture across the room may lie there.
+/// How the device may be held. An iPhone on its side is too low for the pages; a video and the picture across the room may lie
+/// there, and while music plays that picture comes when the iPhone is laid down (`AppModel.mayLie`).
 @MainActor
 public enum Upright {
     private static var isFree = false

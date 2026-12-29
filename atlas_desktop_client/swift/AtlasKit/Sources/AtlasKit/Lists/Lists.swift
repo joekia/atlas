@@ -51,6 +51,16 @@ struct ListsPage: Decodable, Sendable {
 
     var pins: [ListCard] { pinned.compactMap { id in lists.first { $0.id == id } } }
 
+    struct Offer: Hashable, Identifiable { let id: String, name: String }
+
+    /// Where a playlist or a folder can go, but for where it is, a folder's own inside, and what is in sight already. The top of it
+    /// all has no id.
+    func offers(for id: String, besides seen: Set<String>) -> [Offer] {
+        let own = folders.first { $0.id == id }, now = own.map(\.parent) ?? lists.first { $0.id == id }?.folder
+        let all = (now == nil ? [] : [Offer(id: "", name: "No folder")]) + (own == nil ? folders : Self.without(id, folders)).map { Offer(id: $0.id, name: $0.name) }
+        return all.filter { $0.id != now && !seen.contains($0.id) }
+    }
+
     /// The folders above this one, the outermost first.
     func way(to folder: Folder) -> [Folder] {
         var all: [Folder] = [], at = folder.parent

@@ -116,6 +116,18 @@ struct PictureTests {
         try await today.does("byId('toggle-words').click()")
         try await Task.sleep(for: .milliseconds(600))
         try keep("now-alone")
+        // The three dots, and the credits by them. Their key has left the bar while this page is open.
+        app.openNowMenu()
+        try await Task.sleep(for: .milliseconds(600))
+        try stage.keep("now-menu")
+        #expect(!app.sides.contains(.credits))
+        app.menu.close()
+        app.pressCredits()
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("now-credits")
+        app.pressCredits()
+        app.press(.lyrics)
+        #expect(!app.creditsAreShown)
         app.turnLook()
         try await today.does("byId('now-look').click()")
         try await Task.sleep(for: .milliseconds(600))
@@ -283,6 +295,44 @@ struct PictureTests {
     }
 
     /// The queue's panel in all its parts, and its place in a narrow window.
+    /// A playlist and a song in the hand, the folders at the foot, and the cog.
+    @Test func whatIsPickedUp() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        app.library.go(.playlists)
+        try await until("the playlists") { if case .lists? = app.library.here?.content { true } else { false } }
+        guard case .lists(let told)? = app.library.here?.content else { return }
+        try await Task.sleep(for: .milliseconds(900))
+        try stage.keep("72 playlists")
+        let folder = try #require(told.folders.first), list = try #require(told.lists.first { $0.folder == nil })
+        app.library.carry.moves(list.id, to: CGPoint(x: 700, y: 420))
+        app.library.carry.moves(list.id, to: CGPoint(x: 640, y: 430))
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("72 picked up")
+        app.library.carry.cancel()
+        _ = app.library.carry.ends()
+        // With every folder out of sight.
+        app.library.carry.spots = [:]
+        app.library.carry.moves(list.id, to: CGPoint(x: 640, y: 430))
+        try await Task.sleep(for: .milliseconds(400))
+        let foot = try #require(app.library.carry.offers[folder.id])
+        app.library.carry.moves(list.id, to: CGPoint(x: foot.midX, y: foot.midY))
+        #expect(app.library.carry.over == folder.id)
+        try await Task.sleep(for: .milliseconds(200))
+        try stage.keep("72 the foot")
+        app.library.carry.cancel()
+        _ = app.library.carry.ends()
+        app.library.go(.playlist(list.id))
+        try await until("the playlist") { app.library.pulls != nil && app.library.here?.place == .playlist(list.id) }
+        try await Task.sleep(for: .milliseconds(700))
+        app.library.pulls?.pulls(1, to: 520, x: 60)
+        try await Task.sleep(for: .milliseconds(300))
+        try stage.keep("72 a song")
+        app.library.pulls?.cancel()
+        app.library.pulls?.ends()
+    }
+
     @Test func thePeople() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
@@ -834,6 +884,26 @@ struct PictureTests {
         try await down("missing", 1500)
         try await down("missing", 1600)
         try await down("missing-2", 2350)
+    }
+
+    /// The Devices sheet, as in the drawing of Dec 28: at rest, with another device controlled, and in a narrow window.
+    @Test func theDevices() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        let songs: [Song] = [try await bench.engine.ask("song", ["id": "s-1"]), try await bench.engine.ask("song", ["id": "s-2"]), try await bench.engine.ask("song", ["id": "s-3"])]
+        #expect(await app.player.play([songs[0]], at: 0))
+        app.library.go(.library)
+        app.connect.took(ConnectTests.list(pc: songs[1], phone: songs[2]))
+        app.press(.devices)
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("devices")
+        app.connect.control("pc")
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("devices-held")
+        stage.window.setContentSize(CGSize(width: 900, height: 700))
+        try await Task.sleep(for: .milliseconds(800))
+        try stage.keep("devices-narrow")
     }
 
     @Test func theQueue() async throws {

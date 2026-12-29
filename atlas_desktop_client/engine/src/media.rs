@@ -54,10 +54,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::ahead::Held;
-use crate::kept::{self, Disk};
+use crate::kept::{self, Disk, Stored};
 use crate::reader::{Follower, SongReader};
 use crate::repair;
-use crate::subsonic::{Server, SubsonicError};
+use crate::subsonic::{Part, Server, SubsonicError};
 
 /// The most of a song that one answer holds: 1 MB.
 pub const PART: u64 = 1024 * 1024;
@@ -318,6 +318,79 @@ struct Shelf {
     /// The kept songs that are known to be what Navidrome has now: fetched, or compared, since the app
     /// was opened.
     checked: HashSet<String>,
+    /// The songs the listener wants kept on this device, made small. Nothing of these goes to make room.
+    downloads: Option<Disk>,
+    /// Whether songs come made small (`Server::small`). None until somebody chose: then a song is always the file as it is,
+    /// and nothing below counts.
+    small: Option<bool>,
+    /// Which way a song goes that plays, or plays next, by its name as a whole file: true for small. It holds until the
+    /// song is over, whatever becomes of the line, so that nobody reads one half of the one file and one of the other.
+    ways: HashMap<String, bool>,
+}
+
+/// What a song's name ends in that is kept made small. So the two are two songs here, and never mixed up.
+const SMALL: &str = "\nopus 320";
+
+fn is_small(name: &str) -> bool {
+    name.ends_with(SMALL)
+}
+
+impl Shelf {
+    /// True when a song is kept on disk, in either folder.
+    fn keeps(&self, name: &str) -> bool {
+        let key = kept::key(name);
+        self.disk.as_ref().is_some_and(|disk| disk.has(&key)) || self.downloads.as_ref().is_some_and(|disk| disk.has(&key))
+    }
+
+    /// A kept song, to read from.
+    fn get(&mut self, name: &str) -> Option<Stored> {
+        let key = kept::key(name);
+        self.disk.as_mut().and_then(|disk| disk.get(&key)).or_else(|| self.downloads.as_mut().and_then(|disk| disk.get(&key)))
+    }
+
+    fn peek(&self, name: &str) -> Option<&Stored> {
+        let key = kept::key(name);
+        self.disk.as_ref().and_then(|disk| disk.peek(&key)).or_else(|| self.downloads.as_ref().and_then(|disk| disk.peek(&key)))
+    }
+
+    /// Deletes a kept song.
+    fn drop_kept(&mut self, name: &str) {
+        let key = kept::key(name);
+        for disk in [&mut self.disk, &mut self.downloads].into_iter().flatten() {
+            disk.remove(&key);
+        }
+    }
+
+    /// The name a song has here, by which way it goes. A whole file that is here already is as good as it gets and costs
+    /// nothing. Without a line it is what there is.
+    fn named(&self, server: &Server, id: &str) -> String {
+        let whole = song_name(server, id);
+        let Some(wants_small) = self.small.filter(|_| !repair::is_a_guest(id)) else { return whole };
+        let small = format!("{whole}{SMALL}");
+        let goes_small = self.ways.get(&whole).copied().unwrap_or_else(|| {
+            let whole_is_here = self.keeps(&whole) || self.songs.get(&whole).and_then(|song| song.held.as_ref()).is_some_and(Held::whole);
+            !whole_is_here && (wants_small || (!server.line().up && self.keeps(&small)))
+        });
+        if goes_small { small } else { whole }
+    }
+
+    /// The same, for a song that plays now or next: from here on it goes that way.
+    fn settle(&mut self, server: &Server, id: &str) -> String {
+        let name = self.named(server, id);
+        if self.small.is_some() {
+            self.ways.insert(song_name(server, id), is_small(&name));
+        }
+        name
+    }
+
+    /// Songs that are over may go another way the next time.
+    fn forget_ways(&mut self) {
+        let mut keep = HashSet::new();
+        keep.extend(self.current.as_deref().map(|name| name.trim_end_matches(SMALL).to_string()));
+        keep.extend(self.next.as_ref().map(|(name, _)| name.trim_end_matches(SMALL).to_string()));
+        keep.extend(self.songs.iter().filter(|(_, song)| song.readers > 0).map(|(name, _)| name.trim_end_matches(SMALL).to_string()));
+        self.ways.retain(|name, _| keep.contains(name));
+    }
 }
 
 /// One song on the shelf.
@@ -552,29 +625,29 @@ impl Desk {
     /// How much of a song is here: how many of its bytes, and how many it has in all. None for a song that
     /// is not kept, or whose first part has not come yet.
     pub fn song_here(&self, server: &Server, id: &str) -> Option<(u64, u64)> {
-        let name = song_name(server, id);
         let shelf = self.shelf();
+        let name = shelf.named(server, id);
         if let Some(held) = shelf.songs.get(&name).and_then(|song| song.held.as_ref()) {
             return Some((held.here(), held.total()));
         }
-        shelf.disk.as_ref().and_then(|disk| disk.total(&kept::key(&name))).map(|total| (total, total))
+        shelf.peek(&name).map(|stored| (stored.total, stored.total))
     }
 
     /// True when nothing more of a song has to come for it to be played on to its end from where it is. What was jumped
     /// over may be missing.
     pub fn rest_here(&self, server: &Server, id: &str) -> bool {
-        let name = song_name(server, id);
         let shelf = self.shelf();
+        let name = shelf.named(server, id);
         match shelf.songs.get(&name) {
             Some(song) => song.held.as_ref().is_some_and(|held| held.rest(song.at)),
-            None => shelf.disk.as_ref().is_some_and(|disk| disk.has(&kept::key(&name))),
+            None => shelf.keeps(&name),
         }
     }
 
     /// A song to read beside whoever plays it, as far as it has arrived and on as it arrives: see
     /// `reader::Follower`. `total` is how long its file is (`song_here`).
     pub fn follow(self: &Arc<Desk>, server: &Server, id: &str, total: u64, stop: impl Fn(bool) -> bool + Send + 'static) -> Follower {
-        Follower::new(self.clone(), song_name(server, id), total, Box::new(stop))
+        Follower::new(self.clone(), self.shelf().named(server, id), total, Box::new(stop))
     }
 
     /// How long a song's file is, and the bytes of it that are here in a row from `from`, `most` of them at
@@ -585,7 +658,7 @@ impl Desk {
         if let Some(held) = shelf.songs.get(name).and_then(|song| song.held.as_ref()) {
             return Some((held.total(), held.read(from, most).to_vec()));
         }
-        let stored = shelf.disk.as_ref()?.peek(&kept::key(name))?.clone();
+        let stored = shelf.peek(name)?.clone();
         // A file that is read takes a moment, and whoever plays needs the shelf.
         drop(shelf);
         Some((stored.total, stored.read(from, most).ok()?))
@@ -593,7 +666,9 @@ impl Desk {
 
     /// True when a song is kept on disk.
     pub fn song_on_disk(&self, server: &Server, id: &str) -> bool {
-        self.shelf().disk.as_ref().is_some_and(|disk| disk.has(&kept::key(&song_name(server, id))))
+        let shelf = self.shelf();
+        let whole = song_name(server, id);
+        shelf.keeps(&whole) || (shelf.small.is_some() && shelf.keeps(&format!("{whole}{SMALL}")))
     }
 
     /// A reader of one song, for a decoder: see `reader::SongReader`. Setting `stop` makes it give up.
@@ -607,7 +682,8 @@ impl Desk {
     /// one named before, and what came of it stays kept.
     pub fn then(self: &Arc<Desk>, server: &Arc<Server>, id: Option<&str>) {
         let mut shelf = self.shelf();
-        shelf.next = id.filter(|id| is_an_id(id)).map(|id| (song_name(server, id), id.to_string()));
+        shelf.next = id.filter(|id| is_an_id(id)).map(|id| (shelf.settle(server, id), id.to_string()));
+        shelf.forget_ways();
         self.start_next(server, &mut shelf);
         drop(shelf);
         self.came.notify_all();
@@ -620,7 +696,7 @@ impl Desk {
             return;
         }
         // Kept on disk already: nothing to fetch.
-        if shelf.disk.as_ref().is_some_and(|disk| disk.has(&kept::key(&name))) {
+        if shelf.keeps(&name) {
             return;
         }
         shelf.clock += 1;
@@ -643,13 +719,13 @@ impl Desk {
     /// The file of this song on the server is another one now. What is kept of it goes, unless it is the song asked for last:
     /// that one plays to its end as it is, and is compared with the server's when it is asked for again.
     pub fn is_another(&self, server: &Server, id: &str) {
-        let name = song_name(server, id);
+        let whole = song_name(server, id);
         let mut shelf = self.shelf();
-        shelf.checked.remove(&name);
-        if shelf.current.as_deref() != Some(name.as_str()) {
-            shelf.songs.remove(&name);
-            if let Some(disk) = shelf.disk.as_mut() {
-                disk.remove(&kept::key(&name));
+        shelf.checked.remove(&whole);
+        for name in [format!("{whole}{SMALL}"), whole] {
+            if shelf.current.as_deref() != Some(name.as_str()) {
+                shelf.songs.remove(&name);
+                shelf.drop_kept(&name);
             }
         }
         drop(shelf);
@@ -662,6 +738,8 @@ impl Desk {
         shelf.songs.clear();
         shelf.current = None;
         shelf.next = None;
+        shelf.ways.clear();
+        // Downloads stay: they are there again for whoever signs in anew, and nobody else can name them.
         // The songs on disk belong to whoever was signed in, too.
         if let Some(disk) = shelf.disk.as_mut() {
             disk.clear();
@@ -669,6 +747,84 @@ impl Desk {
         shelf.checked.clear();
         drop(shelf);
         self.came.notify_all();
+    }
+
+    /// Has songs come made small from now on, or as they are. The one that plays goes on as it came.
+    pub fn come_small(self: &Arc<Desk>, server: Option<&Arc<Server>>, small: bool) {
+        let mut shelf = self.shelf();
+        if shelf.small.replace(small) == Some(small) {
+            return;
+        }
+        // The one that follows goes the new way, unless all of it is here.
+        let next = shelf.next.take();
+        shelf.forget_ways();
+        drop(shelf);
+        if let (Some(server), Some((_, id))) = (server, next) {
+            self.then(server, Some(&id));
+        }
+    }
+
+    /// Whether a song comes made small when it is played now, or came that way if it plays already. False where nobody chose.
+    pub fn comes_small(&self, server: &Server, id: &str) -> bool {
+        let shelf = self.shelf();
+        shelf.small.is_some() && is_small(&shelf.named(server, id))
+    }
+
+    /// Has a folder for what the listener wants kept on this device. Nothing in it is thrown out to make room.
+    pub fn keep_downloads(&self, dir: &Path) {
+        let disk = Disk::open(dir, u64::MAX);
+        let (count, bytes) = disk.used();
+        self.shelf().downloads = Some(disk);
+        self.say(format!("downloads: {count}, {:.1} MB", bytes as f64 / 1_000_000.0));
+    }
+
+    /// How much room the downloads take, in bytes.
+    pub fn downloads_take(&self) -> u64 {
+        self.shelf().downloads.as_ref().map_or(0, |disk| disk.used().1)
+    }
+
+    /// Whether a song is downloaded.
+    pub fn downloaded(&self, server: &Server, id: &str) -> bool {
+        let key = kept::key(&format!("{}{SMALL}", song_name(server, id)));
+        self.shelf().downloads.as_ref().is_some_and(|disk| disk.has(&key))
+    }
+
+    /// True while the song that plays, or the one after it, is still being fetched: a download waits for that.
+    pub fn is_busy(&self) -> bool {
+        self.shelf().songs.values().any(|song| song.filling)
+    }
+
+    /// Fetches a song made small and keeps it for good. One that was played that way is here already.
+    pub fn download(&self, server: &Server, id: &str, goes: impl Fn() -> bool) -> Result<(), SubsonicError> {
+        let name = format!("{}{SMALL}", song_name(server, id));
+        let key = kept::key(&name);
+        let here = self.shelf().disk.as_ref().and_then(|disk| disk.peek(&key).cloned());
+        let (song, kind) = match here.and_then(|stored| Some((stored.read(0, stored.total).ok()?, stored.content_type))) {
+            Some(here) => here,
+            None => server.small(id, goes)?,
+        };
+        let failed = |why: std::io::Error| SubsonicError::Setup(format!("the song could not be written to this device: {why}"));
+        let Some((dir, number)) = self.shelf().downloads.as_mut().map(|disk| (disk.dir().to_path_buf(), disk.next_number())) else {
+            return Err(SubsonicError::Setup("there is no folder for downloads".into()));
+        };
+        let written = Disk::write(&dir, number, &kind, &song).map_err(failed)?;
+        let mut shelf = self.shelf();
+        if let Some(disk) = shelf.downloads.as_mut() {
+            disk.adopt(&key, &written).map_err(failed)?;
+        }
+        // Once is enough. A song that plays from the other folder is not in the way: it is read part by part, by its name.
+        if let Some(disk) = shelf.disk.as_mut() {
+            disk.remove(&key);
+        }
+        Ok(())
+    }
+
+    /// Takes a download off this device.
+    pub fn undownload(&self, server: &Server, id: &str) {
+        let key = kept::key(&format!("{}{SMALL}", song_name(server, id)));
+        if let Some(disk) = self.shelf().downloads.as_mut() {
+            disk.remove(&key);
+        }
     }
 
     fn shelf(&self) -> MutexGuard<'_, Shelf> {
@@ -690,21 +846,24 @@ impl Desk {
     fn part_ahead(self: &Arc<Desk>, server: &Arc<Server>, path: &str, id: &str, range: &str, stop: Option<&AtomicBool>) -> Option<Answer> {
         let Some(asked) = wanted(range) else { return Some(not_that_part(None)) };
         let began = Instant::now();
-        let name = song_name(server, id);
         let mut shelf = self.shelf();
         let on_shelf: &mut Shelf = &mut shelf;
+        let name = on_shelf.settle(server, id);
         on_shelf.clock += 1;
-        on_shelf.current = Some(name.clone());
+        if on_shelf.current.as_deref() != Some(name.as_str()) {
+            on_shelf.current = Some(name.clone());
+            on_shelf.forget_ways();
+        }
         // A song kept on disk is answered from there.
         if !on_shelf.songs.contains_key(&name) {
-            let key = kept::key(&name);
-            if let Some(stored) = on_shelf.disk.as_mut().and_then(|disk| disk.get(&key)) {
-                let first = on_shelf.checked.insert(name.clone());
+            if let Some(stored) = on_shelf.get(&name) {
+                // What Navidrome makes of a song has no length it could be compared by.
+                let first = on_shelf.checked.insert(name.clone()) && !is_small(&name);
                 self.start_next(server, on_shelf);
                 drop(shelf);
                 if first {
                     self.say(format!("{path} from disk, {} bytes", stored.total));
-                    self.check_kept(server, name, id.to_string(), stored.total);
+                    self.check_kept(server, name.clone(), id.to_string(), stored.total);
                 }
                 let (from, most) = match span(asked, stored.total) {
                     Ok(span) => span,
@@ -714,9 +873,7 @@ impl Desk {
                     Ok(bytes) => Some(a_part(Some(stored.content_type), from, bytes, Some(stored.total))),
                     // The kept file is not what it was. It is deleted, and the song is fetched.
                     Err(why) => {
-                        if let Some(disk) = self.shelf().disk.as_mut() {
-                            disk.remove(&key);
-                        }
+                        self.shelf().drop_kept(&name);
                         self.say(format!("{path} on disk could not be read ({why}). It is fetched instead"));
                         self.part_ahead(server, path, id, range, stop)
                     }
@@ -842,7 +999,16 @@ impl Desk {
             let sound = urgent.then(|| self.gate.sound());
             let began = Instant::now();
             let to = from.saturating_add(len - 1);
-            let got = server.stream_part(id, from, to);
+            let got = if is_small(name) {
+                // It comes whole or not at all: no part of it can be asked for.
+                let goes = || {
+                    let shelf = self.shelf();
+                    may_fill(&shelf, name) && shelf.songs.get(name).is_some_and(|song| song.number == number)
+                };
+                server.small(id, goes).map(|(bytes, kind)| Part { total: Some(bytes.len() as u64), bytes, from: 0, content_type: Some(kind) })
+            } else {
+                server.stream_part(id, from, to)
+            };
             drop(sound);
             let took = began.elapsed();
 
@@ -1054,7 +1220,7 @@ fn may_fill(shelf: &Shelf, name: &str) -> bool {
 
 /// True when no more of a song will be fetched: what is on the shelf of it is settled, or it is kept on disk.
 fn settled(shelf: &Shelf, name: &str) -> bool {
-    shelf.songs.get(name).is_some_and(Ahead::settled) || shelf.disk.as_ref().is_some_and(|disk| disk.has(&kept::key(name)))
+    shelf.songs.get(name).is_some_and(Ahead::settled) || shelf.keeps(name)
 }
 
 /// Which bytes of a song of `total` bytes an answer to a player holds: where they start, and how many at

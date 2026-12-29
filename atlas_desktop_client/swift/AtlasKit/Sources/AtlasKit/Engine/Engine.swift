@@ -20,9 +20,15 @@ extension String {
 }
 
 /// What changed by itself on the Rust side.
-public enum Told: Sendable {
+enum Told: Sendable {
     case player(News)
     case autoplayFailed(String)
+    /// How the app's own updates stand.
+    case update(Updates.Stand)
+    /// What the listener's devices play.
+    case connect(ConnectModel.List)
+    /// Another device pressed something while a music video is on show here.
+    case videoPress(String, Double?)
 }
 
 /// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
@@ -42,10 +48,10 @@ public final class Engine: Sendable {
     }
 
     /// What changes by itself, in the order it was told. For one listener.
-    public let told: AsyncStream<Told>
+    let told: AsyncStream<Told>
 
-    /// Where the files are that were fetched.
-    let cache: URL
+    /// Where the files are that were fetched, and those the listener wants kept.
+    let cache: URL, downloads: URL
     private let bridge: Bridge
     private let asks = DispatchQueue(label: "atlas.asks", qos: .userInitiated, attributes: .concurrent)
     /// The player's keys, one after the other: two turns of the dial must arrive in the order they were made. For that a
@@ -55,7 +61,7 @@ public final class Engine: Sendable {
     public init(_ setup: Setup, keychain: any Keychain) {
         let (told, tells) = AsyncStream<Told>.makeStream()
         self.told = told
-        cache = setup.cache
+        (cache, downloads) = (setup.cache, setup.settings.appending(path: "downloads/songs"))
         let places = Places(settings: setup.settings.path(percentEncoded: false), cache: setup.cache.path(percentEncoded: false), client: "Atlas Swift", version: setup.version, silent: setup.silent)
         bridge = Bridge(places: places, keychain: keychain, listener: Ear(tells: tells))
     }
@@ -112,6 +118,24 @@ public final class Engine: Sendable {
     /// Whether plays, hearts and changes to playlists go out. Off until it is switched on.
     public func report(_ on: Bool) { bridge.report(on: on) }
 
+    /// Has the app keep itself up to date from now on.
+    /// Has this device seen by the others, and what it is called there until it gets another name.
+    func connect(kind: String, name: String) {
+        asks.async { [bridge] in try? bridge.connect(kind: kind, computer: name) }
+    }
+    /// The app closes: the others see it as away at once.
+    func connectBye() { bridge.connectBye() }
+    /// Whether a music video is on show: it takes what another device presses.
+    func videoOn(_ on: Bool) { bridge.videoOn(on: on) }
+
+    func keepItself(_ itself: Itself) { bridge.keepItself(itself: itself) }
+
+    /// This app works: it is far enough to show its window.
+    func updateAlive() { asks.async { [bridge] in bridge.updateAlive() } }
+
+    /// The very last thing: a new app that is ready takes this one's place. With `again` it then opens.
+    func updateClose(again: Bool) { bridge.updateClose(again: again) }
+
     /// Writes the queue down. For the last moment before the app goes, so it waits.
     public func save() { try? bridge.save() }
 
@@ -141,6 +165,11 @@ private final class Ear: Listener {
         switch name {
         case "player": if let news = try? JSONDecoder().decode(News.self, from: news) { tells.yield(.player(news)) }
         case "autoplay-failed": if let why = try? JSONDecoder().decode(String.self, from: news) { tells.yield(.autoplayFailed(why)) }
+        case "update": if let stand = try? JSONDecoder().decode(Updates.Stand.self, from: news) { tells.yield(.update(stand)) }
+        case "video-press": if case .object(let words)? = try? JSONDecoder().decode(Json.self, from: news), case .text(let press)? = words["press"] {
+            if case .number(let seconds)? = words["seconds"] { tells.yield(.videoPress(press, seconds)) } else { tells.yield(.videoPress(press, nil)) }
+        }
+        case "connect": if let list = try? JSONDecoder().decode(ConnectModel.List.self, from: news) { tells.yield(.connect(list)) }
         default: break
         }
     }

@@ -15,6 +15,8 @@ struct Struck {
     var repeats = false
     /// Words are being typed, and how to end that.
     var typing = false
+    /// There are words in the field, so that taking back is about those.
+    var typed = false
     var endTyping: @MainActor () -> Void = {}
 }
 
@@ -36,7 +38,7 @@ final class KeyWatch {
         // The mini player has only the keys that make sense there. What is in the large window does not hear them.
         if let small = app.mini.window, event.window === small { return app.mini.took(event) }
         return took(Struck(code: event.keyCode, letter: event.charactersIgnoringModifiers?.lowercased(), flags: held(event.modifierFlags), repeats: event.isARepeat,
-                           typing: event.window?.firstResponder is NSText, endTyping: { event.window?.makeFirstResponder(nil) }), app)
+                           typing: event.window?.firstResponder is NSText, typed: (event.window?.firstResponder as? NSText)?.string.isEmpty == false, endTyping: { event.window?.makeFirstResponder(nil) }), app)
     }
 
     nonisolated static func held(_ flags: NSEvent.ModifierFlags) -> EventModifiers {
@@ -47,6 +49,8 @@ final class KeyWatch {
     #endif
 
     static func took(_ event: Struck, _ app: AppModel) -> Bool {
+        // What is in the hand goes back first, wherever the keyboard is.
+        if event.code == 53, app.letsGo() { return true }
         if app.watch.on != nil { return watchTook(event, app.watch) }
         if app.room.wanted { return roomTook(event, app) }
         app.room.touched = .now
@@ -68,7 +72,7 @@ final class KeyWatch {
                 return true
             }
             let key = shortcut(event.code, event.letter, event.flags)
-            guard event.flags.contains(.command) || event.flags.contains(.control), key == .search || key == .refresh else { return false }
+            guard event.flags.contains(.command) || event.flags.contains(.control), key == .search || key == .refresh || (key == .undo && !event.typed) else { return false }
             return app.shortcut(key!)
         }
         if app.mapIsOn, app.library.asks.now == nil, let took = mapTook(event, app) { return took }
@@ -204,6 +208,7 @@ final class KeyWatch {
             case ("f", true, false), ("k", true, false), ("/", false, _): .search
             case ("[", true, false): .back
             case ("r", true, false): .refresh
+            case ("z", true, false): .undo
             default: nil
             }
         }

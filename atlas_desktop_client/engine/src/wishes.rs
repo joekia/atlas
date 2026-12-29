@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::atlas;
-use crate::browse::Json;
+use crate::atlas::{self, Who};
+use crate::browse::{self, Json};
 use crate::credits::Credits;
 use crate::looks::{piece, refused};
 use crate::media::{Answer, Gate};
@@ -330,6 +330,40 @@ pub fn missing(server: &Server, credits: &Credits, name: &str, albums: &[String]
         list.sort_by_key(|card| Reverse(card["year"].as_str().unwrap_or_default().to_string()));
     }
     Ok(json!({"albums": full, "others": others, "singles": singles}))
+}
+
+/// How many of an artist's best known songs a page is told, and how many of them are asked for at a time.
+const TOP: usize = 20;
+const TOP_AT_ONCE: usize = 5;
+/// Atlas asks ListenBrainz for an artist's songs the first time, and gives it 12 seconds.
+const TOP_PATIENCE: Duration = Duration::from_secs(20);
+
+/// An artist's best known songs, the best known first: `{songs}`. One that is in the library is `{song}`, told as on every
+/// page. One that is not is `{release}`, `{id, title, artist, of, kind, wanted}`: `of` is its album's name, `id` the
+/// recording's, and `wanted` its place on the wishlist. Null where nobody can say: Atlas has no token for ListenBrainz yet,
+/// or does not know who the artist is.
+pub fn top(server: &Server, credits: &Credits, name: &str, albums: &[String]) -> Result<Json, String> {
+    let Some(id) = credits.id_of(server, name, albums)?.filter(|id| is_an_id(id)) else { return Ok(Json::Null) };
+    let (status, all) = Who::Atlas.asked(server, &format!("/api/topsongs/{id}"), TOP_PATIENCE)?;
+    match status {
+        200 => {}
+        404 | 409 => return Ok(Json::Null),
+        _ => return Err(Who::Atlas.refused(status, &all)),
+    }
+    let all: Vec<&Value> = all["songs"].as_array().ok_or("Atlas answered, but with no songs.")?.iter().take(TOP).collect();
+    let row = |one: &Value| match one["nd"].as_str().filter(|id| !id.is_empty()) {
+        // One that is gone from the library since is left out: Atlas knows it soon.
+        Some(id) => server.song(id).ok().map(|song| json!({"song": browse::a_song(&song)})),
+        None => one["title"].as_str().filter(|title| !title.is_empty()).map(|title| {
+            let mbid = one["mbid"].as_str().filter(|id| is_an_id(id));
+            json!({"release": {"id": mbid, "title": title, "artist": one["artist"], "of": one["album"], "kind": "song", "wanted": one["wanted"].as_str()}})
+        }),
+    };
+    let mut songs = Vec::new();
+    for few in all.chunks(TOP_AT_ONCE) {
+        songs.extend(std::thread::scope(|scope| few.iter().map(|one| scope.spawn(|| row(one))).collect::<Vec<_>>().into_iter().filter_map(|told| told.join().ok().flatten()).collect::<Vec<_>>()));
+    }
+    Ok(json!({"songs": songs}))
 }
 
 /// Puts something on the wishlist: a release as in `told`, or the `again` of something that was on it. Comes back with its

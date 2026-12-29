@@ -134,7 +134,7 @@ struct MissingRow: View {
                         state
                         keys
                     }
-                    .frame(width: library.shows.contains("song-rate") ? 325 : 229)
+                    .frame(width: library.shows.contains("song-rate") ? 369 : 273)
                 }
             }
         }

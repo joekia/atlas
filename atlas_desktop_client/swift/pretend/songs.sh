@@ -25,6 +25,12 @@ make s-5.mp3 "-c:a libmp3lame -b:a 192k" 110 262 199 44100 &
 make s-6.flac "-c:a flac -sample_fmt s16" 120 220 12 44100 &
 make s-7.flac "-c:a flac -sample_fmt s16" 120 330 12 44100 &
 make s-8.flac "-c:a flac -sample_fmt s32 -bits_per_raw_sample 24" 90 147 12 96000 &
+# The same songs made small, as Navidrome makes them for a phone.
+wait
+for whole in s-?.flac s-?.mp3; do
+  small="${whole%.*}.opus"
+  [ -s "$small" ] || { ffmpeg -v error -y -i "$whole" -c:a libopus -b:a 320k "part-$small" && mv "part-$small" "$small"; } &
+done
 cover() { # name, colours, seed
   [ -s "$1.jpg" ] || ffmpeg -v error -y -f lavfi -i "gradients=s=1200x1200:n=4:c0=$2:c1=$3:c2=$4:c3=$5:type=$6:seed=$7:duration=1" -frames:v 1 -q:v 3 "$1.jpg"
 }

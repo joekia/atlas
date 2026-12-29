@@ -60,6 +60,13 @@ pub fn signal(by: By, readout: &str, file: Option<&str>) -> Json {
     json!({"format": format.unwrap_or("Audio"), "mode": mode, "tone": tone, "more": more})
 }
 
+/// The same, before the engine has said anything, for a song that comes made small (`Desk::comes_small`): what will play, and
+/// not what the file in the library is.
+pub fn signal_small(file: Option<&str>) -> Json {
+    let file = file.filter(|file| !file.is_empty()).map_or("The file in the library".to_string(), |file| format!("The {file} file"));
+    json!({"format": "Opus 320", "mode": "Not bit-perfect", "tone": "", "more": format!("Navidrome sends this song as Opus at 320 kbit/s. {file} is not loaded.")})
+}
+
 /// How the bar's keys stand.
 pub struct Keys<'a> {
     /// Whether a song is current, and how many are lined up.
@@ -166,6 +173,10 @@ mod tests {
         assert_eq!((way(By::Engine { exact: false, mixing: true })["mode"].clone(), way(By::Engine { exact: false, mixing: true })["tone"].clone()), (json!("Mixing"), json!("lab")));
         assert_eq!(way(By::Other), json!({"format": "FLAC 24/96.0", "mode": "Web player", "tone": "", "more": "Playing through the web player."}));
         assert_eq!(signal(By::Nobody, "", None), json!({"format": "Audio", "mode": "Source", "tone": "", "more": "Output details appear when playback starts."}));
+        let small = signal_small(Some("FLAC 24/96"));
+        assert_eq!((&small["format"], &small["mode"]), (&json!("Opus 320"), &json!("Not bit-perfect")));
+        assert_eq!(small["more"], "Navidrome sends this song as Opus at 320 kbit/s. The FLAC 24/96 file is not loaded.");
+        assert_eq!(signal_small(None)["more"], "Navidrome sends this song as Opus at 320 kbit/s. The file in the library is not loaded.");
     }
 
     #[test]

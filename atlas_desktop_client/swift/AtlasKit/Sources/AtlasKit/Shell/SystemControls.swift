@@ -14,6 +14,10 @@ final class SystemControls {
         var canNext, canJump, shuffle: Bool
         var `repeat`: String
         var isVideo = false
+        /// Its album, whose cover may move.
+        var of: String?
+        /// The heart, for the lock screen. None where a song can have none.
+        var loved: Bool?
     }
 
     private let player: Player
@@ -23,9 +27,19 @@ final class SystemControls {
     private var stood: (at: Double, when: Date) = (0, .distantPast)
     private var clears: Task<Void, Never>?
     private var picture: (path: String, art: MPMediaItemArtwork)?
+    #if os(iOS)
+    private let moving: MovingModel
+    /// The cover that moves, for the lock screen (iOS 26), and whose it is.
+    private var film: (of: String, art: Any)?
+    /// Whether the large video may be fetched for it. Over cellular the small one has to do.
+    private let mayLarge: () -> Bool
+    #endif
 
-    init(player: Player, covers: Covers, watch: WatchModel) {
+    init(player: Player, covers: Covers, watch: WatchModel, moving: MovingModel, mayLarge: @escaping () -> Bool) {
         (self.player, self.covers, self.watch) = (player, covers, watch)
+        #if os(iOS)
+        (self.moving, self.mayLarge) = (moving, mayLarge)
+        #endif
         let keys = MPRemoteCommandCenter.shared()
         func on(_ key: MPRemoteCommand, _ does: @escaping @MainActor (MPRemoteCommandEvent) -> Void) {
             key.addTarget { event in
@@ -53,6 +67,11 @@ final class SystemControls {
             // The key goes round: off, the whole queue, this song.
             Task { for _ in 0..<2 where player.lineup.repeat != wanted { await player.ask("player_press", ["what": "repeat"]) } }
         }
+        #if os(iOS)
+        // iOS draws it as it likes: a star or a heart. The Mac's panel has no place for it.
+        on(keys.likeCommand) { [player, watch] _ in if watch.on == nil { player.pressLove() } }
+        keys.likeCommand.localizedTitle = "Love"
+        #endif
         player.follows.append { [weak self] _ in self?.look() }
         watch.tells = { [weak self] in self?.look() }
     }
@@ -68,7 +87,7 @@ final class SystemControls {
         // A song that is over or has failed is no longer one.
         guard let song = player.song, shown.goes || shown.opening || shown.by == "other" || shown.by == "engine" && shown.can_jump else { return clear() }
         let text = { (words: String?) in words ?? "" }
-        let now = Told(id: song.id, title: text(song.title).isEmpty ? "No title" : text(song.title), artist: text(song.artist), album: text(song.album), cover: Covers.path(song.cover), length: shown.length, goes: shown.goes, canNext: (player.lineup.at ?? 0) + 1 < player.lineup.songs.count || player.lineup.repeat == "all", canJump: shown.can_jump, shuffle: player.lineup.shuffle, repeat: player.lineup.repeat)
+        let now = Told(id: song.id, title: text(song.title).isEmpty ? "No title" : text(song.title), artist: text(song.artist), album: text(song.album), cover: Covers.path(song.cover), length: shown.length, goes: shown.goes, canNext: (player.lineup.at ?? 0) + 1 < player.lineup.songs.count || player.lineup.repeat == "all", canJump: shown.can_jump, shuffle: player.lineup.shuffle, repeat: player.lineup.repeat, of: song.album_id, loved: shown.keys.love.can ? shown.keys.love.sign == "loved" : nil)
         shows(now, at: player.at)
     }
 
@@ -85,9 +104,16 @@ final class SystemControls {
         Task {
             guard let image = await covers.picture(path), told?.cover == path else { return }
             picture = (path, Self.art(image))
-            stood = (watch.on == nil ? player.at : watch.film.at, .now)
-            tell()
+            again()
+            #if os(iOS)
+            if #available(iOS 26, *), await makeFilm(path, image) { again() }
+            #endif
         }
+    }
+
+    private func again() {
+        stood = (watch.on == nil ? player.at : watch.film.at, .now)
+        tell()
     }
 
     private func tell() {
@@ -99,10 +125,19 @@ final class SystemControls {
         ]
         if told.length > 0 { words[MPMediaItemPropertyPlaybackDuration] = told.length }
         if let picture, picture.path == told.cover { words[MPMediaItemPropertyArtwork] = picture.art }
+        #if os(iOS)
+        if #available(iOS 26, *), let film, film.of == told.of, !told.isVideo {
+            words[MPNowPlayingInfoProperty3x4AnimatedArtwork] = film.art
+        }
+        #endif
         let center = MPNowPlayingInfoCenter.default(), keys = MPRemoteCommandCenter.shared()
         center.nowPlayingInfo = words
         center.playbackState = told.goes ? .playing : .paused
         keys.nextTrackCommand.isEnabled = told.canNext
+        #if os(iOS)
+        keys.likeCommand.isEnabled = told.loved != nil
+        keys.likeCommand.isActive = told.loved == true
+        #endif
         keys.changePlaybackPositionCommand.isEnabled = told.canJump
         keys.changeShuffleModeCommand.currentShuffleType = told.shuffle ? .items : .off
         keys.changeRepeatModeCommand.currentRepeatType = told.repeat == "all" ? .all : told.repeat == "one" ? .one : .off
@@ -119,6 +154,27 @@ final class SystemControls {
             MPNowPlayingInfoCenter.default().playbackState = .stopped
         }
     }
+
+    #if os(iOS)
+    /// The still cover is told of first. iOS asks for the video once it wants to show it, so nothing is fetched for a phone
+    /// that is not looked at.
+    @available(iOS 26, *)
+    private func makeFilm(_ path: String, _ still: CGImage) async -> Bool {
+        guard !moving.isCalm, let of = told?.of, told?.isVideo == false, film?.of != of, MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork), let part = Tall.middle(still), await moving.knows(of), told?.cover == path else { return false }
+        film = (of, Self.film("\(of) \(path)", part) { [weak moving, mayLarge] in await moving?.tall(of: of, large: mayLarge()) })
+        moving.note("lock screen: this cover moves.")
+        return true
+    }
+
+    /// Both are asked for on a thread of the system's own.
+    @available(iOS 26, *)
+    private nonisolated static func film(_ id: String, _ still: CGImage, _ file: @escaping @MainActor @Sendable () async -> URL?) -> MPMediaItemAnimatedArtwork {
+        MPMediaItemAnimatedArtwork(artworkID: id, previewImageRequestHandler: { _, done in done(UIImage(cgImage: still)) }, videoAssetFileURLRequestHandler: { _, done in
+            nonisolated(unsafe) let done = done
+            Task { done(await file()) }
+        })
+    }
+    #endif
 
     /// The system asks for the picture on a thread of its own.
     private nonisolated static func art(_ picture: CGImage) -> MPMediaItemArtwork {

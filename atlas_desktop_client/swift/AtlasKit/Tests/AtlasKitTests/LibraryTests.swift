@@ -45,6 +45,76 @@ struct LibraryTests {
         #expect(!library.canGoBack)
     }
 
+    /// A tab that was open once is on show with the press, and asked for again behind it. One that a change made old is not.
+    @Test func aTabIsThereWithThePress() async throws {
+        let library = try await library()
+        try await go(library, .playlists)
+        try await go(library, .favorites)
+        library.go(.playlists)
+        guard case .lists(let told)? = library.here?.content else { throw Because(why: "it is not there") }
+        #expect(library.here?.isDrawn == true && !told.lists.isEmpty && library.said.words.isEmpty && library.trail.count == 3)
+        await library.refreshed()
+        #expect(library.here?.content != nil && library.said.words.isEmpty)
+        try await go(library, .library)
+        library.stale { $0 == .playlists }
+        library.go(.playlists)
+        #expect(library.here?.content == nil)
+        try await until("the playlists") { library.here?.content != nil }
+        // The press on a tab that is still being asked for goes nowhere twice, and Back is where one was.
+        library.back()
+        #expect(library.here?.place == .library && library.here?.isDrawn == true)
+    }
+
+    /// While a page takes long, a light runs under the tabs. It goes with the answer.
+    @Test func aLightRunsWhileAPageTakesLong() async throws {
+        let slow = try Server(waits: 700)
+        #expect(try await bench.signIn(slow).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        try await until("the first page", within: 20) { app.library.here?.isDrawn == true && !app.library.isAsking }
+        app.library.go(.albums("name"))
+        #expect(app.library.isAsking)
+        try await Task.sleep(for: .milliseconds(620))
+        #expect(app.library.isAsking)
+        try stage.keep("asking")
+        try await until("the page") { app.library.here?.content != nil }
+        #expect(!app.library.isAsking)
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("asked")
+    }
+
+    /// The band of Favorites opens all of its songs as a list, which plays from where it is pressed.
+    @Test func favoritesOpenAsAList() async throws {
+        let library = try await library()
+        try await go(library, .favorites)
+        try await go(library, .loved)
+        guard case .favorites(let told)? = library.here?.content else { throw Because(why: "no favorites") }
+        #expect(Place.loved.tab == .favorites && !told.songs.isEmpty && told.lights.count <= 8 && told.facts.hasSuffix("every song you love"))
+        library.back()
+        #expect(library.here?.place == .favorites)
+    }
+
+    /// On the iPhone and the iPad a song is pulled aside: right for the queue, left for its heart.
+    @Test func aRowIsPulledFarEnoughOrNotAtAll() {
+        #expect(Swipe(far: 0).does == nil && Swipe(far: 30).does == .keys && Swipe(far: -30).does == .love)
+        #expect(!Swipe(far: Swipe.far(55)).isEnough && Swipe(far: Swipe.far(56)).isEnough && !Swipe(far: Swipe.far(-71)).isEnough && Swipe(far: Swipe.far(-80)).isEnough)
+        #expect(Swipe(far: Swipe.rests).does == .keys && Swipe(far: Swipe.far(235)).does == .keys && Swipe(far: Swipe.far(236)).does == .next)
+        #expect(Swipe.far(40) == 40 && Swipe.far(600) < 277 && Swipe.far(-400) > -112)
+        #expect(Swipe.isMeant(CGPoint(x: 300, y: 60), from: 200, in: 400) && !Swipe.isMeant(CGPoint(x: 300, y: 280), from: 200, in: 400))
+        #expect(!Swipe.isMeant(CGPoint(x: 300, y: 0), from: 8, in: 400), "The edge is iOS's.")
+    }
+
+    /// The app asks for its tabs ahead, so that the first press shows them at once too.
+    @Test func theTabsAreReadyBeforeTheyArePressed() async throws {
+        let library = try await library()
+        await library.readies()
+        #expect(library.here?.place == .library && library.trail.isEmpty)
+        for place in [Place.explore, .playlists, .favorites] {
+            library.go(place)
+            #expect(library.here?.place == place && library.here?.content != nil)
+        }
+    }
+
     /// In the window itself: the list is scrolled, an album opened, and Back shows the same rows again.
     @Test func backShowsTheSameRows() async throws {
         #expect(try await bench.signIn(server).signed_in)
@@ -105,6 +175,21 @@ struct LibraryTests {
         #expect(library.typed.isEmpty)
         try await Task.sleep(for: .milliseconds(600))
         #expect(library.here?.place == .library, "Back does not search again.")
+    }
+
+    /// The words over a page would push it down.
+    @Test func askingAgainSaysNothing() async throws {
+        let library = try await library()
+        library.go(.songs("title"))
+        #expect(library.said.words == "Asking Navidrome.", "The page is empty still.")
+        try await until("the songs") { library.here?.isDrawn == true }
+        library.refresh()
+        #expect(library.said.words.isEmpty)
+        library.go(.songs("title"))
+        #expect(library.said.words.isEmpty)
+        // Another order leaves the page there until it comes.
+        library.go(.songs("plays"), keep: false)
+        #expect(library.said.words.isEmpty && library.here?.content != nil)
     }
 
     /// While the app is being tried, a heart changes nothing: not on the server, and not on the screen.

@@ -69,7 +69,7 @@ enum WindowKeys {
         let code = code(key.keyCode), first = window.first
         // The volume is the iPad's own there, and there is no dial to turn it back with.
         if [126, 125].contains(code), flags.contains(.command) || flags.contains(.control) { return nil }
-        return Struck(code: code, letter: key.charactersIgnoringModifiers.lowercased(), flags: flags, typing: first is UITextField || first is UITextView, endTyping: { window.endEditing(true) })
+        return Struck(code: code, letter: key.charactersIgnoringModifiers.lowercased(), flags: flags, typing: first is UITextField || first is UITextView, typed: (first as? any UIKeyInput)?.hasText ?? false, endTyping: { window.endEditing(true) })
     }
 
     /// The Mac's number for a key. Letters go by what they write.
