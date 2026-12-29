@@ -34,7 +34,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await shot(page, "devices");
   const seen = await rows();
   const each = await cards();
-  is("each device has a card like this PC's: the song, the artist, the album and the time", /^MacBook Pro \| 0:4\d \/ 3:20 \| Lanterns \| Tall Houses · Low Rooms \| PLAY HERE$/i.test(each[1]) && /^iPhone \| 0:12 \/ 3:20 \| Salt Roads \| Tall Houses · Low Rooms \| PLAY HERE$/i.test(each[2]) && /^iPad \| 2 h ago$/i.test(each[3]));
+  is("each device has a card like this PC's: the song, the artist, the album and the time", /^MacBook Pro \| 0:4\d \/ 3:20 \| Lanterns \| Tall Houses · Low Rooms \| PLAY HERE$/i.test(each[1]) && /^iPhone \| 0:12 \/ 3:20 \| Salt Roads \| Tall Houses · Low Rooms \| Paused \| PLAY HERE$/i.test(each[2]) && /^iPad \| 2 h ago$/i.test(each[3]));
   if (!/PLAY HERE/i.test(each[1])) console.log(JSON.stringify(each));
   is("and its cover, as large as this PC's", await see(() => { const [own, mac, phone] = [...document.querySelectorAll(".device-what > .cover")].map((one) => one.getBoundingClientRect().width); return own > 40 && own === mac && own === phone; }));
   is("the red bars are at the one that plays, and nowhere else among the others", await see(() => [...document.querySelectorAll(".device-card")].slice(1).map((card) => Boolean(card.querySelector(".plays-mark"))).join() === "true,false,false"));
@@ -56,7 +56,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await wait(500);
   await shot(page, "devices-control");
   is("the panel shows the card of the one that was pressed", await see(() => byId("devices").scrollTop === 0));
-  is("the card on top is the Mac's, and this PC has one with the way back", /^MacBook Pro \| you control it/i.test((await cards())[0]) && /^This PC \| .+ \/ .+ \| BACK$/i.test((await cards())[1]));
+  is("the card on top is the Mac's, and this PC has one with the way back", /^MacBook Pro \| you control it/i.test((await cards())[0]) && /^This PC \| .+ \/ .+ \| Paused \| BACK$/i.test((await cards())[1]));
   const at = await see(() => timeOnBar().at);
   await wait(700);
   is("its time runs on by itself", await see((at) => timeOnBar().at > at + 0.5 && timeOnBar().at < at + 3, at) && await see(() => Number(byId("seek").value) >= 40));

@@ -298,8 +298,9 @@ function heldKeys(device) {
   return row;
 }
 
-const deviceKeys = (key) => {
+const deviceKeys = (key, paused) => {
   const row = el("div", "device-keys");
+  if (paused) row.append(el("span", "small", "Paused"));
   row.append(key);
   return row;
 };
@@ -338,14 +339,14 @@ function drawDevices() {
     back.textContent = "Back";
     back.title = "The keys on the bar work here again";
     back.dataset.at = "back";
-    parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes: own && goes, end: deviceTime(ownTime), keys: deviceKeys(back) }));
+    parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes: own && goes, end: deviceTime(ownTime), keys: deviceKeys(back, own && !goes) }));
   }
   for (const one of others) {
     if (held && one.device === held.device) continue;
     const can = one.here && one.song;
     parts.push(deviceCard({
       sign: farKind(one).sign, called: farName(one), song: one.here && one.song ? { ...one.song, album_id: one.song.albumId } : null, goes: farGoes(one), away: !one.here,
-      end: one.here ? deviceTime(() => farTime(one.device)) : el("span", "ma-data", farAgo(one.away)), keys: farGives(one) ? deviceKeys(farHere(one)) : null,
+      end: one.here ? deviceTime(() => farTime(one.device)) : el("span", "ma-data", farAgo(one.away)), keys: farGives(one) ? deviceKeys(farHere(one), !farGoes(one)) : null,
       takes: can ? () => farControl(one.device) : null, help: `Control ${farName(one)} from here`, at: `take ${one.device}`,
     }));
   }
