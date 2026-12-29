@@ -43,6 +43,7 @@ public final class AppModel {
     public let updates: Updates
     /// What your other devices play, and this one as their remote control.
     let connect: ConnectModel
+    let backup: BackupModel
     let record = Record()
     /// The screen after an update.
     let news: NewsModel
@@ -90,6 +91,8 @@ public final class AppModel {
     @ObservationIgnored private var other: OtherPlayer?
     #if os(macOS)
     @ObservationIgnored private var keys: KeyWatch?
+    /// Once somebody is signed in and the players are there.
+    var airPlay: AirPlay?
     #endif
     /// The cover on the bar. It waits while songs are leafed through.
     private(set) var barCover: String?
@@ -130,6 +133,7 @@ public final class AppModel {
         settings = SettingsModel(engine: engine, player: player, record: record)
         updates = Updates(engine: engine, record: record)
         connect = ConnectModel(engine: engine)
+        backup = BackupModel(engine: engine, record: record)
         news = NewsModel(engine: engine, covers: covers)
         mini = MiniModel(player: player, watch: watch, screen: screen)
         tabLook = UserDefaults.standard.string(forKey: "tabs").flatMap(TabLook.init) ?? .both
@@ -219,8 +223,10 @@ public final class AppModel {
             true
             #endif
         }
-        other = OtherPlayer(player: player)
+        let second = OtherPlayer(player: player)
+        other = second
         #if os(macOS)
+        airPlay = AirPlay(player: player, sound: second.sound)
         // The mini player over it does not count: nobody sees the Inbox there.
         library.trays.isSeen = { [weak self] in self?.screen.window?.occlusionState.contains(.visible) == true }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
@@ -272,6 +278,7 @@ public final class AppModel {
                 case .player(let news): self?.player.took(news)
                 case .update(let stand): self?.updates.took(stand)
                 case .connect(let list): self?.connect.took(list)
+                case .backup(let stand): self?.backup.took(stand)
                 case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
@@ -376,6 +383,7 @@ public final class AppModel {
     public func openSettings(_ tab: String = "Settings") {
         guard stage == .signedIn, let tab = SettingsModel.Tab(rawValue: tab) else { return }
         news.shut()
+        Task { await backup.look() }
         guard !settings.isOpen else { return }
         closeNow()
         picks.close()

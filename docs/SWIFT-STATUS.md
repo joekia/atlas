@@ -122,13 +122,15 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 
 Its corners are a little round, 6 points on every device, matched to Joey's picture (`hub/refs/now-playing-cover-corner-dec-28.jpg`). A moving cover too. All other covers, and the picture for the whole screen, are as before. Seen on the Mac, and in the simulator on iPhone and iPad. On Joey's iPhone and iPad with the next build Joey asks for.
 
-## Where it stopped (Dec 28, the weekly limit; goes on when Joey says so)
+## The run of Dec 28 (`hub/RUN-DEC-28.md`, up to 98% of the week)
 
-- Everything is committed. All tests passed on the last code. Nothing is half done.
-- **Mac:** Canary 3 (`eee6ed7`) is out. The next one, `0348c8e`, is packed in `atlas-for-mac/`, not published: it waits for Joey's word.
-- **The search on iPhone and iPad (Dec 28, Joey's quick fix):** a touch beside the field takes the keyboard away. Before anything was found it opens nothing; with results it still presses what it touched. Back is there as soon as somebody types, and leaves the search and the keyboard in one press. Tried in the iPhone simulator, not on the iPad. The Mac is as it was.
+- **Row 1, the search on iPhone and iPad:** done (`b9cba45`). A touch beside the field takes the keyboard away. Before anything was found it opens nothing; with results it still presses what it touched. Back is there as soon as somebody types, and leaves the search and the keyboard in one press. Tried in the iPhone simulator, not on the iPad.
+- **Row 7, headphone correction:** done. Settings, Sound. Off until chosen, for each output on its own, heard at once. While it is off no sample is touched (tested). The bar says Corrected. AirPods Max and DT 770 Pro X, from AutoEq (MIT); the second by the measurement of its Limited Edition, because the plain one stands only in a request nobody took in. **AirPods Pro 3: no measurement there, so none is offered.** Costs 0.07% of a core at 44.1 kHz, 0.25% at 192. Seen in the iPhone simulator.
+- **Row 8, AirPlay on the Mac:** done as far as it can be without a speaker (`Connect/AirPlay.swift`). Apple's list steers only a player of Apple's own, so ATLAS goes over to its second player, at the same place, and only ATLAS goes to the speaker. Not bit-perfect, a short gap between songs, no mixing, no correction. Choosing an output of the Mac comes back to the engine. **Not tried with a speaker:** that would have been heard in the house.
+- **Row 5, Backup:** the drawing is `hub/backup-draft/1-settings-backup.png`, and the Swift side is built (`AtlasKit/Backup/`): a part of the Settings, and a reminder at the top of the Inbox. Neither shows until the engine answers `backup`. The app session writes the copying (`engine/src/backup.rs`, branch `backup`) and Atlas's side. **Next: join the two and test them against the pretend server.** No real library is copied in a test.
+- **Row 4:** nothing needed from here. Mac Canary 4 is `0348c8e`, which Joey said GO to; the app session brings it into ATLAS. `238d0d9` is packed for the Canary after it, with rows 1, 7 and 8.
 - **iPhone and iPad:** Joey runs `swift/install-phone.sh`. Nothing was installed from here.
-- **Next:** Joey tries Devices between real devices. Then whether an album pressed here plays on the controlled device (asked), a place for a device's name, AirPlay on the Mac, list import and headphone correction.
+- **Still open:** whether an album pressed here plays on the controlled device (asked), a place for a device's name.
 
 ## Song credits in the three dots (Dec 28)
 
@@ -148,8 +150,8 @@ See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on
 - **How it behaves:** the volume wheel rests while another device is controlled. Music that is put on here brings the bar back to this Mac. That goes for Song radio, a song heard from a lyric line and one from Fixes too (Dec 28), as on Windows. The media keys and the mini player stay with this Mac.
 - **iPhone and iPad (Dec 28, Joey: "Pass new version for iPhone"):** the key stands on Now playing, the sheet comes up over it, and Now playing and the foot stand for the device that is controlled. On an iPad held upright it is a sheet too: the side place stands at the end of the page there. Tried with two simulators on one pretend Atlas, muted: the iPhone paused the iPad, skipped, and took its queue over. Not tried: real devices, and what Apple's list (AirPlay, Bluetooth) does.
 - **While another device is controlled on the iPhone** the words, the queue, who made it and the heart rest: they are looked at on that device. An iPhone that sleeps with nothing playing is away to the others, as the protocol says.
-- **Open:** whether an album pressed here plays on the device that is controlled (asked). AirPlay on the Mac. A place to change a device's name: an iPhone is called "iPhone" until then, iOS tells an app no more.
-- **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac it has to be tried first whether the engine can follow it. None on Windows.
+- **Open:** whether an album pressed here plays on the device that is controlled (asked). A place to change a device's name: an iPhone is called "iPhone" until then, iOS tells an app no more.
+- **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac through Apple's player (the run of Dec 28). None on Windows.
 - **The protocol** is `docs/connect.md` in the atlas repository.
 
 ## The numbers
@@ -244,6 +246,8 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 7. **To know, nothing to do.** The app is signed with the certificate Xcode made on this Mac, so the Mac does not ask about the keychain after each new build. It is the same certificate that lets the app update itself.
 
 ## For the engine
+
+- **Dec 28:** `correct.rs`, headphone correction (`a308596`, `1aa8f5e`), and its two commands in `shared/` (`8d0aecd`). Passed to the app session, which brings it to Windows.
 
 - `engine/tests/common/atlas.rs`: the pretend Atlas out of `tests/connect.rs`, unchanged, so that `shared/` can use it (Dec 28). Tests only.
 

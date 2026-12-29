@@ -6,7 +6,7 @@ import AVFoundation
 @MainActor
 final class OtherPlayer {
     private let player: Player
-    private let sound = AVPlayer()
+    let sound = AVPlayer()
     private let parts: Parts
     private var number = 0, song = "", on = false, jumps = 0
     /// Where the song is to start, until the player knows it.
