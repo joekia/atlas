@@ -4,6 +4,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## Where it is
 
+- **Dec 29, Joey's Inbox fault** ("I can only delete one item and it blocks me out of downloading other ones"): done on Mac, iPhone and iPad, packed as `d4e31ad` for the Mac Canary. On a folder's page one deleted file took all the other bins away until Doctor had looked the folder up again; now they stay. And one slow answer of Doctor's held up every press after it; not any more. Tried on the pretend server only.
 - **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
 - **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too.
 - **Step 3, the rest of the Mac app: every screen is in,** built one by one from `docs/swift/screens.md`. Each was laid beside today's in pictures:
