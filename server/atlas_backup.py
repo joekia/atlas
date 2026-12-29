@@ -6,7 +6,7 @@ atlas_desktop_client): Atlas only says what there is and hands it out. It writes
 GET api/backup: {"v": 1, "music": [[path, bytes, changed], ...], "videos": the same}. The paths are inside the music library and
   the folder of music videos, with "/" between their parts. "changed" is in milliseconds. 503 with {"error"} when a folder can't
   be read or suddenly has nothing in it: an empty list must never look like an empty library.
-GET api/backup/file?part=music&name=PATH: one of them, whole or a part of it (Range). X-Changed says when it was changed.
+GET api/backup/file?part=music&name=PATH: one of them, whole or a part of it (Range). Its ETag is "changed-bytes".
 GET api/backup/data: everything that is not a file of music, in one zip that is made for this answer. README.txt in it says what
   is what: the playlists, hearts, ratings and plays out of Navidrome's database, beets' database, and what Atlas and Doctor keep.
 

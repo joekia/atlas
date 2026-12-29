@@ -5820,7 +5820,7 @@ class Handler(BaseHTTPRequestHandler):
             found = BACKUP.file((q.get("part") or [""])[0], (q.get("name") or [""])[0])
             if not found:
                 return self.send(404, '{"error":"That file isn\'t there any more."}')
-            return self.send_part(found[0], "application/octet-stream", (("Cache-Control", "no-store"), ("X-Changed", str(found[1]))))
+            return self.send_part(found[0], "application/octet-stream", (("Cache-Control", "no-store"), ("ETag", '"%d-%d"' % (found[1], os.path.getsize(found[0])))))
         if what == "/data":
             try:
                 made = BACKUP.data()
