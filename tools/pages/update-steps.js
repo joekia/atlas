@@ -45,17 +45,43 @@ module.exports = async ({ part, open, is, shot }) => {
   // The panel.
   await page.locator("#bar-update p").click();
   is("a press on its words opens the panel", await until(() => byId("ask").open) && await isOpen());
-  is("with the new version and this one", (await facts()) === "New version | 0.6.0 · Update 76 | This version | 0.5.0 · Update 75");
+  is("with the new version and this one", (await facts()) === "New version | 0.6.0 · Update 76 | Current version | 0.5.0 · Update 75");
   is("the logo is there, and Return is Update", await until(() => document.querySelector(".update-icon").naturalWidth > 0) && await see(() => document.querySelector(".update-icon").getAttribute("src") === "logo.png" && document.activeElement.textContent === "Update"));
   is("it is in the middle of the window", await see(() => { const box = byId("ask").getBoundingClientRect(); return Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2 && Math.abs(box.top + box.height / 2 - innerHeight / 2) < 2; }));
   await wait(300);
   await shot(page, "update-panel");
+  // What the ground shows, as one number: how much light there is, and a sum that changes with where it is.
+  const ground = () => see(() => {
+    const canvas = document.querySelector(".update-ground"), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    let [light, sum] = [0, 0];
+    for (let at = 3; at < data.length; at += 4) if (data[at]) [light, sum] = [light + 1, (sum * 31 + data[at] * (at % 9973)) % 1000003];
+    return { light: light / (data.length / 4), sum };
+  });
+  const [one, two] = [await ground(), (await wait(400), await ground())];
+  is("the strokes behind it are there, and move", one.light > 0.02 && one.light < 0.5 && one.sum !== two.sum, JSON.stringify([one, two]));
+  is("they take the whole panel, under the words, and no press", await see(() => {
+    const [canvas, box, name] = [document.querySelector(".update-ground").getBoundingClientRect(), byId("ask").getBoundingClientRect(), document.querySelector(".ask-update h2").getBoundingClientRect()];
+    return Math.abs(canvas.width - box.width) <= 2 && Math.abs(canvas.height - box.height) <= 2 && document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2).tagName === "H2";
+  }));
+  const took = await see(async () => {
+    let frames = 0;
+    const real = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...where) { if (this.canvas.className === "update-ground") frames += 1; return real.apply(this, where); };
+    await new Promise((done) => setTimeout(done, 1000));
+    window.GROUND_FRAMES = () => frames;
+    return frames;
+  });
+  is("at thirty a second at most", took > 3 && took <= 33, String(took));
   await tell({ state: "fetching" });
   is("while a newer one takes its place, Update waits", await see(() => document.querySelector(".ask-update button").disabled));
   await ready(77);
   is("then the panel is about that one", (await facts()).startsWith("New version | 0.6.0 · Update 77") && await see(() => !document.querySelector(".ask-update button").disabled));
   await page.keyboard.press("Escape");
   is("Escape is Later: nothing closes, and the note stays", !(await isOpen()) && await noted() && (await asked()) === 0);
+  await wait(100);
+  const after = await see(() => window.GROUND_FRAMES());
+  await wait(500);
+  is("nothing moves any more once it is closed", (await see(() => window.GROUND_FRAMES())) === after);
   await page.click("#bar-update-open");
   await until(() => byId("ask").open);
   await page.mouse.click(200, 200);
@@ -83,13 +109,23 @@ module.exports = async ({ part, open, is, shot }) => {
   await ready(13, { canary: true, running: null });
   await comes();
   await page.click("#bar-update-open");
-  is("Canary says so and has its own logo. What is not known is left out", (await facts()) === "New version | 0.6.0 · Canary 13 | This version | 0.5.0" && await see(() => document.querySelector(".ask-update h2").textContent === "ATLAS Canary" && document.querySelector(".update-icon").getAttribute("src") === "logo-canary.png"));
+  is("Canary says so and has its own logo. What is not known is left out", (await facts()) === "New version | 0.6.0 · Canary 13 | Current version | 0.5.0" && await see(() => document.querySelector(".ask-update h2").textContent === "ATLAS Canary" && document.querySelector(".update-icon").getAttribute("src") === "logo-canary.png"));
   await until(() => document.querySelector(".update-icon").naturalWidth > 0);
   await wait(300);
   await shot(page, "update-panel-canary");
   await page.keyboard.press("Enter");
   is("Update closes ATLAS and opens it again, once", await until(() => window.FAKE_ASKED.some(([name]) => name === "update_restart")) && (await asked()) === 1 && await see(() => document.querySelector(".ask-update button").disabled));
   await page.keyboard.press("Escape");
+
+  // With less motion asked for the strokes stand still.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await ready(14, { canary: true });
+  await comes();
+  await page.click("#bar-update-open");
+  const [still, later] = [await ground(), (await wait(500), await ground())];
+  is("with less motion asked for they stand still", still.light > 0.02 && still.sum === later.sum, JSON.stringify([still, later]));
+  await page.keyboard.press("Escape");
+  await page.emulateMedia({ reducedMotion: null });
 
   // Every size of the window, and the map's keys under it.
   await page.click("#go-explore");
