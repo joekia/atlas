@@ -206,6 +206,8 @@ pub struct Home {
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
     pub(crate) deck: Arc<Deck>,
+    /// Which headphones the sound of which output is corrected for.
+    pub(crate) headphones: Mutex<audio_probe::correct::Chosen>,
     /// The volume in percent as it was last set, and as it stands in its file.
     pub(crate) loud: AtomicU32,
     loud_kept: Mutex<u32>,
@@ -253,6 +255,8 @@ impl Home {
         let pages = Snapshots::default();
         pages.open(&places.cache.join("pages-v1"), 64);
         let deck = Arc::new(Deck::new(devices(chosen.clone())));
+        let headphones = kept("headphones.json").map(|text| audio_probe::correct::Chosen::read(&text)).unwrap_or_default();
+        deck.correct(headphones.clone());
         let parts = Arc::new(Parts {
             tells,
             signed: Mutex::default(),
@@ -322,6 +326,7 @@ impl Home {
             parts,
             playing,
             deck,
+            headphones: Mutex::new(headphones),
             loud: AtomicU32::new(loud),
             loud_kept: Mutex::new(loud),
             upkeep: OnceLock::new(),
