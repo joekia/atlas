@@ -1,6 +1,6 @@
 # "Add to playlist" in the menu of Now playing
 
-Status: ready-for-agent (after the codebase review, Dec 29, 23:00)
+Status: ready-for-human (done Dec 30, for Mac Canary 15)
 
 Joey, Dec 29, with a picture of that menu on the iPhone (`hub/refs/now-playing-menu-dec-29/iphone-menu.png`): "Add to playlist
 should be in this submenu." Mac, iPhone and iPad, the same sheet with covers. Canary only.

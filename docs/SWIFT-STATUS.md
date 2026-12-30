@@ -1,9 +1,16 @@
 # ATLAS in Swift: how it stands
 
-Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 29, 2026.
+Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 30, 2026.
 
 ## Where it is
 
+- **The night of Dec 29, the list for after the reset** (`hub/RUN-DEC-28.md`), for Mac Canary 15:
+  - **The review of `swift/`:** about 640 lines fewer in the sources and the tests, and nothing left out. What Joey should decide stands under "For Joey". Small faults that came up are put right: Back to an empty page says so again, a refused "Bring back" stays faded, a vibe or a smart playlist can be asked for again after a failure.
+  - **The switch from iPhone to iPad:** a song that Navidrome makes small comes whole before it can start, and was waited for only 10 seconds. Now it is waited for, the other device plays on until the sound is here, and it begins where that one is by then. The device's name no longer runs off the screen.
+  - **"Add to playlist"** is in the menu with the three dots on Now playing.
+  - **English under the romanized line:** a kept page lost its English when Atlas failed to answer once. It stays now, on all devices. Whether Atlas makes the English is checked by the app session.
+  - **"Get all" of a playlist is one card in the Inbox** with one Import (`Tray/InboxView.swift`). It needs Atlas's and Doctor's half (the app session). Until those are on the NAS the Inbox is as it was. Tried with 200 songs on the Mac and the iPhone's simulator.
+  - **On this day** (`Past/ThisDay.swift`, `Past/ThisDayCard.swift`), one to one with update 76: the card on Explore, its drawing on the release's screen and Show me. On the iPhone the keys of a row are in a menu.
 - **Dec 29, "Add to playlist" with covers** (Joey: "with the most recently added to playlist"): each row has the playlist's cover, and the one added to last is on top, on Mac, iPhone and iPad. By `turn`, Navidrome's time of the last change, asked for anew each time; a new name or a song taken out counts too, as Navidrome tells no other time. AudioMuse's come after the others. Windows does the same. A press on a real list was not tried.
 - **Dec 29, Joey's Inbox fault** ("I can only delete one item and it blocks me out of downloading other ones"): done on Mac, iPhone and iPad, packed as `d4e31ad` for the Mac Canary. On a folder's page one deleted file took all the other bins away until Doctor had looked the folder up again; now they stay. And one slow answer of Doctor's held up every press after it; not any more. Tried on the pretend server only.
 - **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
@@ -99,10 +106,10 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - `swift/canary.sh` builds the newest of `main` in a folder of its own, puts it into Applications and opens it. With a commit or branch behind it, that one. It builds ATLAS from the same commit at the same time and keeps it ready.
   - `swift/release.sh` puts that ATLAS into Applications: the commit that Canary has, not built again. If the two are not the same commit it stops. `swift/release.sh --back` brings the ATLAS before it back.
   - Canary needs a sign-in once. ATLAS needs none after a release: it keeps its identifier. Both are signed with this Mac's own Apple certificate, so the keychain asks at most once more. Without the certificate it would ask after each build.
-  - The iPhone and the iPad are not part of this.
+  - The iPhone and the iPad have one ATLAS, no Canary. The Mac's Canary brings it to them over Wi-Fi, or `swift/install-phone.sh`.
   - What is built stays out of the Mac's list of apps (`swift/forget-builds.sh`, called by the builds). Joey's search showed ATLAS six times and more, most of it builds of mine.
 - **The swap in Applications is done** (Joey, Dec 27, with `swift/release.sh`; ATLAS and Canary at `03a6850`). `swift/install-mac.sh` does it: today's ATLAS is moved to "ATLAS (before Swift).app" and stays whole; `--back` turns it round. Neither app may be open, and it checks that: today's puts a waiting update in its place as it closes. The first time it copies autoplay, mixing, the sound's way out, the daily mix, pins and what was picked for artists out of today's folder, where this one has none of its own. Tried on copies, there and back; today's app and its data came out the same, byte for byte. **After the swap never run `tools/package-mac.sh --install`:** it replaces whatever is at `/Applications/ATLAS.app`, and that is this one then.
-- **What today's app does and this one does not** (counted, not from memory: every command and every setting of today's pages is in this one, but for these): it updates itself; it gets the Friday ideas by itself, so "On this day" (Jan 1) and each one after has to be built here too. The settings kept by today's pages (what lists show, the tabs, the look of Now playing) are not carried over. Not tried here: the Scarlett.
+- **What today's app does and this one does not:** nothing by count, every command and every setting is in. Each new idea of the weekly releases has to be built here too, as On this day was.
 - **Update 72 is released on the Mac** (Dec 27, `50c50f6`): Song Radio, with the light under the tabs. The one before is kept for `swift/release.sh --back`.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
 
@@ -110,7 +117,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 - **Devices:** every device has the whole card, as This Mac has.
 - **The update pop-up:** a note at the bottom left once a new version is ready, and a box with the logo, both versions and Update. Behind it moving strokes, drawn live (`Look/Strokes.swift`; Windows has the same numbers). They stand still under Reduce Motion.
-- **iPhone and iPad show the same note and box.** The Mac's Canary says over Connect which ATLAS is the newest, the phone says which it has. Needs Atlas's `phones1`, which waits for Joey's yes. Until then a phone hears nothing.
+- **iPhone and iPad show the same note and box.** The Mac's Canary says over Connect which ATLAS is the newest, the phone says which it has. Atlas's half (`phones1`) is on the NAS since Dec 29.
 - **Installing over Wi-Fi is on since Dec 29, 12:08** (Joey switched it on: Settings, Updates; `Connect/Phones.swift`, `swift/phone/put.sh`). The Mac installs by itself, never while the phone plays or has ATLAS on its screen. First try with real ones: the iPad got `7c2acfc` in 3 seconds; the iPhone was locked and refused (Apple's developer files could not be loaded on it while locked). Put right after it: what Atlas still had of the iPad from before the install was taken for new, so it would have got the same one every half hour until ATLAS was opened there; and a locked one is tried again after 10 minutes, without a word on its screen. Not known: whether an iPhone takes it locked once those files are loaded, and whether Apple renews the signature this way. A phone that plays downloaded songs while it can't reach Atlas is not seen as playing.
 - **The new look:** rounded corners behind a switch in Settings, Canary, off by default. All of it is in `Look/Refresh.swift`: 6, 10 and 16. Astra draws on the branch `design-refresh`; sizes are taken over by hand.
 - `install-phone.sh` writes the commit into the app, so that the phone knows which one it is.
@@ -125,17 +132,13 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## The Mac's app updates itself (Dec 28)
 
-Built and tried on this Mac, and not switched on: nothing is published for it yet.
+Out since Dec 28 as Mac update 1. Mac Canaries come the same way, up to 14 so far.
 
 - **How it goes.** Every 15 minutes ATLAS asks GitHub, on a branch of its own (`mac`, Canary `mac-canary`). What is new was signed on the NAS. The app fetches it, looks that it is whole, ours, from the commit that was published, and that it starts at all. It takes the old one's place when ATLAS closes, or on "Restart now" in Settings. It never closes ATLAS by itself.
 - **When a new one does not work:** after two starts that never came to its window, the third brings the one before back, and that new one is not fetched again.
 - **No GitHub Mac build is needed.** `swift/canary.sh` builds both apps on this Mac and packs them for the NAS (`swift/pack-update.sh`), 14 MB each. So this Mac has to be on when an update is built.
 - **Tried:** `shared/tests/update.rs`, and a real, signed trial app against a pretend GitHub: the old one closed, the new one opened by itself, a broken one gave way, and it was not fetched again.
 - **The changelog** is `swift/changes.js`, with the Mac's own numbers from 1 on. Settings shows it at the top, and today's list under it. No update goes out without an entry there.
-- **The NAS's side is built:** `tools/publish-mac.py` on branch `mac-updates`, by the app session. No real build went through it yet.
-- **Handed over on Dec 28:** two builds, in `atlas-for-mac/` on the NAS. The first, `80ad6e1`, is the Canary in Applications on this Mac. The second is newer, has update 73 in it, and is to arrive by itself as Mac Canary 1. A third, `460f3e9`, has the round corners of the cover in Now playing as well. It takes the place of the second if that is not published yet, or else comes after it.
-- **Still to come, in this order:** the app session publishes the second. Joey's GitHub key goes into Canary's Settings, and later into ATLAS'. ATLAS follows after Joey's GO, and not before Friday's release is out (Jan 1).
-- **Not tried:** the real GitHub, the real key, and an app that stands in Applications.
 
 ## The cover in Now playing (Dec 28)
 
@@ -200,24 +203,9 @@ With neither app open the Mac drew 5.2 W (4.9-5.5).
 - **How evenly the pictures come** was not measured again after the repair.
 - **The map** costs the same in both, as before: 98% against 97% of a processor, 2.75 against 2.73 W, and more memory in mine, 700 against 573 MB. One of my two rounds did not count, as the window was covered.
 - Two simulators were open, and held the sound output without playing. That was so for both apps.
-- Both apps show the library here. Today's app opens on the map, and the tool for measuring did not know that at first; those runs were thrown away. The map stands still behind Now playing, so the older numbers below hold.
+- Both apps show the library here. Today's app opens on the map, and the tool for measuring did not know that at first; those runs were thrown away.
 
-**The first numbers, from the morning of Dec 26,** before the library and the other screens were in:
-
-The same songs in both, on Joey's Mac (M5, on battery), 1280x828, release builds, one app at a time. Today's app was built from this checkout under another name. Four rounds of 20 seconds for each screen, all with the window on show and nobody at the Mac.
-
-| Median (lowest to highest) | ATLAS Swift | Today's app |
-|---|---|---|
-| Processor, Now playing | 7.7% (6.9-8.8) | 46.6% (45.8-47.6) |
-| Processor, the words alone | 7.7% (7.2-9.1) | 46.3% (43.6-46.6) |
-| Processor energy, Now playing | 16 mW (11-21) | 216 mW (203-225) |
-| Graphics chip, Now playing | 3.2% (2.8-3.4) | 4.5% (4.2-4.7) |
-| Times a second it wakes the processor | 83 | 364 |
-| Memory, Now playing | 190 MB | 430 MB |
-| Frames held up, the words alone, 30 s | 0.6 ms a second, worst 33 ms | 2.4 ms a second, worst 29 ms |
-| The whole Mac, the words alone: one round of 100 s | 5.1 W | 7.1 W |
-
-With neither app open the Mac drew 4.8 W in that round.
+Counted on the morning of Dec 26, before the library was in: frames held up on the words alone, 0.6 ms a second against 2.4, the worst 33 ms against 29.
 
 **The Orbits map,** with about 5,000 made-up songs and music playing. Two rounds of 15 seconds each, and two of 30 seconds with the camera moving:
 
@@ -232,9 +220,7 @@ So the map is as smooth as today's, and stays the one shown inside. It saves not
 
 What these numbers do not say:
 
-- **The whole Mac's draw is from one round only.** In the two others somebody used the Mac, and my window was covered part of the time, so they do not count. Today's app drew 7.1 to 7.8 W in all three.
 - **Smoothness is counted inside each app,** by when its main thread gets to each frame: mine 120 a second, today's 60. What the eye sees on the screen could not be counted without recording the screen. In mine the words glide by themselves, also when the main thread is busy. That was one run each, before the last small repair to the lines; after it, a line that comes forward still holds the main thread for less than 4 ms.
-- The player bar alone cost 2.3% against 7.2%, in a first and rougher round with the same caveat about the library.
 
 **The sound is the same.** Both use the same engine, unchanged. A test follows songs the whole way and finds the files sample for sample at the device, two songs with no gap between them, and a third at its own rate (`shared/tests/home.rs`). On this Mac's own speakers both apps went from 44,100 to 96,000 Hz and back at the same songs. Not tried yet: the Scarlett.
 
@@ -243,7 +229,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 ## For Joey
 
 0. **Downloads and the queue on the iPhone and the iPad.** Connect them, then run `swift/install-phone.sh`. Answer the question about your Wi-Fi, download an album, switch on flight mode and play it. Then try a song that is not downloaded on cellular: how long until it starts?
-1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS Swift.app` in Finder, and sign in to Navidrome there. Not the one in `swift/build/trial`: it has the same name and is only for tests. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
+1. **Ready to try: the Orbits map, the library, the artists, Explore, Favorites, Playlists and the queue.** Open `swift/build/ATLAS.app` in Finder, and sign in to Navidrome there. Not the one in `swift/build/trial`: it has the same name and is only for tests. Your own ATLAS stays as it is. Pause it first, so that they do not play at once.
    1. Scroll through Albums and Artists. Is it smoother than today's?
    2. Open an album, then press Back. Are you where you were?
    3. Play an album, pull a song in the queue to another place, press Clear, then Undo.
@@ -261,14 +247,13 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
    On the Mac everything counts now: plays, hearts, playlists and folders, Get it, Import, throwing out, repairs, Soulseek and the wishlist act on your real library. So play music in one of the two Mac apps at a time, or a song counts twice. Pins, and what you pick under the brush, are kept in this app only. What you picked in your own ATLAS is not in it yet. On the iPhone and the iPad all of that is still refused, and plays are not counted there.
 2. **Have a look at the iPhone's and the iPad's layout.** The iPhone's is the one thing that can't look like today's app; the iPad's is the Mac's. The pictures are `swift/build/pictures/iphone.png` and `ipad.png`. Two choices of mine to say yes or no to, for both: the volume wheel is left out, as they have their own keys for that, and the mini player too, as there are no other windows to lie over. In its Settings four rows are left out, as they do nothing there: the tabs' two, the number on the icon and the GitHub key. "Plays through" only says what iOS plays to. And Across the room comes by itself only on a cable.
-3. **To know: a test played out loud once,** on Dec 26, for about 40 seconds. The first try of the iPhone's sound was meant to run at volume 0, and an older build ran instead. The tool now stops unless the volume is at 0.
-4. **To know: the Mac asked something** while I started the simulator on Dec 26, a little after 13:11. I could not see what, and pressed nothing.
-5. **To know: windows came to the front while you were away.** To measure the map on Dec 26, shortly after 6 in the morning, a test window of the Swift app came up over your other windows about four times, for under a minute each. That is against your rule. It did not take the keyboard, its songs were all but silent, and it was closed again. The tool can no longer do it.
-6. **To know: a question from the Mac you can refuse.** On Dec 26 I started a tool for finding faults on a small test program of mine, and the Mac put up a window, probably asking whether that tool may look into other programs. I did not press anything in it, stopped the tool, and do not need it. If the window is still there, refuse it.
-7. **To know, nothing to do.** The app is signed with the certificate Xcode made on this Mac, so the Mac does not ask about the keychain after each new build. It is the same certificate that lets the app update itself.
+3. **To know, nothing to do.** The app is signed with the certificate Xcode made on this Mac, so the Mac does not ask about the keychain after each new build. It is the same certificate that lets the app update itself.
+4. **To decide: the comparison with the old app** (`swift/compare/`, about 260 lines). It measured both apps side by side. The old app is no longer in use on this Mac. Delete it?
+5. **To decide: one line that carries a setting over** from before Dec 27 (Music videos in Across the room). It can go once ATLAS was opened on every device since then.
 
 ## For the engine
 
+- **The night of Dec 29,** `engine/` and `shared/`, each in a commit of its own: `7cac817` (Connect: a song on its way is waited for), `6b0f5e7` (Lyrics: `english_waits`), `6792b6c` and `83cc66e` (the Inbox: a playlist's songs as one bundle), `53c266e` (a test only). In `shared/` alone: `this_day` and `this_day_songs`, in the merge `528f495`.
 - Dec 29: `f0240204` of `backup` is in here as a cherry-pick (the Inbox: a press does not wait for the page's own question). It goes with the Mac Canary after 13.
 - Dec 29, the Inbox (`engine/` only, commit "Inbox: files go one after another"): `inbox::review` also says `busy` (a job of Doctor's has the folder); `waits` stays as it was. `have_doctor` does not hold the token while Doctor is at work. The pages of today's app still go by `waits` (`inbox.js`, the bins on a folder's page) and need `busy` there.
 - Dec 29: `6881de5` and `d402268` (Connect: `says`, "bring", `House::brings` with a default that does nothing). `shared/` only: `a6164c0`, `9ab4c7b`.
@@ -301,17 +286,15 @@ To know:
 - Two small faults that today's app has too, repaired in this one: the heart on the mini player does not change during a music video, and closing the large window in full screen puts it away after 1.2 seconds even if it was asked back meanwhile (`windows_go`).
 
 - `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
-- `history_look` has Atlas check for new listens and then fetches the list. On the iPhone and the iPad that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew there either. A way to fetch without the check would solve that. Not urgent.
 
 ## Decided along the way
 
 - For the whole screen the window loses its title for that time, as in today's app. SwiftUI's window then gives up the keyboard, so its class is told to keep it for the one window that has the whole screen. Checked in the built app, behind the wallpaper.
 - The volume does not get the keyboard when the app opens, so the arrows scroll the page, as today.
-- In the Settings the changelog is today's, and the line beside it says that updates come with git pull. The key for GitHub stands there switched off: this app does not update itself yet. How it will is a question for when it takes the place of today's.
 - While Across the room fills the screen, the page under it keeps its size, so nothing is laid out anew and you come back to the same place.
 - A press on the mini player does not bring ATLAS to the front. Closing the large window while it is open only puts that window out of sight, as today.
 - The app is called ATLAS since Dec 27 ("ATLAS Swift" before), with the identifier `local.atlas.swift` and folders and keychain entry of its own. A trial build for tests has others again.
-- Until it is switched on it reports no plays and refuses to change anything. A test holds it to that. It is on for the Mac and off for the iPhone, the iPad and every trial.
+- Until it is switched on it reports no plays and refuses to change anything. A test holds it to that. It is on for the Mac, the iPhone and the iPad, and off for every trial.
 - It is tried against a pretend server with made-up songs (`swift/pretend/songs.sh`, `shared/examples/pretend.rs`), and in the tests a device that makes no sound (`shared/src/silent.rs`).
 - Behind other windows the colours stand still.
 - "Bit-perfect" on the bar is white over the album's colours and cyan everywhere else. Joey's word, Dec 26.
@@ -322,8 +305,8 @@ To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 253 in all. After the switch and update 69, 236 ran: all passed, 208 of them three times in a row. Before that two of them (a moving cover, a search without lyrics) failed once in a busy run and not again. The 17 others that compare pictures were not run again. Two tests about Across the room and the page look at one short moment, and each failed once with many other tests running beside it. The words of the settings, the changelog and the Roadmap are held to today's own files. **Open:** in about one run in three the map's page misses a press or a release that a test sends it, by itself as well as beside other tests (`MapTests.aClickPlaysASongAndTwoOpenItsAlbum`). The cause is not known. It was not seen by hand. What only an iPhone or an iPad does has no tests of its own: it was looked at and touched in the simulator |
-| `cargo test` in `shared/` | 12 of 12 |
-| Engine's own tests on this Mac | all 985 pass; the one that needs a real Navidrome was not run |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 309 pass, and the 25 that make pictures are run apart from them |
+| `cargo test` in `shared/` | 19 of 19 |
+| Engine's own tests on this Mac | all 1,101 pass; those that need a real Navidrome were not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |
 | Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. The same goes for music videos: only their still, their keys and their places could be compared. A made-up video of 150 MB takes about 220 MB of memory while it plays, and gives half of that back. What moving covers cost in power is not measured yet |

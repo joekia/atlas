@@ -1,6 +1,6 @@
 # English under the romanized line of foreign songs
 
-Status: ready-for-agent (after the codebase review, Dec 29, 23:00)
+Status: ready-for-human (the apps are done, Dec 30; the check of the translator is the app session's)
 
 Joey, Dec 29: "Add to the refresh- a check for active translation of foreign songs and write up report on if it's working. Also
 English lyrics below the romanji/english phoneticized lyrics of foreign songs"

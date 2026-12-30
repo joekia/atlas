@@ -1,6 +1,6 @@
 # Two faults when the music moves to the iPad
 
-Status: ready-for-agent (right after the codebase review, before everything else; Dec 29, 23:00)
+Status: ready-for-human (done Dec 30, for Mac Canary 15)
 
 Joey, Dec 29, 21:42, iPad mini: "doing a switch to a different device (in this case, iphone to ipad mini), a error is shown and a
 pause then play is needed. also, the device its playing out of is not sized properly and flows off screen". Pictures:

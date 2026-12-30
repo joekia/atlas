@@ -1,6 +1,6 @@
 # "Get all" on a playlist: one bundle, one import button
 
-Status: ready-for-agent (after the codebase review, which comes first after the reset, Dec 29, 23:00)
+Status: ready-for-human (the Swift apps are done, Dec 30; Atlas, Doctor and Windows are the app session's)
 
 Joey, Dec 29: "If I request songs from the playlist feature, "Get all X", the songs/searches will hold a trigger that will
 bundle them all under one import button."
