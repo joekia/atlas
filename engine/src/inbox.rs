@@ -666,20 +666,22 @@ fn an_import(one: &Value, album: Option<String>, doing: bool, failed: String, no
     })
 }
 
-/// Navidrome's id for an album that was imported, once it has it. It may add which edition it is behind the name. With
-/// `strictly`, the year has to be the same too.
+/// Navidrome's id for an album of the library, once it has it. It may add which edition it is behind the name. With
+/// `strictly`, the year has to be the same too. Of two that are the same in all that, it is the one with as many songs, where
+/// that is known.
 pub(crate) fn in_navidrome(albums: &Value, this: &Value, strictly: bool) -> Option<String> {
     let (title, artist, year) = (text(&this["album"]).to_lowercase(), text(&this["albumartist"]).to_lowercase(), number(&this["year"]));
     let is_it = |name: &str| name == title || name.strip_prefix(&title).is_some_and(|rest| rest.starts_with(" (") || rest.starts_with(" ["));
-    let mut same: Vec<(bool, usize, &str)> = (albums.as_array()?.iter())
+    let as_many = |album: &Value| number(&this["tracks"]) == number(&album["songs"]);
+    let mut same: Vec<(bool, bool, usize, &str)> = (albums.as_array()?.iter())
         .filter(|_| !title.is_empty())
         .filter(|album| text(&album["artist"]).to_lowercase() == artist)
-        .filter_map(|album| Some((number(&album["year"]) != year, album["name"].as_str()?.to_lowercase(), album["id"].as_str()?)))
-        .filter(|(another_year, name, _)| is_it(name) && !(strictly && *another_year))
-        .map(|(another_year, name, id)| (another_year, name.len(), id))
+        .filter_map(|album| Some((number(&album["year"]) != year, !as_many(album), album["name"].as_str()?.to_lowercase(), album["id"].as_str()?)))
+        .filter(|(another_year, _, name, _)| is_it(name) && !(strictly && *another_year))
+        .map(|(another_year, not_as_many, name, id)| (another_year, not_as_many, name.len(), id))
         .collect();
     same.sort_unstable();
-    same.first().map(|(_, _, id)| id.to_string())
+    same.first().map(|(.., id)| id.to_string())
 }
 
 /// Starts a search on Soulseek, for `words` as they were typed, or for a `title` by an `artist`: `{id, words}`. The same
@@ -826,11 +828,13 @@ fn said(answer: Value) -> Result<Json, String> {
 /// `{id, title, artist, sleeve, percent, facts, notes, spotify, tracks, others, have, dup}`, and the last one, "asis", is the files
 /// as they are. `tracks` are `{at, title, time, file, id, off, astray, gone}`: the song of the release, and the file that
 /// stands for it, if there is one. `others` are the files that are on none. `have` is what the library has of it:
-/// `{id, title, artist, facts, more}`, where `more` is true for one with more songs than come in, and `dup` what is best done with that (`in_the_library`). While Doctor is still at it,
+/// `{id, title, artist, facts, more, album}`, where `more` is true for one with more songs than come in, `album` is Navidrome's id
+/// for it, to open it (null while it has none), and `dup` what is best done with that (`in_the_library`). `library` gives Navidrome's
+/// albums, as `Fixes::albums` has them, and is only asked when something of it is here. While Doctor is still at it,
 /// `waits` is true and nothing can be imported. `busy` is true while Doctor has the folder in hand or in line: only then can no file
 /// of it, nor the folder, be thrown out. `together` is how many downloads Doctor put together in it, 0 when it came as it
 /// is. `key` is the folder's own: one that went into another is answered for by that one. Once the folder is not there any more, all that comes back is `{gone: true}`.
-pub fn review(server: &Server, key: &str) -> Result<Json, String> {
+pub fn review(server: &Server, key: &str, library: impl FnOnce() -> Json) -> Result<Json, String> {
     if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Ok(json!({"gone": true}));
     }
@@ -841,7 +845,11 @@ pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     if status != 200 {
         return Err(Who::Doctor.refused(status, &one));
     }
-    let albums: Vec<Json> = one["lookup"]["albums"].as_array().into_iter().flatten().map(an_album).collect();
+    let looked_up: Vec<&Value> = one["lookup"]["albums"].as_array().into_iter().flatten().collect();
+    let is_here = |of: &Value| of.as_array().is_some_and(|all| !all.is_empty());
+    let some_are = looked_up.iter().any(|album| is_here(&album["asisDups"]) || album["candidates"].as_array().into_iter().flatten().any(|one| is_here(&one["dups"])));
+    let library = if some_are { library() } else { Json::Null };
+    let albums: Vec<Json> = looked_up.into_iter().map(|album| an_album(album, &library)).collect();
     let (doing, failed) = a_job(&one["job"]);
     let looking = one["looking"] == true || one["stale"] == true || (one["lookup"].is_null() && one["error"].is_null());
     let searched = &one["searched"];
@@ -856,11 +864,11 @@ pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     }))
 }
 
-fn an_album(album: &Value) -> Json {
+fn an_album(album: &Value, library: &Json) -> Json {
     let tags = &album["tags"];
     let files: Vec<&Value> = album["files"].as_array().into_iter().flatten().collect();
-    let mut options: Vec<Json> = album["candidates"].as_array().into_iter().flatten().map(|one| a_release(one, files.len() as u64)).collect();
-    let (have, dup) = in_the_library(&album["asisDups"], files.len() as u64);
+    let mut options: Vec<Json> = album["candidates"].as_array().into_iter().flatten().map(|one| a_release(one, files.len() as u64, library)).collect();
+    let (have, dup) = in_the_library(&album["asisDups"], files.len() as u64, library);
     let tracks: Vec<Json> = (files.iter())
         .map(|file| json!({"at": file["track"].as_u64().filter(|at| *at > 0).map(|at| at.to_string()), "title": file["title"], "time": time(number(&file["length"])), "file": file["file"], "id": file["rel"], "off": "", "astray": "", "gone": file["gone"] == true}))
         .collect();
@@ -872,7 +880,7 @@ fn an_album(album: &Value) -> Json {
 }
 
 /// A release the files may be, track by track.
-fn a_release(one: &Value, files: u64) -> Json {
+fn a_release(one: &Value, files: u64, library: &Json) -> Json {
     let info = &one["info"];
     let discs = number(&info["mediums"]) > 1;
     let at = |track: &Value| {
@@ -910,7 +918,7 @@ fn a_release(one: &Value, files: u64) -> Json {
         notes.push(format!("{astray} on the wrong track"));
     }
     notes.extend(one["penalties"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|what| !what.contains("tracks")).take(3).map(|what| format!("{} differs", what.replace('_', " "))));
-    let (have, dup) = in_the_library(&one["dups"], files);
+    let (have, dup) = in_the_library(&one["dups"], files, library);
     json!({
         "id": info["id"], "title": info["album"], "artist": info["artist"], "sleeve": info["releasegroup_id"].as_str().filter(|id| is_an_id(id)), "percent": number(&one["pct"]), "facts": facts, "notes": notes,
         "spotify": spotify, "tracks": tracks, "others": others, "have": have, "dup": dup,
@@ -919,13 +927,15 @@ fn a_release(one: &Value, files: u64) -> Json {
 
 /// The copies that are in the library already, and what is best done with them when this many files come in. A part of an
 /// album is to join it. Doctor can't have it join one of two copies, so then all of them stay.
-fn in_the_library(all: &Value, files: u64) -> (Vec<Json>, &'static str) {
+fn in_the_library(all: &Value, files: u64, library: &Json) -> (Vec<Json>, &'static str) {
+    let all: Vec<&Value> = all.as_array().into_iter().flatten().collect();
+    // With two of one name, the year says which is which.
+    let is_one_of_two = |this: &Value| all.iter().filter(|one| one["album"] == this["album"] && one["albumartist"] == this["albumartist"]).count() > 1;
     let one = |one: &Value| {
         let year = Some(number(&one["year"])).filter(|year| *year > 0).map(|year| year.to_string());
         let facts = in_a_line([year, Some(songs(number(&one["tracks"]))), quality(one)]);
-        json!({"id": one["id"], "title": one["album"], "artist": one["albumartist"], "facts": facts, "more": number(&one["tracks"]) > files})
+        json!({"id": one["id"], "title": one["album"], "artist": one["albumartist"], "facts": facts, "more": number(&one["tracks"]) > files, "album": in_navidrome(library, one, is_one_of_two(one))})
     };
-    let all: Vec<&Value> = all.as_array().into_iter().flatten().collect();
     let is_a_part = all.iter().any(|one| number(&one["tracks"]) > files);
     let dup = match all.len() {
         0 => "skip",
@@ -933,7 +943,7 @@ fn in_the_library(all: &Value, files: u64) -> (Vec<Json>, &'static str) {
         1 => "merge",
         _ => "keep",
     };
-    (all.into_iter().map(one).collect(), dup)
+    (all.iter().copied().map(one).collect(), dup)
 }
 
 // ---- Words for numbers
@@ -1066,7 +1076,7 @@ mod tests {
 
     #[test]
     fn what_is_best_done_with_a_copy() {
-        let best = |had: &[u64], files: u64| in_the_library(&had.iter().map(|tracks| json!({"id": 1, "tracks": tracks})).collect(), files).1;
+        let best = |had: &[u64], files: u64| in_the_library(&had.iter().map(|tracks| json!({"id": 1, "tracks": tracks})).collect(), files, &Json::Null).1;
         assert_eq!([best(&[], 10), best(&[10], 10), best(&[8], 10), best(&[12], 10)], ["skip", "replace", "replace", "merge"]);
         // It could be a part of either.
         assert_eq!([best(&[12, 12], 10), best(&[12, 3], 10), best(&[10, 9], 10)], ["keep", "keep", "replace"]);
@@ -1080,6 +1090,25 @@ mod tests {
         // Nothing but signs is still what it is called.
         assert_eq!(words_of("!!! !!!"), "!!! !!!");
         assert_eq!(words_of("-dash -away"), "dash away");
+    }
+
+    #[test]
+    fn a_copy_that_is_here_is_found_in_navidrome() {
+        let album = |id: &str, name: &str, artist: &str, year: u64, songs: u64| json!({"id": id, "name": name, "artist": artist, "year": year, "songs": songs});
+        let library = json!([
+            album("k-12", "Isola", "Kent", 1997, 12), album("k-11", "Isola", "Kent", 1997, 11), album("w-94", "Weezer", "Weezer", 1994, 10), album("w-01", "Weezer", "Weezer", 2001, 10),
+            album("signs", "( )", "Sigur Rós", 2002, 8), album("other", "Low Tide", "Somebody Else", 2021, 9), album("deluxe", "Low Tide (Deluxe)", "Mira Vale", 2021, 14), album("plain", "Low Tide", "Mira Vale", 2020, 9),
+        ]);
+        let had = |title: &str, artist: &str, year: u64, songs: u64| json!({"id": 1, "album": title, "albumartist": artist, "year": year, "tracks": songs});
+        let opens = |all: &[Json]| in_the_library(&all.into(), 1, &library).0.iter().map(|one| one["album"].as_str().unwrap_or("none").to_string()).collect::<Vec<_>>();
+        // Two of one name and one year are told apart by how many songs they have, and two of one name by the year.
+        assert_eq!(opens(&[had("Isola", "Kent", 1997, 11), had("Isola", "Kent", 1997, 12)]), ["k-11", "k-12"]);
+        assert_eq!(opens(&[had("Weezer", "Weezer", 2001, 10), had("Weezer", "Weezer", 1994, 10), had("Weezer", "Weezer", 2016, 10)]), ["w-01", "w-94", "none"]);
+        assert_eq!(opens(&[had("( )", "Sigur Rós", 2002, 8)]), ["signs"]);
+        // One that is alone in its name is found with another year too, but never one by somebody else.
+        assert_eq!(opens(&[had("Low Tide", "Mira Vale", 2020, 9)]), ["plain"]);
+        assert_eq!(opens(&[had("Low Tide", "Mira Vale", 1999, 9)]), ["plain"]);
+        assert_eq!(opens(&[had("Low Tide", "Nobody", 2021, 9)]), ["none"]);
     }
 
     #[test]

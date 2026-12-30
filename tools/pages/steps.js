@@ -4201,6 +4201,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("another release brings its own copies and tracks, and songs can't be added to one of two", await page.evaluate(() => document.querySelectorAll(".tray-have").length === 2 && document.querySelector(".tray-copies .is-on").textContent === "Keep both" && !document.querySelector(".tray-ways").textContent.includes("Add what is missing") && document.querySelectorAll(".tray-track").length === 6));
     await key(".tray-ways", "Replace all 2").click();
     is("replacing one that has more songs is said in red", await page.evaluate(() => document.querySelector(".tray-copies .is-wrong").textContent.startsWith("What you have has more songs")));
+    // The copy that is here can be opened, from the top of the page and from its own part.
+    is("each copy that is here is named at the top, and opens where Navidrome has it", await page.evaluate(() => {
+      const lines = [...document.querySelectorAll(".tray-mine")];
+      return lines.length === 2 && lines[0].textContent === "In your library: Glass Harbour · 2011 · 10 songs · MP3 320" && lines[0].querySelector(".link").textContent === "Glass Harbour" && !lines[1].querySelector("button") && document.querySelectorAll(".tray-have .link").length === 1;
+    }));
+    await page.evaluate(() => (byId("library").scrollTop = 0));
+    await shot(page, "inbox-review-two");
+    for (const from of [".tray-mine .link", ".tray-have .link"]) {
+      await page.locator(from).first().click();
+      is(`its name opens the album (${from})`, await until(() => here.kind === "album" && here.id === "al-4" && shown && document.querySelectorAll(".track").length > 0));
+      await page.click("#back");
+      is(`and Back comes back to the folder, with what was picked (${from})`, await until(() => here.kind === "review" && shown) && await page.evaluate(() => [...document.querySelectorAll(".tray-option")].findIndex((one) => one.classList.contains("is-on")) === 1 && document.querySelectorAll(".tray-have").length === 2));
+    }
     const before = (await asked("inbox_tell")).length;
     await key(".tray-review-head", "Import and replace").click();
     is("more than one album is never replaced without their names and a yes", await until(() => byId("ask").open && byId("ask").textContent.includes("Glass Harbour (Live)")) && (await asked("inbox_tell")).length === before);

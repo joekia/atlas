@@ -58,7 +58,9 @@
 }
 .tray-cover { display: block; padding: 0; border: 0; background: none; cursor: pointer; align-self: start; container-type: inline-size; }
 .tray-words { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.tray-together .link { font-size: inherit; line-height: inherit; }
+.tray-together .link, .tray-mine .link, .tray-have .link { font: inherit; }
+.tray-mine .link, .tray-have .link { color: var(--ink); overflow-wrap: anywhere; }
+.tray-have .tray-option-name { overflow: visible; }
 .tray-words .tray-keys { margin-top: auto; padding-top: 10px; }
 .tray-card > .tray-keys { grid-column: 1 / -1; }
 .tray-card .is-danger { margin-left: auto; }

@@ -99,8 +99,8 @@ impl Fixes {
     }
 
     /// Every album Navidrome has. Without an answer they stay the ones they were, or there are none: then a card has no
-    /// cover and does not open.
-    fn albums(&self, server: &Server) -> Json {
+    /// cover and does not open. `inbox::review` finds in it what of a folder is here already.
+    pub fn albums(&self, server: &Server) -> Json {
         let mut kept = held(&self.albums);
         if let Some((_, albums)) = kept.as_ref().filter(|(asked, _)| asked.elapsed() < ALBUMS) {
             return albums.clone();
@@ -111,7 +111,7 @@ impl Fixes {
                 return kept.as_ref().map_or_else(|| json!([]), |(_, albums)| albums.clone());
             };
             let last = some.len() < AT_ONCE;
-            all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "cover": album.cover_art})));
+            all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "songs": album.song_count, "cover": album.cover_art})));
             if last {
                 break;
             }
