@@ -1888,7 +1888,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     let nth = 0;
     const beat = setInterval(() => { nth += 1; playing.at = 13 + (performance.now() - began) / 1000 - (nth % 2 ? 0 : 0.6); drawTime(); }, 250);
     drawTime();
-    await new Promise((done) => setTimeout(done, 1900));
+    // A busy WebKit draws nothing for a while: the next line gets up to five seconds. The one after it is not until 20.
+    for (let n = 0; n < 50 && (n < 19 || heads.at(-1) === heads[0]); n += 1) await new Promise((done) => setTimeout(done, 100));
     clearInterval(beat);
     [showSung, playing] = was;
     return { from: heads[0], to: heads.at(-1), back: heads.some((one, at) => at && one < heads[at - 1]) };
