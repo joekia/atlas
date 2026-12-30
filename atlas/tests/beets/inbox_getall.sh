@@ -107,11 +107,15 @@ check("each stands as it should", {k: v["single"] for k, v in now.items()} == {"
       {k: (v["single"], v["best"]) for k, v in now.items()})
 check("  and is called by its song", {k: v["song"] for k, v in now.items()} == {"Four": "Song 4", "Seven": "Song 7", "Live": "Song 5 (Live)", "Unasked": "Other 2", "Stage": "Tune 2", "Broken": "Other 3"}, {k: v["song"] for k, v in now.items()})
 check("  beets itself calls none of them ready", all(v["state"] == "look" for k, v in now.items() if k != "Four"), {k: v["state"] for k, v in now.items()})
+into = lambda all: {k: v["into"] and v["into"]["album"] for k, v in all.items()}
+named = {"Four": "Love", "Seven": "Love", "Live": None, "Unasked": None, "Stage": None, "Broken": "Hate"}
+check("  the album each goes into is named (into1), also where beets likes the song's single better", into(now) == named and now["Four"]["best"][0]["album"] == "Song 4", (into(now), now["Four"]["best"]))
 keys = [now[k]["key"] for k in ("Four", "Seven", "Live", "Unasked", "Broken")]
 msg, started, left = inbox.import_bundle(keys)
 check("one press: three go in, two stay with their reason", msg == "Importing 3…" and started == [keys[0], keys[1], keys[4]]
       and left == [{"key": keys[2], "why": "look"}, {"key": keys[3], "why": "look"}], (msg, started, left))
 check("  while they are being worked on the page is told nothing about them", [tell()[k]["single"] for k in ("Four", "Seven", "Broken")] == [None] * 3)
+check("  but still which album they go into", into(tell()) == named, into(tell()))
 check("  pressed again meanwhile: nothing is queued twice", inbox.import_bundle(keys)[1] == [] and len(inbox._st["jobs"]) == 3)
 # The third can't come in: its file is no music any more when its turn comes.
 broken = os.path.join(T, "review", "Broken", "03.flac")
@@ -121,7 +125,7 @@ with open(broken, "r+b") as f:
     f.write(b"\0" * len(whole))
 os.utime(broken, ns=(st.st_atime_ns, st.st_mtime_ns))
 said = work()
-check("the first brings its album, though it is in the queue as a single song", library() == [("Love", 4, "Song 4"), ("Love", 7, "Song 7")], (library(), said))
+check("the first brings its album, the one that was named, though it is in the queue as a single song", library() == [("Love", 4, "Song 4"), ("Love", 7, "Song 7")], (library(), said))
 albums = list(ld.LIB.albums())
 check("  and the second joins that one: one album, not two", len(albums) == 1 and albums[0].mb_albumid == LOVE and said[1].startswith("Added 1 song to X"), said)
 check("one that can't come in says so, and stays", said[2].startswith("Couldn't import Broken") and "Broken" in tell(), said)
@@ -141,6 +145,7 @@ shutil.copy(src, os.path.join(T, "review", "Four again", "04.flac"))
 look_up()
 again = tell()["Four again"]
 check("a second copy of a song that is here: said, and not taken in", again["single"] == "here" and inbox.import_bundle([again["key"]])[2] == [{"key": again["key"], "why": "here"}], again)
+check("  with the album it is on", again["into"]["album"] == "Love", again["into"])
 n = len(library())
 job = {"op": "import", "key": again["key"], "name": "Four again", "single": True}
 said = inbox.run_import(job)

@@ -46,7 +46,7 @@ class Library:
         return False
 
     def query(self, _):
-        return [(s["title"], s["artist"], s.get("albumartist") or s["artist"]) for s in self.songs]
+        return [(s["title"], s["artist"], s.get("albumartist") or s["artist"], "Cannibalism", 1978, 1998, C) for s in self.songs]
 
     def get_album(self, aid):
         return type("Album", (), {"items": lambda _: self.albums[aid]})()
@@ -68,7 +68,7 @@ for name in ("OTHER_TAKE", "NO_ALBUM", "EDITION", "CHOICE", "ALIKE", "KINDS", "S
     exec(re.search(r"^%s = .*(?:\n .*)*" % name, CODE, re.M)[0], ns)
 lift(SOURCE, ["read_json", "_tnorm", "file_title", "misplaced", "album_name", "artist_name", "kinds", "beside", "song_name", "a_song", "same_song", "library_songs",
               "by_itself", "wished_songs",
-              "is_full", "song_in", "single_of", "import_bundle"], ns)
+              "is_full", "song_in", "file_song", "single_of", "goes_into", "import_bundle"], ns)
 A, B, C = ("%08d-0000-4000-8000-000000000000" % n for n in (1, 2, 3))
 
 
@@ -108,6 +108,11 @@ def single(*args, **more):
     return ns["single_of"]({"key": "k", "name": "x"}, looked(*args, **more))
 
 
+def into(*args, **more):
+    """The album the card names: it has to be the one the import goes by, whichever beets likes best."""
+    return ns["goes_into"](looked(*args, **more), *single(*args, **more))
+
+
 EGE = [("Pinch", 571), ("Sing Swan Song", 290), ("One More Night", 336), ("Vitamin C", 214), ("Soup", 632), ("I'm So Green", 186), ("Spoon", 184)]
 copy = {"id": 7, "mbid": B, "album": "Ege Bamyasi", "albumartist": "Can"}
 wishes(("Can", "Vitamin C", "Ege Bamyasi"), ("Can", "Spoon", "Ege Bamyasi"))
@@ -119,6 +124,9 @@ r = single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))
 check("a perfect song alone is ready, though beets calls it 30%", r == ("ready", {"choices": ["0=" + A], "dup": "skip"}), r)
 r = single([c], release(C, "Vitamin C", [("Vitamin C", 214)], {0: c}, 54, pct=54), release(A, "Ege Bamyasi", EGE, {3: c}, 89))
 check("the album that was asked for goes before the single beets likes best", r[1] and r[1]["choices"] == ["0=" + A], r)
+r = into([c], release(C, "Vitamin C", [("Vitamin C", 214)], {0: c}, 54, pct=54), release(A, "Ege Bamyasi", EGE, {3: c}, 89, year=2004, original_year=1972, releasegroup_id=B))
+check("  and that is the one the card names", r == {"album": "Ege Bamyasi", "artist": "Can", "year": 1972, "rg": B}, r)
+check("  where it needs a look, or was not looked up yet, none is named", into([c], release(A, "Some Other Record", EGE, {3: c}, 70)) is None and ns["goes_into"](None, None, None) is None)
 r = single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 67))
 check("another year, country or medium doesn't matter when all the names are right", r[0] == "ready", r)
 r = single([c], release(A, "Some Other Record", EGE, {3: c}, 70))
@@ -244,6 +252,8 @@ print("Already in the library")
 wishes(("Can", "Vitamin C", "Ege Bamyasi"), ("Can", "Spoon", "Ege Bamyasi"))
 library(("Can", "Vitamin C"))
 check("the song is here, on whatever album", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))[0] == "here")
+r = into([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))
+check("  and that album is named", r == {"album": "Cannibalism", "artist": "Can", "year": 1978, "rg": C}, r)
 library(("Can", "Vitamin C (Live)"), ("Somebody", "Vitamin C"))
 check("  a live one, or somebody else's, isn't it", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))[0] == "ready")
 
@@ -256,6 +266,8 @@ library(("Can", "Pinch"), a7=lying(1))
 his = release(B, "Ege Bamyasi", EGE, {3: c}, 89, dups=[copy])
 r = single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]), his)
 check("the album is here and lacks the song: it joins it", r == ("merge", {"choices": ["0=" + A], "dup": "merge"}), r)
+r = into([c], release(A, "Ege Bamyasi (40th Anniversary)", EGE, {3: c}, 97, dups=[dict(copy, year=1972)], releasegroup_id=C), his)
+check("  by the name his copy goes by", r == {"album": "Ege Bamyasi", "artist": "Can", "year": 1972, "rg": C}, r)
 library(("Can", "Pinch"), a7=lying(1, 2, of=2))
 check("  the album is complete without it, so its release doesn't have it: a look", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]), his)[0] == "look")
 library(("Can", "Pinch"), a7=lying(1))
