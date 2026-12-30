@@ -232,7 +232,8 @@ fn a_song_that_is_long_on_its_way_is_waited_for() {
     let (here, there) = (pad.table.shown(), phone.table.shown());
     let (at, stood) = (here["at"].as_f64().unwrap(), there["at"].as_f64().unwrap());
     assert!(here["moves"] == true && there["goes"] == false && stood > left + 3.0, "{here} {there}");
-    assert!((at - stood).abs() < 4.0, "it began at {at}, and over there it was at {stood} (it left at {left})");
+    // The pretend device plays more than four times as fast as a real one, so it is further on than Atlas can say.
+    assert!(at > left + 1.0 && at < stood + 0.5, "it began at {at}, and over there it was at {stood} (it left at {left})");
 }
 
 #[test]
