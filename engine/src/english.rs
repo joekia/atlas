@@ -46,7 +46,7 @@ pub(crate) fn ask(server: &Server, id: &str, read: &Json) -> Option<Result<Json,
         return None;
     }
     match Who::Atlas.sent(server, "/api/english", &json!({"id": id, "lines": lines}), PATIENCE) {
-        Ok((200, answer)) => (answer["state"] == "made").then_some(Ok(answer)),
+        Ok((200, answer)) => ["made", "waiting"].iter().any(|state| answer["state"] == *state).then_some(Ok(answer)),
         // An Atlas from before it had a translator.
         Ok((404 | 405, _)) => None,
         Ok((status, answer)) => Some(Err(Who::Atlas.refused(status, &answer))),
@@ -54,11 +54,13 @@ pub(crate) fn ask(server: &Server, id: &str, read: &Json) -> Option<Result<Json,
     }
 }
 
-/// Puts what Atlas said under the lines. When it could not be asked, `no_english` says why.
+/// Puts what Atlas said under the lines. When it could not be asked, `no_english` says why. When it is still to be made,
+/// `english_waits` is true.
 pub(crate) fn add(read: &mut Json, told: Option<Result<Json, String>>) {
     let answer = match told {
         None => return,
         Some(Err(why)) => return read["no_english"] = why.into(),
+        Some(Ok(answer)) if answer["state"] == "waiting" => return read["english_waits"] = true.into(),
         Some(Ok(answer)) => answer,
     };
     let (Some(rows), Some(english)) = (read["lines"].as_array_mut(), answer["lines"].as_array()) else { return };

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::browse::{Json, in_words};
 use crate::english;
+use crate::offline::Snapshots;
 use crate::sounds::{self, Theirs};
 use crate::subsonic::Server;
 
@@ -318,6 +319,42 @@ pub fn page(server: &Server, id: &str) -> Result<Json, String> {
     });
     english::add(&mut read, meant);
     Ok(read)
+}
+
+/// The same, with what was saved of it for a time without Navidrome. An Atlas that could not be asked this once takes nothing
+/// away: how the lines sound and what they mean is then what it was the last time.
+pub fn kept(pages: &Snapshots, server: &Server, id: &str) -> Result<Json, String> {
+    let name = format!("lyrics/{id}");
+    pages.page(server, &name, || {
+        let mut read = page(server, id)?;
+        if read.get("no_sound").is_some() || read.get("no_english").is_some() {
+            pages.saved(server, &name).into_iter().for_each(|before| fill(&mut read, &before));
+        }
+        Ok(read)
+    })
+}
+
+/// Puts what `before` knew under the same lines, where Atlas could not be asked.
+fn fill(read: &mut Json, before: &Json) {
+    let texts = |read: &Json| -> Vec<Json> { read["lines"].as_array().into_iter().flatten().map(|line| line["text"].clone()).collect() };
+    if texts(read) != texts(before) {
+        return;
+    }
+    for (why, is_of) in [("no_sound", ["sound", "sounds"].as_slice()), ("no_english", &["english"])] {
+        let is_known = before["lines"].as_array().into_iter().flatten().any(|line| line.get(is_of[0]).is_some());
+        if read.get(why).is_none() || !is_known {
+            continue;
+        }
+        for (row, was) in read["lines"].as_array_mut().into_iter().flatten().zip(before["lines"].as_array().into_iter().flatten()) {
+            for part in is_of.iter().filter(|part| was.get(**part).is_some()) {
+                row[*part] = was[*part].clone();
+            }
+        }
+        if why == "no_english" {
+            read["english_by"] = before["english_by"].clone();
+        }
+        read.as_object_mut().map(|all| all.remove(why));
+    }
 }
 
 /// The lyrics as they are shown: what `read` told, with what there is to say in place of words, or beside them (`says`), and
