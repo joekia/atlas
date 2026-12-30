@@ -15,13 +15,17 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "doctor"))
 from pyextract import lift  # noqa: E402
+import doctor_inbox as inbox  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="doctor-fine-test-")
 IGNORE, ATLAS, ASKED = set(), {}, []
+HEALTH = {"files": {"a": 1, "b": 1}, "albums": {"5": [["decode", "words", [1, 2]], ["cover", "words", []]], "6": [["short", "words", [1]]], "7": [["decode", "words", [9]]]}}
 ns = lift(os.path.join(ROOT, "doctor", "library_doctor.py"),
-          ["backlog", "backlog_save", "backlog_entry", "report_set", "album_fine", "unignore"],
-          {"os": os, "json": json, "time": time, "threading": threading,
+          ["backlog", "backlog_save", "backlog_entry", "report_set", "album_fine", "unignore", "files_are_fine", "mark_files_fine"],
+          {"os": os, "json": json, "time": time, "threading": threading, "inbox": inbox,
+           "health": lambda: HEALTH, "health_save": lambda: None, "_health": {"lock": threading.Lock()}, "file_finding": lambda kind, ids: [kind, "words", ids],
            "DATA_DIR": TMP, "BACKLOG_FILE": os.path.join(TMP, "backlog.json"), "_bl_lock": threading.Lock(),
            "load_ignore": lambda: set(IGNORE), "save_ignore": lambda keys: (IGNORE.clear(), IGNORE.update(keys)),
            "api_health": lambda: ({}, None, {}), "rel": lambda p: p, "fine_key": lambda path, st: "file:" + path,
@@ -75,6 +79,12 @@ msg, keys = album_fine(36, R)
 check("Atlas not answering: still marks it, and says to check the wishlist", keys == ["report:10"] and "Atlas didn't answer" in msg,
       (msg, keys))
 check("a fine report shows in the fixed list", next(e for e in backlog()["items"] if e["id"] == 10)["status"] == "fixed")
+
+print("One file")
+IGNORE.clear()
+said = ns["mark_files_fine"](["1", "3"], {"items": {1: {"id": 1, "path": "a"}, 3: {"id": 3, "path": "never checked"}}})
+check("it comes off every album's list, and what is left stays", HEALTH["albums"] == {"5": [["decode", "words", [2]], ["cover", "words", []]], "7": [["decode", "words", [9]]]}, HEALTH)
+check("  and it is remembered", IGNORE == {"file:a"} and said.startswith("Marked 1 file as fine."), (IGNORE, said))
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))

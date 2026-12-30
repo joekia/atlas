@@ -120,17 +120,12 @@ def has_suffix(folder):
 
 
 def load_ignore():
-    try:
-        with open(IGNORE_FILE) as f:
-            return set(json.load(f))
-    except (OSError, ValueError):
-        return set()
+    return set(inbox.read_json(IGNORE_FILE, []))
 
 
 def save_ignore(keys):
     os.makedirs(DATA_DIR, exist_ok=True)
-    with open(IGNORE_FILE, "w") as f:
-        json.dump(sorted(keys), f, indent=1)
+    inbox.write_json(IGNORE_FILE, sorted(keys))
 
 
 # ---------------------------------------------------------------- scanning
@@ -521,20 +516,13 @@ _mb = {"cache": None, "queue": [], "busy": False, "last": 0.0, "errors": {}}
 
 def mb_cache():
     if _mb["cache"] is None:
-        try:
-            with open(MB_CACHE) as f:
-                _mb["cache"] = json.load(f)
-        except (OSError, ValueError):
-            _mb["cache"] = {}
+        _mb["cache"] = inbox.read_json(MB_CACHE, {})
     return _mb["cache"]
 
 
 def mb_save():
     os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = MB_CACHE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(mb_cache(), f)
-    os.replace(tmp, MB_CACHE)
+    inbox.write_json(MB_CACHE, mb_cache())
 
 
 def credit(ac):
@@ -646,17 +634,12 @@ def nd_on():
 
 
 def nd_pending():
-    try:
-        with open(ND_PENDING) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    return inbox.read_json(ND_PENDING, {})
 
 
 def nd_save_pending(d):
     os.makedirs(DATA_DIR, exist_ok=True)
-    with open(ND_PENDING, "w") as f:
-        json.dump(d, f)
+    inbox.write_json(ND_PENDING, d)
 
 
 def nd_mark(path):
@@ -874,11 +857,7 @@ HEALTH_KINDS = {
 def health():
     with _health["lock"]:
         if _health["data"] is None:
-            try:
-                with open(HEALTH_FILE) as f:
-                    _health["data"] = json.load(f)
-            except (OSError, ValueError):
-                _health["data"] = {}
+            _health["data"] = inbox.read_json(HEALTH_FILE, {})
             for k in ("files", "albums", "run"):
                 _health["data"].setdefault(k, {})
         return _health["data"]
@@ -1085,10 +1064,7 @@ def nfc(s):
 def album_findings(r, files, songs):
     """What's wrong with each album, from the file checks, the folder and Navidrome."""
     ignore = load_ignore()
-    by_album = defaultdict(list)
-    for i in r["items"].values():
-        if i["album_id"]:
-            by_album[i["album_id"]].append(i)
+    by_album = items_by_album(r)
     idx = None
     if songs is not None:
         idx = {}
@@ -1272,6 +1248,22 @@ def clear_finding(aid, kind):
     health_save()
 
 
+def files_are_fine(albums, aid, ids):
+    """Takes files (their beets numbers) off album aid's findings of the play-through check. _health["lock"] is held."""
+    out = []
+    for f in albums.get(aid) or []:
+        if f[0] in ("decode", "short"):
+            left = [x for x in f[2] if int(x) not in ids]
+            if left:
+                out.append(file_finding(f[0], left))
+        else:
+            out.append(f)
+    if out:
+        albums[aid] = out
+    else:
+        albums.pop(aid, None)
+
+
 def mark_files_fine(ids, r):
     """'It's fine' for files the play-through check flagged. A file that changes later is checked again."""
     keys = load_ignore()
@@ -1286,18 +1278,7 @@ def mark_files_fine(ids, r):
     save_ignore(keys)
     with _health["lock"]:
         for aid in list(data["albums"]):
-            out = []
-            for f in data["albums"][aid]:
-                if f[0] in ("decode", "short"):
-                    left = [x for x in f[2] if x not in done]
-                    if left:
-                        out.append(file_finding(f[0], left))
-                else:
-                    out.append(f)
-            if out:
-                data["albums"][aid] = out
-            else:
-                data["albums"].pop(aid)
+            files_are_fine(data["albums"], aid, done)
     health_save()
     n = len(done)
     return f"Marked {n} file{'s' if n != 1 else ''} as fine. If {'they change' if n != 1 else 'it changes'}, the check looks again."
@@ -1331,11 +1312,7 @@ _bl_lock = threading.Lock()
 
 
 def backlog():
-    try:
-        with open(BACKLOG_FILE) as f:
-            d = json.load(f)
-    except (OSError, ValueError):
-        d = {}
+    d = inbox.read_json(BACKLOG_FILE, {})
     d.setdefault("items", [])
     d.setdefault("next", 1)
     return d
@@ -1343,10 +1320,7 @@ def backlog():
 
 def backlog_save(d):
     os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = BACKLOG_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(d, f, indent=1)
-    os.replace(tmp, BACKLOG_FILE)
+    inbox.write_json(BACKLOG_FILE, d)
 
 
 def backlog_entry(aid):
@@ -1738,13 +1712,19 @@ def artist_english(name, mbid=None, english=None):
     return msg, after
 
 
+def atlas_post(path, body, timeout):
+    """Has Atlas do something. The answer, or the error urllib raises."""
+    req = urllib.request.Request(ATLAS_URL + path, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with _direct.open(req, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
 def atlas_rebuild():
     """Ask Atlas to rebuild now rather than when it next notices beets changed. Best effort, in the background."""
     def go():
         try:
-            req = urllib.request.Request(ATLAS_URL + "/api/rebuild", data=b"{}", method="POST",
-                                         headers={"Content-Type": "application/json"})
-            _direct.open(req, timeout=5).close()
+            atlas_post("/api/rebuild", {}, 5)
         except Exception:
             pass            # 409 while a build runs, or Atlas is down: its own watcher catches up
     threading.Thread(target=go, daemon=True).start()
@@ -1885,10 +1865,7 @@ def merge_into(keep_id, item_ids, batch):
         old = p(it.path)
         if not os.path.exists(old):
             continue
-        stem, ext = os.path.splitext(os.path.basename(old))
-        dest, n = os.path.join(kdir, stem + ext), 2
-        while os.path.exists(dest):
-            dest, n = os.path.join(kdir, f"{stem} ({n}){ext}"), n + 1
+        dest = intake.unique(os.path.join(kdir, os.path.basename(old)))
         shutil.move(old, dest)
         src_dirs.add(os.path.dirname(old))
         if it.album_id:
@@ -2055,11 +2032,7 @@ def mood_plan(pls, managed, running=False):
 
 def mood_tick():
     """One look at Navidrome's playlists, and the renames and deletes mood_plan asks for."""
-    try:
-        with open(MOOD_FILE) as fh:
-            st = json.load(fh)
-    except (OSError, ValueError):
-        st = {}
+    st = inbox.read_json(MOOD_FILE, {})
     got = subsonic("getPlaylists").get("playlists", {}).get("playlist", []) or []
     pls = [{"id": str(p["id"]), "name": p.get("name") or "", "created": p.get("created") or ""} for p in got
            if not p.get("owner") or p.get("owner") == ND_USER]
@@ -2084,10 +2057,7 @@ def mood_tick():
             print(time.strftime("%F %T"), f"moods: couldn't rename '{names.get(pid)}' ({e}); trying again next time", flush=True)
     if managed != st.get("managed") or renames or deletes:
         st.update(managed=managed, changed=int(time.time()))
-        tmp = MOOD_FILE + ".tmp"
-        with open(tmp, "w") as fh:
-            json.dump(st, fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, MOOD_FILE)
+        inbox.write_json(MOOD_FILE, st)
 
 
 def mood_running():
@@ -2101,11 +2071,7 @@ def mood_running():
 
 
 def mood_status():
-    try:
-        with open(MOOD_FILE) as fh:
-            managed = json.load(fh).get("managed") or {}
-    except (OSError, ValueError):
-        managed = {}
+    managed = inbox.read_json(MOOD_FILE, {}).get("managed") or {}
     return {"on": MOOD_ON and nd_on(), "playlists": sorted(m.get("named") or m["friendly"] for m in managed.values() if not m.get("old")),
             "audiomuse": {True: "clustering", False: "idle", None: "unknown"}[_mood["audiomuse"]],
             "error": _mood["error"], "checked": int(_mood["last"])}
@@ -2163,11 +2129,8 @@ def on_wishlist(artist="", album="", aid=None):
 
 def atlas_want(payload):
     """Add one album to Atlas's wishlist. Returns the message for the page."""
-    req = urllib.request.Request(ATLAS_URL + "/api/wants", data=json.dumps(dict(payload, action="add")).encode(),
-                                 headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with _direct.open(req, timeout=6) as resp:
-            d = json.loads(resp.read())
+        d = atlas_post("/api/wants", dict(payload, action="add"), 6)
     except urllib.error.HTTPError as e:
         try:
             why = json.loads(e.read()).get("error")
@@ -2203,11 +2166,8 @@ def want_clean(aid, r):
 def atlas_unwant(aid):
     """Take album aid's clean copy off Atlas's wishlist; Atlas then tells deepcrate to drop it and stop any download
     still working on it. True if there was one, False if not, None if Atlas didn't answer."""
-    req = urllib.request.Request(ATLAS_URL + "/api/wants", data=json.dumps({"action": "remove", "ref": "a%d" % aid}).encode(),
-                                 headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with _direct.open(req, timeout=6) as resp:
-            removed = json.loads(resp.read()).get("removed") or 0
+        removed = atlas_post("/api/wants", {"action": "remove", "ref": "a%d" % aid}, 6).get("removed") or 0
     except Exception:
         return None
     _wants["t"] = 0
@@ -2449,12 +2409,6 @@ def do_action(f):
         return cover_add(f["aid"], replace=op == "cover_replace")
     if op in ("beets_preview", "beets_apply"):
         return beets_run(f["aid"], f.get("cmd", ""), apply=op == "beets_apply")
-    if op == "album_rename":
-        return album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))[0]
-    if op == "album_english":
-        return album_english(int(f.get("aid") or 0), f.get("english"), f.get("tracks"))[0]
-    if op == "artist_english":
-        return artist_english(f.get("name"), f.get("mbid"), f.get("english"))[0]
     if op == "nd_rescan":
         if not nd_on():
             return "Navidrome login isn't set up."
@@ -3343,10 +3297,7 @@ def api_state():
     r = report()
     ignore = load_ignore()
     found, run, files = api_health()
-    by_album = defaultdict(list)
-    for i in r["items"].values():
-        if i["album_id"]:
-            by_album[i["album_id"]].append(i)
+    by_album = items_by_album(r)
     used = set()
 
     def A(aid):
@@ -3441,45 +3392,6 @@ def api_state():
     }
 
 
-def api_album_detail(aid):
-    r = report()
-    a = r["albums"].get(aid)
-    if not a:
-        return None
-    found, _, files = api_health()
-    ignore = load_ignore()
-    its = sorted((i for i in r["items"].values() if i["album_id"] == aid), key=lambda i: (i["disc"], i["track"]))
-    keys = atlas_wants()
-    album = api_album(r, aid)
-    album["wanted"] = None if keys is None else ("a%d" % aid in keys)
-    groups = []
-    for g in r["dupes"]:
-        if any(m["id"] == aid for m in g["albums"]):
-            groups.append({"key": g["key"], "why": g["why"], "keep": g["keep"], "fill": len(g["fill"]),
-                           "albums": [api_album(r, m["id"]) for m in g["albums"]]})
-    inc = next((x for x in r["incomplete"] if x["id"] == aid), None)
-    incomplete = None
-    if inc:
-        incomplete = {"missing": inc["missing_tracks"], "missingDiscs": inc["missing_discs"], "have": inc["tracks"],
-                      "of": inc["expected"], "titles": None}
-        release = mb_release(inc["mb_albumid"], fetch=False) if inc["mb_albumid"] else None
-        if release:
-            incomplete["titles"], of = api_missing_titles(release, its)
-            incomplete["of"] = of or incomplete["of"]
-    rep = backlog_entry(aid)
-    try:
-        cover = has_cover(a, its)
-    except Exception:
-        cover = None
-    return {"version": DOCTOR_VERSION, "album": album, "files": [api_item(r, i["id"], files) for i in its],
-            "findings": [{"kind": f[0], "label": f[1], "items": f[2]}
-                         for f in (api_fine_filter(r, f, files, ignore) for f in found.get(str(aid), [])
-                                   if f"health:{aid}:{f[0]}" not in ignore) if f],
-            "dupes": groups, "incomplete": incomplete, "cover": cover,
-            "report": None if not rep else {"id": rep["id"], "kinds": rep.get("kinds", []), "note": rep.get("note", ""),
-                                            "created": rep.get("created"), "from": rep.get("from", "doctor")}}
-
-
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
@@ -3534,11 +3446,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.cover(url.path.split("/")[2])
             if url.path.startswith("/fonts/"):
                 return self.font(os.path.basename(unquote(url.path)))
-            if url.path == "/api/report":
-                r = report("rescan" in q)
-                slim = {k: r[k] for k in ("dupes", "track_dupes", "incomplete", "missing", "broken",
-                                          "orphans", "stray", "leftovers", "stats")}
-                return self.send(200, json.dumps(slim, default=str), "application/json")
             if url.path == "/api/state":
                 return self.send_json(api_state())
             if url.path == "/api/playing":
@@ -3554,10 +3461,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(inbox.api_history())
             if url.path == "/api/bin":
                 return self.send_json(inbox.api_bin())
-            if url.path.startswith("/api/album/"):
-                part = url.path.split("/")[3] if len(url.path.split("/")) > 3 else ""
-                d = api_album_detail(int(part)) if part.isdigit() else None
-                return self.send_json(d) if d else self.send_json({"error": "No album with that id"}, 404)
             if url.path not in VIEWS:
                 return self.send(404, "Not found", "text/plain")
             r = report("rescan" in q)

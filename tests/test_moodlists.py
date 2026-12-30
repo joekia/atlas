@@ -20,7 +20,9 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "doctor"))
 from pyextract import lift  # noqa: E402
+import doctor_inbox as inbox  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="doctor-moods-test-")
 NAV = {}            # the fake Navidrome: id -> {"name", "created", "owner", "comment"}
@@ -51,7 +53,7 @@ ns = lift(os.path.join(ROOT, "doctor", "library_doctor.py"), ["mood_friendly", "
           {"os": os, "re": re, "json": json, "time": time, "calendar": calendar, "subsonic": subsonic, "ND_USER": "joey",
            "MOOD_FILE": os.path.join(TMP, "moodlists.json"), "MOOD_AUTO": re.compile(r"_automatic(?: \((\d+)\))?$"),
            "MOOD_TEMPO": ("Slow", "Medium", "Fast"), "MOOD_FEEL": ("Danceable", "Aggressive", "Happy", "Party", "Relaxed", "Sad"),
-           "MOOD_NOTE": "AudioMuse mood mix.", "mood_running": lambda: RUN[0], "_mood": {}})
+           "MOOD_NOTE": "AudioMuse mood mix.", "mood_running": lambda: RUN[0], "_mood": {}, "inbox": inbox})
 # keep the test's output to the checks
 ns["print"] = lambda *a, **k: None
 friendly, tick = ns["mood_friendly"], ns["mood_tick"]

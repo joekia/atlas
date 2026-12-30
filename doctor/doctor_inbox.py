@@ -28,7 +28,6 @@ Env vars:
   DOCTOR_BUNDLE         0 leaves songs of one album in the folders they came in
 """
 import hashlib
-import errno
 import json
 import os
 import re
@@ -88,9 +87,10 @@ def read_json(path, default):
 
 
 def write_json(path, obj):
+    """All of it or nothing. Letters outside ASCII are written as escapes: a folder's name need not be proper UTF-8."""
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(obj, f, ensure_ascii=False, default=str)
+        json.dump(obj, f, default=str)
     os.replace(tmp, path)
 
 
@@ -451,10 +451,7 @@ def mark_files(result, root):
 
 def summary():
     try:
-        c = {"all": 0, "ready": 0}
-        for e in entries():
-            c["all"] += 1
-        return {"version": INBOX_VERSION, "count": c["all"]}
+        return {"version": INBOX_VERSION, "count": len(entries())}
     except Exception:
         return {"version": INBOX_VERSION, "count": 0}
 
@@ -516,6 +513,13 @@ def do_lookup(e, search=None):
     return rec
 
 
+def forget_lookup(key):
+    try:
+        os.remove(lookup_file(key))
+    except OSError:
+        pass
+
+
 def lookup_worker():
     while True:
         try:
@@ -544,6 +548,8 @@ def lookup_worker():
                 continue
         except Exception:
             traceback.print_exc()
+            if todo:            # not again and again, with the folders after it never looked up
+                _st["fails"][todo["key"]] = todo["sig"]
         _st["kick"].wait(soon(entries(), now()))
         _st["kick"].clear()
 
@@ -589,12 +595,7 @@ def artist_name(s):
 
 def song_tags(path):
     """What a file says it is. Empty where it says nothing or can't be read."""
-    import mutagen
-    try:
-        f = mutagen.File(path, easy=True)
-        tags = f.tags if f is not None else None
-    except Exception:
-        tags = None
+    tags = D().intake.easy_tags(path)
 
     def g(*names):
         for k in names:
@@ -774,7 +775,7 @@ def put_together(group, book):
         artist, album = most([a for a, _ in said]), most([b for _, b in said])
         name = D().intake.safe_name(f"{artist} - {album}") or first["name"]
         if os.path.exists(os.path.join(REVIEW, name)):
-            name = os.path.basename(free_name(os.path.join(REVIEW, name + " (songs)")))
+            name = os.path.basename(D().intake.unique(os.path.join(REVIEW, name + " (songs)")))
         rec = {"name": name, "artist": artist, "album": album, "at": now(), "gone": None, "pieces": []}
         book["bundles"].append(rec)
     home = os.path.join(REVIEW, rec["name"])
@@ -795,10 +796,7 @@ def put_together(group, book):
         with _st["lock"]:                       # a release Joey had already pasted for one of them holds for them all
             if (old.get("searched") or {}).get("id") and key_of(rec["name"]) not in _st["search"]:
                 _st["search"][key_of(rec["name"])] = old["searched"]
-        try:
-            os.remove(lookup_file(e["key"]))
-        except OSError:
-            pass
+        forget_lookup(e["key"])
     _st["list"] = (0, None)
     n, songs = pieces_here(rec)
     print(time.strftime("%F %T"), f"inbox: {songs} songs from {n} downloads are one folder now: {rec['name']}", flush=True)
@@ -837,8 +835,8 @@ def run_split(job):
                 if not os.path.isfile(src):
                     continue
                 if p["name"] not in back:
-                    back[p["name"]] = free_name(os.path.join(REVIEW, p["name"]))
-                dest = back[p["name"]] if loose else free_name(os.path.join(back[p["name"]], there))
+                    back[p["name"]] = D().intake.unique(os.path.join(REVIEW, p["name"]))
+                dest = back[p["name"]] if loose else D().intake.unique(os.path.join(back[p["name"]], there))
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 D().intake.move_any(src, dest)
                 songs += is_audio(here)
@@ -850,10 +848,7 @@ def run_split(job):
     rec["gone"] = None if os.path.isdir(home) else now()
     book_save(book)
     if not os.path.isdir(home):
-        try:
-            os.remove(lookup_file(job["key"]))
-        except OSError:
-            pass
+        forget_lookup(job["key"])
     _st.setdefault("back", []).extend(names)
     _st["list"] = (0, None)
     return f"Taken apart: {songs} song{'s' if songs != 1 else ''} back in {len(names)} folder{'s' if len(names) != 1 else ''}. Doctor leaves them as they are now."
@@ -1032,24 +1027,12 @@ def run_backfill(why):
         traceback.print_exc()
 
 
-def seconds_until(hhmm):
-    try:
-        h, m = (int(x) for x in hhmm.split(":"))
-    except ValueError:
-        h, m = 5, 15
-    t = time.localtime()
-    target = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, h, m, 0, 0, 0, -1))
-    if target <= time.time():
-        target += 86400
-    return target - time.time()
-
-
 def backfill_worker():
     time.sleep(BACKFILL_FIRST)
     if not (read_json(os.path.join(D().DATA_DIR, "backfill.json"), None) or {}).get("finished"):
         run_backfill("first run")
     while True:
-        time.sleep(seconds_until(BACKFILL_AT))
+        time.sleep(D().seconds_until(BACKFILL_AT))
         try:
             run_backfill("nightly")
         except Exception:
@@ -1075,20 +1058,11 @@ def purge_worker():
         time.sleep(3600)
 
 
-def free_name(path):
-    if not os.path.exists(path):
-        return path
-    n = 2
-    while os.path.exists(f"{path} ({n})"):
-        n += 1
-    return f"{path} ({n})"
-
-
 def trash_folder(e, label=None, origin="inbox", **extra):
     """Move one Review folder (or file) into its own Inbox trash batch."""
     os.makedirs(INBOX_TRASH, exist_ok=True)
     safe = re.sub(r"[^\w\- ]+", "_", label or e["name"])[:60].strip() or "folder"
-    batch = free_name(os.path.join(INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + safe))
+    batch = D().intake.unique(os.path.join(INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + safe))
     stamp(batch, label or e["name"], origin, **{"from": e["path"], **extra})
     D().intake.move_any(e["path"], os.path.join(batch, os.path.basename(e["path"])))
     _st["list"] = (0, None)
@@ -1126,7 +1100,7 @@ def trash_file(e, rel):
     os.makedirs(INBOX_TRASH, exist_ok=True)
     name = os.path.basename(full)
     safe = re.sub(r"[^\w\- ]+", "_", name)[:60].strip() or "file"
-    batch = free_name(os.path.join(INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + safe))
+    batch = D().intake.unique(os.path.join(INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + safe))
     stamp(batch, name, "file", **{"from": full, "folder": e["name"], "rel": rel})
     dest = os.path.join(batch, e["name"], rel)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -1171,10 +1145,7 @@ def restore_file_batch(path, m):
         rel = os.path.relpath(f, path)
         dest = os.path.join(REVIEW, rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        stem, ext = os.path.splitext(dest)
-        n = 2
-        while os.path.exists(dest):          # a new copy came in since: "01 Song (2).mp3", not "01 Song.mp3 (2)"
-            dest, n = f"{stem} ({n}){ext}", n + 1
+        dest = D().intake.unique(dest)       # a new copy may have come in since
         D().intake.move_any(f, dest)
         moved.append(os.path.relpath(dest, REVIEW))
     shutil.rmtree(path, ignore_errors=True)
@@ -1201,7 +1172,7 @@ def restore_inbox_batch(path, m):
         if child == META:
             continue
         src = os.path.join(path, child)
-        dest = free_name(os.path.join(REVIEW, child))
+        dest = D().intake.unique(os.path.join(REVIEW, child))
         D().intake.move_any(src, dest)
         moved.append(os.path.basename(dest))
     _st.setdefault("back", []).extend(moved)
@@ -1209,22 +1180,6 @@ def restore_inbox_batch(path, m):
     _st["list"] = (0, None)
     _st["kick"].set()
     return "Back in the Inbox: " + ", ".join(moved) if moved else "That batch was empty."
-
-
-def move_file(src, dest):
-    """A rename, or contents only across datasets: the Music datasets refuse chmod, so shutil.move's copy2 would fail."""
-    try:
-        os.rename(src, dest)
-    except OSError as e:
-        if e.errno != errno.EXDEV:
-            raise
-        shutil.copyfile(src, dest)
-        try:
-            st = os.stat(src)
-            os.utime(dest, (st.st_atime, st.st_mtime))
-        except OSError:
-            pass
-        os.remove(src)
 
 
 def restore_library_batch(path, m):
@@ -1240,7 +1195,7 @@ def restore_library_batch(path, m):
             clash.append(f)
             continue
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        move_file(f, dest)
+        D().intake.move_any(f, dest)
         back.append(dest)
     msgs = []
     by_dir = {}
@@ -1255,10 +1210,10 @@ def restore_library_batch(path, m):
             msgs.append(f"{os.path.relpath(d, lib_dir)}: files are back but beets didn't take them ({out.get('error')}); "
                         "import that folder from the Inbox")
     if clash:
-        dest = free_name(os.path.join(REVIEW, (m.get("label") or os.path.basename(path))[:80].replace("/", "_")))
+        dest = D().intake.unique(os.path.join(REVIEW, (m.get("label") or os.path.basename(path))[:80].replace("/", "_")))
         os.makedirs(dest, exist_ok=True)
         for f in clash:
-            D().intake.move_any(f, free_name(os.path.join(dest, os.path.basename(f))))
+            D().intake.move_any(f, D().intake.unique(os.path.join(dest, os.path.basename(f))))
         msgs.append(f"{len(clash)} file(s) whose old place is taken went to the Inbox ({os.path.basename(dest)})")
         _st.setdefault("back", []).append(os.path.basename(dest))
     shutil.rmtree(path, ignore_errors=True)
@@ -1357,10 +1312,7 @@ def run_trash(job):
     if not e:
         return "That folder isn't in the Inbox any more."
     trash_folder(e)
-    try:
-        os.remove(lookup_file(e["key"]))
-    except OSError:
-        pass
+    forget_lookup(e["key"])
     return f"Moved {e['name']} to the trash (kept {TRASH_DAYS:g} days)."
 
 
@@ -1409,7 +1361,7 @@ def run_import(job):
     # 2001 "Weezer" because the 1994 one is there. A second copy inside the folder itself counts as well. beets still
     # decides when the lookup is out of date or doesn't have the chosen match.
     mine = []
-    if dup == "skip" and choices and not job.get("auto") and not rec.get("stale") \
+    if dup == "skip" and choices and not rec.get("stale") \
             and all(c.partition("=")[2] == "skip" or c.partition("=")[0] in had for c in choices):
         coming = []
         for i, (n, _, v) in enumerate(c.partition("=") for c in list(choices)):
@@ -1429,8 +1381,6 @@ def run_import(job):
         args += ["--choice", c]
     for s in job.get("set") or []:
         args += ["--set", s]
-    if job.get("auto"):
-        args += ["--auto-best"]
     if into:
         args += ["--same-titles"]
     out = helper(args, IMPORT_TIMEOUT)
@@ -1462,10 +1412,7 @@ def run_import(job):
         for a in imp], "replaced": replaced, "leftovers": leftovers, "dup": job.get("dup") or "skip",
         "skipped": out.get("skipped") or [], "set": job.get("set") or []})
     history_save(h)
-    try:
-        os.remove(lookup_file(e["key"]))
-    except OSError:
-        pass
+    forget_lookup(e["key"])
     carried = carry_covers(replaced, imp) if replaced else 0
     if into:
         h[-1]["merged"], msg = merge_songs(imp, into)
@@ -1573,24 +1520,31 @@ def run_undo(job):
         return "That import isn't in the history."
     if r.get("undone"):
         return "That import was already undone."
-    back = []
+    back, lost = [], []
     for i, a in enumerate(r.get("albums") or []):
+        if a.get("back"):                       # an earlier Undo got this far
+            back.append(a["back"])
+            continue
         base = r["name"] if i == 0 else f"{r['name']} ({i + 1})"
-        dest = free_name(os.path.join(REVIEW, base))
+        dest = D().intake.unique(os.path.join(REVIEW, base))
         out = helper(["unimport", str(a["albumId"]), dest], LOOKUP_TIMEOUT)
         if not out.get("ok"):
-            return f"Couldn't undo {a.get('album')}: {out.get('error')}"
-        back.append(os.path.basename(dest))
+            lost.append(f"Couldn't undo {a.get('album')}: {out.get('error')}")
+            if D().LIB.get_album(int(a["albumId"])) is None:
+                continue                        # it was trashed since: the others go back all the same
+            return lost[-1]
+        a["back"] = os.path.basename(dest)
+        history_save(h)
+        back.append(a["back"])
+    if not back:
+        return lost[0] if lost else "There was no album in that import."
     _st.setdefault("back", []).extend(back)
-    msg = "Back in the Inbox: " + ", ".join(back) + "."
+    msg = " ".join(["Back in the Inbox: " + ", ".join(back) + "."] + lost)
     lp = batch_path(r.get("leftovers") or "")
-    if lp and back:
+    if lp:
         dest = os.path.join(REVIEW, back[0])
-        for root, dirs, files in os.walk(lp):
-            for fn in files:
-                if fn == META and root == lp:
-                    continue
-                D().intake.move_any(os.path.join(root, fn), free_name(os.path.join(dest, fn)))
+        for path in batch_files(lp):
+            D().intake.move_any(path, D().intake.unique(os.path.join(dest, os.path.basename(path))))
         shutil.rmtree(lp, ignore_errors=True)
     if r.get("replaced") and batch_path(r["replaced"]):
         msg += " " + restore_batch(r["replaced"])
@@ -1703,8 +1657,6 @@ def action(f):
         if not started:
             return "Nothing was ready to import on its own (it needs a 90%+ match, no missing tracks, no file on another song’s track and no copy already in the library)."
         return f"Importing {len(started)}…" + (f" Left {len(skipped)} for you to look at." if skipped else "")
-    if op == "inbox_trash_file":
-        return trash_file_action(f)[0]
     if op == "inbox_trash":
         keys = [k for k in multi.get("keys", []) if k] or [f.get("key", "")]
         n = 0
