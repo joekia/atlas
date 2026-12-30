@@ -253,7 +253,7 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For the engine
 
-- **The night of Dec 29,** `engine/` and `shared/`, each in a commit of its own: `7cac817` (Connect: a song on its way is waited for), `6b0f5e7` (Lyrics: `english_waits`), `6792b6c` and `83cc66e` (the Inbox: a playlist's songs as one bundle), `53c266e` (a test only). In `shared/` alone: `this_day` and `this_day_songs`, in the merge `528f495`.
+- **The night of Dec 29,** `engine/` and `shared/`, each in a commit of its own: `7cac817` (Connect: a song on its way is waited for), `6b0f5e7` (Lyrics: `english_waits`), `6792b6c` and `83cc66e` (the Inbox: a playlist's songs as one bundle), `53c266e` (a test only). All of them are in `backup`, with the app session's own on top (switching devices, bundles while Atlas is silent), and that is in here since Dec 30. In `shared/` alone: `this_day` and `this_day_songs`, in the merge `528f495`.
 - Dec 29: `f0240204` of `backup` is in here as a cherry-pick (the Inbox: a press does not wait for the page's own question). It goes with the Mac Canary after 13.
 - Dec 29, the Inbox (`engine/` only, commit "Inbox: files go one after another"): `inbox::review` also says `busy` (a job of Doctor's has the folder); `waits` stays as it was. `have_doctor` does not hold the token while Doctor is at work. The pages of today's app still go by `waits` (`inbox.js`, the bins on a folder's page) and need `busy` there.
 - Dec 29: `6881de5` and `d402268` (Connect: `says`, "bring", `House::brings` with a default that does nothing). `shared/` only: `a6164c0`, `9ab4c7b`.
@@ -307,6 +307,6 @@ To know:
 |---|---|
 | Swift tests (`swift test` in `swift/AtlasKit`) | 312 pass, and the 26 that make pictures are run apart from them |
 | `cargo test` in `shared/` | 19 of 19 |
-| Engine's own tests on this Mac | all 1,101 pass; those that need a real Navidrome were not run |
+| Engine's own tests on this Mac | all 1,100 pass; those that need a real Navidrome were not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |
 | Pictures of each screen that is in, beside today's | the same to within about a point. For covers that move only their place was compared: today's videos do not play in the test window. The same goes for music videos: only their still, their keys and their places could be compared. A made-up video of 150 MB takes about 220 MB of memory while it plays, and gives half of that back. What moving covers cost in power is not measured yet |

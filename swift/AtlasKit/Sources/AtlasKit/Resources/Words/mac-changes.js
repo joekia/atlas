@@ -39,6 +39,7 @@ const CHANGES = [
       "Add to playlist shows the cover of each playlist, and the one you added to last stands at the top.",
       "Add to playlist is in the menu with the three dots on Now playing.",
       "Play here waits for a song that takes long to arrive. Until now it said that the song didn't start. The other device plays on until the sound is here.",
+      "Play here, paused before the song is there and played later: the other device pauses then, so that never both play.",
       "The name of the device that plays stays inside the screen on the iPhone and iPad.",
       "Lyrics: the English under a foreign line stays when Atlas does not answer once."
     ]
