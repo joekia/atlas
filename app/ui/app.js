@@ -432,9 +432,14 @@ async function steer(what, to = null) {
   }
 }
 
+// How often somebody asked for something to play. What has to get its songs first looks here whether something else was
+// started meanwhile (thisday.js).
+let playsAsked = 0;
+
 // Called by the library. These songs take the queue's place, and the one at `at` plays. `from` is where they come
 // from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows.
 async function playSongs(songs, at, from = null) {
+  playsAsked += 1;
   if (!lineUp) {
     const local = await savedSongs(songs);
     if (!local.length) return false;
@@ -444,6 +449,13 @@ async function playSongs(songs, at, from = null) {
   }
   farBack();
   return change(tauri.core.invoke("queue_play", { songs, at, from }));
+}
+
+// Plays this song from a moment in it, in seconds. What was lined up stays.
+function hearSong(song, seconds) {
+  playsAsked += 1;
+  farBack();
+  return change(tauri.core.invoke("queue_hear", { song, seconds }));
 }
 
 // Called by the library. Adds songs right after the current one (`next`), or at the end.

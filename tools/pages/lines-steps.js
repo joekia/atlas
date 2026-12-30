@@ -28,12 +28,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "lines");
   is("none is wider than its room", await see(() => [...document.querySelectorAll(".found-lines .track")].every((row) => row.scrollWidth <= row.clientWidth + 1)));
 
-  const lined = await see(() => queue.songs.length);
+  const [lined, plays] = await see(() => [queue.songs.length, playsAsked]);
   await page.locator(".found-lines .track").nth(2).locator(".found-words").click();
   is("a press plays the song from a moment before its line, and what was lined up stays", await until(() => window.FAKE_ASKED.some(([name]) => name === "queue_hear")) && await see(([lined]) => {
     const [given] = window.FAKE_ASKED.filter(([name]) => name === "queue_hear").map(([, given]) => given);
     return given.song.id === "s-42" && given.seconds === 52.69 && queue.songs.length === lined + 1 && !window.FAKE_ASKED.some(([name]) => name === "queue_play");
   }, [lined]));
+  is("a Play from before that is still getting its songs gives way to it", await see(() => playsAsked) === plays + 1);
   await page.locator(".found-lines .track").nth(3).locator(".track-title").click();
   is("where nobody knows when it is sung it plays from the start", await until(() => window.FAKE_ASKED.filter(([name]) => name === "queue_hear").length === 2) && (await asked("queue_hear"))[1].seconds === 0 && await see(() => !document.querySelectorAll(".found-lines .track")[3].querySelector(".found-at")));
   await page.locator(".found-list > .ma-btn").click();

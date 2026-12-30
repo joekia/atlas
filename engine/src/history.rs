@@ -26,6 +26,8 @@ use crate::when::{self, Asked, DAYS, MONTHS, What, clock, plain, short};
 /// One song in all of it.
 mod song;
 pub use song::Song;
+/// Today's date in other years.
+mod this_day;
 
 const KEPT: &str = "listens.json";
 const PAGES: &str = "artists.json";
@@ -58,8 +60,8 @@ pub struct Question {
 pub struct History {
     dir: OnceLock<PathBuf>,
     past: Mutex<Option<(String, Arc<Past>)>>,
-    /// One asks Atlas at a time.
-    turn: Mutex<()>,
+    /// One asks Atlas at a time. In it is what went wrong the last time, for whom and when.
+    turn: Mutex<Option<(String, Instant, String)>>,
     /// The artists Navidrome has pages for, and since when that is known.
     pages: Mutex<Option<(String, Option<Instant>, Arc<HashMap<String, String>>)>>,
 }
@@ -124,11 +126,18 @@ impl History {
         if let Some(past) = self.known(server) {
             return Ok(past);
         }
-        let _mine = held(&self.turn);
-        match self.known(server) {
-            Some(past) => Ok(past),
-            None => self.fetched(server, None).map(|past| past.ok_or("Atlas has nothing yet.".to_string()))?,
+        let since = Instant::now();
+        let mut last = held(&self.turn);
+        if let Some(past) = self.known(server) {
+            return Ok(past);
         }
+        // Whoever waited for a question that failed has its answer. Another one could take as long again.
+        if let Some((_, _, why)) = last.as_ref().filter(|(whose, when, _)| whose == server.address() && *when > since) {
+            return Err(why.clone());
+        }
+        let got = self.fetched(server, None).and_then(|past| past.ok_or("Atlas has nothing yet.".to_string()));
+        *last = got.as_ref().err().map(|why| (server.address().to_string(), Instant::now(), why.clone()));
+        got
     }
 
     /// What is here already, if it is this server's.
