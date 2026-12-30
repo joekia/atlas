@@ -271,6 +271,24 @@ import Testing
         return found!
     }
 
+    /// The album that a download matches opens from the folder, and Back leads to the folder, with the release that was picked.
+    @Test func theAlbumThatIsHereOpens() async throws {
+        let (library, tray) = try await inbox(.waiting)
+        var opened: (page: ReviewPage, album: String)?
+        for one in tray.tray!.waiting where one.state == "dupe" && opened == nil {
+            let page = try await review(library, one.key)
+            if let album = page.have.lazy.compactMap(\.album).first { opened = (page, album) } else { library.back() }
+        }
+        let (page, album) = try #require(opened, "none of them is in the library"), folder = library.here
+        let release = try #require(page.album), other = try #require(release.options.first { $0.id != page.option(release)?.id && !$0.have.isEmpty })
+        page.pick(other, for: release)
+        page.pick(.keep)
+        library.go(.album(album))
+        try await until("the album") { if case .album(let there)? = library.here?.content { there.album.name == page.have.first?.title } else { false } }
+        library.back()
+        #expect(library.here === folder && page.option(release)?.id == other.id && page.chosen == .keep)
+    }
+
     @Test func aFolderSaysWhatIsBestDone() async throws {
         let (library, _) = try await inbox(.waiting), page = try await review(library, "k3"), album = page.album!
         #expect(page.have.count == 1 && page.chosen == .merge && page.ways.count == 3)

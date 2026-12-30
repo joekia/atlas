@@ -227,21 +227,25 @@ struct LinkWords: View {
     var isLined = false
     /// Its colour when nobody points at it, where it is lined.
     var ink: Color?
+    /// How far above and below its words a press counts, where the line stays as low as it is.
+    var reach = 0.0
     let press: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         Button(action: press) {
-            if isLined, can {
+            Group { if isLined, can {
                 Text(words).lineLimit(1).truncationMode(.tail).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted)
                     .overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
-            } else { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) }
+            } else { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) } }
+                .padding(.vertical, reach).contentShape(.rect)
         }
             .buttonStyle(Plain())
             .disabled(!can)
             .onHover { hovered = $0 }
             .hand(can)
+            .padding(.vertical, -reach)
     }
 }
 

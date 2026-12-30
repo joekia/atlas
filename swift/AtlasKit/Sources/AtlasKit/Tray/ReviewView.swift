@@ -7,6 +7,8 @@ struct ReviewTold: Decodable, Sendable {
     struct Have: Decodable, Hashable, Sendable {
         var id: Json
         var title: String?, artist: String?, facts: String?
+        /// Which album of the library it is. None when Navidrome doesn't have it.
+        var album: String?
         /// It has more songs than come in.
         var more: Bool?
         var key: String { switch id { case .number(let id): "\(Int(id))"; case .text(let id): id; default: "" } }
@@ -257,7 +259,7 @@ struct ReviewView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(have, id: \.key) { one in
                     (cards.room < 560 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 14))) {
-                        Text("\(one.artist ?? "") · \(one.title ?? "")").type(.sansMedium, 14, line: 19)
+                        CopyName(app: app, one: one, words: "\(one.artist ?? "") · \(one.title ?? "")", ink: palette.ink).type(.sansMedium, 14, line: 19)
                         Text(one.facts ?? "").data().foregroundStyle(palette.inkMuted).fixedSize(horizontal: cards.room >= 560, vertical: true)
                     }
                 }
@@ -316,6 +318,14 @@ private struct ReviewHead: View {
                 if let artist = one?.artist, !artist.isEmpty { Text(artist).type(.sans, 17, line: 23).foregroundStyle(Color(0xe8e9eb)) }
                 Text(told.facts ?? "").type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted)
                 Text("Folder: \(told.folder ?? "")").type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true)
+                ForEach(page.have, id: \.key) { one in
+                    Wrap(gap: 0, down: 2) {
+                        Text("In your library: ").fixedSize()
+                        CopyName(app: app, one: one, words: one.title ?? "", ink: palette.ink)
+                        if let facts = one.facts, !facts.isEmpty { Text(" · \(facts)").fixedSize() }
+                    }
+                    .type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted)
+                }
                 // Songs of one album that came one by one, put together by Doctor.
                 if let many = told.together, many > 0 {
                     HStack(spacing: 4) {
@@ -340,6 +350,21 @@ private struct ReviewHead: View {
         .edged(.player, palette.line)
         .clipped()
         .environment(\.palette, palette)
+    }
+}
+
+/// The name of an album that is here already. It opens the album, and Back comes back to the folder.
+private struct CopyName: View {
+    let app: AppModel
+    let one: ReviewTold.Have
+    let words: String
+    let ink: Color
+
+    var body: some View {
+        if let album = one.album {
+            LinkWords(words: words, can: true, isLined: true, ink: ink, reach: true.andTouch ? 12 : 3) { app.library.go(.album(album)) }
+                .accessibilityLabel("Open \(one.title ?? "") in your library").help("Open it in your library")
+        } else { Text(words).lineLimit(1).truncationMode(.tail) }
     }
 }
 
