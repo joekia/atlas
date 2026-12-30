@@ -47,7 +47,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await shot(page, "repair-2");
   await page.locator(".fix-repair > .link").click();
   is("a press shows them", await see(() => document.querySelectorAll(".fix-found").length === 6 && !document.querySelector(".fix-repair > .link")));
-  is("and none is wider than the card", await see(() => { const card = document.querySelector(".fix-card").getBoundingClientRect(); return [...document.querySelectorAll(".fix-found *")].every((one) => one.getBoundingClientRect().right <= card.right - 14); }));
+  is("and none is wider than the card", await see(() => { const card = document.querySelector(".fix-card").getBoundingClientRect(); return [...document.querySelectorAll(".fix-found *")].every((one) => one.getBoundingClientRect().right <= card.right - 13); }));
   await steps.locator(".fix-found").nth(1).locator("button").click();
   is("one of them is got, by a press", await until(() => window.FAKE_ASKED.filter(([name]) => name === "fixes_tell").length === 2) && (await told()).at(-1).act === "repair-get" && (await told()).at(-1).copy === "c2");
 

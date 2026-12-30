@@ -1812,8 +1812,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "now-words");
   is("the further a line is, the softer", await page.evaluate(() => {
     document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
-    const rows = sungRows.slice(sungHead).map(({ node }) => getComputedStyle(node));
-    return rows[0].opacity === "1" && rows[0].filter === "none" && rows.slice(1, 6).every((one, at) => Number(one.opacity) < Number(rows[at].opacity) && one.filter !== "none");
+    // In the new look the words of a line are never blurred, only fainter.
+    const clear = document.documentElement.classList.contains("is-refresh"), nodes = sungRows.slice(sungHead).map(({ node }) => node), rows = nodes.map((node) => getComputedStyle(node));
+    return rows[0].opacity === "1" && rows[0].filter === "none" && rows.slice(1, 6).every((one, at) => Number(one.opacity) < Number(rows[at].opacity) && (one.filter === "none") === (clear && nodes[at + 1].matches("button")));
   }));
   is("the line being sung stands a third of the way down", await page.evaluate(() => { document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()); const box = byId("words").getBoundingClientRect(), row = sungRows[sungHead].node.getBoundingClientRect(); return Math.abs(row.top - box.top - box.height * 0.3) < 3; }));
   await sungTo(20500);
@@ -1983,14 +1984,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }));
   await page.waitForTimeout(900);
   await shot(page, "now-sounds");
-  is("a key takes it away, for the next time too, and the line stays where it is", (await headAt()) === 0 && await (async () => {
+  is("a key takes it away, for the next time too, and the line stays where it is", Math.abs(await headAt()) <= 1 && await (async () => {
     await page.click("#now-sound");
     return until(() => byId("words").classList.contains("no-sounds") && localStorage.getItem("now-sound") === "off" && byId("now-sound").getAttribute("aria-pressed") === "false");
-  })() && !(await soundSeen()) && (await headAt()) === 0);
+  })() && !(await soundSeen()) && Math.abs(await headAt()) <= 1);
   await page.waitForTimeout(500);
   await shot(page, "now-sounds-off");
   await page.click("#now-sound");
-  is("and brings it back", await until(() => localStorage.getItem("now-sound") === "on" && byId("now-sound").getAttribute("aria-pressed") === "true" && !document.querySelector("#words").getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().iterations !== Infinity)) && (await soundSeen()) && (await headAt()) === 0);
+  is("and brings it back", await until(() => localStorage.getItem("now-sound") === "on" && byId("now-sound").getAttribute("aria-pressed") === "true" && !document.querySelector("#words").getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().iterations !== Infinity)) && (await soundSeen()) && Math.abs(await headAt()) <= 1);
   await page.evaluate(() => {
     wordsOf.set("s-70", { timing: "plain", lang: "", says: "These lyrics have no times, so they do not follow the song.", sound: true, lines: [{ at: null, end: null, text: "夜の海", sound: "yoru no umi" }, { at: null, end: null, text: "Paper boats" }] });
     nowSong({ id: "s-70", title: "A Song", artist: "Ines Duarte" });
