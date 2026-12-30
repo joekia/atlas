@@ -74,10 +74,8 @@
     });
     const listens = { ts: [], ti: [], to: [], outside: [], user: lib.user || '', n: lib.listensN || 0, ready: false };
     const topMissing = (lib.topMissing || []).map(([rank, artist, title, album, artistId]) => ({ rank, artist, title, album, artistId: artistId || null }));
-    let seed = 20261201;
-    const rng = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     return { FAMILIES, ROLE_FAMILY, albums, tracks, artists, people, listens, wants: (wants || []).map(wantIn), topMissing,
-      catalog: [], now: lib.now || Math.floor(Date.now() / 1000), rng, live: true, counts: lib.counts, generated: lib.generated, hasMap: lib.map };
+      catalog: [], now: lib.now || Math.floor(Date.now() / 1000), live: true, counts: lib.counts, generated: lib.generated, hasMap: lib.map };
   }
   const wantIn = (w) => Object.assign({}, w, { status: w.have ? 'got' : 'wanted' });
 
@@ -136,7 +134,7 @@
     }
     for (const g of st.trackDupes || []) {
       const it = g.items || [];
-      D.trackDupes.push({ key: g.key, title: it[0]?.title || '', artist: it[0]?.artist || '', sameFile: g.sameFile,
+      D.trackDupes.push({ key: g.key, title: it[0]?.title || '', artist: it[0]?.artist || '',
         items: it.map((i) => [info(i.album).title || (byKey['a' + i.album]?.title) || 'Single', mb(i.size), i.id, i.path]) });
     }
     for (const x of st.incomplete || []) {
@@ -160,12 +158,10 @@
     D.intake = { status: ik.busy ? 'Checking a download now.' : ik.waiting ? `${ik.waiting} waiting to settle.` : 'Watching for new downloads from slskd.',
       files: ik.checked || 0, held: (ik.held || []).map((h) => Object.assign({}, h, { id: String(h.id) })), passed: ik.passed || [],
       stuck: (ik.stuck || []).map((x) => Object.assign({}, x, { size: mb(x.size) })) };
-    D.problemFiles = D.damaged.map((d) => Object.assign({ fid: 'f' + d.id }, d));
     // English names Doctor found (Doctor 2.18), as suggestions: [name, source] for the album and per song key
     const en = st.english || {};
     D.english = { running: !!en.running, run: en.run || 0,
       albums: (en.albums || []).map((x) => ({ album: albumKey(x.album), name: x.name || null, tracks: x.tracks || {} })) };
-    D.atlasReachable = st.atlasReachable;
     return D;
   }
   const emptyDoctor = (why) => ({ version: '', live: true, offline: why, run: { finished: 0, took: 0, files: 0, checked: 0, next: '', nd: '' },

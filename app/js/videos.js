@@ -28,11 +28,7 @@
   A.videoOf = (id) => (A.live && window.AtlasReal ? one(id).then((d) => d.file, () => null) : Promise.resolve(null));
 
   async function say(action, id, name) {
-    const r = await fetch('api/video', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, song: id, which: 'file', name }) });
-    let j = {};
-    try { j = await r.json(); } catch { /* the status says enough */ }
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    const j = await A.api.ask('video', { action, song: id, which: 'file', name });
     have = null;
     A.emit('videos');
     return j;

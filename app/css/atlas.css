@@ -264,7 +264,6 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 
 .sky__proto { position: absolute; top: max(30px, calc(env(safe-area-inset-top) + 4px)); right: var(--pad); }
 
-@keyframes fall { 0% { translate: 0 -8px; opacity: 0; } 25% { opacity: 1; } 80% { translate: 0 54px; opacity: 0; } 100% { opacity: 0; } }
 
 .sky__tip { position: absolute; left: 0; top: 0; pointer-events: none; padding: 8px 14px; border-radius: 999px; background: rgb(13 17 24 / .86); border: 1px solid var(--line); color: var(--ink); font-size: .875rem; white-space: nowrap; opacity: 0; transition: opacity .2s; }
 .sky__tip span { color: var(--muted); }
@@ -463,7 +462,6 @@ html.menu-open .menubtn { background: var(--ink); color: var(--ground); border-c
 .tree__chips { flex-wrap: wrap; overflow: visible; margin-bottom: 18px; }
 .tree__chips .face { --fs: 24px; }
 
-@keyframes tdots { 0% { width: 0; } 100% { width: 1.2em; } }
 
 @media (max-width: 760px) { .tree__bar { padding-inline: 64px; } .tree__head { gap: 12px; padding-bottom: 14px; }    }
 @media (max-width: 760px) { .conn::after { height: 190px; } .conn__card { right: 0; left: 0; top: auto; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 142px); margin: 0 auto; max-height: 42svh; overflow: auto; } .conn__card ul { max-height: 160px; } .conn__top { padding-inline: 84px; } }
@@ -1431,7 +1429,6 @@ a.htrk__song:hover b, a.htrk__song:focus-visible b { text-decoration: underline;
 }
 
 /* ------------------------------------------------------------------ SOULSEEK (soulseek1): slskd's downloads and search */
-.slk__status { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-bottom: clamp(28px, 4vh, 40px); }
 .slk__form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .slk__form .field--xl { flex: 1 1 320px; max-width: none; margin-inline: 0; }
 .slk__note { margin: 12px 0 20px; }

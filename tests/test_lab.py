@@ -121,7 +121,7 @@ print("\n== New releases on the home page (releases1)")
 check("a New releases section sits between Wanted and the albums that need a fix",
       lab.index('id="labWish"') < lab.index('id="labNew"') < lab.index('id="labIssues"') and 'aria-labelledby="labNewT"' in lab)
 check("  its data comes from Atlas (api/releases), never from MusicBrainz in the browser",
-      "fetch('api/releases'" in api_js and "musicbrainz.org" not in lab + api_js and "A.api.releases()" in lab)
+      "ask('releases')" in api_js and "musicbrainz.org" not in lab + api_js and "A.api.releases()" in lab)
 check("  three tabs: albums and EPs, singles, and what's announced; the last three months",
       "['albums', 'Albums & EPs'], ['singles', 'Singles'], ['coming', 'Coming']" in lab and "relNow() - 90 * DAY" in lab)
 check("  Want it puts the release on the wishlist with Undo, marked as from New releases",
@@ -130,7 +130,7 @@ check("  one you have links to its album, one on the wishlist says so",
       '`<a href="#album-${esc(g.owned)}">In your library</a>`' in lab and "'<em>On the wishlist</em>'" in lab)
 check("  pointing at one lights up its artists' songs in the system", "cos.setSpot(li ? relSpot(li.dataset.arids.split(' ')) : null)" in lab)
 check("  Look again now asks Atlas for a pass; the page checks back while it runs",
-      "A.api.releasesCheck()" in lab and "body: '{\"action\":\"check\"}'" in api_js and "relT = setTimeout(loadNew" in lab and "clearTimeout(relT)" in lab)
+      "A.api.releasesCheck()" in lab and "ask('releases', { action: 'check' }" in api_js and "relT = setTimeout(loadNew" in lab and "clearTimeout(relT)" in lab)
 check("  artists without a MusicBrainz ID are named, not hidden", "no MusicBrainz ID, so Atlas can’t ask about" in lab)
 check("  the prototype makes a few up from its own catalogue and says so", "S.catalog.filter(" in lab and "made up for the prototype" in lab)
 check("  its rows have no Doctor dot and aren't in Doctor's amber", ".lab__rows--rel li { grid-template-columns: 44px minmax(0, 1fr) auto;" in css

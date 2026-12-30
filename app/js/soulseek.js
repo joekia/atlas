@@ -84,7 +84,6 @@
   const STATE = {
     active: ['Downloading', 'accent'], queued: ['Waiting', ''], done: ['Downloaded', 'ok'], partial: ['Some files failed', 'warn'], failed: ['Failed', 'bad'],
   };
-  const FSTATE = { active: 'Downloading', queued: 'Waiting', done: 'Done', failed: 'Failed' };
   const gkey = (g) => g.user + '\n' + g.dir;
   const folded = (g) => st.foldAll !== st.flip.has(gkey(g));
   function fileRow(f) {
