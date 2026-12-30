@@ -580,7 +580,7 @@ fn asked_for(more: impl Fn(&mut Value, &mut Value) + Send + Sync + 'static) -> (
     };
     let mut items = json!([
         song("b-ready", "look", 100, json!("ready"), json!({})), song("b-merge", "dupe", 200, json!("merge"), json!({})), song("b-look", "look", 300, json!("look"), json!({})), song("b-here", "dupe", 400, json!("here"), json!({})),
-        song("b-new", "waiting", 500, json!(null), json!({"best": null})), song("both", "ready", 600, json!("ready"), json!({})), song("second", "ready", 700, json!("ready"), json!({"job": {"op": "import", "state": "queued"}})),
+        song("b-new", "waiting", 500, json!(null), json!({})), song("both", "ready", 600, json!("ready"), json!({})), song("second", "ready", 700, json!("ready"), json!({"job": {"op": "import", "state": "queued"}})),
         song("alone", "ready", 800, json!("ready"), json!({})), song("alone-look", "look", 900, json!("look"), json!({})),
     ]);
     let mut bundles = json!([
@@ -618,7 +618,7 @@ fn what_a_playlist_asked_for_is_one_bundle() {
     let waiting = &page["waiting"];
     assert_eq!(each(waiting, "words"), ["Ready", "Joins the album you have", "Needs a look", "In your library already", "Being looked up", "Ready", "Ready", "Ready", "11 songs missing"]);
     assert_eq!(each(waiting, "bundle"), [&json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-2"), &json!(null), &json!(null)]);
-    assert_eq!([&waiting[0]["percent"], &waiting[7]["percent"]], [&json!(null), &json!(32)]);
+    assert_eq!([&waiting[0]["percent"], &waiting[4]["percent"], &waiting[7]["percent"]], [&json!(null), &json!(null), &json!(32)]);
     // What stands by itself, and the bundle that waits, as one. The second one is being imported, and the third only on its way.
     assert_eq!([&page["ready"], &page["about"], &page["count"]], [&json!(["alone"]), &json!(["1 ready", "1 needs a look"]), &json!({"waiting": 3, "ready": 2})]);
     assert_eq!(inbox::count(&server).unwrap(), page["count"]);

@@ -494,7 +494,7 @@ fn a_folder(one: &Value, bundle: Option<&Bundle>, now: Now) -> Json {
     let (doing, failed) = a_job(&one["job"]);
     json!({
         "key": one["key"], "title": title, "artist": first.map(|first| first["artist"].clone()), "folder": one["name"], "sleeve": first.and_then(|first| first["rg"].as_str()).filter(|id| is_an_id(id)),
-        "state": one["state"], "words": words, "facts": in_a_line(facts), "percent": percent.filter(|_| single.is_none()), "doing": doing, "failed": failed,
+        "state": one["state"], "words": words, "facts": in_a_line(facts), "percent": percent.filter(|_| bundle.is_none()), "doing": doing, "failed": failed,
         "bundle": bundle.map(|bundle| &bundle.told["id"]),
     })
 }
