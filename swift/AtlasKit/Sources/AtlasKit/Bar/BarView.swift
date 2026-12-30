@@ -280,7 +280,14 @@ private struct SideKeys: View {
                     // Where the sound is, when it is not here.
                     .overlay(alignment: .bottom) {
                         if side == .devices, let place = app.barPlace {
-                            Text(place).type(.mono, 10, line: 12, tracking: 0.04).textCase(.uppercase).foregroundStyle(palette.barInk).lineLimit(1).frame(width: 104).offset(y: 14).allowsHitTesting(false).accessibilityHidden(true)
+                            let name = Text(place).type(.mono, 10, line: 12, tracking: 0.04).textCase(.uppercase).foregroundStyle(palette.barInk).lineLimit(1)
+                            // In the middle under its key. A long one ends with the key and reaches under those before it: the edge of the
+                            // screen can be right beside it.
+                            ViewThatFits(in: .horizontal) {
+                                name.fixedSize()
+                                name.frame(width: 104, alignment: .trailing).frame(width: sizes.sideKey.width, alignment: .trailing)
+                            }
+                            .frame(width: sizes.sideKey.width + 24).offset(y: 14).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
             }

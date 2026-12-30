@@ -628,6 +628,7 @@ public final class AppModel {
         var rows: [PopMenu.Row] = []
         if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
         if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
+        if library.line.up { rows.append(.init("listAdd", "Add to playlist") { self.library.addToPlaylist([song]) }) }
         rows.append(.init("credits", creditsWords) { self.pressCredits() })
         menu.open(at: "now", for: "\"\(name(song.title, or: "No title"))\"", rows)
     }

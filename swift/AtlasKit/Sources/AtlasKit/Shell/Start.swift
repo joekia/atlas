@@ -169,6 +169,7 @@ public enum Start {
             case "room": app.openRoom()
             #if os(iOS)
             case "cable": app.room.isPlugged = { true }
+            case "route": SoundRoute.shared.name = of.isEmpty ? nil : String(name.dropFirst(6))
             #endif
             case "down": app.library.here?.scroll.scrollTo(y: Double(of) ?? 600)
             case "shut": app.library.asks.answer(nil); app.news.shut()

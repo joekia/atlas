@@ -170,6 +170,18 @@ struct QueueTests {
         #expect(!app.queue.regrets)
     }
 
+    /// Joey, Dec 29, 2026: "Add to playlist should be in this submenu."
+    @Test func theMenuOfNowPlayingAddsToAPlaylist() async throws {
+        let app = try await app()
+        app.openNow()
+        app.openNowMenu()
+        #expect(app.menu.rows.map(\.words) == ["Go to the artist", "Go to the album", "Add to playlist", "Song credits"])
+        app.menu.rows[2].act()
+        try await until("the playlists") { if case .songs(1, let lists)? = app.library.asks.now { !lists.isEmpty } else { false } }
+        app.library.asks.answer(nil)
+        #expect(app.nowIsOpen)
+    }
+
     @Test func theMenuPutsASongFirstAndTakesOneOut() async throws {
         let app = try await app(), were = titles(app), row = app.queue.plan.rowsToCome[4]
         app.openSongMenu(try #require(row.nth), at: row.id)
