@@ -462,6 +462,21 @@ impl<T: House> Playing<T> {
         Ok(())
     }
 
+    /// Whether the song stands because somebody pressed Pause.
+    pub fn is_paused(&self) -> bool {
+        self.held().player.is_paused()
+    }
+
+    /// A song that is still on its way is to begin at another place, in seconds. Only where it was to begin at `was`: a place that
+    /// was chosen here meanwhile holds. Whether that was so.
+    pub fn opens_at(self: &Arc<Self>, was: f64, seconds: f64) -> bool {
+        let mut held = self.held();
+        let todo = held.player.opens_at(was, seconds);
+        let does = !todo.is_empty();
+        self.does(&mut held.player, todo);
+        does
+    }
+
     /// Repeat goes round: off, all, one.
     pub fn repeat_on(self: &Arc<Self>) -> Result<Json, String> {
         self.change(|queue| queue.repeat(bar::repeat_after(queue.repeats())))

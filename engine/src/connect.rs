@@ -50,9 +50,14 @@ const SLEPT: Duration = Duration::from_secs(5);
 const ANEW: Duration = Duration::from_secs(3);
 /// How long a press may take on the other device, and a queue that is handed over.
 const PRESS: Duration = Duration::from_secs(5);
-const QUEUE: Duration = Duration::from_secs(12);
-/// How long a song may take until it is heard.
+const QUEUE: Duration = Duration::from_secs(PATIENT + 5);
+/// How long a song may take until it is heard once it is here, and how long until it is here. One that Navidrome makes small
+/// comes whole before it can begin, which takes a while on a slow line.
 const SOUND: Duration = Duration::from_secs(10);
+const PATIENT: u64 = 90;
+const ARRIVES: Duration = Duration::from_secs(PATIENT);
+/// Between two times that a song which is still on its way is put where the other device is by now.
+const PUTS: Duration = Duration::from_millis(500);
 /// The most songs of a queue that Atlas takes.
 const SONGS: usize = 5000;
 /// So many songs are asked for one by one. For more, the list of the whole library is read.
@@ -166,6 +171,9 @@ pub struct Connect<T: House> {
     over: AtomicBool,
     /// The number of the question that counts. One that was asked before has gone nowhere, and its answer is dropped.
     turn: AtomicU64,
+    /// `SOUND` and `ARRIVES`, in milliseconds.
+    sound: AtomicU64,
+    arrives: AtomicU64,
 }
 
 impl<T: House> Connect<T> {
@@ -178,7 +186,13 @@ impl<T: House> Connect<T> {
             said: None, app: Json::Null, songs: String::new(), told: 0, noted: String::new(), anew: None,
         };
         let run = new_salt().map_err(|why| why.to_string())?;
-        Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false), turn: AtomicU64::new(0) }))
+        Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false), turn: AtomicU64::new(0), sound: AtomicU64::new(SOUND.as_millis() as u64), arrives: AtomicU64::new(ARRIVES.as_millis() as u64) }))
+    }
+
+    /// Another patience than `SOUND` and `ARRIVES`. For the tests.
+    pub fn patient(&self, sound: Duration, arrives: Duration) {
+        self.sound.store(sound.as_millis() as u64, Ordering::SeqCst);
+        self.arrives.store(arrives.as_millis() as u64, Ordering::SeqCst);
     }
 
     /// Listens to Atlas and tells it what plays from now on, on two threads, for as long as somebody has this.
@@ -512,8 +526,8 @@ impl<T: House> Connect<T> {
         match taken {
             // The sound is waited for beside it: Pause is to work meanwhile.
             Ok(()) if goes => {
-                let this = self.clone();
-                thread::spawn(move || this.did(number, this.is_heard()));
+                let (this, from) = (self.clone(), command["from"].as_str().unwrap_or_default().to_string());
+                thread::spawn(move || this.did(number, this.is_heard(&from).map(drop)));
             }
             other => self.did(number, other),
         }
@@ -580,8 +594,8 @@ impl<T: House> Connect<T> {
         let (asked, goes) = (Instant::now(), theirs["playing"] == true);
         let at = || theirs["at"].as_f64().unwrap_or(0.0) + if goes { theirs["age"].as_f64().unwrap_or(0.0) / 1000.0 + asked.elapsed().as_secs_f64() } else { 0.0 };
         self.takes(&server, &theirs, &theirs["from"], at, true)?;
-        self.is_heard()?;
-        if goes { self.send(&json!({"to": device, "do": "pause"})) } else { Ok(()) }
+        let heard = self.is_heard(device)?;
+        if goes && heard { self.send(&json!({"to": device, "do": "pause"})) } else { Ok(()) }
     }
 
     /// Another device takes over from this one, and this one pauses once it plays there.
@@ -615,21 +629,55 @@ impl<T: House> Connect<T> {
         self.playing.takes_over(&json!(lined), before, place, theirs["repeat"].as_str().unwrap_or("off"), at(), goes)
     }
 
-    /// Waits until the song is heard, or the one that somebody went on to meanwhile.
-    fn is_heard(&self) -> Result<(), String> {
+    /// Waits until the song is heard, or the one that somebody went on to meanwhile. While it is still on its way the music goes
+    /// on over there (`from`), so it is to begin where that is by then. False when somebody pressed Pause here and left it at that.
+    fn is_heard(&self, from: &str) -> Result<bool, String> {
+        let (sound, arrives) = (Duration::from_millis(self.sound.load(Ordering::SeqCst)), Duration::from_millis(self.arrives.load(Ordering::SeqCst)));
         let asked = Instant::now();
-        while asked.elapsed() < SOUND {
-            let shown = self.playing.stands();
+        let (mut arrived, mut went, mut put) = (asked, asked, asked);
+        let shown = self.playing.stands();
+        let (song, mut at) = (shown["song"]["id"].clone(), shown["at"].as_f64().unwrap_or(0.0));
+        loop {
+            let (shown, is_paused) = (self.playing.stands(), self.playing.is_paused());
             if shown["moves"] == true {
-                return Ok(());
+                return Ok(true);
             }
-            if shown["goes"] == false && asked.elapsed() > Duration::from_millis(500) {
-                let why = shown["says"]["words"].as_str().filter(|words| !words.is_empty());
-                return Err(why.unwrap_or("The song didn't start.").to_string());
+            let opens = shown["opening"] == true;
+            if opens || is_paused {
+                arrived = Instant::now();
+            }
+            if !is_paused {
+                went = Instant::now();
+            } else if went.elapsed() >= sound {
+                return Ok(false);
+            }
+            let stands = shown["goes"] == false && !is_paused && asked.elapsed() > Duration::from_millis(500);
+            let late = asked.elapsed() >= arrives;
+            if stands || late || arrived.elapsed() >= sound {
+                let how = if stands { "and the player stands" } else if opens { "and the song is not here yet" } else { "though the song is here" };
+                self.playing.note(&format!("connect: no sound came of it in {:.1} s, {how}", asked.elapsed().as_secs_f64()));
+                if late && !is_paused {
+                    // It is not to begin by itself later on: it plays over there still.
+                    let _ = self.playing.from_afar(Press::Pause);
+                    return Err("The song takes too long to arrive.".to_string());
+                }
+                return Err(shown["says"]["words"].as_str().filter(|words| !words.is_empty()).unwrap_or("The song didn't start.").to_string());
+            }
+            if opens && put.elapsed() >= PUTS {
+                put = Instant::now();
+                if let Some(now) = self.stands_at(from, &song).filter(|now| self.playing.opens_at(at, *now)) {
+                    at = now;
+                }
             }
             thread::sleep(Duration::from_millis(50));
         }
-        Err("The song didn't start.".to_string())
+    }
+
+    /// Where another device is by now in this song. None when it plays another one, or is gone.
+    fn stands_at(&self, device: &str, song: &Json) -> Option<f64> {
+        let held = self.held();
+        let theirs = held.device(device).filter(|theirs| theirs["here"] == true && theirs["song"]["id"] == *song)?;
+        moved_on(theirs, held.heard.elapsed())["at"].as_f64()
     }
 }
 

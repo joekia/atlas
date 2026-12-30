@@ -259,6 +259,11 @@ impl Player {
         self.waits.is_some() || self.engine.goes() || self.other.goes()
     }
 
+    /// A player has the song, and it stands because somebody pressed Pause.
+    pub fn is_paused(&self) -> bool {
+        if self.engine.song.is_empty() { self.other.holds() && !self.other.on && !self.other.over && !self.other.failed && !self.line.wrong } else { self.engine.stands == Stands::Paused }
+    }
+
     /// Where the sound is, in seconds.
     pub fn at(&self) -> f64 {
         if self.waits.is_some() || self.resume > 0.0 {
@@ -793,6 +798,15 @@ impl Player {
             self.other.jumps += 1;
         }
         Vec::new()
+    }
+
+    /// The engine's song is still on its way, and is to begin at another place than `was`. See `Playing::opens_at`.
+    pub fn opens_at(&mut self, was: f64, seconds: f64) -> Vec<Do> {
+        if self.waits.is_some() || self.engine.song.is_empty() || self.engine.stands != Stands::Opening || self.engine.at != was || !seconds.is_finite() {
+            return Vec::new();
+        }
+        self.engine.at = seconds.max(0.0);
+        vec![Do::Jump(self.engine.at)]
     }
 
     /// The switch in the settings: who plays from now on. A song that goes is started again by the other of the two.
