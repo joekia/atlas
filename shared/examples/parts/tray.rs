@@ -29,7 +29,7 @@ pub struct Tray {
 /// Two bundles and their folders. The first has one of each kind, the second so many that are all ready.
 fn bundled(many: usize) -> (Vec<Json>, Vec<Json>) {
     let song = |nth: usize, title: &str, artist: &str, state: &str, single: Json| {
-        folder(nth, artist, title, state, 5 + nth as i64, json!({"files": 1, "size": 34_000_000, "single": single, "song": title, "best": [{"n": 0, "pct": 32, "id": id(300 + nth), "album": ["First Light", "The Long Way Round", "Harbour"][nth % 3], "artist": artist, "year": 2019, "missing": 9, "misplaced": 0, "rg": id(nth % 40), "dups": 0}]}))
+        folder(nth, artist, title, state, 5 + nth as i64, json!({"files": 1, "size": 34_000_000, "single": single, "song": title, "best": [{"n": 0, "pct": 32, "id": id(300 + nth), "album": (["First Light", "The Long Way Round", "Harbour"][nth % 3]), "artist": artist, "year": 2019, "missing": 9, "misplaced": 0, "rg": id(nth % 40), "dups": 0}]}))
     };
     let first = vec![
         song(401, "Harbour Lines", "Juniper Static", "look", json!("ready")), song(402, "High Water", "Mira Vale", "dupe", json!("merge")), song(403, "A Night at the Old Observatory, Live", "Kite Season", "look", json!("look")),
