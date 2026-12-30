@@ -84,7 +84,7 @@ const theSettings = () => [
   ] },
   backupSettings(),
   { name: "Canary", rows: [
-    { id: "design-refresh", name: "The new look", what: "Rounded corners, the start of a design refresh. It is still being drawn. ATLAS opens anew in it, and the song plays on.", words: "design refresh rounded corners round theme style beta",
+    { id: "design-refresh", name: "The new look", what: "The tabs, the player bar, the covers and every page in the new design. It is still being drawn. ATLAS opens anew in it, and the song plays on.", words: "design refresh rounded corners round theme style beta",
       on: () => refreshOn, set: (on) => setRefresh(on), only: () => Boolean(updates?.canary) },
   ] },
   { name: "Updates", rows: [
