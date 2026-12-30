@@ -249,7 +249,11 @@ private struct PartKey: View {
                 .foregroundStyle(part.off ? palette.inkMuted : isFit ? palette.inkInverse : palette.ink)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(part.off ? .clear : isFit ? palette.ink : palette.surface2)
-                .overlay { Rectangle().strokeBorder(hovered || (isFit && !part.off) ? palette.ink : palette.lineStrong, style: .init(lineWidth: 1, dash: part.off ? [3, 3] : [])) }
+                .overlay {
+                    let edge = hovered || (isFit && !part.off) ? palette.ink : palette.lineStrong, line = StrokeStyle(lineWidth: 1, dash: part.off ? [3, 3] : [])
+                    if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.card), style: .continuous).strokeBorder(edge, style: line) } else { Rectangle().strokeBorder(edge, style: line) }
+                }
+                .rounded(.card)
                 .contentShape(.rect)
         }
         .buttonStyle(Plain()).onHover { hovered = $0 }.hand()
@@ -401,5 +405,6 @@ struct MixCovers: View {
         }
         .frame(width: side, height: side)
         .clipped()
+        .rounded(.card)
     }
 }

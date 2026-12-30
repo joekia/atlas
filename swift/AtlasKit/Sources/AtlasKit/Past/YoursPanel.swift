@@ -15,7 +15,7 @@ struct YoursPanel: View {
     var body: some View {
         let yours = app.yours, shown = yours.shown, song = [shown.song?.title, shown.song?.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
         VStack(alignment: .leading, spacing: 6) {
-            Text("You and this song").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).lineLimit(1).frame(height: 32).accessibilityAddTraits(.isHeader)
+            Text("You and this song").type(.display, Refresh.now(28, 30), line: Refresh.now(28, 30), tracking: Refresh.now(0.012, 0)).textCase(.uppercase).lineLimit(1).frame(height: 32).accessibilityAddTraits(.isHeader)
             if !song.isEmpty { Text(song).small().foregroundStyle(palette.inkMuted).lineLimit(1).help(song) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -52,7 +52,7 @@ struct YoursPanel: View {
         .padding(.bottom, 1)
         .background {
             ZStack {
-                BoxLight(covers: app.covers, of: cover.isEmpty ? [] : [cover], tint: $tint, spots: Self.spots).id(cover).transition(.opacity.animation(calm ? nil : .easeOut(duration: 0.7)))
+                BoxLight(covers: app.covers, of: cover.isEmpty ? [] : [cover], tint: $tint, spots: Self.spots, isQuick: false).id(cover).transition(.opacity.animation(calm ? nil : .easeOut(duration: 0.7)))
             }
             .padding(.bottom, 1)
         }
@@ -228,7 +228,7 @@ private struct NextRow: View {
         let title = name(song.title, or: "No title"), did = song.id.flatMap { app.yours.did[$0] }, away = !app.library.line.up && !(song.id.map(app.library.saved.contains) ?? false)
         let row = HStack(spacing: 4) {
             HStack(spacing: 12) {
-                Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { palette.surface2 } }.frame(width: 40, height: 40)
+                Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { palette.surface2.rounded(.card) } }.frame(width: 40, height: 40).environment(\.coverRound, .card)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title).type(.sans, 14, line: 20).foregroundStyle(away ? palette.inkFaint : palette.ink).help(title)
                     Group {

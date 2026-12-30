@@ -151,6 +151,12 @@ public final class AppModel {
         withLogo = UserDefaults.standard.string(forKey: "now-logo") == "on"
         player.follows.append { [weak self] _ in self?.songs() }
         connect.tells = { [weak player] in player?.say($0, wrong: false, stays: 4000) }
+        connect.failed = { [weak self] why in
+            guard let self else { return }
+            engine.note("devices: \(why)")
+            // The panel says it itself where that is on show.
+            if !devicesAreUp, !(sideIsOpen && side == .devices) { barPlayer.say(why, wrong: true, stays: 8000) }
+        }
         var went = false
         player.follows.append { [weak connect] player in
             // Music that begins here is what the bar is for again.
@@ -237,6 +243,8 @@ public final class AppModel {
         library.trays.isSeen = { [weak self] in self?.screen.window?.occlusionState.contains(.visible) == true }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
         library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 ? "\($0)" : nil }
+        // A new version shows as soon as it is there: a look when ATLAS comes to the front, and each minute that it stays there.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.looksForUpdates() } }
         keys = KeyWatch(app: self)
         LastUsed.shared.listen()
         #else
@@ -261,6 +269,19 @@ public final class AppModel {
         #endif
         news.begins()
     }
+
+    #if os(macOS)
+    private func looksForUpdates() {
+        looks?.cancel()
+        looks = Task { [weak self] in
+            while !Task.isCancelled, NSApplication.shared.isActive {
+                await self?.updates.look()
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10))
+            }
+        }
+    }
+    @ObservationIgnored private var looks: Task<Void, Never>?
+    #endif
 
     /// The last thing before the app goes: the queue is written down.
     public func leaves() {
@@ -876,7 +897,17 @@ public final class AppModel {
         case .search:
             guard library.line.up else { return true }
             headIsAway = false
-            searches += 1
+            guard isBare else {
+                searches += 1
+                return true
+            }
+            // While the map has all of the window there is no header: that comes back first, and then takes the keyboard.
+            _ = map.press("Escape")
+            Task {
+                for _ in 0..<40 where isBare { try? await Task.sleep(for: .milliseconds(25)) }
+                if !isBare { searches += 1 }
+            }
+        case .settings: openSettings()
         case .scroll(let by):
             // The keyboard is on a song of the queue: up and down move that song.
             if case .lines(let far) = by, queue.moveFocused(by: far < 0 ? -1 : 1) || library.pulls?.moveFocused(by: far < 0 ? -1 : 1) == true { return true }
@@ -906,7 +937,7 @@ public final class AppModel {
     }
 }
 
-enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, undo, scroll(AppModel.Scroll.By) }
+enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, settings, undo, scroll(AppModel.Scroll.By) }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable

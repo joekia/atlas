@@ -58,6 +58,8 @@ final class WordsView: PlatformScroll {
     private var ms = 0.0, when = 0.0
     private var alarm: Task<Void, Never>?
     private var pointed: Int?
+    /// In the new look: where the pointer is in this view, and the row that lies on a ground because it is there.
+    private var hand: CGPoint?, under: Int?
     private var rests: Task<Void, Never>?
     private var pulled = (by: 0.0, when: 0.0)
     private let fades = CAGradientLayer()
@@ -204,6 +206,7 @@ final class WordsView: PlatformScroll {
         setFor = (room, scale, windowHigh)
         withoutActions {
             rows.forEach { $0.layer.removeFromSuperlayer() }
+            under = nil
             var y = (style.isAcross ? 0.3 : 0.21) * windowHigh
             rows = lines.map { line in
                 let row = Row(RowSheet(line, width: width, style: style))
@@ -211,6 +214,10 @@ final class WordsView: PlatformScroll {
                 row.layer.frame = CGRect(x: Self.left, y: y, width: width, height: row.sheet.height)
                 row.still.frame = row.layer.bounds.insetBy(dx: -RowSheet.edge, dy: -RowSheet.edge)
                 row.still.contentsGravity = .resize
+                if style.isLegible {
+                    row.layer.cornerRadius = Refresh.round(.field)
+                    row.layer.cornerCurve = .continuous
+                }
                 page.root.addSublayer(row.layer)
                 y += row.sheet.height
                 return row
@@ -251,8 +258,8 @@ final class WordsView: PlatformScroll {
             let isNow = sung.now.contains(at), clear = !following || pointed == at
             let far = sung.far(at), rests = row.sheet.row.rest == true
             let look = look(at)
-            let solid = rests && at < sung.head && !isNow ? 0 : clear ? 1 : 1 - 0.145 * Double(far)
-            fade(row.layer, to: solid, slow ? 0.45 : 0)
+            let solid = rests && at < sung.head && !isNow ? 0 : clear ? 1 : isSharp(row) ? max(0.42, 1 - 0.11 * Double(far)) : 1 - 0.145 * Double(far)
+            fade(row.layer, to: solid, slow ? time(row) : 0)
             row.wants = look
             guard sight.contains(row.top) || sight.contains(row.top + row.sheet.height) || isNow else { continue }
             if isNow && (row.sheet.byWord || rests) {
@@ -283,6 +290,13 @@ final class WordsView: PlatformScroll {
         pictures = pictures.filter { near.contains($0.key.row) }
     }
 
+    /// A line in the new look: never out of focus, and quick to change. The dots between two lines are as they are today.
+    private func isSharp(_ row: Row) -> Bool { style.isLegible && row.sheet.row.rest != true }
+    /// How long a row takes to look another way.
+    private func time(_ row: Row) -> Double { isSharp(row) ? 0.12 : 0.45 }
+    /// How far out of focus a row is that is so far away.
+    private func soft(_ at: Int, _ far: Int) -> Int { isSharp(rows[at]) ? 0 : far }
+
     private func still(_ row: Row, hidden: Bool) {
         withoutActions { row.still.isHidden = hidden }
     }
@@ -293,7 +307,7 @@ final class WordsView: PlatformScroll {
         guard let picture = pictures[Name(row: at, look: look)] else { return ask([Name(row: at, look: look)]) }
         // Its words are on show one by one. It is turned when the row comes back.
         guard row.live == nil else { return }
-        turnPicture(row.still, to: picture, slow && row.shows != nil ? 0.45 : 0)
+        turnPicture(row.still, to: picture, slow && row.shows != nil ? time(row) : 0)
         row.shows = look
     }
 
@@ -316,7 +330,7 @@ final class WordsView: PlatformScroll {
     /// How a row is to look now.
     private func look(_ at: Int) -> Look {
         let sheet = rows[at].sheet
-        return Look(far: !following || pointed == at ? 0 : sung.far(at), lit: sung.now.contains(at) && !sheet.byWord && sheet.row.rest != true)
+        return Look(far: !following || pointed == at ? 0 : soft(at, sung.far(at)), lit: sung.now.contains(at) && !sheet.byWord && sheet.row.rest != true)
     }
 
     /// The pictures for when the next line comes forward are drawn while there is time.
@@ -327,7 +341,7 @@ final class WordsView: PlatformScroll {
         next.now = [next.head]
         let sight = (down - 0.2 * room.height)...(down + 1.4 * room.height)
         ask(rows.indices.filter { sight.contains(rows[$0].top) }.map { at in
-            Name(row: at, look: Look(far: next.far(at), lit: next.now.contains(at) && !rows[at].sheet.byWord && rows[at].sheet.row.rest != true))
+            Name(row: at, look: Look(far: soft(at, next.far(at)), lit: next.now.contains(at) && !rows[at].sheet.byWord && rows[at].sheet.row.rest != true))
         })
     }
 
@@ -339,7 +353,7 @@ final class WordsView: PlatformScroll {
         (next.head, next.now) = (head, [head])
         var wanted: [Int: [RowSheet.Part]] = [:]
         if rows[head].live == nil, rows[head].sheet.byWord { wanted[head] = rows[head].sheet.parts(from: rows[head].wants?.far ?? 0) }
-        for at in sung.now where rows[at].sheet.byWord && at != head { wanted[at] = rows[at].sheet.words.indices.map { .word($0, far: following ? next.far(at) : 0) } }
+        for at in sung.now where rows[at].sheet.byWord && at != head { wanted[at] = rows[at].sheet.words.indices.map { .word($0, far: following ? soft(at, next.far(at)) : 0) } }
         for at in parts.keys where wanted[at] == nil && rows[at].live == nil { (parts[at], askedParts[at]) = (nil, nil) }
         for (at, all) in wanted {
             let new = all.filter { askedParts[at]?.contains($0) != true }
@@ -437,6 +451,8 @@ final class WordsView: PlatformScroll {
     /// A line that is pointed at is clear for as long as the pointer moves.
     fileprivate func points(_ place: CGPoint?) {
         guard !style.isAcross else { return }
+        hand = place.map { CGPoint(x: $0.x, y: $0.y - down) }
+        ground()
         rests?.cancel()
         let at = place.flatMap(row(at:))
         if at != pointed {
@@ -450,6 +466,16 @@ final class WordsView: PlatformScroll {
             self.pointed = nil
             self.dress(slow: true)
         }
+    }
+
+    /// The row under the pointer lies on a ground, also when it came there by itself.
+    private func ground() {
+        guard style.isLegible else { return }
+        let at = hand.flatMap { row(at: CGPoint(x: $0.x, y: $0.y + down)) }
+        guard at != under else { return }
+        if let under, rows.indices.contains(under) { lay(rows[under].layer, on: 0, calm ? 0 : 0.12) }
+        if let at { lay(rows[at].layer, on: 0.07, calm ? 0 : 0.12) }
+        under = at
     }
 
     func movedByHand() {
@@ -489,6 +515,11 @@ final class WordsView: PlatformScroll {
         if fades.superlayer == nil { layer?.mask = fades }
         fades.isGeometryFlipped = layer?.isGeometryFlipped ?? false
         fits()
+    }
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        ground()
     }
 
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); fits() }
@@ -635,6 +666,9 @@ private final class Live {
     private var hasCome = false
     private var gone: Task<Void, Never>?
 
+    /// How long the light takes to come and to go.
+    private var fades: Double { sheet.style.isLegible ? 0.12 : 0.5 }
+
     /// A layer's time of nothing means "now", so the song starts at this many seconds.
     private static let start = 1000.0
 
@@ -767,7 +801,7 @@ private final class Live {
         (isGoing, hasCome) = (false, true)
         turn(far, slow: slow)
         guard back || isNew else { return }
-        for light in lights { fade(light, to: 1, from: back ? nil : 0, slow ? 0.5 : 0) }
+        for light in lights { fade(light, to: 1, from: back ? nil : 0, slow ? fades : 0) }
         if back { restarts() }
     }
 
@@ -777,7 +811,7 @@ private final class Live {
         guard !isGoing else { return }
         isGoing = true
         guard slow else { return then() }
-        for light in lights { fade(light, to: 0, 0.5) }
+        for light in lights { fade(light, to: 0, fades) }
         // The words go down again. This is in the row's time too, which runs on.
         for (plain, word) in unlit where !word.pieces.isEmpty {
             guard let holder = plain.superlayer else { continue }
@@ -813,6 +847,17 @@ private final class Live {
     (fades.fromValue, fades.toValue, fades.duration) = (stands, solid, time)
     fades.timingFunction = CAMediaTimingFunction(name: .easeOut)
     layer.add(fades, forKey: "fades")
+}
+
+/// The white that lies under a line: how solid it is from now on.
+@MainActor private func lay(_ layer: CALayer, on solid: Double, _ time: Double) {
+    let stands = layer.presentation()?.backgroundColor ?? layer.backgroundColor ?? CGColor(gray: 1, alpha: 0), ground = CGColor(gray: 1, alpha: solid)
+    withoutActions { layer.backgroundColor = ground }
+    guard time > 0 else { return layer.removeAnimation(forKey: "lies") }
+    let lies = CABasicAnimation(keyPath: "backgroundColor")
+    (lies.fromValue, lies.toValue, lies.duration) = (stands, ground, time)
+    lies.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    layer.add(lies, forKey: "lies")
 }
 
 @MainActor private func fadeIn(_ layer: CALayer, _ time: Double) {

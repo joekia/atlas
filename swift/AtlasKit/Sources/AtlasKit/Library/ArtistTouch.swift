@@ -16,7 +16,7 @@ struct ArtistTouch: View {
     var body: some View {
         let kinds = artist.kinds(app.library.order).filter { !$0.albums.isEmpty }
         VStack(alignment: .leading, spacing: 32) {
-            top
+            top.comes(.heading, page)
             if artist.albums.count > 1, let newest = artist.newest { Newest(app: app, album: newest) }
             if let top = page.top {
                 if !top.all.isEmpty { TopPart(app: app, page: page, artist: artist, top: top) }
@@ -28,6 +28,7 @@ struct ArtistTouch: View {
                     TouchHead(words: kind.label.isEmpty ? "Releases" : kind.label, count: kind.albums.count) { if at == 0, artist.albums.count > 1 { OrderKey(library: app.library) } }
                     PushedRow(isLong: true) { ForEach(kind.albums) { AlbumCard(app: app, album: $0, withArtist: false).frame(width: wide) } }.id(app.library.order)
                 }
+                .comes(.songs, page)
             }
             if !page.clips.isEmpty { ClipsRow(app: app, clips: page.clips).transition(.opacity) }
             AboutPart(page: page, artist: artist)
@@ -78,8 +79,8 @@ struct ArtistMore: View {
             Button { app.picks.toggle(page) } label: { PopoutRow("look", "Change the look") }
         } label: {
             SignView(name: "dots", size: 14).foregroundStyle(palette.ink).frame(width: 40, height: 40)
-                .background(Color(0x050505, 0x66 / 255.0), in: .rect(cornerRadius: 3))
-                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
+                .background(Color(0x050505, 0x66 / 255.0), in: .rect(cornerRadius: Refresh.corner(3, .field)))
+                .overlay { RoundedRectangle(cornerRadius: Refresh.corner(3, .field)).strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
                 .contentShape(.rect)
         }
         .menuOrder(.fixed)
@@ -153,7 +154,7 @@ private struct Newest: View {
             }
             .padding(10)
             .background(Color(0x050505, 0x66 / 255.0))
-            .edged(.key, palette.lineStrong)
+            .edged(.box, palette.lineStrong)
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -253,7 +254,7 @@ private struct AboutPart: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .edged(.key, palette.lineStrong)
+                .edged(.box, palette.lineStrong)
             }
             .transition(.opacity)
         }

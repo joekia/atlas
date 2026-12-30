@@ -44,7 +44,7 @@ private struct YearRow: View {
         HStack(spacing: window.isSmall ? 12 : 16) {
             YearKey(year: one.year, name: one.name) { if thisDay.mayPress { app.library.go(.history(one.date)) } }.frame(width: window.isSmall ? 58 : 68, alignment: .leading)
             words(isNarrow).frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 4) { ForEach(one.covers.prefix(window.isSmall ? 1 : isNarrow ? 2 : 4), id: \.self) { Sleeve(app: app, cover: $0, of: $0).frame(width: 48, height: 48) } }.accessibilityHidden(true)
+            HStack(spacing: 4) { ForEach(one.covers.prefix(window.isSmall ? 1 : isNarrow ? 2 : 4), id: \.self) { Sleeve(app: app, cover: $0, of: $0).frame(width: 48, height: 48) } }.environment(\.coverRound, .card).accessibilityHidden(true)
             // Where nothing can be pointed at, the two keys that line it up are in a menu, as they are for a song.
             if window.isSmall { menu(play) } else { keys(play).frame(width: 116, alignment: .trailing) }
         }

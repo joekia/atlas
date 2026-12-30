@@ -6,7 +6,8 @@ final class Asks {
     enum Question {
         case name(title: String, value: String, words: String)
         /// Something nobody is to read over a shoulder.
-        case secret(title: String, words: String)
+        /// `empty` says what it does with nothing in it. Without that it can't be left empty.
+        case secret(title: String, words: String, empty: String?)
         /// `warning` is what it is called when something is lost by it. Then the box is red.
         case sure(String, words: String, warning: String?)
         case folder(title: String, [Folder])
@@ -40,8 +41,8 @@ final class Asks {
         if case .name(let name)? = await ask(.name(title: title, value: value, words: words)) { name } else { nil }
     }
 
-    func secret(_ title: String, words: String) async -> String? {
-        if case .name(let secret)? = await ask(.secret(title: title, words: words)) { secret } else { nil }
+    func secret(_ title: String, words: String, empty: String? = nil) async -> String? {
+        if case .name(let secret)? = await ask(.secret(title: title, words: words, empty: empty)) { secret } else { nil }
     }
 
     func sure(_ question: String, words: String, warning: String? = nil) async -> Bool { await ask(.sure(question, words: words, warning: warning)) == .yes }
@@ -66,6 +67,9 @@ struct AskView: View {
     let app: AppModel
     @Environment(\.keyboard) private var keyboard
     @Environment(\.edges) private var edges
+    @Environment(\.accessibilityReduceMotion) private var calm
+    /// The box of an update is held down.
+    @GestureState private var isPressed = false
 
     var body: some View {
         let asks = app.library.asks
@@ -76,10 +80,12 @@ struct AskView: View {
                     .id(asks.turn)
                     .frame(maxWidth: 386)
                     .padding(17)
-                    .background { if case .update = question { UpdateGround() } else { Palette().surface1 } }
+                    .background { if case .update = question { UpdateGround().scaleEffect(isPressed && !calm ? 1.08 : 1).animation(calm ? nil : Refresh.press, value: isPressed) } else { Palette().surface1 } }
                     .clipped()
                     .edged(.box, isRed(question) ? Palette().signal : Palette().lineStrong)
                     .contentShape(.rect)
+                    // In the new look its strokes come nearer under a press. The words and the keys stay where they are.
+                    .gesture(DragGesture(minimumDistance: 0).updating($isPressed) { _, now, _ in now = true }, isEnabled: Refresh.isOn && isUpdate(question))
                     .padding(24)
                     .padding(.top, edges.top).padding(.bottom, keyboard)
                     .accessibilityElement(children: .contain)
@@ -89,6 +95,7 @@ struct AskView: View {
         }
     }
 
+    private func isUpdate(_ question: Asks.Question) -> Bool { if case .update = question { true } else { false } }
     private func isRed(_ question: Asks.Question) -> Bool { if case .sure(_, _, _?) = question { true } else { false } }
 }
 
@@ -120,11 +127,13 @@ private struct Asked: View {
                 HStack(spacing: 8) { BracketKey(words: words) { named() }; cancel }
             }
             .onAppear { (typed, types) = (value, true) }
-        case .secret(let title, let words):
+        case .secret(let title, let words, let empty):
+            let enter = { if empty != nil { asks.answer(.name(typed)) } else { named() } }
             VStack(alignment: .leading, spacing: 12) {
                 label(title)
-                Field(text: $typed, isSecret: true).focused($types).onSubmit(named).accessibilityLabel(title)
-                HStack(spacing: 8) { BracketKey(words: words) { named() }; cancel }
+                Field(text: $typed, isSecret: true).focused($types).onSubmit(enter).accessibilityLabel(title)
+                if let empty { Text(empty).small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true) }
+                HStack(spacing: 8) { BracketKey(words: words) { enter() }; cancel }
             }
             .onAppear { types = true }
         case .sure(let words, let yes, let warning):
@@ -179,7 +188,7 @@ private struct Asked: View {
             VStack(alignment: .leading, spacing: 12) {
                 label("Add \(plural(many, "song", "songs")) to")
                 field("Find one, or name a new one", hint: true) { if let one = Asks.one(lists, typed) { asks.answer(.list(id: one.id, name: one.name)) } }
-                Rows(many: found.count, each: 51) { ForEach(found) { list in AskRow(words: name(list.name), count: list.songs, sleeve: Sleeve(app: app, cover: list.cover, turn: list.turn)) { asks.answer(.list(id: list.id, name: list.name)) } } }
+                Rows(many: found.count, each: 57, most: 400) { ForEach(found) { list in AskRow(words: name(list.name), count: list.songs, sleeve: Sleeve(app: app, cover: list.cover, turn: list.turn)) { asks.answer(.list(id: list.id, name: list.name)) } } }
                 HStack(spacing: 8) {
                     BracketKey(words: new.isEmpty ? "New playlist" : "New: \(new)", can: !new.isEmpty, shrinks: true) { asks.answer(.make(typed)) }
                     cancel
@@ -218,12 +227,12 @@ private struct Asked: View {
 /// Up to 320 high, and then they scroll.
 private struct Rows<All: View>: View {
     let many: Int
-    var each = 37.0
+    var each = 37.0, most = 320.0
     @ViewBuilder let all: All
     var body: some View {
         ScrollView { LazyVStack(spacing: 0) { all } }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: min(320, Double(many) * each))
+            .frame(maxHeight: min(most, Double(many) * each))
             .overlay(alignment: .top) { Rectangle().fill(Palette().line).frame(height: 1).offset(y: -1) }
             .padding(.top, 1)
     }
@@ -247,8 +256,8 @@ private struct AskRow: View {
                 Spacer(minLength: 0)
                 if let count { Text("\(count)").data().foregroundStyle(palette.inkFaint) }
             }
-            .padding(sleeve == nil ? EdgeInsets(top: 8, leading: deep.map { $0 > 0 ? 8 + 16 * Double(min($0, 5)) : 8 } ?? 8, bottom: 8, trailing: 8) : EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 8))
-            .background(hovered ? palette.surface2 : .clear)
+            .padding(sleeve == nil ? EdgeInsets(top: 8, leading: deep.map { $0 > 0 ? 8 + 16 * Double(min($0, 5)) : 8 } ?? 8, bottom: 8, trailing: 8) : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            .background(hovered ? palette.surface2 : .clear, in: .rect(cornerRadius: Refresh.corner(0), style: .continuous))
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
             .padding(.bottom, 1)
             .contentShape(.rect)

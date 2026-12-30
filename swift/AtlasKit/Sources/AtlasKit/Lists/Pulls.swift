@@ -235,7 +235,7 @@ struct CarryLayer: View {
         var body: some View {
             let at = spot()
             HStack(spacing: 10) {
-                if isFolder { SignView(name: "folder", size: 20).frame(width: 56, height: 56).edged(.key, palette.lineStrong) } else { Sleeve(app: app, cover: cover, turn: turn).frame(width: 56, height: 56) }
+                if isFolder { SignView(name: "folder", size: 20).frame(width: 56, height: 56).edged(.key, palette.lineStrong) } else { Sleeve(app: app, cover: cover, turn: turn).environment(\.coverRound, .card).frame(width: 56, height: 56) }
                 Text(title.count > 28 ? title.prefix(27) + "…" : title).bodyText().lineLimit(1).fixedSize()
             }
             .padding(6).padding(.trailing, 8)
@@ -270,7 +270,7 @@ struct CarryLayer: View {
                         .foregroundStyle(isOver ? palette.inkInverse : palette.ink)
                         .padding(.horizontal, 12).frame(height: 44)
                         .background(isOver ? palette.ink : .clear)
-                        .edged(.key, isOver ? palette.ink : palette.lineStrong)
+                        .edged(.card, isOver ? palette.ink : palette.lineStrong)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { carry.offers[offer.id] = $0 }
                         .onDisappear { carry.offers[offer.id] = nil }
                     }

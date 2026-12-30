@@ -66,6 +66,7 @@ public struct RootView: View {
             .onChange(of: size.isSmall, initial: true) { app.isSmall = $1 }
             .onChange(of: size.width <= 900, initial: true) { app.isUpright = $1 }
             .sheet(isPresented: Binding { app.devicesAreUp } set: { app.devicesAreUp = $0 }) { DevicesSheet(app: app) }
+            .sheet(isPresented: Binding { app.downloads.listIsUp } set: { app.downloads.listIsUp = $0 }) { DownloadsSheet(app: app) }
             // A telephone is held upright, but for what has all of the screen.
             .onChange(of: app.mayLie, initial: true) { Upright.turns(free: $1) }
             .onChange(of: lies, initial: true) { app.lays($1) }
@@ -135,13 +136,12 @@ struct SignedIn: View {
             if !(isSmall || isOver) || !app.nowCovers { VStack(spacing: 0) {
                 Group { if isOver { Color.clear.allowsHitTesting(false) } else if app.isBare { BareRow() } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
                 if app.mapIsDrawn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
-                    ZStack { if hasNow { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                    ZStack { if hasNow { now(deck).padding(.top, 16) } else if app.settings.isOpen { SettingsView(app: app).padding(.top, 16).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).padding(.top, 16 - PageView.above).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
                         .offset(x: app.pulledBack)
                         .frame(maxWidth: window.isSmall ? window.width - 2 * edge : .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // In a narrow window it is under the page, and scrolls with it.
-                    if window.width > 900 { if isOver { besideRoom } else { beside(edge) } }
+                    if window.width > 900 { Group { if isOver { besideRoom } else { beside(edge) } }.padding(.top, 16) }
                 }
-                .padding(.top, 16)
                 .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen) }
             }
             .padding(.horizontal, app.isBare ? 0 : edge)
@@ -263,7 +263,9 @@ struct SidePlace: View {
     private func said(_ words: String) -> some View { Text(words).small().fixedSize(horizontal: false, vertical: true) }
 
     private var box: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        // In the new look the queue and the words share a shell, and let the colours of Now playing through.
+        let isShell = Refresh.isOn && (app.side == .queue || app.side == .lyrics)
+        return VStack(alignment: .leading, spacing: 16) {
             switch app.side {
             case .lyrics: LyricsPane(app: app, isSmall: true)
             case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
@@ -274,8 +276,9 @@ struct SidePlace: View {
         }
         .environment(\.isOnPage, false)
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
-        .padding(EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
+        .padding(isShell ? EdgeInsets(top: 13, leading: 13, bottom: 1, trailing: 13) : EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
         .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)
-        .edged(.box, palette.line)
+        .background(isShell && app.nowIsOpen ? Color(0x050505, 0.32) : .clear)
+        .edged(isShell ? .player : .box, palette.line)
     }
 }

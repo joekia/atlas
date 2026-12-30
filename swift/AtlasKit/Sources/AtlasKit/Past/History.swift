@@ -16,6 +16,9 @@ struct PastSong: Decodable, Hashable, Sendable {
     /// When, in a session, and whether it is what was asked for.
     var time: String?
     var hit: Bool?
+
+    /// As the wishlist takes it, when it is not in the library.
+    var missing: Release? { id == nil && title?.isEmpty == false ? Release(title: title, artist: artist, kind: "song") : nil }
 }
 
 struct PastPage: Decodable, Sendable {

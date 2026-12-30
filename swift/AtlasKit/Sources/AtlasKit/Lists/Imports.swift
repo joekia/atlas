@@ -165,10 +165,18 @@ struct ListTabs: View {
     let own: Int?
     let imports: Int
     @Environment(\.palette) private var palette
+    @Environment(\.cards) private var cards
 
     var body: some View {
         let library = app.library
-        if library.line.up {
+        if library.line.up, Refresh.isOn {
+            let size = clamp(20, 0.03 * cards.room, 26)
+            Rail(many: 2, at: isApple ? 1 : 0) {
+                TabName(words: "Playlists", count: own ?? 0, size: size, on: !isApple) { if isApple { library.go(.playlists, keep: false) } }
+                TabName(words: "Apple Music", count: imports, size: size, on: isApple) { if !isApple { library.go(.imports, keep: false) } }
+            }
+            .frame(maxWidth: 320)
+        } else if library.line.up {
             HStack(alignment: .top, spacing: 32) {
                 ListTab(words: "Playlists", many: own ?? 0, isOn: !isApple) { library.go(.playlists, keep: false) }
                 ListTab(words: "Apple Music", many: imports, isOn: isApple) { library.go(.imports, keep: false) }
@@ -221,8 +229,10 @@ private struct ImportCover: View {
             }
         }
         .frame(width: side, height: side)
+        .environment(\.coverRound, .card)
         .background(Palette().surface2)
         .clipped()
+        .rounded(.card)
         .accessibilityHidden(true)
     }
 }
@@ -255,7 +265,7 @@ struct ImportsView: View {
                 .padding(.top, 8)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, Refresh.now(4, 0))
         LazyVStack(spacing: 0) {
             ForEach(imports.shown) { ImportRow(app: app, card: $0, imports: imports) }
             if !imports.shown.isEmpty { Rectangle().fill(palette.line).frame(height: 1) }

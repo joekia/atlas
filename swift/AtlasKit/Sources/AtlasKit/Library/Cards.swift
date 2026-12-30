@@ -38,15 +38,18 @@ struct AlbumCard: View {
     var under: String?
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.coverRound) private var round
+    @Environment(\.isOnShelf) private var isOnShelf
 
     var body: some View {
-        let library = app.library, facts = album.facts ?? [:]
+        // In the new look the words of a large round cover stand a little in from its edge.
+        let library = app.library, facts = album.facts ?? [:], isLarge = Refresh.isOn && round == .box, inset = isLarge ? 4.0 : 0
         Button { library.go(.album(album.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Sleeve(app: app, cover: album.cover, of: album.id).overlay(alignment: .bottomTrailing) { if app.downloads.has(album: album.id) { HereMark() } }
-                ((library.shows.contains("album-loved") && library.isLoved(album.id, album.loved) ? Text("♥\u{a0}").foregroundStyle(palette.inkMuted) : Text("")) + Text(name(album.name)).underline(hovered)).type(.sansMedium, 14, line: 20).padding(.top, 4)
+                ((library.shows.contains("album-loved") && library.isLoved(album.id, album.loved) ? Text("♥\u{a0}").foregroundStyle(palette.inkMuted) : Text("")) + Text(name(album.name)).underline(hovered && !isOnShelf)).type(isLarge ? .sansSemi : .sansMedium, isLarge && !isOnShelf ? 15 : 14, line: 20).padding(.horizontal, inset).padding(.top, 4)
                 Text([withArtist ? album.artist : nil, album.year.map(String.init)].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "))
-                    .small().foregroundStyle(palette.inkMuted).frame(minHeight: 16)
+                    .small().foregroundStyle(palette.inkMuted).frame(minHeight: 16).padding(.horizontal, inset)
                 FactsLine(kind: "album", facts: [("genres", facts["genres"] ?? ""), ("songs", facts["songs"] ?? ""), ("plays", facts["plays"] ?? "")], shows: library.shows).frame(minHeight: 0)
                 if let under { Text(under).type(.mono, 11, line: 16).foregroundStyle(palette.inkFaint) }
             }
@@ -54,7 +57,7 @@ struct AlbumCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(Plain())
+        .buttonStyle(CardStyle(hovered: hovered))
         .onHover { hovered = $0 }
         .hand()
         .accessibilityElement(children: .combine)
@@ -72,10 +75,11 @@ struct ArtistCard: View {
     var sleeve: String?, under: String?
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.isOnShelf) private var isOnShelf
 
     var body: some View {
         // Without a page of their own there is nothing to press.
-        let isOutside = artist.id.isEmpty
+        let isOutside = artist.id.isEmpty, inset = isOnShelf ? 4.0 : 0
         Button { app.library.go(.artist(artist.id)) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 PhotoView(app: app, photo: app.library.photos[artist.id] ?? sleeve.map { Photo(cover: $0) }, grows: hovered)
@@ -84,14 +88,14 @@ struct ArtistCard: View {
                         if !letter.isEmpty { Text(letter).font(Face.display.font(18)).frame(height: 18).padding(EdgeInsets(top: 5, leading: 7, bottom: 5, trailing: 7)).frame(minWidth: 26).foregroundStyle(palette.ink).background(palette.ground) }
                     }
                     .padding(.bottom, 9)
-                Text(name(artist.name)).underline(hovered && !isOutside).type(.display, 22, line: 23.1, tracking: 0.01).textCase(.uppercase).foregroundStyle(isOutside ? palette.inkMuted : Color(0xf6f6f4)).frame(height: 23.1)
-                if let under { Text(under).data().foregroundStyle(palette.inkFaint).padding(.top, 4) } else if let albums = artist.albums, albums > 0 { Text(plural(albums, "release", "releases")).data().foregroundStyle(palette.inkFaint).padding(.top, 4) }
+                Text(name(artist.name)).underline(hovered && !isOutside && !isOnShelf).type(.display, 22, line: 23.1, tracking: 0.01).textCase(.uppercase).foregroundStyle(isOutside ? palette.inkMuted : Color(0xf6f6f4)).frame(height: 23.1).padding(.horizontal, inset)
+                if let under { Text(under).data().foregroundStyle(palette.inkFaint).padding(.top, 4).padding(.horizontal, inset) } else if let albums = artist.albums, albums > 0 { Text(plural(albums, "release", "releases")).data().foregroundStyle(palette.inkFaint).padding(.top, 4).padding(.horizontal, inset) }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(Plain())
+        .buttonStyle(CardStyle(hovered: hovered && !isOutside))
         .onHover { hovered = $0 }
         .hand(!isOutside)
         .disabled(isOutside)
@@ -169,6 +173,11 @@ struct SongRow: View {
     @State private var key = UUID().uuidString
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
+    @Environment(\.rowRound) private var round
+
+    /// In a list with numbers the cover stands beside the number on the iPhone and the iPad (Joey, Dec 30, 2026: "add album covers
+    /// next to each song. This is for mobile").
+    private var hasBoth: Bool { look == .numbered && false.orTouch }
 
     var body: some View {
         let library = app.library
@@ -182,7 +191,8 @@ struct SongRow: View {
         let title = name(song.title, or: "No title"), out = offline && !isHere, under = did ?? who
         return VStack(spacing: 2) {
             HStack(spacing: 12) {
-                if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : palette.inkMuted) } else if look != .list { Text(number).data().foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 24, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 44, height: 44) }
+                if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : palette.inkMuted) } else if look != .list { Text(number).data().foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 24, alignment: .trailing) }
+                if look == .list || hasBoth { Sleeve(app: app, cover: song.cover).frame(width: 44, height: 44) }
                 VStack(alignment: .leading, spacing: 1) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(15)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                         .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
@@ -227,7 +237,8 @@ struct SongRow: View {
             Columns(gap: look == .album ? 4 : 12) {
                 if look == .album {
                     Text(number).font(isPlaying && app.pageIsLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint).frame(width: 28, alignment: .trailing)
-                } else if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : hovered ? palette.ink : palette.inkMuted) } else if look == .numbered { Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted).frame(width: 28, alignment: .trailing) } else { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
+                } else if let list { Grip(row: list, title: title, can: !offline, ink: isPlaying ? palette.signal : hovered ? palette.ink : palette.inkMuted) } else if look == .numbered { Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted).frame(width: 28, alignment: .trailing) }
+                if look == .list || hasBoth { Sleeve(app: app, cover: song.cover).frame(width: 40, height: 40) }
                 VStack(alignment: .leading, spacing: 0) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                         .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
@@ -273,7 +284,7 @@ struct SongRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, look == .album ? 4 : look == .numbered ? 8 : 7)
         .frame(minHeight: look == .album ? 45 : look == .numbered ? 44 : 55)
-        .background(hovered ? palette.surface2 : .clear)
+        .background(hovered ? palette.surface2 : .clear, in: .rect(cornerRadius: Refresh.now(0, Refresh.round(round)), style: .continuous))
         .overlay(alignment: .bottom) { if !isBare { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) } }
         .padding(.bottom, 1)
         .contentShape(.rect)
@@ -301,7 +312,7 @@ struct SongRow: View {
     private var facts: [(name: String, words: String)] {
         guard case .object(let told)? = song.facts else { return [] }
         func of(_ name: String) -> String { if case .text(let words)? = told[name] { words } else { "" } }
-        return [("genres", of("genres")), ("tempo", of("tempo")), ("tempo", app.library.keys[song.id] ?? ""), ("rate", of("bitrate")), ("plays", of("plays")), ("size", of("size")), ("year", of("year"))]
+        return [("genres", of("genres")), ("tempo", of("tempo")), ("tempo", app.library.keys[song.id] ?? ""), ("rate", window.isSmall ? song.readout ?? "" : ""), ("rate", of("bitrate")), ("plays", of("plays")), ("size", of("size")), ("year", of("year"))]
     }
 }
 

@@ -32,6 +32,8 @@ final class Downloads {
     /// None as long as the engine does not know downloads: then nothing of them is on show.
     private(set) var told: Told?
     private(set) var reach = Reach.none
+    /// The list of all that is here is up, over the Settings.
+    var listIsUp = false
     /// What was answered for each Wi-Fi.
     private(set) var answers: [String: Form] { didSet { kept.set(answers.mapValues(\.rawValue), forKey: "ways") } }
     /// Whether songs may be downloaded where data costs.

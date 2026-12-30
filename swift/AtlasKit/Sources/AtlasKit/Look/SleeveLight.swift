@@ -12,9 +12,11 @@ struct SleeveLight: View {
     @State private var lit = 0
 
     var body: some View {
+        // In the new look the first light comes up sooner. `lit` counts them.
+        let first = Refresh.now(0.7, 0.32)
         ZStack {
             // Other colours come over the old ones, which go once they are covered.
-            if let shades { Lights(shades: shades).id(lit).transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.7)), removal: .opacity.animation(.linear(duration: 0.1).delay(0.7)))) }
+            if let shades { Lights(shades: shades).id(lit).transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: lit <= 1 ? first : 0.7)), removal: .opacity.animation(.linear(duration: 0.1).delay(0.7)))) }
             LinearGradient(stops: [(0x9e, 0), (0x5e, 0.14), (0x40, 0.26), (0x40, 0.45), (0x80, 0.75), (0xb8, 1)].map { .init(color: Color(0x050505, Double($0.0) / 255), location: $0.1) }, startPoint: .top, endPoint: .bottom)
                 .opacity(shades == nil ? 0 : 1)
         }
@@ -22,7 +24,7 @@ struct SleeveLight: View {
         .accessibilityHidden(true)
         .task(id: of) {
             guard let found = await covers.shades(of), !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.7)) { (shades, lit) = (found, lit + 1) }
+            withAnimation(.easeOut(duration: lit == 0 ? first : 0.7)) { (shades, lit) = (found, lit + 1) }
             tint = found.tint.map { Color(dots: $0) }
         }
     }

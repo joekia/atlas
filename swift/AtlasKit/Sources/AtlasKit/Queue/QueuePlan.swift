@@ -20,7 +20,10 @@ struct QueuePlan: Equatable {
     /// The first song that is still to come.
     private(set) var first = 0
 
-    static let row = 52.0
+    /// In the new look the rows are higher, and the headings a little lower.
+    private(set) var isRefreshed = false
+    /// How high the row of a song is.
+    var row: Double { isRefreshed ? 56 : 52 }
     /// With more parts than this the songs are all mixed up, and one heading stands for all.
     static let mostParts = 6
 
@@ -28,7 +31,8 @@ struct QueuePlan: Equatable {
 
     init() {}
 
-    init(_ lineup: Lineup, shown: Int, beforeOpen: Bool, autoplay: Bool) {
+    init(_ lineup: Lineup, shown: Int, beforeOpen: Bool, autoplay: Bool, isRefreshed: Bool = false) {
+        self.isRefreshed = isRefreshed
         let songs = lineup.songs, before = lineup.at ?? 0
         first = lineup.at.map { $0 + 1 } ?? 0
         func put(_ id: String, _ kind: Kind, _ high: Double) {
@@ -37,11 +41,11 @@ struct QueuePlan: Equatable {
         }
         func put(_ nth: Int) {
             let serial = lineup.serials.indices.contains(nth) ? lineup.serials[nth] : -nth
-            put("s\(serial)", .row(nth, songs[nth], serial: serial), Self.row)
+            put("s\(serial)", .row(nth, songs[nth], serial: serial), row)
         }
 
         if beforeOpen, before > 0 {
-            put("before", .head(Head(part: .before)), 36)
+            put("before", .head(Head(part: .before)), isRefreshed ? 34 : 36)
             for nth in max(0, before - shown)..<before { put(nth) }
         }
         // A heading wherever the songs come from somewhere else than the one before.
@@ -57,7 +61,7 @@ struct QueuePlan: Equatable {
         for nth in first..<max(first, last) {
             if turn < runs.count, runs[turn].at == nth {
                 let run = runs[turn], head = Head(part: run.part, many: run.many, again: seen.contains(run.part))
-                put("\(run.part) \(seen.count { $0 == run.part })", .head(head), Self.high(head, lineup.from))
+                put("\(run.part) \(seen.count { $0 == run.part })", .head(head), heading(head, lineup.from))
                 seen.append(run.part)
                 turn += 1
             }
@@ -69,13 +73,14 @@ struct QueuePlan: Equatable {
         if last < songs.count { put("more", .rest("and \(plural(songs.count - last, "more song", "more songs"))"), 40) }
     }
 
-    private static func high(_ head: Head, _ from: Lineup.From?) -> Double {
+    /// How high a heading is.
+    private func heading(_ head: Head, _ from: Lineup.From?) -> Double {
         switch head.part {
-        case .mixed: 38
-        case .added: 38
-        case .auto: 55
-        case .before: 36
-        case .from: head.again || QueuePlan.name(from) == nil ? 36 : (from?.cover ?? "").isEmpty ? 60 : 62
+        case .mixed, .added: isRefreshed ? 36 : 38
+        case .auto: isRefreshed ? 54 : 55
+        case .before: isRefreshed ? 34 : 36
+        case .from:
+            if head.again || Self.name(from) == nil { isRefreshed ? 34 : 36 } else if (from?.cover ?? "").isEmpty { isRefreshed ? 59 : 60 } else { isRefreshed ? 60 : 62 }
         }
     }
 
@@ -136,8 +141,8 @@ struct QueuePlan: Equatable {
             for item in plan.items where item.id != id && (item.nth ?? plan.first) >= plan.first {
                 if case .rest = item.kind { continue }
                 if item.nth == nil {
-                    if item.top > from, item.top < goal { all[item.id] = -QueuePlan.row } else if item.top < from, item.top > goal { all[item.id] = QueuePlan.row }
-                } else if item.top > from, item.top <= goal { all[item.id] = -QueuePlan.row } else if item.top < from, item.top >= goal { all[item.id] = QueuePlan.row }
+                    if item.top > from, item.top < goal { all[item.id] = -plan.row } else if item.top < from, item.top > goal { all[item.id] = plan.row }
+                } else if item.top > from, item.top <= goal { all[item.id] = -plan.row } else if item.top < from, item.top >= goal { all[item.id] = plan.row }
             }
             return all
         }

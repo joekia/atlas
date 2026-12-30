@@ -56,6 +56,29 @@ struct LibraryTests {
         #expect(library.here?.place == .library && library.here?.isDrawn == true)
     }
 
+    /// Opened again, the tabs show what this device has of them at once, while the server still thinks. After a change made here
+    /// that copy is old, and the page waits for the server.
+    @Test func aTabOpensFromWhatIsKept() async throws {
+        let slow = try Server(waits: 700), places = [Place.playlists, .favorites, .explore]
+        #expect(try await bench.signIn(slow).signed_in)
+        let once = AppModel(engine: bench.engine)
+        await once.start()
+        for place in places { try await go(once.library, place) }
+        let app = AppModel(engine: bench.engine), again = app.library
+        await app.start()
+        for place in places {
+            again.go(place)
+            let ends = ContinuousClock.now + .milliseconds(500)
+            while again.here?.content == nil, .now < ends { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(again.here?.place == place && again.here?.content != nil, "\(place) waited for the server")
+        }
+        again.go(.library)
+        again.stale { $0 == .playlists }
+        again.go(.playlists)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(again.here?.content == nil)
+    }
+
     /// While a page takes long, a light runs under the tabs. It goes with the answer.
     @Test func aLightRunsWhileAPageTakesLong() async throws {
         let slow = try Server(waits: 700)

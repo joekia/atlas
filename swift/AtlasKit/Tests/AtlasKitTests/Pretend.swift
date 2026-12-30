@@ -58,6 +58,9 @@ final class Bench: Sendable {
         return place
     }()
 
+    /// `ATLAS_LOOK=new swift test --filter PictureTests` takes every picture in the new look, today's pages beside it in theirs.
+    static let isNewLook = ProcessInfo.processInfo.environment["ATLAS_LOOK"] == "new"
+
     init() {
         folder = Self.place.appending(path: UUID().uuidString)
         engine = Engine(.init(settings: folder.appending(path: "settings"), cache: folder.appending(path: "cache"), version: "test", silent: true), keychain: keychain)
@@ -67,7 +70,10 @@ final class Bench: Sendable {
 
     func signIn(_ server: Server) async throws -> Session {
         // Most tests begin in the library. The map is on show where a test goes there.
-        await MainActor.run { LibraryModel.home = .library }
+        await MainActor.run {
+            LibraryModel.home = .library
+            if Self.isNewLook { Refresh.startsOn() }
+        }
         return try await engine.ask("sign_in", ["address": .text(server.address), "user": "joey", "password": "sesame-7"])
     }
 

@@ -16,35 +16,39 @@ struct LyricsPane: View {
     var body: some View {
         let lyrics = app.lyrics, words = lyrics.words, dressed = app.wearsColours && !isSmall
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+            HStack(spacing: Refresh.now(8, 4)) {
                 Group {
-                    if isSmall { Text("Lyrics").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).foregroundStyle(palette.ink) } else { Text("Lyrics").label().foregroundStyle(palette.inkFaint).fixedSize() }
+                    if isSmall || Refresh.isOn { Text("Lyrics").type(.display, Refresh.now(28, 30), line: Refresh.now(28, 30), tracking: Refresh.now(0.012, 0)).textCase(.uppercase).foregroundStyle(palette.ink) } else { Text("Lyrics").label().foregroundStyle(palette.inkFaint).fixedSize() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !follows { BracketKey(words: "Follow") { again += 1 } }
+                if !follows { BracketKey(words: "Follow") { again += 1 }.environment(\.keysAreBare, true).padding(.horizontal, Refresh.now(0, 4)) }
                 if words?.sound == true {
                     key("sound", lyrics.withSound ? "How it sounds is under each line. Press to leave it out" : "How it sounds, under each line", on: lyrics.withSound) { lyrics.withSound.toggle() }
                 }
                 if words?.english == true {
-                    let machine = words?.english_by == "machine"
-                    if machine && lyrics.withEnglish { Text("By a machine").type(.mono, 11, line: 16).foregroundStyle(palette.inkFaint).fixedSize() }
-                    key("english", lyrics.withEnglish ? "English is under each line\(machine ? ", made by a machine" : ""). Press to leave it out" : "English, under each line", on: lyrics.withEnglish) { lyrics.withEnglish.toggle() }
+                    key("english", lyrics.withEnglish ? "English is under each line. Press to leave it out" : "English, under each line", on: lyrics.withEnglish) { lyrics.withEnglish.toggle() }
                 }
                 if !isSmall && !window.isSmall && app.player.song != nil {
-                    key("look", app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, press: app.turnLook)
                     #if os(iOS)
                     if let song = app.player.song { SongMore(app: app, song: song, size: CGSize(width: 36, height: 36)) }
                     #else
-                    if let song = app.player.song { key("dots", "More · \(name(song.title, or: "No title"))", on: app.menu.key == "now", press: app.openNowMenu).opensMenu(app.menu, "now") }
+                    if let song = app.player.song { key("dots", "More · \(name(song.title, or: "No title"))", on: !Refresh.isOn && app.menu.key == "now", press: app.openNowMenu).opensMenu(app.menu, "now") }
                     #endif
+                    key("look", app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, press: app.turnLook)
                 }
                 if !isSmall && !window.isSmall { key("screen", "Across the room: the whole screen (F)", on: false, press: app.openRoom) }
             }
             .frame(minHeight: 32)
+            .refreshed {
+                // In the side place the box has the room above it, and on a small screen the song's row does.
+                $0.padding(EdgeInsets(top: isSmall || window.isSmall ? 0 : 12, leading: 0, bottom: 13, trailing: 0))
+                    .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+            }
             let said = says
             Text(said.words).small().foregroundStyle(said.wrong ? palette.signal : palette.inkMuted).frame(height: said.words.isEmpty ? 0 : nil)
             if let words {
-                let style = WordStyle(size: isSmall ? 22 : window.isSmall ? 28 : clamp(21, 0.0215 * window.width, 38), dressed: dressed, sound: lyrics.withSound, english: lyrics.withEnglish)
+                let large = Refresh.now(clamp(21, 0.0215 * window.width, 38), clamp(22, 0.024 * window.width, 44))
+                let style = WordStyle(size: isSmall ? 22 : window.isSmall ? 28 : large, dressed: dressed, sound: lyrics.withSound, english: lyrics.withEnglish, isLegible: Refresh.isOn)
                 if words.isTimed {
                     Timed(player: app.player, song: lyrics.song ?? "", words: words, style: style, windowHigh: window.height, again: again, isCovered: app.isCovered, follows: $follows)
                         .padding(.leading, -WordsView.left)
@@ -56,11 +60,14 @@ struct LyricsPane: View {
         // An empty place for the words has its distance too.
         .padding(.bottom, !isSmall && words?.lines.isEmpty != false ? 12 : 0)
         .frame(maxHeight: words?.isTimed == true ? .infinity : nil, alignment: .top)
+        .environment(\.keyRound, .card)
         .onChange(of: lyrics.song) { follows = true }
     }
 
-    private func key(_ sign: String, _ words: String, on: Bool, press: @escaping () -> Void) -> some View {
-        SignKey(sign: sign, words: words, on: on, size: CGSize(width: 32, height: 32), icon: 14, ring: Self.ring, fill: Self.fill, rests: palette.ink, press: press)
+    @ViewBuilder private func key(_ sign: String, _ words: String, on: Bool, press: @escaping () -> Void) -> some View {
+        if Refresh.isOn { BoxKey(sign: sign, words: words, size: CGSize(width: 32, height: 32), on: on, ink: palette.ink, edge: .clear, hoverGround: palette.line, press: press) } else {
+            SignKey(sign: sign, words: words, on: on, size: CGSize(width: 32, height: 32), icon: 14, ring: Self.ring, fill: Self.fill, rests: palette.ink, press: press)
+        }
     }
 
     private var says: (words: String, wrong: Bool) {

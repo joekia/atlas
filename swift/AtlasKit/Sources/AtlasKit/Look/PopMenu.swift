@@ -77,9 +77,9 @@ struct PopMenuView: View {
                     ForEach(Array(menu.rows.enumerated()), id: \.offset) { at, row in MenuRow(row: row, on: menu.at == at, points: { menu.at = at }) { menu.press(at) } }
                 }
                 .fixedSize()
-                .padding(7)
+                .padding(Refresh.now(7, 9))
                 .background(Palette().surface1)
-                .edged(.card, Palette().lineStrong)
+                .edged(.box, Palette().lineStrong)
                 .pressedOutside(true) { if menu.key == key { menu.close() } }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Edit \(menu.name)")
@@ -104,7 +104,7 @@ private struct MenuRow: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .background(on ? Color(0xffffff, 0x14 / 255.0) : .clear)
+            .background(on ? Color(0xffffff, 0x14 / 255.0) : .clear, in: .rect(cornerRadius: Refresh.corner(0, .small), style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(Plain())

@@ -198,9 +198,9 @@ struct ReviewView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 36) {
+        VStack(alignment: .leading, spacing: Refresh.now(36, 24)) {
             if page.told.gone == true {
-                VStack(alignment: .leading, spacing: 30) {
+                VStack(alignment: .leading, spacing: Refresh.now(30, 24)) {
                     Text("This folder is not in the Inbox any more.").bodyText()
                     BracketKey(words: "The Inbox") { app.library.leave(.review(page.key), for: .inbox) }
                 }
@@ -217,6 +217,7 @@ struct ReviewView: View {
                 files
             }
         }
+        .trayLook()
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: page.waits ? .seconds(2) : .seconds(15), tolerance: .milliseconds(300))
@@ -326,9 +327,9 @@ private struct ReviewHead: View {
                 if library.line.up {
                     HStack(spacing: 8) {
                         BracketKey(words: page.have.isEmpty ? "Import" : page.chosen.imports, can: !page.waits && one != nil && !page.isBusy, on: true) { Task { await library.imports(page) } }
-                        RedKey(sign: "bin", words: "Throw the folder out", can: page.canThrowOut, size: 34) { Task { await library.throwOut(page) } }.background(Color(0x050505, 0xa6 / 255.0), in: .circle)
+                        RedKey(sign: "bin", words: "Throw the folder out", can: page.canThrowOut, size: Refresh.trayKey) { Task { await library.throwOut(page) } }.onDark()
                     }
-                    .frame(height: 34).padding(.top, 2)
+                    .frame(height: Refresh.trayKey).padding(.top, 2)
                 }
                 NoteLine(page: page.notes, row: "folder")
             }
@@ -336,7 +337,7 @@ private struct ReviewHead: View {
         }
         .padding(1 + clamp(14, 0.02 * room, 24))
         .background { if let sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).padding(1).id(sleeve) } }
-        .edged(.card, palette.line)
+        .edged(.player, palette.line)
         .clipped()
         .environment(\.palette, palette)
     }
@@ -367,6 +368,7 @@ private struct OptionRow: View {
             .padding(EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12))
             .background(on ? palette.surface2 : hovered ? palette.surface1 : .clear)
             .overlay(alignment: .leading) { if on { Rectangle().fill(palette.ink).frame(width: 3) } }
+            .rounded(.card)
             .padding(.bottom, 1)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
             .contentShape(.rect)
@@ -381,7 +383,7 @@ struct NoteTag: View {
     var isOdd = false
     @Environment(\.palette) private var palette
     var body: some View {
-        Text(words).type(.mono, 11, line: 15).fixedSize().foregroundStyle(isOdd ? palette.signal : palette.inkMuted).padding(.horizontal, 7).padding(.vertical, 2).edged(.key, isOdd ? palette.signal.opacity(0.45) : palette.lineStrong)
+        Text(words).type(.mono, 11, line: 15).fixedSize().foregroundStyle(isOdd ? palette.signal : palette.inkMuted).padding(.horizontal, 7).padding(.vertical, 2).edged(.card, isOdd ? palette.signal.opacity(0.45) : palette.lineStrong)
     }
 }
 

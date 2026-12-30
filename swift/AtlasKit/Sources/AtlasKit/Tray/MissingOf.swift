@@ -20,7 +20,7 @@ struct MissingOf: View {
                 let lists = [("Albums and EPs", told.albums), ("Singles", told.singles), ("Live, demos, remixes", told.others)], some = lists.filter { !$0.1.isEmpty }
                 if let on = some.first(where: { $0.0 == picked }) ?? some.first {
                     VStack(alignment: .leading, spacing: 4) {
-                        TrayHead(label: "Not in your library") {
+                        TrayHead(label: "Not in your library", isPlain: true) {
                             // One list needs no key, unless it is not the albums.
                             if some.count > 1 || on.0 != lists[0].0 { ForEach(some, id: \.0) { words, all in BracketKey(words: "\(words) \(all.count)", on: words == on.0) { picked = words }.padding(.top, 3) } }
                         }

@@ -136,6 +136,15 @@ public final class Updates {
         let _: Json? = await engine.tried("update_check", or: "update: it could not be looked for.")
     }
 
+    /// Without a word, when ATLAS comes to the front and each minute that it stays there: the engine by itself looks each quarter of
+    /// an hour. A look that finds nothing costs GitHub nothing.
+    func look() async {
+        guard canCheck, ContinuousClock.now - looked > .seconds(10) else { return }
+        looked = .now
+        let _: Json? = await engine.tried("update_check", or: "update: it could not be looked for.")
+    }
+    @ObservationIgnored private var looked = ContinuousClock.now - .seconds(60)
+
     /// Keeps the key in this Mac's keychain. Nothing here reads it back.
     func keep(key: String) async {
         do throws(Because) { took(try await engine.ask("update_key", ["key": .text(key)])) } catch { said = error.why }

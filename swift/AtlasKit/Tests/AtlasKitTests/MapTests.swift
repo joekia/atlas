@@ -159,6 +159,14 @@ struct MapTests {
         try await until("the map alone") { app.isBare }
         app.library.go(.albums("newest"))
         #expect(!app.isBare, "Leaving the map brings the rest back.")
+        // A search needs the header: that comes back first, and then has the keyboard.
+        app.library.go(.orbits)
+        app.map.press(.alone)
+        try await until("the map alone") { app.isBare }
+        let searches = app.searches
+        #expect(app.shortcut(.search) && app.searches == searches)
+        try await until("the field") { app.searches == searches + 1 }
+        #expect(!app.isBare)
         try await until("the map to go") { !app.map.isAlone }
         app.library.go(.orbits)
         try await until("the map") { try await self.js(app, "mapOf().visible && !byId('page').classList.contains('map-only')") == true }

@@ -156,7 +156,7 @@ struct SeekView: View {
     var body: some View {
         let told = page.told, room = cards.room, up = app.library.line.up
         let words = Binding { typed ?? told.words ?? "" } set: { typed = $0 }
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: Refresh.now(30, 24)) {
             let about = VStack(alignment: .leading, spacing: 10) {
                 BigName(words: told.words ?? "", size: clamp(34, 0.06 * room, 68))
                 Text([told.line ?? "", told.running ? "still searching" : ""].filter { !$0.isEmpty }.joined(separator: "  //  ")).data().foregroundStyle(palette.inkMuted)
@@ -186,6 +186,7 @@ struct SeekView: View {
                 .onHover { page.isPointed = $0 }
             }
         }
+        .trayLook()
         .onChange(of: page.told.words) { typed = nil }
         .task {
             while !Task.isCancelled {
@@ -288,7 +289,7 @@ private struct CopyRow: View {
         .foregroundStyle(lossless ? Color(0x050505) : palette.inkMuted)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(lossless ? Color(0xf6f6f4) : .clear)
-        .overlay { if !lossless { Rectangle().strokeBorder(palette.lineStrong) } }
+        .edged(.small, lossless ? .clear : palette.lineStrong)
         .accessibilityElement(children: .combine)
     }
 }

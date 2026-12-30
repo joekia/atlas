@@ -25,6 +25,7 @@ struct ArtistView: View {
             if !artist.albums.isEmpty { keys }
         }
         .frame(maxWidth: .infinity, minHeight: clamp(200, 0.36 * high, 480) - clamp(16, 0.03 * high, 34), alignment: .bottomLeading)
+        .comes(.heading, page)
         .padding(.bottom, clamp(16, 0.03 * high, 34) + 4)
         let hasStory = page.story?.told.isEmpty == false
         if let story = page.story, hasStory {
@@ -42,9 +43,11 @@ struct ArtistView: View {
                         HStack(spacing: 8) { ForEach(ArtistPage.Order.allCases, id: \.self) { order in BracketKey(words: order.words, on: order == library.order) { library.order = order } } }
                     }
                 }
+                .comes(.songs, page)
                 .padding(.top, at == 0 ? hasStory ? 0 : 32 : at == 1 ? 44 : 28)
             }
             LazyVGrid(columns: cards.columns(cards.artist), alignment: .leading, spacing: 24) { ForEach(kind.albums) { AlbumCard(app: app, album: $0, withArtist: false) } }
+                .comes(.songs, page)
                 .padding(.top, 4)
         }
         if !page.clips.isEmpty { ClipsRow(app: app, clips: page.clips).padding(.top, 27).transition(.opacity) }
@@ -79,9 +82,11 @@ struct PageKey: View {
     var can = true
     var tint: Color?
     var main = false
+    /// The main one.
+    var large = 62.0
     let press: () -> Void
     var body: some View {
-        if main { SignKey(sign: sign, words: words, can: can, main: true, size: CGSize(width: 62, height: 62), icon: 20, rim: .clear, ground: tint ?? Color(0xf6f6f4), hoverGround: .white, press: press) } else {
+        if main { SignKey(sign: sign, words: words, can: can, main: true, size: CGSize(width: large, height: large), icon: 20, rim: .clear, ground: tint ?? Color(0xf6f6f4), hoverGround: .white, press: press) } else {
             SignKey(sign: sign, words: words, can: can, size: CGSize(width: 44, height: 44), icon: 14, rests: Color(0xf6f6f4), rim: Color(0xffffff, 0x4d / 255.0), floor: Color(0x050505, 0x4d / 255.0), press: press)
         }
     }
@@ -103,7 +108,7 @@ struct ArtistStage: View {
             if let look = page.look, page.hasStage {
                 StagePicture(app: app, still: look.still, film: calm ? nil : look.video, isPhoto: look.video == nil && look.still?.kind == "photo", size: CGSize(width: window.width, height: high), isOut: page.up >= high || app.isCovered)
                     .id([look.video, look.still])
-                    .transition(.opacity.animation(.easeOut(duration: 0.7)))
+                    .transition(.opacity.animation(.easeOut(duration: Refresh.now(0.7, 0.32))))
             }
         }
         .frame(width: window.width, height: high)
@@ -141,7 +146,7 @@ private struct StagePicture: View {
         .mask { LinearGradient(stops: [.init(color: .black, location: 0.52), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
         .opacity(picture != nil || plays ? 1 : 0)
         .task {
-            if let path = still?.path, let got = await app.covers.picture(path, most: 2560) { withAnimation(.easeOut(duration: 0.7)) { picture = got } }
+            if let path = still?.path, let got = await app.covers.picture(path, most: 2560) { withAnimation(.easeOut(duration: Refresh.now(0.7, 0.32))) { picture = got } }
             // It plays once all of it is here.
             if let name = film?.f, (try? await app.engine.ask("look_bring", ["file": .text(name)], as: Json.self)) != nil, !Task.isCancelled { file = app.engine.cache.appending(path: "looks-v1/\(name)") }
         }

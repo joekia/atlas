@@ -10,6 +10,8 @@ struct TrayTold: Decodable, Sendable {
         /// "ready", "dupe", "look", "nomatch", "error", "waiting", "empty" or "coming", and what that comes down to.
         var state: String?
         var words: String?, facts: String?
+        /// In a bundle: the album the song goes into, as a line that is ready to be read ("Into Low Orbit · 2019").
+        var into: String?
         var percent: Int?
         /// What Doctor is doing with it, and what it could not do.
         var doing: String?, failed: String?
@@ -97,6 +99,10 @@ struct Release: Decodable, Hashable, Sendable {
     /// The name of the album a song is on.
     var of: String?
     var key: String { id ?? "\(artist ?? "")/\(title ?? "")" }
+
+    /// What a song goes by that no other place has a name of its own for.
+    var names: String { Self.names(artist, title) }
+    static func names(_ artist: String?, _ title: String?) -> String { "\(artist ?? "")\n\(title ?? "")".lowercased() }
 
     func asWanted(_ source: String) -> Json {
         var all: [String: Json] = ["source": .text(source)]

@@ -22,6 +22,7 @@ struct WishSleeve: View {
     @State private var isBare = false
     /// It is the library's own cover, and not the one from MusicBrainz.
     @State private var isOurs = false
+    @Environment(\.coverRound) private var round
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -37,10 +38,10 @@ struct WishSleeve: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: leavesFoot ? .topLeading : .bottomLeading)
                             .padding(EdgeInsets(top: side, leading: side, bottom: leavesFoot ? 50 : side, trailing: side))
                     }
-                    .edged(.key, palette.lineStrong)
+                    .edged(round ?? (isSmall ? .small : .card), palette.lineStrong)
                 }
             }
-            .clipped()
+            .cutAsPicture()
             .task(id: [id, album]) {
                 let paths = [id.map { "/sleeve/\($0)/500" }, Covers.path(album)].compactMap(\.self)
                 let ours = Covers.path(album)
@@ -71,24 +72,27 @@ struct WishCover: View {
     }
 }
 
-/// A round key that can stand on a cover. In a row it has no ground of its own.
+/// A round key that can stand on a cover, in the new look one with round corners. In a row it has no ground of its own.
 struct GlassKey: View {
     let sign: String, words: String
     var size = 38.0
     var on = false, can = true, isInRow = false
     let press: () -> Void
     @State private var hovered = false
+    @Environment(\.keyRound) private var round
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
+        let ground: Color = on ? Color(0xf6f6f4) : isInRow ? .clear : Color(0x050505, 0xb3 / 255.0), edge: Color = hovered && can ? .white : on ? Color(0xf6f6f4) : isInRow ? palette.lineStrong : Color(0xffffff, 0x4d / 255.0)
         Button(action: press) {
-            SignView(name: sign, size: 16).foregroundStyle(on ? Color(0x050505) : Color(0xf6f6f4))
-                .frame(width: size, height: size)
-                .background(on ? Color(0xf6f6f4) : isInRow ? .clear : Color(0x050505, 0xb3 / 255.0), in: .circle)
-                .overlay { Circle().strokeBorder(hovered && can ? .white : on ? Color(0xf6f6f4) : isInRow ? palette.lineStrong : Color(0xffffff, 0x4d / 255.0)) }
-                .contentShape(.circle)
+            let face = SignView(name: sign, size: 16).foregroundStyle(on ? Color(0x050505) : Color(0xf6f6f4)).frame(width: size, height: size)
+            if Refresh.isOn {
+                let shape = RoundedRectangle(cornerRadius: Refresh.round(round ?? .key), style: .continuous)
+                face.background(ground, in: shape).overlay { shape.strokeBorder(edge) }.contentShape(shape).animation(calm ? nil : Refresh.press, value: on)
+            } else { face.background(ground, in: .circle).overlay { Circle().strokeBorder(edge) }.contentShape(.circle) }
         }
-        .buttonStyle(Plain()).disabled(!can).onHover { hovered = $0 }.hand(can).help(words).accessibilityLabel(words).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(KeyStyle()).disabled(!can).onHover { hovered = $0 }.hand(can).help(words).accessibilityLabel(words).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -100,11 +104,12 @@ struct WantKey: View {
     /// Only the bookmark, at the end of a row.
     var isBare = false
     @State private var asks = false
+    @Environment(\.keyRound) private var round
     @Environment(\.palette) private var palette
 
     var body: some View {
         let isWanted = app.library.place(of: one) != nil, words = isWanted ? "On your wishlist. Press to take it off · \(name(one.title))" : "Want it · \(name(one.title))"
-        if isBare { SignKey(sign: isWanted ? "wanted" : "want", words: words, can: !asks, size: CGSize(width: 40, height: 44), icon: 17, rests: isWanted ? palette.ink : palette.inkMuted, press: press) } else {
+        if isBare { SignKey(sign: isWanted ? "wanted" : "want", words: words, can: !asks, size: CGSize(width: 40, height: 44), icon: 17, rests: isWanted ? palette.ink : palette.inkMuted, press: press).environment(\.keyRound, round ?? .key) } else {
             GlassKey(sign: isWanted ? "wanted" : "want", words: words, on: isWanted, can: !asks, press: press)
         }
     }
@@ -197,11 +202,13 @@ struct BoxRow<Cover: View, About: View, Stands: View, Keys: View>: View {
     @ViewBuilder let about: About
     @ViewBuilder let stands: Stands
     @ViewBuilder let keys: Keys
+    @State private var hovered = false
     @Environment(\.cards) private var cards
+    @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(spacing: 16) {
-            cover.frame(width: 52).opacity(isDim ? 0.45 : 1)
+            cover.environment(\.coverRound, .small).frame(width: 52).opacity(isDim ? 0.45 : 1)
             if cards.room <= 620 {
                 VStack(alignment: .leading, spacing: 4) { about; stands }.frame(maxWidth: .infinity, alignment: .leading).opacity(isDim ? 0.45 : 1)
             } else {
@@ -211,6 +218,7 @@ struct BoxRow<Cover: View, About: View, Stands: View, Keys: View>: View {
             HStack(spacing: 8) { keys }
         }
         .padding(.vertical, 7)
+        .refreshed { $0.background(hovered ? palette.surface1 : .clear, in: .rect(cornerRadius: Refresh.round(.card), style: .continuous)).contentShape(.rect).onHover { hovered = $0 } }
     }
 }
 
@@ -218,15 +226,36 @@ struct BoxRow<Cover: View, About: View, Stands: View, Keys: View>: View {
 private struct Foot: ViewModifier {
     let far: Double?
     var isDone = false
+    /// It belongs to the row itself, and goes up at its round corners in the new look.
+    var bends = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
     func body(content: Content) -> some View {
         content.padding(.bottom, 1)
-            .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+            .overlay(alignment: .bottom) { if Refresh.isOn, bends { Bent(round: Refresh.round(.card)).fill(palette.line).frame(height: Refresh.round(.card)).allowsHitTesting(false) } else { Rectangle().fill(palette.line).frame(height: 1) } }
             .overlay(alignment: .bottomLeading) {
                 if let far { GeometryReader { Rectangle().fill(palette.ink).frame(width: $0.size.width * clamp(0, far, 1)).animation(calm ? nil : .linear(duration: 1.6), value: far) }.frame(height: 2).opacity(isDone ? 0.35 : 1).allowsHitTesting(false) }
             }
+    }
+}
+
+/// The line under something with round corners: it goes up at both ends, and gets thinner there until it is gone.
+private struct Bent: Shape {
+    let round: Double
+
+    func path(in room: CGRect) -> Path {
+        let much = 0.5523, foot = Double(room.maxY), inner = foot - 1, top = foot - round, left = Double(room.minX), right = Double(room.maxX), low = round - 1
+        return Path {
+            $0.move(to: CGPoint(x: left, y: top))
+            $0.addCurve(to: CGPoint(x: left + round, y: foot), control1: CGPoint(x: left, y: top + much * round), control2: CGPoint(x: left + round - much * round, y: foot))
+            $0.addLine(to: CGPoint(x: right - round, y: foot))
+            $0.addCurve(to: CGPoint(x: right, y: top), control1: CGPoint(x: right - round + much * round, y: foot), control2: CGPoint(x: right, y: top + much * round))
+            $0.addCurve(to: CGPoint(x: right - round, y: inner), control1: CGPoint(x: right, y: top + much * low), control2: CGPoint(x: right - round + much * round, y: inner))
+            $0.addLine(to: CGPoint(x: left + round, y: inner))
+            $0.addCurve(to: CGPoint(x: left, y: top), control1: CGPoint(x: left + round - much * round, y: inner), control2: CGPoint(x: left, y: top + much * low))
+            $0.closeSubpath()
+        }
     }
 }
 
@@ -283,7 +312,7 @@ private struct LoadRow: View {
     }
 
     private func key(_ sign: String, _ words: String, _ act: String, _ can: Bool) -> some View {
-        GlassKey(sign: sign, words: "\(words) · \(name(one.title))", size: 34, can: can, isInRow: true) { Task { await app.library.change(page, one, act) } }
+        GlassKey(sign: sign, words: "\(words) · \(name(one.title))", size: Refresh.trayKey, can: can, isInRow: true) { Task { await app.library.change(page, one, act) } }
     }
 }
 
@@ -320,8 +349,8 @@ private struct WantRow: View {
             // That it is on the list is all there is to say of most of them.
             let words = !isOn ? "Taken off your wishlist" : one.quiet == true ? "" : one.line ?? ""
             if stands.isEmpty { Text(words).small().foregroundStyle(palette.inkMuted).lineLimit(2).help(words) } else if stands == "here" {
-                Button { if page.open(.waiting) { Task { await page.looks(library.engine) } } } label: { StandsLine(words: words, square: .full, ink: palette.ink, isLined: true).contentShape(.rect) }.buttonStyle(Plain()).hand()
-            } else { StandsLine(words: words, square: stands == "wrong" ? .wrong : .open, ink: stands == "wrong" ? palette.inkMuted : palette.ink).help(words) }
+                Button { if page.open(.waiting) { Task { await page.looks(library.engine) } } } label: { StandsLine(words: words, square: .full, ink: palette.ink, isLined: true, isRound: false).contentShape(.rect) }.buttonStyle(Plain()).hand()
+            } else { StandsLine(words: words, square: stands == "wrong" ? .wrong : .open, ink: stands == "wrong" ? palette.inkMuted : palette.ink, isRound: false).help(words) }
         } keys: {
             if library.line.up {
                 if isOn, one.retry == true { GlassKey(sign: "again", words: "Have deepcrate look once more · \(title)", size: 34, can: can, isInRow: true) { Task { await library.lookOnceMore(row, page) } } }
@@ -330,7 +359,7 @@ private struct WantRow: View {
                 GlassKey(sign: isOn ? "wanted" : "want", words: "\(isOn ? "Take it off your wishlist" : "Put it back") · \(title)", size: 34, on: isOn, can: can, isInRow: true) { Task { await library.turn(row, page) } }
             }
         }
-        .modifier(Foot(far: isOn ? one.far : nil))
+        .modifier(Foot(far: isOn ? one.far : nil, bends: true))
         .accessibilityElement(children: .contain)
     }
 }
@@ -402,9 +431,9 @@ private struct PickKey: View {
     var body: some View {
         Button(action: press) {
             HStack(spacing: 9) { Text(words).label(); OpenMark(isOpen: false, ink: palette.inkMuted) }.foregroundStyle(palette.ink)
-                .padding(.horizontal, 13).frame(height: 32).background(hovered ? palette.surface2 : .clear).edged(.key, palette.lineStrong).contentShape(.rect)
+                .padding(.horizontal, 13).frame(height: 32).background(hovered ? palette.surface2 : .clear).edged(.card, palette.lineStrong).contentShape(.rect)
         }
-        .buttonStyle(Plain()).fixedSize().onHover { hovered = $0 }.hand()
+        .buttonStyle(KeyStyle()).fixedSize().onHover { hovered = $0 }.hand()
     }
 }
 
@@ -441,7 +470,7 @@ private struct LeftOut: ViewModifier {
 
     func body(content: Content) -> some View {
         content.opacity(isOut ? 0.28 : 1)
-            .overlay { if isOut, let page { GeometryReader { room in BracketKey(words: "Bring back") { Task { if await app.library.leave(out: one, false, page) { then() } } }.background(palette.ground).position(x: room.size.width / 2, y: 0.32 * room.size.height + 16) } } }
+            .overlay { if isOut, let page { GeometryReader { room in BracketKey(words: "Bring back") { Task { if await app.library.leave(out: one, false, page) { then() } } }.background { palette.ground.rounded(.card) }.position(x: room.size.width / 2, y: 0.32 * room.size.height + 16) } } }
     }
 }
 
@@ -474,16 +503,14 @@ private struct ComingCard: View {
         }
         .modifier(LeftOut(app: app, page: page, one: one, isOut: isOut))
         .padding(13)
-        // An album whose sleeve nobody has yet is lit by the songs that are here, or not at all.
-        .background { BoxLight(covers: app.covers, of: ComingCard.lights(one)).padding(1) }
-        .edged(.card, palette.line)
+        // An album whose sleeve nobody has yet is lit by the one that is here, or not at all.
+        .background { BoxLight(covers: app.covers, of: one.id.map { ["/sleeve/\($0)/500"] } ?? [], orElse: one.album.map { [$0] } ?? []).padding(1) }
+        .edged(.player, palette.line)
         .clipped()
         .onHover { hovered = $0 }
         .environment(\.palette, palette)
         .accessibilityElement(children: .contain)
     }
-
-    static func lights(_ one: Release) -> [String] { one.id.map { ["/sleeve/\($0)/500"] } ?? one.album.map { [$0] } ?? [] }
 }
 
 /// A release in a grid.
@@ -496,12 +523,14 @@ struct ReleaseCard: View {
     var source = "releases"
     @State private var hovered = false
     @State private var isBack = false
+    @Environment(\.coverRound) private var round
     @Environment(\.palette) private var palette
 
     var body: some View {
         let library = app.library, title = name(one.title), isOut = isOut ? !isBack : page?.leftOut.contains(one.key) == true
         VStack(alignment: .leading, spacing: 4) {
             WishCover(app: app, id: one.id, album: one.album, title: title, leavesFoot: one.album == nil)
+                .environment(\.coverRound, page == nil ? round : .box)
                 .overlay(alignment: .bottomTrailing) {
                     if one.album == nil, library.line.up, !isOut {
                         HStack(spacing: 6) {

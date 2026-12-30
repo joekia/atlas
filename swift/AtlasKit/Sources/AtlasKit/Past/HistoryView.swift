@@ -9,8 +9,23 @@ struct HistoryView: View {
     @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
+    /// Those of which is known whether they are wanted.
+    @State private var asked: Set<String> = []
+
+    /// The songs of the page that are not in the library, each once.
+    private var missing: [Release] {
+        var seen = Set<String>()
+        return ((history.page?.top.songs ?? []) + history.sessions.flatMap(\.songs)).compactMap(\.missing).filter { seen.insert($0.names).inserted }
+    }
 
     var body: some View {
+        content.task(id: missing.map(\.names)) {
+            let some = missing.filter { !asked.contains($0.names) }
+            if await app.library.askWanted(some) { asked.formUnion(some.map(\.names)) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if let page = history.page {
             let isOneDay = page.calendar.to - page.calendar.from == 1
             // Until one was pressed, a single day is shown session by session and anything longer by what was played most.
@@ -192,9 +207,9 @@ private struct Band: View {
         }
         .padding(pad + 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { ZStack { BoxLight(covers: app.covers, of: cover.isEmpty ? [] : [cover]).id(cover).transition(.opacity.animation(calm ? nil : .easeOut(duration: 0.7))) }.padding(1) }
+        .background { ZStack { BoxLight(covers: app.covers, of: cover.isEmpty ? [] : [cover], isQuick: false).id(cover).transition(.opacity.animation(calm ? nil : .easeOut(duration: 0.7))) }.padding(1) }
         .animation(calm ? nil : .easeOut(duration: 0.7), value: cover)
-        .edged(.card, palette.line)
+        .edged(.box, palette.line)
         .clipped()
         .environment(\.palette, palette)
     }
@@ -343,7 +358,7 @@ private struct OutsideCard: View {
                         Text(name(one.title)).type(.display, size, line: 0.95 * size).textCase(.uppercase).foregroundStyle(palette.inkMuted).padding(0.08 * room.size.width).frame(width: room.size.width, height: room.size.height, alignment: .bottomLeading)
                     }
                 }
-                .edged(.card, palette.line)
+                .edged(.key, palette.line)
                 .clipped()
             Text(name(one.title)).type(.sansMedium, 14, line: 20).padding(.top, 4)
             Text(one.artist ?? "").small().foregroundStyle(palette.inkMuted)
@@ -376,7 +391,7 @@ private struct PastRow: View {
         let library = app.library, title = name(song.title, or: "No title"), isPlaying = song.id != nil && app.player.song?.id == song.id, isHere = song.id.map(library.saved.contains) ?? false, away = song.id != nil && !library.line.up && !isHere
         HStack(spacing: 12) {
             Text(mark).data().foregroundStyle(isPlaying ? palette.signal : palette.inkFaint).fixedSize().frame(width: markWide, alignment: .trailing)
-            Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { Color.clear.edged(.key, palette.line) } }.frame(width: 40, height: 40)
+            Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { Color.clear.edged(.small, palette.line) } }.frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 0) {
                 (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                     .foregroundStyle(song.id == nil ? palette.inkMuted : away ? palette.inkFaint : palette.ink).frame(height: 20)
@@ -391,11 +406,13 @@ private struct PastRow: View {
                 }
                 .opacity(hovered.orTouch ? 1 : 0)
             }
+            // As a top song of an artist that is not here. It stays while nobody points at the row: it says whether it is wanted.
+            if let one = song.missing, library.line.up { WantKey(app: app, one: one, source: "stats", isBare: true).padding(.vertical, -2) }
             if let more { Text(more).data().foregroundStyle(palette.inkMuted).fixedSize() }
         }
         .padding(8)
         .frame(height: 56)
-        .background(hovered && song.id != nil ? palette.surface2 : .clear)
+        .background(hovered && song.id != nil ? palette.surface2 : .clear, in: KeyShape(round: Refresh.now(0, 6)))
         .padding(.bottom, 1)
         .overlay(alignment: .bottomLeading) {
             Hair()
@@ -407,7 +424,7 @@ private struct PastRow: View {
         .onHover { hovered = $0 }
         .hand(song.id != nil)
         .help(song.id == nil ? "Not in your library" : "")
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: song.missing == nil ? .combine : .contain)
         .accessibilityAddTraits(song.id == nil ? [] : isPlaying ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { if song.id != nil { play() } }
     }

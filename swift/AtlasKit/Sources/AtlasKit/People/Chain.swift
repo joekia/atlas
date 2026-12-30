@@ -254,7 +254,8 @@ private struct EndCard: View {
             VStack(alignment: isTo ? .trailing : .leading, spacing: 0) {
                 PhotoView(app: app, photo: app.library.photos[end.id], grows: hovered, ratio: 1, sign: 44)
                     .frame(width: big, height: big)
-                    .overlay { if hovered { Rectangle().strokeBorder(palette.ink) } }
+                    .cutAsPicture()
+                    .overlay { if hovered { KeyShape(round: Refresh.now(0, 10)).strokeBorder(palette.ink) } }
                     .padding(.bottom, 9)
                 Text(name(end.name)).type(.display, size, line: size, tracking: 0.01).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).multilineTextAlignment(isTo ? .trailing : .leading).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
@@ -317,7 +318,7 @@ private struct MemberFace: View {
     let size: Double
     var ground = Color(0xffffff, 0x12 / 255.0)
     var body: some View {
-        if let artist = one.artist { PhotoView(app: app, photo: app.library.photos[artist], grows: false, ratio: 1, sign: 0.46 * size).frame(width: size, height: size) } else { FaceView(app: app, photo: one.photo, size: size, ground: ground) }
+        if let artist = one.artist { PhotoView(app: app, photo: app.library.photos[artist], grows: false, ratio: 1, sign: 0.46 * size).frame(width: size, height: size).cutAsPicture().environment(\.coverRound, .card) } else { FaceView(app: app, photo: one.photo, size: size, ground: ground) }
     }
 }
 
@@ -403,8 +404,8 @@ private struct EndsMenu: View {
                 .font(Face.mono.font(12)).foregroundStyle(palette.ink)
                 .focused($types)
                 .padding(.horizontal, 13).frame(height: 34)
-                .edged(.card, palette.lineStrong)
-                .overlay { if types { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+                .edged(.key, palette.lineStrong)
+                .overlay { if types { KeyShape(round: Refresh.now(0, 8.5)).stroke(palette.ink).padding(-2.5) } }
                 .padding(.horizontal, 12)
                 .accessibilityLabel("Type a name")
                 .onKeyPress(keys: [.downArrow, .upArrow, .escape]) { key in

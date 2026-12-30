@@ -72,7 +72,7 @@ final class KeyWatch {
                 return true
             }
             let key = shortcut(event.code, event.letter, event.flags)
-            guard event.flags.contains(.command) || event.flags.contains(.control), key == .search || key == .refresh || (key == .undo && !event.typed) else { return false }
+            guard event.flags.contains(.command) || event.flags.contains(.control), key == .search || key == .settings || key == .refresh || (key == .undo && !event.typed) else { return false }
             return app.shortcut(key!)
         }
         if app.mapIsOn, app.library.asks.now == nil, let took = mapTook(event, app) { return took }
@@ -214,6 +214,10 @@ final class KeyWatch {
             case ("[", true, false): .back
             case ("r", true, false): .refresh
             case ("z", true, false): .undo
+            // The Mac has it in its menu.
+            #if os(iOS)
+            case (",", true, false): .settings
+            #endif
             default: nil
             }
         }

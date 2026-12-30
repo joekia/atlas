@@ -14,6 +14,8 @@ final class TrayModel {
     /// The place on the wishlist of a release whose bookmark was pressed, on every page that shows it. Empty when it was
     /// taken off.
     var wanted: [String: String] = [:]
+    /// The same for a song that is known by nothing but its names (`Release.names`).
+    var wantedByName: [String: String] = [:]
     /// How long what is thrown out can be put back, in days.
     @ObservationIgnored var days = 14
     /// The number on the app's own icon.
@@ -412,10 +414,10 @@ extension LibraryModel {
         do throws(Because) {
             if let place = place(of: one) {
                 _ = try await engine.ask("want_remove", ["id": .text(place)], as: Json.self)
-                if let id = one.id { trays.wanted[id] = "" }
+                keep("", of: one)
             } else {
                 let placed: Placed = try await engine.ask("want_add", ["what": one.asWanted(source)])
-                if let id = one.id { trays.wanted[id] = placed.id }
+                keep(placed.id, of: one)
             }
             await wishesChanged()
         } catch { say(error.why, wrong: true) }
@@ -423,8 +425,20 @@ extension LibraryModel {
 
     /// Its place on the wishlist, as every page knows it now.
     func place(of one: Release) -> String? {
-        let place = one.id.flatMap { trays.wanted[$0] } ?? one.wanted
+        let place = (one.id.map { trays.wanted[$0] } ?? trays.wantedByName[one.names]) ?? one.wanted
         return place.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private func keep(_ place: String, of one: Release) {
+        if let id = one.id { trays.wanted[id] = place }
+        if one.kind == "song" { trays.wantedByName[one.names] = place }
+    }
+
+    /// Asks which of these songs are on the wishlist. They are on show already.
+    @discardableResult func askWanted(_ songs: [Release]) async -> Bool {
+        guard !songs.isEmpty, let told: [String?] = await engine.tried("wanted_songs", ["songs": .list(songs.map { ["artist": .text($0.artist ?? ""), "title": .text($0.title ?? "")] })], or: "history: which songs are on the wishlist is not known."), told.count == songs.count else { return false }
+        for (one, place) in zip(songs, told) { trays.wantedByName[one.names] = place ?? "" }
+        return true
     }
 
     /// Leaves a release out from now on, or no longer, and tells whether that was done. Its card stays until the tab is left.
@@ -451,10 +465,12 @@ extension LibraryModel {
                 _ = try await engine.ask("want_remove", ["id": .text(place)], as: Json.self)
                 page.place(row.id, nil)
                 if let id = row.one.sleeve { trays.wanted[id] = "" }
+                if row.one.kind == "song" { trays.wantedByName[Release.names(row.one.artist, row.one.title)] = "" }
             } else {
                 let placed: Placed = try await engine.ask("want_add", ["what": row.one.again])
                 page.place(row.id, placed.id)
                 if let id = row.one.sleeve { trays.wanted[id] = placed.id }
+                if row.one.kind == "song" { trays.wantedByName[Release.names(row.one.artist, row.one.title)] = placed.id }
             }
         }
     }

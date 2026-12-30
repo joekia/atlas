@@ -11,7 +11,7 @@ struct DevicesPanel: View {
         let connect = app.connect, held = connect.other.map(connect.shown)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Devices").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).frame(height: 32).accessibilityAddTraits(.isHeader)
+                Text("Devices").type(.display, Refresh.now(28, 30), line: Refresh.now(28, 30), tracking: Refresh.now(0.012, 0)).textCase(.uppercase).frame(height: 32).accessibilityAddTraits(.isHeader)
                 Group {
                     if let held { HeldCard(app: app, device: held) } else { OwnCard(app: app) }
                 }
@@ -83,8 +83,6 @@ private struct Card<Time: View, Keys: View>: View {
     /// What stands there without a song. None: only its name.
     var empty: String? = "Nothing is playing"
     var isAway = false
-    /// Whether a cover that moves does so here.
-    var moves = true
     var help = ""
     var press: (() -> Void)?
     @ViewBuilder let time: Time
@@ -103,7 +101,7 @@ private struct Card<Time: View, Keys: View>: View {
                 .frame(height: 20)
                 if song != nil || empty != nil {
                     HStack(spacing: 12) {
-                        if let song { Sleeve(app: app, cover: song.cover, of: moves ? song.album_id : nil).frame(width: 44, height: 44) }
+                        if let song { Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 44, height: 44) }
                         VStack(alignment: .leading, spacing: 0) {
                             HStack(spacing: 7) {
                                 if goes { PlaysMark() }
@@ -250,7 +248,7 @@ private struct DeviceCard: View {
     private var times: some View { Text("\(clock(app.connect.at(device))) / \(clock(device.song?.length ?? 0))") }
     var body: some View {
         let connect = app.connect, song = device.isHere ? ConnectModel.lineup(device).current : nil
-        Card(app: app, sign: device.sign, name: device.called, song: song, goes: device.goes, empty: device.isHere ? "Nothing is playing" : nil, isAway: !device.isHere, moves: false,
+        Card(app: app, sign: device.sign, name: device.called, song: song, goes: device.goes, empty: device.isHere ? "Nothing is playing" : nil, isAway: !device.isHere,
              help: song == nil ? "" : "Control \(device.called) from here", press: song == nil ? nil : { connect.control(device.id) }) {
             if !device.isHere { Text(ConnectModel.ago(device.away ?? 0)) }
             else if song != nil {

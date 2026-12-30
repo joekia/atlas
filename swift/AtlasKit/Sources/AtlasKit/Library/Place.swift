@@ -59,10 +59,13 @@ enum Place: Hashable, Sendable {
     /// Whether it is kept as it was last on show, for when one comes back to it.
     var stays: Bool {
         switch self {
-        case .explore, .library, .playlists, .favorites, .inbox, .artists, .albums, .songs: true
+        case .explore, .library, .playlists, .favorites, .inbox, .artists, .albums, .songs, .history(""): true
         default: false
         }
     }
+
+    /// Whether this device can have a copy of it that is shown at once, the first time it is opened since the start.
+    var isAtHand: Bool { switch self { case .explore, .library, .playlists, .folder, .favorites: true; default: false } }
 
     var isHistory: Bool { if case .history = self { true } else { false } }
 
@@ -81,8 +84,9 @@ enum Place: Hashable, Sendable {
     var waits: String {
         switch self {
         case .history: "Getting what you listened to…"
-        case .inbox, .soulseek: "Asking Atlas."
-        case .review: "Asking Library Doctor."
+        case .inbox, .imported: "Asking Atlas."
+        case .soulseek: "Asking Soulseek."
+        case .review: "Opening the folder."
         default: "Asking Navidrome."
         }
     }

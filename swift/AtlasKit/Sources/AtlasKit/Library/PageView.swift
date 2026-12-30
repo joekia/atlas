@@ -3,6 +3,9 @@ import SwiftUI
 /// The page that is on show, in a box of its own that scrolls.
 struct PageView: View {
     let app: AppModel
+    /// The room over what is on the page that scrolls with it. Under a finger a page goes out of sight at the line of the header,
+    /// and not in the empty room under that, where a heading looked cut off.
+    static let above = false.orTouch ? 16.0 : 0
 
     var body: some View {
         if let page = app.library.here { Opened(app: app, page: page).id(ObjectIdentifier(page)) }
@@ -39,7 +42,7 @@ private struct Opened: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if page.place != .library, page.place != .inbox, !hidesWhere { Where(app: app, page: page) }
-                if !said.words.isEmpty, !window.isSmall || !app.library.isNote { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
+                if !said.words.isEmpty, !window.isSmall || !app.library.isNote, !listsSayIt { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
                 content
                 if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
                 Color.clear.frame(height: 16)
@@ -47,6 +50,7 @@ private struct Opened: View {
             // From the top: lists that are not drawn whole only guess how high they are, and guess otherwise while the queue slides.
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .coordinateSpace(.named("page"))
+            .padding(.top, PageView.above)
             #if os(iOS)
             .modifier(Coming(from: page.comes, isHere: page.content != nil || !said.words.isEmpty))
             #endif
@@ -70,13 +74,17 @@ private struct Opened: View {
         .onChange(of: app.scrolls) { app.scrolls.map(scroll) }
     }
 
+    /// In the new look the playlists have it under their heading.
+    private var listsSayIt: Bool { if Refresh.isOn, case .lists = page.content { true } else { false } }
+
     /// An artist's picture has the room of the line that says where one is.
     private var hidesWhere: Bool {
         #if os(iOS)
-        if case .artist = page.content { true } else { false }
-        #else
-        false
+        if case .artist = page.content { return true }
         #endif
+        guard Refresh.isOn else { return false }
+        // In the new look the playlists have it as a heading of their own, and the band of Favorites says it.
+        return switch page.content { case .lists: true; case .favorites(let told): page.place == .favorites && !told.songs.isEmpty; default: false }
     }
 
     @ViewBuilder private var content: some View {
@@ -125,20 +133,32 @@ private struct Opened: View {
 private struct Where: View {
     let app: AppModel
     let page: OpenPage
-    @State private var isOpen = false
     @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(page.title).label().foregroundStyle(palette.inkFaint)
+            Spacer(minLength: 0)
+            WhereKey(app: app, page: page)
+        }
+        .frame(minHeight: 32)
+        .zIndex(6)
+    }
+}
+
+/// The key that opens the menu of what lists show. Not there where there is nothing to choose.
+struct WhereKey: View {
+    let app: AppModel
+    let page: OpenPage
+    @Environment(\.palette) private var palette
+    @State private var isOpen = false
 
     var body: some View {
         // Where songs are missing, those can be hidden too.
         let hasMissing = if case .list(let told)? = page.content { told.absent != nil } else { false }
         let kinds = page.place.lists + (hasMissing ? [.missing] : [])
-        HStack(spacing: 8) {
-            Text(page.title).label().foregroundStyle(palette.inkFaint)
-            Spacer(minLength: 0)
-            if !kinds.isEmpty { BoxKey(sign: "sliders", words: "What this list shows", size: CGSize(width: 32, height: 32), on: isOpen) { isOpen.toggle() } }
-        }
-        .frame(minHeight: 32)
-        .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: kinds).offset(y: 36).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }
+        Group { if !kinds.isEmpty { SignKey(sign: "sliders", words: "What this list shows", on: isOpen, icon: 14, ring: palette.ink, fill: .clear, rests: palette.ink) { isOpen.toggle() } } }
+        .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: kinds).offset(y: 40).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }
         .pressedOutside(isOpen) { isOpen = false }
         #if os(macOS)
         .onExitCommand { isOpen = false }
@@ -173,7 +193,7 @@ private struct ShowMenu: View {
         .fixedSize()
         .padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
         .background(Palette().surface1)
-        .edged(.key, palette.lineStrong)
+        .edged(.card, palette.lineStrong)
     }
 
     private func rows(_ all: [(String, String)]) -> some View {
@@ -201,26 +221,38 @@ private struct Shelves: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if !page.albums.newest.isEmpty {
-                Shelf(name: "Albums", count: page.albums.count, all: "All albums") { app.library.go(.albums("newest")) } things: {
-                    row(page.albums.newest, cards.card) { AlbumCard(app: app, album: $0) }
+                Shelf(name: "Albums", count: page.albums.count, all: "All albums") { app.library.go(.albums("newest")) } things: { far in
+                    row(page.albums.newest, far) { AlbumCard(app: app, album: $0) }
                 }
             }
             if !page.artists.often.isEmpty {
-                Shelf(name: "Artists", count: page.artists.count, all: "All artists") { app.library.go(.artists) } things: {
-                    if app.library.showsPhotos { row(page.artists.often, cards.card) { ArtistCard(app: app, artist: $0) } } else { ArtistNames(app: app, artists: page.artists.often) }
+                Shelf(name: "Artists", count: page.artists.count, all: "All artists") { app.library.go(.artists) } things: { far in
+                    if app.library.showsPhotos { row(page.artists.often, far) { ArtistCard(app: app, artist: $0) } } else { ArtistNames(app: app, artists: page.artists.often) }
                 }
             }
             if !page.songs.most.isEmpty {
-                Shelf(name: "Songs", count: page.songs.count, all: "All songs") { app.library.go(.songs("title")) } things: {
+                Shelf(name: "Songs", count: page.songs.count, all: "All songs") { app.library.go(.songs("title")) } things: { _ in
                     SongList(app: app, songs: page.songs.most) { app.library.play(page.songs.most, at: $0, from: .init(kind: "songs", id: "plays", name: "Most played")) }
+                        .environment(\.coverRound, .tiny).environment(\.rowRound, .field)
                 }
             }
         }
     }
 
-    /// One row, of as many as fit.
-    private func row<One: Identifiable>(_ all: [One], _ wide: Double, @ViewBuilder _ card: @escaping (One) -> some View) -> some View {
-        HStack(alignment: .top, spacing: Cards.gap) { ForEach(all.prefix(cards.many(wide))) { card($0).frame(width: wide) } }
+    /// One row, of as many as fit. In the new look the others come from the side, and as many as are on show are whole.
+    @ViewBuilder private func row<One: Identifiable>(_ all: [One], _ far: Binding<Double>, @ViewBuilder _ card: @escaping (One) -> some View) -> some View {
+        if Refresh.isOn {
+            let many = max(1, (cards.room / 176).rounded()), wide = (cards.room + Cards.gap) / many - Cards.gap
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: Cards.gap) { ForEach(all) { card($0).frame(width: wide) } }.scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.never)
+            .onScrollGeometryChange(for: Double.self) { let rest = $0.contentSize.width - $0.containerSize.width; return rest > 1 ? clamp(0, $0.contentOffset.x / rest, 1) : 0 } action: { far.wrappedValue = $1 }
+            .environment(\.coverRound, .box).environment(\.coversGive, true).environment(\.isOnShelf, true)
+        } else {
+            HStack(alignment: .top, spacing: Cards.gap) { ForEach(all.prefix(cards.many(cards.card))) { card($0).frame(width: cards.card) } }
+        }
     }
 }
 
@@ -229,32 +261,64 @@ private struct Shelf<Things: View>: View {
     let count: Int?
     let all: String
     let go: () -> Void
-    @ViewBuilder let things: Things
+    /// They say how far they are scrolled, from 0 to 1.
+    @ViewBuilder let things: (Binding<Double>) -> Things
     @State private var hovered = false
+    @State private var far = 0.0
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Button(action: go) { Text(name).type(.display, 26, line: 26).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)) }.buttonStyle(Plain()).onHover { hovered = $0 }.hand()
-                if let count { Text(grouped(count)).data().foregroundStyle(palette.inkFaint) }
-                Spacer(minLength: 0)
-                Button(action: go) {
-                    HStack(spacing: 8) {
-                        Text(all).type(.sansMedium, 13, line: 18)
-                        Path { $0.move(to: .init(x: 0.5, y: 0.5)); $0.addLine(to: .init(x: 4.5, y: 4.5)); $0.addLine(to: .init(x: 0.5, y: 8.5)) }.stroke(lineWidth: 1.5).frame(width: 5, height: 9)
-                    }
-                    .foregroundStyle(hovered ? palette.ink : palette.inkMuted)
-                    .padding(.vertical, 4).padding(.trailing, 2)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(Plain())
-                .onHover { hovered = $0 }
-                .hand()
-            }
-            .frame(height: 31.5, alignment: .top)
-            things
+            if Refresh.isOn { head } else { line }
+            things($far)
         }
+        .arrives()
+    }
+
+    private var head: some View {
+        HStack(spacing: 12) {
+            Button(action: go) { Text(name).type(.display, 30, line: 30).textCase(.uppercase).foregroundStyle(palette.ink) }.buttonStyle(KeyStyle()).onHover { hovered = $0 }.hand()
+            if let count { Text(grouped(count)).data().foregroundStyle(palette.inkMuted) }
+            Dots(far: calm ? 0 : far)
+            Button(action: go) {
+                HStack(spacing: 8) { Text(all).type(.sansMedium, 13, line: 18); angle.offset(x: hovered && !calm ? 2 : 0) }
+                    .foregroundStyle(palette.ink)
+                    .padding(.horizontal, 12).frame(minHeight: 28)
+                    .background(hovered ? palette.surface2 : .clear, in: .capsule)
+                    .overlay { Capsule().strokeBorder(hovered ? palette.lineStrong : palette.line) }
+                    .contentShape(.capsule)
+                    .animation(calm ? nil : Refresh.settle, value: hovered)
+            }
+            .buttonStyle(KeyStyle())
+            .fixedSize()
+            .onHover { hovered = $0 }
+            .hand()
+        }
+        .frame(minHeight: 30)
+    }
+
+    private var angle: some View { Path { $0.move(to: .init(x: 0.5, y: 0.5)); $0.addLine(to: .init(x: 4.5, y: 4.5)); $0.addLine(to: .init(x: 0.5, y: 8.5)) }.stroke(lineWidth: 1.5).frame(width: 5, height: 9) }
+
+    private var line: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Button(action: go) { Text(name).type(.display, 26, line: 26).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)) }.buttonStyle(Plain()).onHover { hovered = $0 }.hand()
+            if let count { Text(grouped(count)).data().foregroundStyle(palette.inkFaint) }
+            Spacer(minLength: 0)
+            Button(action: go) {
+                HStack(spacing: 8) {
+                    Text(all).type(.sansMedium, 13, line: 18)
+                    angle
+                }
+                .foregroundStyle(hovered ? palette.ink : palette.inkMuted)
+                .padding(.vertical, 4).padding(.trailing, 2)
+                .contentShape(.rect)
+            }
+            .buttonStyle(Plain())
+            .onHover { hovered = $0 }
+            .hand()
+        }
+        .frame(height: 31.5, alignment: .top)
     }
 }
 

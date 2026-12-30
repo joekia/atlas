@@ -63,7 +63,8 @@ final class Stage {
     func keep(_ name: String) throws {
         let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../build/pictures").standardized
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = CGImageDestinationCreateWithURL(folder.appending(path: "\(name).png") as CFURL, "public.png" as CFString, 1, nil)!
+        // The new look's lie beside today's (`Bench`).
+        let file = CGImageDestinationCreateWithURL(folder.appending(path: "\(Bench.isNewLook ? "new-" : "")\(name).png") as CFURL, "public.png" as CFString, 1, nil)!
         CGImageDestinationAddImage(file, try picture(), nil)
         #expect(CGImageDestinationFinalize(file))
     }
@@ -934,10 +935,10 @@ struct PictureTests {
 
     /// The new look, off by default. With it off nothing is drawn another way: all the other pictures are the test of that.
     @Test func theNewLook() async throws {
-        #expect(try await bench.signIn(server).signed_in && !Refresh.isOn)
+        #expect(try await bench.signIn(server).signed_in && (Bench.isNewLook || !Refresh.isOn))
         let app = AppModel(engine: bench.engine)
         app.turnRefresh(true, keeps: false)
-        defer { app.turnRefresh(false, keeps: false) }
+        defer { app.turnRefresh(Bench.isNewLook, keeps: false) }
         let stage = Stage(app)
         await app.start()
         #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
@@ -1018,5 +1019,21 @@ struct PictureTests {
         try await pair.keep("queue-cleared")
         for one in [stage, beside] { one.window.setContentSize(CGSize(width: 900, height: 700)) }
         try await pair.keep("queue-narrow")
+    }
+
+    /// The new look's bar and tabs at the widths where they change.
+    @Test func theNarrowWindows() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        for wide in [1100, 960, 900] {
+            let app = AppModel(engine: bench.engine), size = CGSize(width: Double(wide), height: 828)
+            let stage = Stage(app, size: size), today = Today(bench.engine), beside = Stage(today.view, size: size)
+            await app.start()
+            #expect(await app.player.play(try await bench.songs(["s-1", "s-5"]), at: 0))
+            try await until("the sound") { app.player.shown.moves }
+            app.player.press("play")
+            try await today.open()
+            let pair = Pair(app: app, stage: stage, today: today, beside: beside)
+            try await pair.open("wide-\(wide)", .library, "{ kind: 'library' }")
+        }
     }
 }

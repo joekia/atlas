@@ -13,7 +13,7 @@ struct UpdateTests {
         #expect(macs.map(\.update) == Array((1...macs.count).reversed()) && macs.dropFirst().allSatisfy { $0.date != nil })
         #expect(macs.allSatisfy { !$0.name.isEmpty && !($0.new + $0.better).isEmpty })
         #expect(project.contains("MARKETING_VERSION = \(now.version);"))
-        #expect(Change.shown.first?.id == "mac-\(now.update)" && Set(Change.shown.map(\.id)).count == Change.shown.count && Change.shown.count == macs.count + Change.all.count)
+        #expect(Change.shown.first?.id == "mac-\(now.update)" && Set(Change.shown.map(\.id)).count == Change.shown.count && Change.shown.count == macs.count + Change.before.count)
         // Not known, published after it was written, and put in place by hand since.
         let made = "2027-01-02T20:15:00-05:00", out = try Date(made, strategy: .iso8601)
         if now.date == nil {
@@ -26,6 +26,19 @@ struct UpdateTests {
         #expect(updates.made == made)
         updates.took(.init(state: "app", newest: .init(number: 2, made: made)))
         #expect(updates.made == nil, "that is the next one's day")
+    }
+
+    /// Every device has the lines that are for it, and none has what came to Windows after the Mac's app went its own way.
+    @Test func eachDeviceHasItsOwnChanges() throws {
+        let mac = Change.list(for: "Mac"), phone = Change.list(for: "iPhone"), pad = Change.list(for: "iPad")
+        func lines(_ all: [Change]) -> [String] { all.filter(\.isMacs).flatMap { $0.new + $0.better } }
+        #expect(Change.before.first?.update == 73 && Change.all.contains { $0.update > 73 })
+        #expect(lines(mac).contains { $0.hasPrefix("iPhone and iPad: ") } && lines(mac).contains { $0.hasPrefix("AirPlay stays") } && !lines(mac).contains { $0.hasPrefix("Mac: ") })
+        for (all, other) in [(phone, "Pull Now playing down from anywhere"), (pad, "The queue pulls Now playing down")] {
+            #expect(lines(all).contains { $0.hasPrefix("Each song in a playlist") } && !lines(all).contains { $0.hasPrefix("iP") && $0.contains(": ") })
+            #expect(!lines(all).contains { $0.hasPrefix(other) || $0.contains("AirPlay stays") || $0.contains("GitHub") })
+            #expect(all.count == mac.count)
+        }
     }
 
     @Test func itSaysHowUpdatesStand() async throws {

@@ -223,7 +223,7 @@ private struct DrawnYours: View {
     }
 
     private func label(_ words: String) -> some View { Text(words).label().foregroundStyle(Color(0xffffff, 0xd1 / 255.0)) }
-    private func cover(_ at: Int, _ side: Double) -> some View { CoverView(covers: app.covers, path: Covers.path(loved.cover(at))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).clipped() }
+    private func cover(_ at: Int, _ side: Double) -> some View { CoverView(covers: app.covers, path: Covers.path(loved.cover(at))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).cutAsPicture().environment(\.coverRound, .card) }
 }
 
 /// The same leaf of a calendar over and over, today's, each with some covers and a sign to play them. No years: nobody says that
@@ -244,7 +244,7 @@ private struct DrawnDays: View {
                 HStack(spacing: clamp(14, 0.018 * wide, 28)) {
                     leaf(side)
                     HStack(spacing: gap) {
-                        ForEach(0..<many[at], id: \.self) { CoverView(covers: app.covers, path: Covers.path(loved.cover(before + $0))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).clipped() }
+                        ForEach(0..<many[at], id: \.self) { CoverView(covers: app.covers, path: Covers.path(loved.cover(before + $0))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).cutAsPicture().environment(\.coverRound, .card) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     SignView(name: "play", size: 0.34 * side).foregroundStyle(Color(0xf6f6f4))

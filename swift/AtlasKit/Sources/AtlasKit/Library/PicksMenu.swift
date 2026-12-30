@@ -121,9 +121,10 @@ private struct PickCover: View {
     @State private var hovered = false
 
     var body: some View {
-        Button(action: press) { CoverView(covers: app.covers, path: Covers.path(cover)).aspectRatio(1, contentMode: .fit).clipped().contentShape(.rect) }
+        Button(action: press) { CoverView(covers: app.covers, path: Covers.path(cover)).aspectRatio(1, contentMode: .fit).cutAsPicture().contentShape(.rect) }
             .buttonStyle(Plain())
-            .overlay { if on { Rectangle().inset(by: -4).strokeBorder(Palette().ink, lineWidth: 2) } else if hovered { Rectangle().inset(by: -3).strokeBorder(Color(0xffffff, 0x80 / 255.0)) } }
+            .environment(\.coverRound, .card)
+            .overlay { if on { KeyShape(round: Refresh.now(0, 14)).strokeBorder(Palette().ink, lineWidth: 2).padding(-4) } else if hovered { KeyShape(round: Refresh.now(0, 13)).strokeBorder(Color(0xffffff, 0x80 / 255.0)).padding(-3) } }
             .onHover { hovered = $0 }
             .hand()
             .help(album)

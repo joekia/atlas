@@ -5,10 +5,15 @@ struct BoxLight: View {
     let covers: Covers
     /// Covers, by their ids.
     let of: [String]
+    /// What it is lit by when none of those can be had.
+    var orElse: [String] = []
     var tint: Binding<Color?> = .constant(nil)
     /// Where each light stands in the box and how large it is, in parts of it.
     var spots = Self.wide
+    /// In the new look the light of a card comes up sooner than that of a large part of a page.
+    var isQuick = true
     @State private var shades: Colours.Shades?
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     static let wide = [CGRect(x: -0.38, y: -1.3, width: 0.95, height: 2.8), CGRect(x: 0.38, y: -1.5, width: 0.95, height: 2.8), CGRect(x: -0.12, y: 0, width: 0.95, height: 2.8), CGRect(x: 0.5, y: -0.2, width: 0.95, height: 2.8)]
 
@@ -22,8 +27,10 @@ struct BoxLight: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task(id: of) {
-            guard let found = await covers.shades(of), !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.6)) { shades = found }
+            var found = await covers.shades(of)
+            if found == nil, !orElse.isEmpty, !Task.isCancelled { found = await covers.shades(orElse) }
+            guard let found, !Task.isCancelled else { return }
+            withAnimation(Refresh.isOn && isQuick ? calm ? nil : Refresh.settle : .easeOut(duration: 0.6)) { shades = found }
             tint.wrappedValue = found.tint.map { Color(dots: $0) }
         }
     }

@@ -14,26 +14,31 @@ struct ListsView: View {
     @Environment(\.cards) private var cards
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
     var body: some View {
-        let library = app.library, folder = told.folders.first { $0.id == inside }, up = library.line.up
-        if folder == nil, let imports = told.imports, imports > 0 { ListTabs(app: app, isApple: false, own: told.lists.count, imports: imports).padding(.bottom, 16) }
+        let library = app.library, folder = told.folders.first { $0.id == inside }, up = library.line.up, imports = folder == nil ? told.imports ?? 0 : 0
+        let said = library.said, tells = !said.words.isEmpty && (!window.isSmall || !library.isNote)
+        // In the new look the keys that make something stand at the end of the heading's line, where nothing comes between.
+        let isBeside = Refresh.isOn && folder == nil && imports == 0 && !tells && cards.room >= 400
+        if Refresh.isOn {
+            let size = clamp(28, 0.024 * window.width, 40)
+            HStack(spacing: 12) {
+                Text(folder == nil ? "Playlists · \(told.lists.count)" : "Folder").type(.display, size, line: size).textCase(.uppercase).lineLimit(1).accessibilityAddTraits(folder == nil ? .isHeader : [])
+                Spacer(minLength: 0)
+                if up, isBeside { makers(nil) }
+                if let page = library.here { WhereKey(app: app, page: page) }
+            }
+            .frame(minHeight: isBeside ? MakerKey.side + 8 : 36)
+            .zIndex(6)
+            if tells { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
+        }
+        if imports > 0 { ListTabs(app: app, isApple: false, own: told.lists.count, imports: imports).padding(.bottom, Refresh.now(16, 0)) }
         if let folder {
             Way(app: app, way: told.way(to: folder))
             Text(folder.name).type(.display, 40, line: 40).textCase(.uppercase).accessibilityAddTraits(.isHeader)
         }
-        if up {
-            HStack(spacing: 8) {
-                HeadKey(sign: "listAdd", words: "New playlist") { Task { await library.newList(in: inside) } }
-                HeadKey(sign: "sift", words: "New smart playlist") { library.go(.smart(nil, folder: inside)) }
-                if told.why == nil { HeadKey(sign: "folderAdd", words: "New folder") { Task { await library.newFolder(in: inside) } } }
-                if let folder {
-                    HeadKey(sign: "edit", words: "Edit · \(folder.name)") { app.menu.open(at: "folder", for: folder.name, library.edits(folder, told.folders)) }.opensMenu(app.menu, "folder").padding(.leading, 12)
-                    HeadKey(sign: "bin", words: "Delete · \(folder.name)", isRed: true) { Task { await library.delete(folder) } }
-                } else { HeadKey(sign: "vibe", words: "Talk a vibe") { library.go(.vibe("")) } }
-            }
-            .padding(.top, 8)
-        }
+        if up, !isBeside { makers(folder).padding(.top, Refresh.now(8, 0)) }
         if let why = told.why { Text(why).small().foregroundStyle(palette.signal) }
         // The months stand on top of it all, wherever they are kept. In their folder they are as they were.
         let hasMonths = folder == nil && library.showsMonths && told.monthSongs != nil, month = hasMonths ? told.thisMonth : nil, before = hasMonths ? told.months : []
@@ -43,24 +48,69 @@ struct ListsView: View {
         }
         let pins = folder == nil ? told.pins : [], apart = Set((pins + before).map(\.id) + [month?.id].compactMap(\.self))
         if !pins.isEmpty {
-            KindHead(label: "Pinned", count: pins.count).padding(.top, 24)
+            KindHead(label: "Pinned", count: pins.count).padding(.top, hasMonths ? Refresh.now(24, 12) : 24)
             LazyVGrid(columns: cards.columns(cards.pin), alignment: .leading, spacing: 16) { ForEach(pins) { PinCard(app: app, list: $0) } }
         }
+        let above = hasMonths || !pins.isEmpty ? Refresh.now(24.0, 12) : 24
         #if os(iOS)
+        let isBare = false
         if folder == nil, !told.lists.isEmpty || !told.folders.isEmpty {
             HStack {
                 KindHead(label: "All playlists", count: told.lists.count - apart.count)
-                Spacer(minLength: 0)
-                HeadKey(sign: isSmall ? "large" : "small", words: isSmall ? "Show them larger" : "Show them smaller") { withAnimation(calm ? nil : .spring(duration: 0.4, bounce: 0.1)) { isSmall.toggle() } }
+                if !Refresh.isOn { Spacer(minLength: 0) }
+                HeadKey(sign: isSmall ? "large" : "small", words: isSmall ? "Show them larger" : "Show them smaller") { withAnimation(calm ? nil : .spring(duration: 0.4, bounce: 0.1)) { isSmall.toggle() } }.environment(\.keyRound, .field)
             }
-            .padding(.top, 24)
+            .padding(.top, above)
         }
         #else
-        if !apart.isEmpty, told.lists.count > apart.count || !told.folders.isEmpty { KindHead(label: "All playlists", count: told.lists.count - apart.count).padding(.top, 24) }
+        let isBare = hasMonths && apart.isEmpty
+        if !apart.isEmpty, told.lists.count > apart.count || !told.folders.isEmpty { KindHead(label: "All playlists", count: told.lists.count - apart.count).padding(.top, above) }
         #endif
         LazyVGrid(columns: cards.columns(isSmall ? cards.small : cards.card), alignment: .leading, spacing: Cards.gap) {
             ForEach(told.folders.filter { $0.parent == inside }) { FolderCard(app: app, folder: $0, told: told, isSmall: isSmall) }
             ForEach(told.lists.filter { $0.folder == inside && !apart.contains($0.id) }) { ListSpot(app: app, list: $0, isPinned: told.pinned.contains($0.id), isSmall: isSmall) }
+        }
+        .environment(\.coverRound, .box).environment(\.coversGive, true)
+        .padding(.top, isBare ? Refresh.now(0, 12) : 0)
+    }
+
+    /// The keys that make something, and those of the folder one is in.
+    private func makers(_ folder: Folder?) -> some View {
+        let library = app.library
+        return Makers {
+            MakerKey(sign: "listAdd", words: "New playlist") { Task { await library.newList(in: inside) } }
+            MakerKey(sign: "sift", words: "New smart playlist") { library.go(.smart(nil, folder: inside)) }
+            if told.why == nil { MakerKey(sign: "folderAdd", words: "New folder") { Task { await library.newFolder(in: inside) } } }
+            if let folder {
+                MakerKey(sign: "edit", words: "Edit · \(folder.name)") { app.menu.open(at: "folder", for: folder.name, library.edits(folder, told.folders)) }.opensMenu(app.menu, "folder").padding(.leading, 12)
+                MakerKey(sign: "bin", words: "Delete · \(folder.name)", isRed: true) { Task { await library.delete(folder) } }
+            } else { MakerKey(sign: "vibe", words: "Talk a vibe") { library.go(.vibe("")) } }
+        }
+    }
+}
+
+/// A row of keys. In the new look they lie on one ground.
+private struct Makers<Keys: View>: View {
+    @ViewBuilder let keys: Keys
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: Refresh.now(8, 4)) { keys }
+            .refreshed { $0.padding(4).background(palette.surface1).rounded(.box).environment(\.keyRound, .field) }
+    }
+}
+
+private struct MakerKey: View {
+    /// How large one is in the new look. A finger gets as much as it has in today's.
+    static let side = false.orTouch ? 39.0 : 36
+    let sign: String, words: String
+    var isRed = false
+    let press: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if !Refresh.isOn { HeadKey(sign: sign, words: words, isRed: isRed, press: press) } else if isRed { RedKey(sign: sign, words: words, can: true, size: Self.side, hasRing: false, press: press) } else {
+            BoxKey(sign: sign, words: words, size: CGSize(width: Self.side, height: Self.side), ink: palette.ink, edge: .clear, hoverEdge: .clear, hoverGround: palette.line, press: press)
         }
     }
 }
@@ -104,7 +154,7 @@ private struct CoverKey: View {
     let sign: String, words: String
     let press: () -> Void
     var body: some View {
-        BoxKey(sign: sign, words: words, ink: Color(0xf0f1f3), edge: Color(0xffffff, 0x40 / 255.0), hoverEdge: .white, press: press).background(Color(0x050505, 0xb3 / 255.0), in: .rect(cornerRadius: 3))
+        BoxKey(sign: sign, words: words, ink: Color(0xf0f1f3), edge: Color(0xffffff, 0x40 / 255.0), hoverEdge: .white, press: press).background(Color(0x050505, 0xb3 / 255.0), in: .rect(cornerRadius: Refresh.corner(3), style: Refresh.now(.circular, .continuous)))
     }
 }
 
@@ -116,8 +166,10 @@ private struct CoverKeys: View {
     let key: String
     let shows: Bool
     var isPinned: Bool?
+    var gap = 6.0
     let edits: () -> [PopMenu.Row]
     var pin: () -> Void = {}
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         #if os(macOS)
@@ -126,11 +178,12 @@ private struct CoverKeys: View {
         let isOn = true
         #endif
         if app.library.line.up {
-            HStack(spacing: 6) {
+            HStack(spacing: gap) {
                 CoverKey(sign: "edit", words: "Edit · \(name)") { app.menu.open(at: key, for: name, edits()) }.opensMenu(app.menu, key)
                 if let isPinned { CoverKey(sign: isPinned ? "pinned" : "pin", words: "\(isPinned ? "Unpin" : "Pin") · \(name)", press: pin) }
             }
             .opacity(isOn ? 1 : 0)
+            .animation(Refresh.isOn && !calm ? Refresh.press : nil, value: isOn)
         }
     }
 }
@@ -147,7 +200,7 @@ private struct ListSpot: View {
     var body: some View {
         let library = app.library, title = name(list.name)
         Button { library.go(.playlist(list.id)) } label: { CardWords(title: title, counted: list.counted, hovered: hovered, isSmall: isSmall) { Sleeve(app: app, cover: list.cover, turn: list.turn) } }
-            .buttonStyle(Plain())
+            .buttonStyle(CardStyle(hovered: hovered))
             .hand()
             .carried(library.carry, list.id, can: library.line.up) { library.put(list: list.id, in: $0) }
             .overlay(alignment: .topTrailing) { if !isSmall { CoverKeys(app: app, name: title, key: "list \(list.id)", shows: hovered, isPinned: isPinned, edits: { library.edits(list) }, pin: { library.pin(list, !isPinned) }).padding(6) } }
@@ -176,12 +229,13 @@ private struct FolderCard: View {
                         }
                     }
                     .padding(isSmall ? 8 : 13)
+                    .environment(\.coverRound, .tiny)
                 }
                 .background(isOver ? palette.surface2 : .clear)
-                .edged(.key, isOver ? palette.ink : palette.lineStrong)
+                .edged(.box, isOver ? palette.ink : palette.lineStrong)
             }
         }
-        .buttonStyle(Plain())
+        .buttonStyle(CardStyle(hovered: hovered))
         .hand()
         .takesDrops(library.carry, folder.id)
         .carried(library.carry, folder.id, can: library.line.up) { library.put(folder: folder.id, in: $0) }
@@ -196,11 +250,13 @@ private struct CardWords<Top: View>: View {
     let isSmall: Bool
     @ViewBuilder let top: Top
     @Environment(\.palette) private var palette
+    /// The words stand a little in from the edge of a round cover.
+    private var inset: Double { Refresh.now(0, 4) }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             top
-            Text(title).underline(hovered).type(.sansMedium, isSmall ? 12 : 14, line: isSmall ? 16 : 20).padding(.top, isSmall ? 2 : 4)
-            Text(counted).type(.sans, isSmall ? 11 : 12, line: isSmall ? 14 : 16).foregroundStyle(palette.inkMuted)
+            Text(title).underline(hovered).type(Refresh.now(.sansMedium, .sansSemi), isSmall ? 12 : Refresh.now(14, 15), line: isSmall ? 16 : 20).padding(.horizontal, inset).padding(.top, isSmall ? 2 : 4)
+            Text(counted).type(.sans, isSmall ? 11 : 12, line: isSmall ? 14 : 16).foregroundStyle(palette.inkMuted).padding(.horizontal, inset)
         }
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -222,8 +278,8 @@ private struct PinCard: View {
         let library = app.library, title = name(list.name), size = clamp(24, 0.022 * window.width, 32)
         HStack(spacing: 12) {
             Button { library.go(.playlist(list.id)) } label: {
-                HStack(spacing: 18) {
-                    Sleeve(app: app, cover: list.cover, turn: list.turn).frame(width: 128, height: 128)
+                HStack(spacing: Refresh.now(18, 16)) {
+                    Sleeve(app: app, cover: list.cover, turn: list.turn).environment(\.coverRound, .field).frame(width: Refresh.now(128, 104), height: Refresh.now(128, 104))
                     VStack(alignment: .leading, spacing: 8) {
                         Text(title).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).lineLimit(2).multilineTextAlignment(.leading)
                         Text(list.counted).data().foregroundStyle(Palette.dressed.inkMuted)
@@ -240,10 +296,10 @@ private struct PinCard: View {
                 $asks.during { await library.play(list) }
             }
         }
-        .padding(EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 19))
+        .padding(Refresh.now(EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 19), EdgeInsets(top: 13, leading: 13, bottom: 13, trailing: 13)))
         .background { BoxLight(covers: app.covers, of: Covers.path(list.cover, turn: list.turn).map { [$0] } ?? [], tint: $tint).padding(1) }
-        .edged(.card, Palette.dressed.line)
-        .overlay(alignment: .topLeading) { CoverKeys(app: app, name: title, key: "pin \(list.id)", shows: hovered, isPinned: true, edits: { library.edits(list) }, pin: { library.pin(list, false) }).padding(.leading, 53).padding(.top, 8) }
+        .edged(.player, Palette.dressed.line)
+        .overlay(alignment: .topLeading) { CoverKeys(app: app, name: title, key: "pin \(list.id)", shows: hovered, isPinned: true, gap: Refresh.now(6, 8), edits: { library.edits(list) }, pin: { library.pin(list, false) }).padding(.leading, Refresh.now(53, 37)).padding(.top, Refresh.now(8, 21)) }
         .onHover { hovered = $0 }
         .clipped()
     }
@@ -256,13 +312,15 @@ struct ListView: View {
     let told: ListPage
     @State private var pulls = Pulls()
     @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
 
     var body: some View {
         let songs = told.tracks, list = told.card, behind = app.library.showsMissing ? told.absent?.behind(songs) ?? [:] : [:]
-        Beside(gap: 16) {
+        let size = Refresh.now(40, clamp(40, 0.05 * window.width, 80))
+        Beside(gap: Refresh.now(16, 24)) {
             EditCover(app: app, list: list)
             VStack(alignment: .leading, spacing: 8) {
-                Text(name(list.name)).type(.display, 40, line: 40).textCase(.uppercase).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(name(list.name)).type(.display, size, line: size).textCase(.uppercase).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Text(told.facts).data()
                 keys
                 if let missing = told.absent { MissingTold(app: app, page: page, missing: missing) }
@@ -282,6 +340,7 @@ struct ListView: View {
                 }
             }
         }
+        .environment(\.rowRound, .card)
         .coordinateSpace(.named("songs"))
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("window")).minY } action: { pulls.top = $0 }
         .onAppear {
@@ -319,7 +378,7 @@ struct ListView: View {
         let library = app.library, canChange = told.card.fixed != true
         return SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: who(song),
                        list: canChange ? ListRow(pulls: pulls, at: at) { Task { await library.takeOut(of: told, at) } } : nil) { library.play(told.tracks, at: at, from: told.card.from) }
-            .background(pulls.held == at ? palette.surface2 : .clear)
+            .background(pulls.held == at ? palette.surface2 : .clear, in: .rect(cornerRadius: Refresh.corner(0, .card), style: .continuous))
             .opacity(pulls.held == at ? 0.6 : 1)
             .overlay(alignment: pulls.line?.isUnder == true ? .bottom : .top) { if pulls.line?.row == at { Rectangle().fill(palette.ink).frame(height: 2) } }
             .onGeometryChange(for: ClosedRange<Double>.self) { let box = $0.frame(in: .named("songs")); return box.minY...box.maxY } action: { pulls.rows[at] = $0 }
@@ -346,10 +405,12 @@ private struct EditCover: View {
     let list: ListCard
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.window) private var window
 
     var body: some View {
-        let title = name(list.name), shows = hovered || app.menu.key == "cover"
-        LargeSleeve(app: app, cover: list.cover, turn: list.turn).frame(width: 200, height: 200)
+        // On a small screen it stands above the words, and stays as large as it is.
+        let title = name(list.name), shows = hovered || app.menu.key == "cover", side = Refresh.isOn && !window.isSmall ? clamp(152, 0.17 * window.width, 264) : 200
+        LargeSleeve(app: app, cover: list.cover, turn: list.turn).frame(width: side, height: side)
         #if os(macOS)
             .overlay {
                 if app.library.line.up {
@@ -367,6 +428,7 @@ private struct EditCover: View {
             }
             .onHover { hovered = $0 }
         #endif
+            .rounded(.box)
     }
 }
 
@@ -383,7 +445,7 @@ private struct RulesTold: View {
             Wrap(gap: 8) {
                 ForEach(Array(rules.parts.enumerated()), id: \.offset) { at, words in
                     if at > 0 { Text(rules.any == true ? "or" : "and").small().foregroundStyle(palette.inkMuted).frame(height: 30) }
-                    Text(words).bodyText().padding(.horizontal, 12).padding(.vertical, 5).background(palette.surface2).edged(.key, palette.lineStrong)
+                    Text(words).bodyText().padding(.horizontal, 12).padding(.vertical, 5).background(palette.surface2).edged(.card, palette.lineStrong)
                 }
             }
             if let order = rules.order, !order.isEmpty { Text(order).small().foregroundStyle(palette.inkMuted) }

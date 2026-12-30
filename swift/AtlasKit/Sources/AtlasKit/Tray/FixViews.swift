@@ -11,12 +11,11 @@ struct Fixes: View {
 
     var body: some View {
         let library = app.library, ill = page.ill, up = library.line.up
-        HStack(spacing: 16) {
-            Text(ill.told.map { $0.checking ?? $0.about.joined(separator: " // ") } ?? "").data().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
+        SlimLine {
+            Text(ill.told.map { $0.checking ?? $0.about.joined(separator: " // ") } ?? "").data().foregroundStyle(palette.inkMuted)
+        } keys: {
             if up { BracketKey(words: "Look now", can: ill.told?.checking == nil && !ill.asks.contains(ill.told?.check.what ?? .none)) { Task { await library.lookNow(page) } }.help("Has Doctor look through the whole library now. It plays only what it has not played before.") }
         }
-        .frame(minHeight: 32)
-        .padding(EdgeInsets(top: -8, leading: 0, bottom: -14, trailing: 0))
         if let why = ill.wrongs["check"] ?? ill.told.flatMap({ $0.checking == nil && !($0.wrong ?? "").isEmpty ? "The last look was not finished: \($0.wrong!)" : nil }) { Text(why).small().foregroundStyle(palette.signal) }
         if ill.told == nil || ill.isEmpty {
             Text(ill.told == nil ? "Asking Library Doctor." : "Nothing needs a fix. Doctor plays every new song through at night, and what it finds stands here.").bodyText().foregroundStyle(palette.inkMuted).frame(maxWidth: 460, alignment: .leading)
@@ -32,7 +31,8 @@ struct Fixes: View {
                 VStack(spacing: 16) { ForEach(ill.copies) { TwinsCard(app: app, page: page, line: $0) } }
             }
         }
-        ForEach(ill.parts.filter { !$0.lines.isEmpty }) { part in
+        let parts = ill.parts.filter { !$0.lines.isEmpty }
+        ForEach(parts) { part in
             VStack(alignment: .leading, spacing: 0) {
                 TrayHead(label: part.title, count: part.count > 0 ? part.count : nil) {
                     if up { ForEach(part.keys, id: \.self) { key in BracketKey(words: key.words, can: !ill.said.asks.contains(part.name)) { Task { await library.fixAll(page, part.name, key) } } } }
@@ -41,6 +41,8 @@ struct Fixes: View {
                 NoteLine(page: ill.said, row: part.name).padding(.bottom, 12)
                 VStack(spacing: 0) { ForEach(part.lines) { FixRow(app: app, page: page, line: $0) } }.overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }
             }
+            // Between these stays what it was.
+            .padding(.top, Refresh.isOn && part.id != parts.first?.id ? 8 : 0)
         }
         if let out = ill.told?.out, !out.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -65,7 +67,7 @@ private struct ThingKey: View {
         if app.library.line.up {
             let can = !page.ill.asks.contains(key.what), said = "\(key.words) · \(title ?? name(one.title))"
             if let sign = key.sign {
-                if key.danger == true { RedKey(sign: sign, words: key.words, can: can, size: 34, press: press).background(Color(0x050505, 0xa6 / 255.0), in: .circle).accessibilityLabel(said) } else { GlassKey(sign: sign, words: key.words, size: 34, can: can, isInRow: true, press: press).accessibilityLabel(said) }
+                if key.danger == true { RedKey(sign: sign, words: key.words, can: can, size: Refresh.trayKey, press: press).onDark().accessibilityLabel(said) } else { GlassKey(sign: sign, words: key.words, size: Refresh.trayKey, can: can, isInRow: true, press: press).accessibilityLabel(said) }
             } else if isLink { LinkWords(words: key.words, can: can, isLined: true, press: press).small().padding(.bottom, 1).accessibilityLabel(said) } else { BracketKey(words: key.words, can: can, on: key.main == true, side: side, press: press).accessibilityLabel(said) }
         }
     }
@@ -114,7 +116,7 @@ private struct FixCard: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top, spacing: 16) {
                     WishCover(app: app, id: nil, album: one.album, title: title, cover: one.cover).frame(width: 112, height: 112).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: Refresh.now(5, 4)) {
                         TitleWords(words: title) { [one] in if let album = one.album { app.library.go(.album(album)) } }.disabled(one.album == nil)
                         if let artist = one.artist, !artist.isEmpty { Text(artist).type(.sans, 14, line: 19).foregroundStyle(Color(0xe8e9eb)).lineLimit(1) }
                         Text(one.facts ?? "").type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true)
@@ -130,10 +132,10 @@ private struct FixCard: View {
             .gone(line.isGone)
             FixSaid(app: app, page: page, line: line)
         }
-        .padding(15)
+        .padding(Refresh.now(15, 13))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background { if let cover = Covers.path(one.cover) { BoxLight(covers: app.covers, of: [cover]).padding(1).opacity(line.isGone ? 0.28 : 1).animation(.easeOut(duration: 0.25), value: line.isGone) } }
-        .edged(.card, palette.line)
+        .background { if let cover = Covers.path(one.cover) { BoxLight(covers: app.covers, of: [cover]).padding(1).opacity(line.isGone ? 0.28 : 1).animation(Refresh.now(.easeOut(duration: 0.25), Refresh.settle), value: line.isGone) } }
+        .edged(.player, palette.line)
         .clipped()
         .environment(\.palette, palette)
         .accessibilityElement(children: .contain)
@@ -147,7 +149,7 @@ private struct TitleWords: View {
     @Environment(\.isEnabled) private var can
 
     var body: some View {
-        Button(action: press) { Text(words).underline(hovered && can).type(.sansSemi, 17, line: 21).foregroundStyle(Color(0xf6f6f4)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+        Button(action: press) { Text(words).underline(hovered && can).trayTitle().foregroundStyle(Color(0xf6f6f4)).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
             .buttonStyle(Plain()).onHover { hovered = $0 }.hand(can)
     }
 }
@@ -355,7 +357,7 @@ private struct TwinsCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 WithKeys(gap: 12, between: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(name(one.title)).type(.sansSemi, 17, line: 21).foregroundStyle(Color(0xf6f6f4)).lineLimit(2)
+                        Text(name(one.title)).trayTitle().foregroundStyle(Color(0xf6f6f4)).lineLimit(2)
                         if let artist = one.artist, !artist.isEmpty { Text(artist).type(.sans, 14, line: 19).foregroundStyle(Color(0xe8e9eb)).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -373,7 +375,7 @@ private struct TwinsCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
                 WishSleeve(app: app, id: nil, album: copy.cover, of: copy.album, title: name(one.title)).frame(width: 92, height: 92).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: Refresh.now(5, 4)) {
                     if copy.pick { StandsLine(words: "Doctor would keep this one") }
                     Text(copy.facts ?? "").type(.sansMedium, 14, line: 19).foregroundStyle(Color(0xf6f6f4)).fixedSize(horizontal: false, vertical: true)
                     Text(copy.note ?? "").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true)

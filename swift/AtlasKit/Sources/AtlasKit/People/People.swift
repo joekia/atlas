@@ -195,9 +195,9 @@ struct PeoplePanel: View {
     var body: some View {
         let song = app.player.song, told = song.flatMap { app.people.told($0.id) }, says = says(song, told)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("Credits").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).fixedSize().accessibilityAddTraits(.isHeader)
-                Text(who(told).map { "\($0.people)" } ?? "").data().foregroundStyle(palette.inkMuted).padding(EdgeInsets(top: 0, leading: 4, bottom: 2, trailing: 0)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            HStack(spacing: Refresh.now(6, 4)) {
+                Text("Credits").type(.display, Refresh.now(28, 30), line: Refresh.now(28, 30), tracking: Refresh.now(0.012, 0)).textCase(.uppercase).fixedSize().accessibilityAddTraits(.isHeader)
+                Text(who(told).map { "\($0.people)" } ?? "").data().foregroundStyle(palette.inkMuted).padding(EdgeInsets(top: 0, leading: 4, bottom: Refresh.now(2, 0), trailing: 0)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Refresh.now(.bottomLeading, .leading))
             }
             .frame(height: 32)
             if let song { Text([song.title, song.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).small().lineLimit(1) }
@@ -265,7 +265,7 @@ struct PersonView: View {
 
     var body: some View {
         let songs = person.songs, high = window.height, below = clamp(16, 0.03 * high, 34)
-        hero(songs).frame(maxWidth: .infinity, minHeight: clamp(180, 0.3 * high, 380) - below, alignment: .bottomLeading).padding(.bottom, below - 12)
+        hero(songs).frame(maxWidth: .infinity, minHeight: clamp(180, 0.3 * high, 380) - below, alignment: .bottomLeading).comes(.heading, app.library.here).padding(.bottom, below - 12)
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(lines) { line in
                 switch line.kind {
@@ -297,7 +297,7 @@ struct PersonView: View {
                         PageKey(sign: "shuffle", words: "Shuffle · \(who)") { library.shuffle(songs, from: person.from) }
                         PageKey(sign: "playLast", words: "Play Last · \(who)") { library.add(songs, next: false) }
                     }
-                    if let artist = person.artist { BracketKey(words: "Artist page", edge: Color(0xffffff, 0x4d / 255.0)) { library.go(.artist(artist)) }.background(Color(0x050505, 0x4d / 255.0)) }
+                    if let artist = person.artist { BracketKey(words: "Artist page", edge: Color(0xffffff, 0x4d / 255.0)) { library.go(.artist(artist)) }.background(Color(0x050505, 0x4d / 255.0), in: KeyShape(round: Refresh.now(0, 6))) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -314,7 +314,7 @@ private struct AlbumLine: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Sleeve(app: app, cover: album.cover, of: album.id).frame(width: 60, height: 60)
+            Sleeve(app: app, cover: album.cover, of: album.id).frame(width: 60, height: 60).environment(\.coverRound, .card)
             VStack(alignment: .leading, spacing: 3) {
                 Button { app.library.go(.album(album.id)) } label: { Text(name(album.name)).underline(hovered).type(.display, 25, line: 27, tracking: 0.01).textCase(.uppercase).multilineTextAlignment(.leading).foregroundStyle(Color(0xf6f6f4)) }
                     .buttonStyle(Plain()).onHover { hovered = $0 }.hand()
@@ -328,9 +328,11 @@ private struct AlbumLine: View {
 
 struct PeopleHead: View {
     let words: String
+    /// Over a part of Favorites, Playlists or the Inbox: larger in the new look.
+    var isSection = false
     @Environment(\.window) private var window
     var body: some View {
-        let size = clamp(24, 0.02 * window.width, 36)
+        let size = isSection && Refresh.isOn ? clamp(28, 0.024 * window.width, 40) : clamp(24, 0.02 * window.width, 36)
         Text(words).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
     }
 }

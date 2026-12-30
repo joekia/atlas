@@ -22,6 +22,8 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
         view.drawsCovered()
         let pages = view.configuration.userContentController
         pages.addScriptMessageHandler(self, contentWorld: .page, name: "ask")
+        // In the look that the app has.
+        pages.addUserScript(WKUserScript(source: "try { localStorage.setItem('design-refresh', '\(Refresh.isOn ? "on" : "off")'); } catch (unused) {}", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         pages.addUserScript(WKUserScript(source: Self.shell, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 

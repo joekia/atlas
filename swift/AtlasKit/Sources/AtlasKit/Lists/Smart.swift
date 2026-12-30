@@ -594,7 +594,7 @@ private struct RuleField: View {
             .frame(width: wide, height: 34)
             .background(palette.surface2)
             .edged(.key, isRed ? palette.signal : hovered ? palette.ink : SmartLook.edge)
-            .overlay { if spot == at { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+            .overlay { if spot == at { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.key), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
             .onHover { hovered = $0 }
             .accessibilityLabel(label)
     }

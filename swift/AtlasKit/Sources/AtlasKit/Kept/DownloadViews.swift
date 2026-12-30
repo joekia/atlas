@@ -38,15 +38,59 @@ extension Downloads {
     var settings: [SettingsPart] {
         guard let told else { return [] }
         let onWiFi = if case .wifi = reach { true } else { false }
-        let size = Measurement(value: told.bytes, unit: UnitInformationStorage.bytes).formatted(.byteCount(style: .file))
         return [.init(name: "Downloads", rows: [
             .init("ways", "On this Wi-Fi", "FLAC is the file as it is. Opus at 320 kbit/s takes about a third of the data and is not bit-perfect. Each Wi-Fi keeps its own answer. On cellular it is always Opus.", words: "quality stream data cellular network lossless flac opus",
                   .among([("raw", "FLAC"), ("small", "Opus")], { self.way.rawValue }, { if let way = Form(rawValue: $0) { self.answer(way) } }), off: { !onWiFi }),
             .init("download-cellular", "Download over cellular", "Otherwise downloads wait for a Wi-Fi.", words: "data mobile 5g lte network", .on({ self.overCellular }, { self.overCellular = $0 })),
-            .init("downloaded", "On this device", told.wants.isEmpty ? "Nothing yet. The key with the arrow is on the page of an album, an artist and a playlist, and in the menu of a song." : "\(told.songs.count) \(told.songs.count == 1 ? "song" : "songs"), \(size).\(told.waits > 0 ? told.trouble.map { " It waits: \($0)." } ?? "" : "")", words: "storage space offline songs size", .says, wrong: { told.waits > 0 && told.trouble != nil }),
-        ] + told.wants.map { want in
-            let kind = switch want.kind { case .song: "Song"; case .album: "Album"; case .artist: "Artist"; case .playlist: "Playlist" }
-            return .init("download-\(want.kind.rawValue)-\(want.id)", want.name, want.here < want.songs ? "\(kind). \(want.here) of \(want.songs) songs are here." : "\(kind), \(want.songs) \(want.songs == 1 ? "song" : "songs").", words: "download offline remove", .press("Take off") { self.press(want.kind, want.id, want.name) })
-        })]
+            .init("downloaded", "On this device", told.wants.isEmpty ? "Nothing yet. The key with the arrow is on the page of an album, an artist and a playlist, and in the menu of a song." : "\(told.size).\(told.waits > 0 ? told.trouble.map { " It waits: \($0)." } ?? "" : "")", words: "storage space offline songs size remove take off \(told.wants.map(\.name).joined(separator: " "))",
+                  told.wants.isEmpty ? .says : .press("Show all") { self.listIsUp = true }, wrong: { told.waits > 0 && told.trouble != nil }),
+        ])]
+    }
+}
+
+extension Downloads.Told {
+    var size: String { "\(plural(songs.count, "song", "songs")), \(Measurement(value: bytes, unit: UnitInformationStorage.bytes).formatted(.byteCount(style: .file)))" }
+
+    /// What is wanted, by its kind.
+    var groups: [(name: String, wants: [Want])] {
+        [(.album, "Albums"), (.artist, "Artists"), (.playlist, "Playlists"), (.song, "Songs")].map { (kind: Downloads.Kind, name) in (name, wants.filter { $0.kind == kind }) }.filter { !$0.wants.isEmpty }
+    }
+}
+
+/// Everything that is kept on this device, opened from the Settings, which have only how much it is (Joey, Dec 30, 2026: "Group
+/// them in a submenu so it doesn't bloat the settings page").
+struct DownloadsSheet: View {
+    let app: AppModel
+    private let palette = Palette()
+
+    var body: some View {
+        let told = app.downloads.told ?? .init()
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                Text("On this device").type(.display, 30, line: 30).textCase(.uppercase).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
+                Text(told.wants.isEmpty ? "Nothing is kept here any more." : "\(told.size).").small().foregroundStyle(palette.inkMuted).padding(.top, 6)
+                ForEach(told.groups, id: \.name) { group in
+                    Text("\(group.name) · \(group.wants.count)").label().foregroundStyle(palette.inkMuted).padding(.top, 28).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
+                    Rectangle().fill(palette.line).frame(height: 1)
+                    ForEach(group.wants, id: \.id) { want in
+                        HStack(spacing: 16) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(want.name).bodyText().foregroundStyle(palette.ink)
+                                Text(want.here < want.songs ? "\(want.here) of \(plural(want.songs, "song is", "songs are")) here." : "\(plural(want.songs, "song", "songs")).").small().foregroundStyle(palette.inkMuted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            BracketKey(words: "Take off") { app.downloads.press(want.kind, want.id, want.name) }
+                        }
+                        .padding(.vertical, 12)
+                        Rectangle().fill(palette.line).frame(height: 1)
+                    }
+                }
+            }
+            .padding(EdgeInsets(top: 30, leading: 20, bottom: 24, trailing: 20))
+        }
+        .environment(\.palette, palette)
+        .foregroundStyle(palette.ink)
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationBackground(Color(0x0c0d0f))
+        .preferredColorScheme(.dark)
     }
 }
