@@ -301,6 +301,17 @@
       next: [n + 1, n + 2, n + 3].map((at, nth) => ({ ...heard(at * 3), times: 40 - nth * 13 })), lately: null, until: "Yesterday", ...(typeof change === "function" ? change(id) : change || {}),
     };
   };
+  // Today's date in other years: four of them, each with another number of covers and of songs that are here. `FAKE_YEARS`
+  // is another list, each `[year, listens, here, who, covers, more]`.
+  const thisDay = (now) => {
+    const date = new Date(now * 1000), today = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const [month, its] = [SHORT[date.getMonth()], date.getDate()], year = date.getFullYear();
+    const years = window.FAKE_YEARS || [[year - 1, 41, 41, ["Tall Houses", "Mira Vale", "Oskar Lind"], 4, { others: 6 }], [year - 2, 182, 140, ["The Quiet Hours"], 4, { mostly: true, others: 12 }], [year - 4, 9, 9, ["Ines Duarte"], 1], [year - 7, 23, 0, ["Outsider", "Stranger 4"], 0]];
+    return {
+      today, behind: Boolean(window.FAKE_BEHIND),
+      years: years.map(([its_year, listens, here, who, covers, more = {}], nth) => ({ day: its_year * 1000 + nth, year: its_year, date: `${month} ${its} ${its_year}`, name: `${month[0].toUpperCase()}${month.slice(1)} ${its}, ${its_year}`, listens, here, who, mostly: false, others: 0, covers: many(covers, (n) => `al-${nth * 3 + n}`), ...more })),
+    };
+  };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
   let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, changed: 20261200 + [4, 20, 11, 28, 11, 2, 29][n], tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
@@ -649,10 +660,13 @@
       return { ...marked(songs), mark: saved ? "saved" : "m", ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
-    explore: ({ day, again, have }) => {
+    // Navidrome is asked three times for it, so it takes a little longer than what is on this computer (`saved`).
+    explore: async ({ day, again, have, saved }) => {
+      if (!saved && !window.FAKE_FAST_EXPLORE) await new Promise((done) => setTimeout(done, 15));
+      if (window.FAKE_NO_EXPLORE) throw window.FAKE_NO_EXPLORE;
       mixes += again ? 1 : 0;
       const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
-      return have === `m${mixes}` ? { same: true } : { mark: `m${mixes}`, page };
+      return have === `${day} m${mixes}` ? { same: true } : { mark: `${day} m${mixes}`, page };
     },
     // `FAKE_AUDIOMUSE`: how many of the first playlists AudioMuse made.
     playlists: ({ audiomuse }) => {
@@ -720,11 +734,32 @@
       return past(what);
     },
     history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
-    history_look: () => ({ new: Boolean(window.FAKE_NEW_LISTENS), running: false, why: null }),
+    // `FAKE_SLOW_LOOK`: how long Atlas takes over it, `FAKE_LOOKS_ON`: that it is not done then. What it brings is what the
+    // other answers say from there on: `FAKE_BROUGHT` is set as it ends.
+    history_look: async () => {
+      if (window.FAKE_SLOW_LOOK) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_LOOK));
+      Object.assign(window, window.FAKE_BROUGHT);
+      return { new: Boolean(window.FAKE_NEW_LISTENS), running: Boolean(window.FAKE_LOOKS_ON), why: null };
+    },
     song_past: async ({ id }) => {
       const told = songPast(id);
       if (window.FAKE_SLOW_PAST) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_PAST));
       return told;
+    },
+    // `FAKE_SLOW_DAY` and `FAKE_SLOW_SONGS` are how long they take, and `FAKE_NO_DAY` is why there is none.
+    this_day: async ({ now }) => {
+      const told = thisDay(now);
+      if (window.FAKE_SLOW_DAY) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_DAY));
+      // Held back until a step lets it go, however busy the machine is.
+      while (window.FAKE_DAY_HELD) await new Promise((done) => setTimeout(done, 20));
+      if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
+      return told;
+    },
+    this_day_songs: async ({ day }) => {
+      if (window.FAKE_SLOW_SONGS) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_SONGS(day)));
+      if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
+      const { here } = thisDay(Date.now() / 1000).years.find((one) => one.day === day);
+      return many(window.FAKE_SOME_SONGS ?? here, (n) => ({ ...song(n % 40), nth: n }));
     },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
     // Smart playlists. How many songs fit goes by how many rules there are, not by what they say. `FAKE_TRIED` changes

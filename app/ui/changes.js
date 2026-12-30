@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 76, "version": "0.4.0", "date": null, "name": "Backup, headphones and AirPlay",
+    "update": 77, "version": "0.4.0", "date": null, "name": "Backup, headphones and AirPlay",
     "new": [
       "Backup, in the Settings: choose a folder on this PC or on a drive, and ATLAS copies everything there. The music, your playlists, hearts and play history, and what Atlas keeps. Every copy is read again to check it, and the next backup copies only what is new.",
       "A backup only adds and updates. A song you delete from your library stays in the backup.",
@@ -32,6 +32,14 @@ const CHANGES = [
       "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music.",
       "The Inbox: files can be thrown out of a folder one after another, also while Doctor looks it up again. One thing that takes long does not hold up what you press after it."
     ]
+  },
+  {
+    "update": 76, "version": "0.4.0", "date": "2026-12-29", "name": "On this day",
+    "new": [
+      "What you played on today's date in other years, a row for each. Press one to hear that day again, in the order you played it."
+    ],
+    "better": [],
+    "release": 2
   },
   {
     "update": 75, "version": "0.4.0", "date": "2026-12-28", "name": "Devices",

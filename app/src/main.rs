@@ -1718,6 +1718,20 @@ async fn song_past(session: tauri::State<'_, Session>, heard: tauri::State<'_, A
     ask(&session, move |server| heard.song(server, &history::Song { id, title, artist, album }, now, &days::Zone::new(zone), before)).await
 }
 
+/// On this day: what was heard on today's date in other years, for the card on Explore (`history::History::this_day`).
+#[tauri::command]
+async fn this_day(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, now: i64, zone: Vec<(i64, i64)>) -> Result<Json, String> {
+    let heard = heard.inner().clone();
+    ask(&session, move |server| heard.this_day(server, now, &days::Zone::new(zone))).await
+}
+
+/// The songs of one of those days, as a queue takes them (`history::History::day_again`).
+#[tauri::command]
+async fn this_day_songs(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, day: i64, zone: Vec<(i64, i64)>) -> Result<Json, String> {
+    let (heard, pages) = (heard.inner().clone(), session.pages.clone());
+    ask(&session, move |server| heard.day_again(server, day, &days::Zone::new(zone), &|id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id)))).await
+}
+
 /// The songs of a sitting, or the ones with these ids, as a queue takes them (`history::History::sitting`, `songs`).
 #[tauri::command]
 async fn history_songs(session: tauri::State<'_, Session>, heard: tauri::State<'_, Arc<history::History>>, at: Option<i64>, ids: Option<Vec<String>>) -> Result<Json, String> {
@@ -2907,6 +2921,8 @@ fn main() {
             history_look,
             history_songs,
             song_past,
+            this_day,
+            this_day_songs,
             artist_pick,
             pick_fonts,
             pick_font_drop,

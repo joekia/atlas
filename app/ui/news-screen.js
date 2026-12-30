@@ -14,6 +14,7 @@
 const NEWS_PLACES = {
   orbits: () => go({ kind: "orbits" }),
   explore: () => go({ kind: "explore" }),
+  thisday: () => showThisDay(),
   albums: () => go({ kind: "albums", order: "newest" }),
   songs: () => go({ kind: "songs", order: "title" }),
   artists: () => go({ kind: "artists" }),
