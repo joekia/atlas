@@ -344,7 +344,17 @@ def top_family(fams):
     return min(fams, key=lambda f: (-fams[f], f)) if fams else OTHER
 
 
+def packed(name, raw, gz, accept_gzip, inm):
+    """An answer that is kept in both sizes, with its tag: nothing (304) when the asker has it already (If-None-Match)."""
+    etag = '"%s%s"' % (name, "-gz" if accept_gzip else "")
+    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if inm and etag in [t.strip() for t in inm.split(",")]:
+        return 304, b"", extra
+    return (200, gz, {**extra, "Content-Encoding": "gzip"}) if accept_gzip else (200, raw, extra)
+
+
 def write_json_atomic(base, rel, obj):
+    """All of it or nothing. rel is a name in the folder base, or a whole path."""
     path = os.path.join(base, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
@@ -784,13 +794,7 @@ def api_credits(accept_gzip=False, inm=None):
             d = {"v": 1, "at": 0, "none": True, "people": [], "what": [], "albums": [], "artists": [], "songs": {}}
         raw = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         _credits.update(mt=mt, out=(raw, gzip.compress(raw, 6)))
-    etag = '"credits-%d%s"' % (int(mt * 1000), "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm == etag:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-    return 200, _credits["out"][1 if accept_gzip else 0], extra
+    return packed("credits-%d" % int(mt * 1000), *_credits["out"], accept_gzip, inm)
 
 
 # ---- folders of playlists (0.6.30, folders1; Joey, Dec 16: "I want to be able to actually create folders with a UI")
@@ -894,13 +898,7 @@ def api_songkeys(by_nd=False, accept_gzip=False, inm=None):
             out[name] = (raw, gzip.compress(raw, 6))
         _songkeys.update(mt=mt, out=out)
     name = "nd" if by_nd else "t"
-    etag = '"songkeys-%s-%d%s"' % (name, int(mt * 1000), "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm == etag:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-    return 200, _songkeys["out"][name][1 if accept_gzip else 0], extra
+    return packed("songkeys-%s-%d" % (name, int(mt * 1000)), *_songkeys["out"][name], accept_gzip, inm)
 
 
 MB_URL = ("https://musicbrainz.org/ws/2/release/%s?inc=recordings+artist-rels+work-rels+"
@@ -931,13 +929,11 @@ def mb_cached(url, path, budget):
         mb_gate()
         try:
             data = json.loads(http_get(url))
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(data, f)
+            write_json_atomic(MB_DIR, path, data)
             return data
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                with open(path, "w") as f:
-                    json.dump({"error": 404}, f)
+                write_json_atomic(MB_DIR, path, {"error": 404})
                 return None
             time.sleep(3 + attempt * 3)
         except (urllib.error.URLError, OSError, ValueError) as e:
@@ -960,16 +956,6 @@ _caa_slots = threading.BoundedSemaphore(4)
 def lucene(words):
     """Plain words, safe inside a MusicBrainz (Lucene) query."""
     return re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", " ".join(words.lower().split()))
-
-
-def mb_query(q):
-    """"Artist - Album" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist")."""
-    parts = re.split(r"\s+[-\u2013\u2014]\s+", q, maxsplit=1)
-    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        a, b = lucene(parts[0]), lucene(parts[1])
-        return "(releasegroup:(%s) AND artist:(%s)) OR (releasegroup:(%s) AND artist:(%s))" % (b, a, a, b)
-    w = lucene(q)
-    return "releasegroup:(%s) OR artist:(%s)" % (w, w)
 
 
 def mb_fetch(url):
@@ -1001,10 +987,7 @@ def mb_kept(key, fetch):
             _mbs_mem[key] = (os.path.getmtime(path), res)
             return res
     res = fetch()
-    os.makedirs(MBS_DIR, exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(res, f, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
+    write_json_atomic(MBS_DIR, path, res)
     if len(_mbs_mem) > 500:
         _mbs_mem.clear()
     _mbs_mem[key] = (time.time(), res)
@@ -1023,15 +1006,15 @@ def rg_row(g):
             "secondary": [text(x).lower() for x in g.get("secondary-types") or []], "score": int(g.get("score") or 0)}
 
 
-def mb_two_fields(q, a_field, b_field):
+def mb_two_fields(q, field):
     """"Artist - Title" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist", and the quick
     add page is where those get typed); anything else searches either."""
     parts = re.split(r"\s+[-–—]\s+", q, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
         a, b = lucene(parts[0]), lucene(parts[1])
-        return "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (b_field, b, a, b_field, a, b)
+        return "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (field, b, a, field, a, b)
     w = lucene(q)
-    return "%s:(%s) OR artist:(%s)" % (b_field, w, w)
+    return "%s:(%s) OR artist:(%s)" % (field, w, w)
 
 
 def pick_release(rels):
@@ -1120,7 +1103,7 @@ def mb_search_raw(q, kind="album"):
         if ident:
             return mb_id_rows(ident, kind)
         if kind == "song":
-            url = MB_WS + "/recording?" + urllib.parse.urlencode({"query": mb_two_fields(q, "artist", "recording"), "limit": 25, "fmt": "json"})
+            url = MB_WS + "/recording?" + urllib.parse.urlencode({"query": mb_two_fields(q, "recording"), "limit": 25, "fmt": "json"})
             data, res, seen = mb_fetch(url), [], set()
             for r in data.get("recordings") or []:
                 if not is_uuid(text(r.get("id"))) or r.get("video"):
@@ -1138,7 +1121,7 @@ def mb_search_raw(q, kind="album"):
             w = lucene(q)
             url = MB_WS + "/artist?" + urllib.parse.urlencode({"query": "artist:(%s) OR alias:(%s)" % (w, w), "limit": 8, "fmt": "json"})
             return [artist_row(a) for a in mb_fetch(url).get("artists") or [] if is_uuid(text(a.get("id")))]
-        url = MB_WS + "/release-group?" + urllib.parse.urlencode({"query": mb_query(q), "limit": 8, "fmt": "json"})
+        url = MB_WS + "/release-group?" + urllib.parse.urlencode({"query": mb_two_fields(q, "releasegroup"), "limit": 8, "fmt": "json"})
         return [rg_row(g) for g in mb_fetch(url).get("release-groups") or [] if is_uuid(text(g.get("id")))]
 
     return mb_kept(key, fetch)
@@ -1320,10 +1303,7 @@ def api_top_songs(mbid):
                 found, wrong = top_songs_asked(mbid)
                 if not wrong:
                     kept = {"at": int(time.time()), "songs": top_songs_rows(found)}
-                    os.makedirs(MBS_DIR, exist_ok=True)
-                    with open(path + ".tmp", "w", encoding="utf-8") as f:
-                        json.dump(kept, f, ensure_ascii=False)
-                    os.replace(path + ".tmp", path)
+                    write_json_atomic(MBS_DIR, path, kept)
     if not kept:
         return wrong
     nd = match_now().get("nd") or {}
@@ -1724,14 +1704,8 @@ def api_lib(accept_gzip, part="lib", inm=None):
             _lib.update(key=key, raw=raw, gz=gzip.compress(raw, 6), lraw=lraw, lgz=gzip.compress(lraw, 6),
                         tag=hashlib.sha1(repr((LIB_V, key)).encode()).hexdigest()[:16])
         raw, gz = (_lib["lraw"], _lib["lgz"]) if part == "listens" else (_lib["raw"], _lib["gz"])
-        etag = '"%s-%s%s"' % (part, _lib["tag"], "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm and etag in [t.strip() for t in inm.split(",")]:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-        return 200, gz, extra
-    return 200, raw, extra
+        name = "%s-%s" % (part, _lib["tag"])
+    return packed(name, raw, gz, accept_gzip, inm)
 
 
 _past = {"key": None, "raw": None, "gz": None, "tag": ""}
@@ -1790,14 +1764,8 @@ def api_past(accept_gzip, inm=None):
             if raw is None:
                 return 503, b'{"error":"Atlas has no library yet. It appears after the first build."}', {}
             _past.update(key=key, raw=raw, gz=gzip.compress(raw, 6), tag=hashlib.sha1(raw).hexdigest()[:16])
-        raw, gz, etag = _past["raw"], _past["gz"], '"past-%s%s"' % (_past["tag"], "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm and etag in [t.strip() for t in inm.split(",")]:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-        return 200, gz, extra
-    return 200, raw, extra
+        raw, gz, name = _past["raw"], _past["gz"], "past-" + _past["tag"]
+    return packed(name, raw, gz, accept_gzip, inm)
 
 
 def lib_warmer():
@@ -2155,21 +2123,6 @@ def settings():
     return s
 
 
-def save_settings(s):
-    with _settings_lock:
-        _, ok = settings_read()
-        if not ok:
-            log("settings: settings.json is there but can't be read; not saving over it")
-            raise SettingsUnreadable("Atlas couldn't read its settings file, so it changed nothing. Nothing was lost.")
-        os.makedirs(HOME, exist_ok=True)
-        if os.path.exists(SETTINGS_FILE):
-            shutil.copyfile(SETTINGS_FILE, SETTINGS_PREV)
-        with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(s, f)
-        os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
-    refresh_ua()
-
-
 def change_settings(fn):
     """Read, change and save the settings under the lock: fn(s) changes s in place."""
     with _settings_lock:
@@ -2181,7 +2134,11 @@ def change_settings(fn):
         if env and "listenbrainz" not in s:
             s["listenbrainz"] = env
         fn(s)
-        save_settings(s)
+        os.makedirs(HOME, exist_ok=True)
+        if os.path.exists(SETTINGS_FILE):
+            shutil.copyfile(SETTINGS_FILE, SETTINGS_PREV)
+        write_json_atomic(HOME, SETTINGS_FILE, s)
+        refresh_ua()
         return s
 
 
@@ -2251,8 +2208,7 @@ def have_index():
     except OSError:
         return None
     if _have_cache["mtime"] != mt:
-        m = load_json(MATCH_FILE, {})
-        alb = {}
+        m, alb = match_now(), {}
         for k, v in (m.get("albums") or {}).items():
             alb.setdefault(fold(v[1]) + "|" + norm_title(v[0]), k)
         _have_cache.update(mtime=mt, idx={"at": m.get("at") or {}, "rec": m.get("rec") or {}, "t": m.get("t") or {},
@@ -2530,11 +2486,7 @@ def wants_remove(body):
         if gone:
             save_wants([w for w in items if not hit(w)])
     for w in gone:
-        if (w.get("dc") or {}).get("id"):
-            DC_DELETE.add(w["dc"]["id"])
-        s = DC["states"].pop(w.get("id"), None) or {}
-        if s.get("task") and not s.get("finished"):
-            DC_STOP.add(s["task"])
+        want_dc_reset(w)
     if gone:
         DC_KICK.set()
     return len(gone)
@@ -3482,13 +3434,6 @@ def lin_fresh(path, days):
     return os.path.exists(path) and time.time() - os.path.getmtime(path) < days * 86400
 
 
-def lin_save(path, data):
-    os.makedirs(LINEAGE_DIR, exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
-
-
 def lin_mb(mbid):
     """One MusicBrainz artist with its artist and URL relationships, kept 30 days."""
     path = lin_path("mb-" + mbid)
@@ -3500,11 +3445,11 @@ def lin_mb(mbid):
         mb_gate()
         try:
             data = json.loads(http_get(url, timeout=15))
-            lin_save(path, data)
+            write_json_atomic(LINEAGE_DIR, path, data)
             return data
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                lin_save(path, {"error": 404})
+                write_json_atomic(LINEAGE_DIR, path, {"error": 404})
                 return None
             time.sleep(2 + 2 * attempt)
         except (urllib.error.URLError, OSError, ValueError) as e:
@@ -3606,10 +3551,10 @@ def lineage_job(mbid):
     try:
         with _lin_slots:
             res = lineage_build(mbid)
-        lin_save(lin_path(mbid), res)
+        write_json_atomic(LINEAGE_DIR, lin_path(mbid), res)
     except Exception as e:
         log("lineage failed", mbid, e)
-        lin_save(lin_path(mbid), {"v": 1, "mbid": mbid, "error": "Couldn't look this up right now", "fetched": int(time.time()), "retry": True})
+        write_json_atomic(LINEAGE_DIR, lin_path(mbid), {"v": 1, "mbid": mbid, "error": "Couldn't look this up right now", "fetched": int(time.time()), "retry": True})
     finally:
         with _lin_lock:
             _lin_jobs.pop(mbid, None)
@@ -4345,9 +4290,7 @@ def refresh_listens():
         st = load_json(LISTENS_FILE, {})
         if st.get("user") == user:
             st["error"] = str(e)[:200]
-            with open(LISTENS_FILE + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
-            os.replace(LISTENS_FILE + ".tmp", LISTENS_FILE)
+            write_json_atomic(HOME, LISTENS_FILE, st)
 
 
 def listens_check():
@@ -4635,8 +4578,7 @@ def slsk_base(path):
 
 def slskd_time(s):
     """slskd's times are UTC, some written without the Z."""
-    m = re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)", text(s))
-    return calendar.timegm(tuple(int(x) for x in m.groups()) + (0, 0, 0)) if m else 0
+    return iso_time(s)
 
 
 def slskd_state(s):
@@ -4682,8 +4624,8 @@ def slskd_downloads(raw):
     return out
 
 
-def slskd_view():
-    """GET api/slskd: whether slskd is signed in, what it shares and uploads, and every download."""
+def slskd_state_now():
+    """Whether slskd is signed in, what it shares, and what it uploads."""
     a = slskd_call("GET", "/application") or {}
     srv, sh = a.get("server") or {}, a.get("shares") or {}
     up = Counter(slskd_state(f.get("state")) for u in slskd_call("GET", "/transfers/uploads") or []
@@ -4692,8 +4634,12 @@ def slskd_view():
                                    "state": text(srv.get("state")), "version": text((a.get("version") or {}).get("current")),
                                    "files": int(sh.get("files") or 0), "folders": int(sh.get("directories") or 0),
                                    "scanning": bool(sh.get("scanning"))},
-            "uploads": {"active": up["active"], "queued": up["queued"]},
-            "downloads": slskd_downloads(slskd_call("GET", "/transfers/downloads"))}
+            "uploads": {"active": up["active"], "queued": up["queued"]}}
+
+
+def slskd_view():
+    """GET api/slskd: slskd's state and every download."""
+    return dict(slskd_state_now(), downloads=slskd_downloads(slskd_call("GET", "/transfers/downloads")))
 
 
 LOSSLESS = {"flac", "wav", "aif", "aiff", "alac", "ape", "wv", "dsf"}
@@ -4967,24 +4913,15 @@ def slskd_stats(rng="30d", now=None):
         h = hist[k]
         rows.append({"t": slskd_time(k), "down": every(h, "Download", "totalBytes"), "up": every(h, "Upload", "totalBytes"),
                      "downN": every(h, "Download", "count"), "upN": every(h, "Upload", "count")})
-    a = slskd_call("GET", "/application") or {}
-    srv, sh = a.get("server") or {}, a.get("shares") or {}
-    upn = Counter(slskd_state(f.get("state")) for u in slskd_call("GET", "/transfers/uploads") or []
-                  for d in u.get("directories") or [] for f in d.get("files") or [])
     db_, ub = every(summ, "Download", "totalBytes"), every(summ, "Upload", "totalBytes")
     side = lambda way, s: {"bytes": every(summ, way, "totalBytes"), "files": every(summ, way, "count"),
                            "okBytes": int(s.get("totalBytes") or 0), "okFiles": int(s.get("count") or 0)}
-    return {"ok": True, "range": rng, "start": start, "end": now, "every": (now - start) // max(1, len(rows) or buckets),
+    return {**slskd_state_now(), "range": rng, "start": start, "end": now, "every": (now - start) // max(1, len(rows) or buckets),
             "down": side("Download", down), "up": side("Upload", up),
             "ratio": round(ub / db_, 2) if db_ else None,
             # slskd's own count: the people you uploaded to plus the people you downloaded from
             "peers": int(up.get("distinctUsers") or 0) + int(down.get("distinctUsers") or 0),
-            "buckets": rows,
-            "status": {"connected": bool(srv.get("isConnected")), "loggedIn": bool(srv.get("isLoggedIn")),
-                       "state": text(srv.get("state")), "version": text((a.get("version") or {}).get("current")),
-                       "files": int(sh.get("files") or 0), "folders": int(sh.get("directories") or 0),
-                       "scanning": bool(sh.get("scanning"))},
-            "uploads": {"active": upn["active"], "queued": upn["queued"]}}
+            "buckets": rows}
 
 
 def slskd_action(body):
@@ -5007,9 +4944,8 @@ def slskd_action(body):
         raise SlskdError("action must be search, get, browse, cancel, retry, forget, clear, clear-searches or forget-search", 400)
     if not user or not dirname or len(user) > 200 or len(dirname) > 2000:
         raise SlskdError("Say whose folder.", 400)
-    who, name = urllib.parse.quote(user, safe=""), slsk_base(dirname)
-    one = lambda f, remove: slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=%s" % (
-        who, urllib.parse.quote(text(f.get("id")), safe=""), "true" if remove else "false"))
+    name = slsk_base(dirname)
+    one = lambda f, remove: slskd_cancel(user, f, remove)
     if action == "browse":
         return slskd_browse(user, dirname)
     if action == "get":
@@ -5056,8 +4992,9 @@ def slskd_action(body):
     return {"ok": True, "msg": "Asked again for %d file%s of %s." % (n, "" if n == 1 else "s", name)}
 
 
-def slskd_cancel(user, f):
-    slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=false" % (urllib.parse.quote(user, safe=""), urllib.parse.quote(text(f.get("id")), safe="")))
+def slskd_cancel(user, f, remove=False):
+    slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=%s" % (urllib.parse.quote(user, safe=""), urllib.parse.quote(text(f.get("id")), safe=""),
+                                                                 "true" if remove else "false"))
 
 
 REPAIR_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
@@ -5143,7 +5080,8 @@ def remote_thumb(url, cache, size=200):
         with Image.open(io.BytesIO(data)) as im:
             im = im.convert("RGB")
             im.thumbnail((size, size), Image.LANCZOS)
-            im.save(dst, "WEBP", quality=86)
+            im.save(dst + ".tmp", "WEBP", quality=86)       # half a picture would stay for good
+        os.replace(dst + ".tmp", dst)
         return name
     except Exception as e:
         log("image download failed", url[:80], e)
@@ -5730,9 +5668,7 @@ def _build():
     # ---- the library the app loads, and how to recognise a listen as one of its songs
     set_status(step="Writing the library")
     match = library_match(tracks, albums, artists)
-    with open(MATCH_FILE + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(match, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(MATCH_FILE + ".tmp", MATCH_FILE)
+    write_json_atomic(HOME, MATCH_FILE, match)
     try:
         ndpl_write()          # imported playlists: songs that arrived since go to Doctor for Navidrome
     except Exception as e:
@@ -5756,8 +5692,6 @@ def _build():
     rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
     rows["prints"] = prints
     write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
-    if os.path.exists(os.path.join(HOME, "layout.json")):      # where 0.6.24 and before kept the map
-        os.remove(os.path.join(HOME, "layout.json"))
     write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
     threading.Thread(target=make_live_small, daemon=True).start()
     threading.Thread(target=looks_run, daemon=True).start()
@@ -5824,6 +5758,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def tagged(self, code, body, extra):
+        """Sends what packed() gave."""
+        return self.not_modified(extra) if code == 304 else self.send(code, body, cache="no-cache", extra=extra)
 
     def not_modified(self, extra):
         self.send_response(304)
@@ -5936,6 +5874,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path, q = self.route()
+        gz, inm = "gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match")
         try:
             if urllib.parse.urlsplit(self.path).path == "/atlas":
                 self.send_response(301)
@@ -5955,14 +5894,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if path in ("/api/lib", "/api/listens"):
-                gz, inm = "gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match")
                 if path == "/api/listens" and (q.get("by") or [""])[0] == "nd":
-                    code, body, extra = api_past(gz, inm)
-                else:
-                    code, body, extra = api_lib(gz, "listens" if path == "/api/listens" else "lib", inm)
-                if code == 304:
-                    return self.not_modified(extra)
-                return self.send(code, body, cache="no-cache", extra=extra)
+                    return self.tagged(*api_past(gz, inm))
+                return self.tagged(*api_lib(gz, "listens" if path == "/api/listens" else "lib", inm))
             if path.startswith("/covers/"):
                 return self.file(COVER_DIR, path[8:], "public, max-age=604800")
             if path.startswith("/looks/"):
@@ -5975,7 +5909,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(VIDEOS.view((q.get("by") or ["nd"])[0] != "t"), ensure_ascii=False), cache="no-cache")
             if path == "/api/videos/progress":     # the Videos page
                 body, more = json.dumps(VIDEOS.progress(), ensure_ascii=False).encode("utf-8"), {"Vary": "Accept-Encoding"}
-                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                if gz:
                     body, more = gzip.compress(body, 5), {**more, "Content-Encoding": "gzip"}
                 return self.send(200, body, cache="no-cache", extra=more)
             if path.startswith("/api/video/"):
@@ -6008,8 +5942,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, '{"error":"no font"}')
             if path == "/api/status":
                 return self.send(200, json.dumps(STATUS))
-            if path == "/api/settings":
-                return self.send(200, json.dumps({"listenbrainz": settings().get("listenbrainz") or ""}))
             if path == "/api/plays":
                 return self.send(200, json.dumps(atlas_plays.view(PLAYS_DIR, plays_on())))
             if path == "/api/vibe":
@@ -6062,16 +5994,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))
             if path == "/api/songkeys":
-                code, body, extra = api_songkeys((q.get("by") or [""])[0] == "nd", "gzip" in (self.headers.get("Accept-Encoding") or ""),
-                                                 self.headers.get("If-None-Match"))
-                if code == 304:
-                    return self.not_modified(extra)
-                return self.send(code, body, cache="no-cache", extra=extra)
+                return self.tagged(*api_songkeys((q.get("by") or [""])[0] == "nd", gz, inm))
             if path == "/api/credits":
-                code, body, extra = api_credits("gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match"))
-                if code == 304:
-                    return self.not_modified(extra)
-                return self.send(code, body, cache="no-cache", extra=extra)
+                return self.tagged(*api_credits(gz, inm))
             if path == "/api/lyrics/search" and (q.get("by") or [""])[0] == "nd":
                 code, body = WORDS.search((q.get("q") or [""])[0], (q.get("english") or [""])[0] == "1")
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=60" if code == 200 else "no-cache")
@@ -6111,12 +6036,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def slskd_post(self):
         """The Soulseek page's actions (slskd_action). Searching and asking for a folder are Joey's presses."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 16384)
-            body = json.loads(self.rfile.read(n) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, OSError):
+        body = self.sent(16384)
+        if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         try:
             return self.send(200, json.dumps(slskd_action(body), ensure_ascii=False))
@@ -6147,6 +6068,13 @@ class Handler(BaseHTTPRequestHandler):
         return not origin or urllib.parse.urlsplit(origin).netloc in (self.headers.get("Host", ""),
                                                                       self.headers.get("X-Forwarded-Host", ""))
 
+    def sent(self, most):
+        """What a POST says, or None when it can't be read. What is longer than `most` bytes can't."""
+        try:
+            return json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), most)) or b"{}")
+        except (ValueError, OSError):
+            return None
+
     def do_POST(self):
         path, _ = self.route()
         if not self.same_site():
@@ -6164,32 +6092,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/slskd":
             return self.slskd_post()
         if path in ("/api/connect/now", "/api/connect/do", "/api/connect/bye"):
-            try:                             # the songs of a queue of 5,000 are about 200 KB
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 512 * 1024)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = CONNECT.post(path.rsplit("/", 1)[1], body)
+            code, res = CONNECT.post(path.rsplit("/", 1)[1], self.sent(512 * 1024))      # the songs of a queue of 5,000 are about 200 KB
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
         if path == "/api/repair":            # search, get and stop are Joey's presses
-            try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = REPAIR.post(body)
+            code, res = REPAIR.post(self.sent(4096))
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path in ("/api/plays", "/api/playlist-memory", "/api/video"):
-            try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = plays_switch(body) if path == "/api/plays" else VIDEOS.post(body) if path == "/api/video" else MEMORY.post(body)
+            code, res = {"/api/plays": plays_switch, "/api/video": VIDEOS.post, "/api/playlist-memory": MEMORY.post}[path](self.sent(1024))
             return self.send(code, json.dumps(res))
         if path in ("/api/vibe", "/api/way", "/api/readings", "/api/english"):
-            try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 256 * 1024)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS, "/api/english": ENGLISH}[path].post(body)
+            code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS, "/api/english": ENGLISH}[path].post(self.sent(256 * 1024))
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path == "/api/listens":
             code, res = listens_check()
@@ -6197,11 +6109,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/releases":
             # {"action": "check"}: look again now (the Check now button); the daily pass does the same.
             # {"action": "ignore"|"unignore", ...}: Ignore on the home page (releases_ignore)
-            try:
-                n = min(int(self.headers.get("Content-Length") or 0), 8192)
-                body = json.loads(self.rfile.read(n) or b"{}")
-            except (ValueError, OSError):
-                body = None
+            body = self.sent(8192)
             if not isinstance(body, dict):
                 return self.send(400, '{"error":"bad request"}')
             if text(body.get("action")) in ("ignore", "unignore"):
@@ -6248,12 +6156,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def save_wants(self):
         """Add to or take from your own wishlist. Atlas pages and Library Doctor both call this."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 262144)
-            body = json.loads(self.rfile.read(n) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, OSError):
+        body = self.sent(262144)
+        if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         action = text(body.get("action")).strip().lower()
         try:
@@ -6305,12 +6209,8 @@ class Handler(BaseHTTPRequestHandler):
         remove: delete one that isn't imported from the page. restore: put it back (plhold1).
         import, remove and restore take several as "ids" too (amtab1, for the desktop app). Importing that way puts nothing on
         the wishlist: the app shows the missing songs in the playlist, each with a key that gets it."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 262144)
-            body = json.loads(self.rfile.read(n) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, OSError):
+        body = self.sent(262144)
+        if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         action = text(body.get("action")).strip().lower()
         pid = text(body.get("id"))
@@ -6382,20 +6282,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def save_settings(self):
         """Set (or clear) the ListenBrainz username the Stats page reads."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 4096)
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except (ValueError, OSError):
-            return self.send(400, '{"error":"bad request"}')
+        body = self.sent(4096)
         if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         user = text(body.get("listenbrainz")).strip()
-        if not user:
+
+        def keep():
+            """Why it could not be written down, or nothing."""
             try:
-                change_settings(lambda s: s.__setitem__("listenbrainz", ""))
-            except SettingsUnreadable as e:
-                return self.send(503, json.dumps({"error": str(e)}))
-            return self.send(200, '{"ok":true}')
+                change_settings(lambda s: s.__setitem__("listenbrainz", user))
+            except (SettingsUnreadable, OSError) as e:
+                return self.send(503, json.dumps({"error": str(e)})) or True
+        if not user:
+            return keep() or self.send(200, '{"ok":true}')
         if len(user) > 64 or re.search(r"[/?#\\\x00-\x1f]", user):
             return self.send(400, json.dumps({"error": "That doesn't look like a ListenBrainz username."}))
         try:
@@ -6405,10 +6304,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404 if e.code == 404 else 502, json.dumps({"error": msg}))
         except Exception:
             return self.send(502, json.dumps({"error": "Couldn't reach ListenBrainz. Try again in a minute."}))
-        try:
-            change_settings(lambda s: s.__setitem__("listenbrainz", user))
-        except SettingsUnreadable as e:
-            return self.send(503, json.dumps({"error": str(e)}))
+        if keep():
+            return
         STATUS["listens"] = {"state": "syncing", "user": user}
         threading.Thread(target=refresh_listens, daemon=True).start()
         return self.send(200, json.dumps({"ok": True, "count": count}))

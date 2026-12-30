@@ -337,7 +337,7 @@ the normal way from then on.
   note only when typed. Nothing changes until Joey presses Use this: `POST api/wants` `match` (takes the option's ID,
   title, artist, album, year; deepcrate's entry under the typed name goes and the item is sent again), `unmatch`
   (Undo), `nomatch` (None of these). Shown on the Wishlist page and on /add. The search box's "A - B" reads both
-  ways round too (`mb_two_fields`, `mb_query`; quickadd2, server 0.6.32, after the live page found nothing for
+  ways round too (`mb_two_fields`; quickadd2, server 0.6.32, after the live page found nothing for
   "Espresso - Sabrina Carpenter"), and kept searches start again under the "2|" key. `tests/test_quickadd.py` (fake
   MusicBrainz). docs/history/quickadd1-NOTES.md has the Shortcut's steps.
 - Spotify playlists from a link (spotplay1, Joey's "If i send over a public playlist, ATLAS gathers as much as it can
