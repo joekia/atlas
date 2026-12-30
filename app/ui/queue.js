@@ -54,8 +54,7 @@ function partHead(part, songs, again) {
     if (again) {
       const line = el("p", "ma-label", name && place ? "From " : name ? `From ${name}` : "Next");
       if (name && place) {
-        const back = press("queue-back", () => goTo(place));
-        back.textContent = name;
+        const back = press("queue-back", () => goTo(place), name);
         line.append(back);
       }
       head.append(line);

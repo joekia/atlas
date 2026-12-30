@@ -82,8 +82,8 @@ function el(tag, className, text) {
 }
 
 // A button that is not a bracket button: a name, an album, a song.
-function press(className, onPress) {
-  const made = el("button", className);
+function press(className, onPress, text) {
+  const made = el("button", className, text);
   made.type = "button";
   made.addEventListener("click", onPress);
   return made;
@@ -308,12 +308,7 @@ try {
 }
 
 // AudioMuse's playlists are left out by the Rust side, so that the folders count right: this switch asks again.
-let audiomuseShown = true;
-try {
-  audiomuseShown = localStorage.getItem("audiomuse-playlists") !== "hidden";
-} catch (unused) {
-  // Nothing can be kept here: they are shown.
-}
+let audiomuseShown = keptChoice("audiomuse-playlists") !== "hidden";
 
 function keepChoice(name, value) {
   try {
@@ -505,14 +500,12 @@ const places = {
     const orders = el("div", "line");
     for (const [order, label] of [["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]]) {
       // Another order takes this one's place. Back does not walk through orders.
-      const pick = press("ma-btn", () => go({ kind: "albums", order }, false));
-      pick.textContent = label;
+      const pick = press("ma-btn", () => go({ kind: "albums", order }, false), label);
       pick.classList.toggle("is-on", order === place.order);
       orders.append(pick);
     }
     const grid = el("div", "grid");
-    const more = press("ma-btn", () => page(false));
-    more.textContent = "More";
+    const more = press("ma-btn", () => page(false), "More");
     let next = 0;
     // The marks of the pages of albums in this grid, one for each. More adds to it.
     const marks = [];
@@ -567,8 +560,7 @@ const places = {
   async songs(place, have) {
     const orders = el("div", "line");
     for (const [order, label] of [["title", "A to Z"], ["artist", "By artist"], ["newest", "Added last"], ["plays", "Most played"]]) {
-      const pick = press("ma-btn", () => go({ kind: "songs", order }, false));
-      pick.textContent = label;
+      const pick = press("ma-btn", () => go({ kind: "songs", order }, false), label);
       pick.classList.toggle("is-on", order === place.order);
       orders.append(pick);
     }
@@ -598,8 +590,7 @@ const places = {
         }
       }
       more.disabled = false;
-    });
-    more.textContent = "More";
+    }, "More");
     const got = await tauri.core.invoke("songs", { order: place.order, from: 0, have: have ? have[0] : null });
     if (got.same) {
       return null;
@@ -621,8 +612,7 @@ const places = {
     about.append(el("h2", "display-m", album.name || "No name"));
     if (album.artist) {
       if (album.artist_id) {
-        const by = press("link", () => go({ kind: "artist", id: album.artist_id }));
-        by.textContent = album.artist;
+        const by = press("link", () => go({ kind: "artist", id: album.artist_id }), album.artist);
         about.append(by);
       } else {
         about.append(el("p", "body", album.artist));
@@ -715,8 +705,7 @@ const places = {
     const empty = nodes.length || lines.box.querySelector(".track") ? "" : found.words ? `Nothing found for "${found.words}".` : "Type something to search for.";
     nodes.push(lines.box);
     if (found.words) {
-      const further = press("ma-btn online-only", () => soulseekFor({ words: found.words }));
-      further.textContent = "Search Soulseek for it";
+      const further = press("ma-btn online-only", () => soulseekFor({ words: found.words }), "Search Soulseek for it");
       nodes.push(further);
     }
     return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty, marks: [got.mark] };

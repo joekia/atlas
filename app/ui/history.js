@@ -100,8 +100,7 @@ function pastYear(calendar, write, turnTo) {
     key.disabled = by < 0 ? year <= years[0] : year >= years[1];
     return key;
   };
-  const name = press("past-year-name", () => write(String(year)));
-  name.textContent = year;
+  const name = press("past-year-name", () => write(String(year)), year);
   name.title = `All of ${year}`;
   const scale = el("p", "past-scale");
   scale.append(el("span", "small", "Less"), ...[0, 1, 2, 3, 4].map((shade) => {
@@ -113,8 +112,7 @@ function pastYear(calendar, write, turnTo) {
 
   const spot = (at) => [Math.floor((at + first) / 7) + 1, ((at + first) % 7) + 2];
   for (let month = 0; month < 12; month += 1) {
-    const at = Math.round((Date.UTC(year, month, 1) - Date.UTC(year, 0, 1)) / 86400000), key = press("past-month", () => write(`${MONTHS_SHORT[month].toLowerCase()} ${year}`));
-    key.textContent = MONTHS_SHORT[month];
+    const at = Math.round((Date.UTC(year, month, 1) - Date.UTC(year, 0, 1)) / 86400000), key = press("past-month", () => write(`${MONTHS_SHORT[month].toLowerCase()} ${year}`), MONTHS_SHORT[month]);
     // Under it the first week that is all this month's.
     key.style.gridArea = `1 / ${spot(at + 6)[0]} / auto / span 4`;
     key.tabIndex = -1;
@@ -189,8 +187,7 @@ function someAtFirst(box, all, first, draw) {
       box.append(...rest.map((one, at) => draw(one, first + at)));
       more.remove();
       markPlaying();
-    });
-    more.textContent = `More · ${rest.length}`;
+    }, `More · ${rest.length}`);
     part.push(more);
   }
   return part;
@@ -368,8 +365,7 @@ function pastSession(one) {
     const all = press("ma-btn past-more", () => {
       list.replaceChildren(...rows.map(row));
       markPlaying();
-    });
-    all.textContent = `All ${rows.length} songs`;
+    }, `All ${rows.length} songs`);
     list.append(all);
   }
   part.append(head, list);
@@ -409,13 +405,7 @@ function dayByDay(answer, place) {
 
 // What was pressed last, Most played or Day by day. It stays for every stretch of time, and for the next time the app is
 // opened. Until one was pressed, a single day is shown session by session and anything longer by what was played most.
-let pastView = "";
-try {
-  const kept = localStorage.getItem("past-view");
-  if (PAST_VIEWS.some(([kind]) => kind === kept)) pastView = kept;
-} catch (unused) {
-  // Nothing can be kept here.
-}
+let pastView = PAST_VIEWS.map(([kind]) => kind).find((kind) => kind === keptChoice("past-view")) || "";
 
 function pastPage(place, first) {
   const page = el("div", "past"), head = el("div", "past-head"), spans = el("div", "past-spans"), side = el("form", "past-ask"), field = el("input", "field"), clear = press("ma-icon", () => empty());
@@ -477,8 +467,7 @@ function pastPage(place, first) {
     const keys = [["", "All time"], ["this year", "This year"], ["this month", "This month"], ["last 7 days", "Last 7 days"]];
     for (let year = years[1] - 1; year >= years[0]; year -= 1) keys.push([String(year), String(year)]);
     spans.replaceChildren(...keys.map(([stretch, words]) => {
-      const key = press("past-span", () => write(stretch));
-      key.textContent = words;
+      const key = press("past-span", () => write(stretch), words);
       key.classList.toggle("is-on", typed === stretch);
       key.setAttribute("aria-pressed", String(typed === stretch));
       return key;
@@ -491,8 +480,7 @@ function pastPage(place, first) {
         field.value = place.words;
         ask();
         field.focus();
-      });
-      chip.textContent = one.label;
+      }, one.label);
       chip.title = `Look for the words "${words}" instead`;
       return chip;
     }), el("span", "small past-hint", "Press one to look for its words instead.")] : []));

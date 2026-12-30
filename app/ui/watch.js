@@ -354,8 +354,7 @@ function watchSays(words, ...keys) {
   watchWaitsNot();
   byId("watch-says-what").textContent = words;
   byId("watch-says-keys").replaceChildren(...keys.map(([label, act]) => {
-    const key = press("ma-btn", act);
-    key.textContent = label;
+    const key = press("ma-btn", act, label);
     return key;
   }));
   comeIn(box, 240);

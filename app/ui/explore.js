@@ -52,8 +52,7 @@ function mixHead(page, whole) {
   const seconds = songs.reduce((sum, song) => sum + (song.seconds || 0), 0);
   const open = () => go({ kind: "mix" }), title = el("h2", "display-m", whole || !songs.length ? "Daily mix" : "");
   if (!title.textContent) {
-    const name = press("open-name", open);
-    name.textContent = "Daily mix";
+    const name = press("open-name", open, "Daily mix");
     title.append(name);
   }
   about.append(el("p", "ma-label", day), title);

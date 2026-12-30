@@ -143,8 +143,7 @@ function arrivedTab() {
     out.box.hidden = !out.box.hidden;
     unfold.textContent = out.box.hidden ? "Show" : "Hide";
     unfold.setAttribute("aria-expanded", String(!out.box.hidden));
-  });
-  unfold.textContent = "Show";
+  }, "Show");
   unfold.setAttribute("aria-expanded", "false");
   out.box.hidden = true;
   out.keys.append(unfold);

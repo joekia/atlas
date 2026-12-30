@@ -6,15 +6,9 @@
 // too. Read after app.js and before library.js, whose functions it uses once something is on show.
 "use strict";
 
-let nowPlain = false;
+let nowPlain = keptChoice("now-look") === "plain";
 // Whether an artist's logo stands in the place of their name. Switched on in Settings.
-let nowLogo = false;
-try {
-  nowPlain = localStorage.getItem("now-look") === "plain";
-  nowLogo = localStorage.getItem("now-logo") === "on";
-} catch (unused) {
-  // Nothing is kept here. It is dressed, then.
-}
+let nowLogo = keptChoice("now-logo") === "on";
 
 // The last artists that played, by id: an artist's look is found by all of their albums.
 const nowArtists = new Map();
@@ -372,8 +366,7 @@ async function nowWords(song, artist, look, dressed) {
   words.append(head);
   if (!song) return words;
   const link = (name, place) => {
-    const key = press("bar-link", () => goTo(place));
-    key.textContent = name;
+    const key = press("bar-link", () => goTo(place), name);
     key.disabled = !place.id;
     return key;
   };

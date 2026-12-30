@@ -262,8 +262,7 @@ function chainBand() {
 
 // On an artist's page, beside whom they are connected with: with whom else?
 function chainKey(artist) {
-  const line = el("div", "line"), key = press("ma-btn", () => go({ kind: "chain", id: chainId({ from: artist.id }), pick: true }));
-  key.textContent = "With anyone else";
+  const line = el("div", "line"), key = press("ma-btn", () => go({ kind: "chain", id: chainId({ from: artist.id }), pick: true }), "With anyone else");
   line.append(key);
   return line;
 }

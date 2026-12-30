@@ -10,12 +10,7 @@ const ABSENT_EVERY = 30 * 1000;
 let absentTimer = 0;
 
 // Hidden and shown in the menu under Show.
-let absentShown = true;
-try {
-  absentShown = localStorage.getItem("absent-songs") !== "hidden";
-} catch (unused) {
-  // Nothing can be kept here: they are shown.
-}
+let absentShown = keptChoice("absent-songs") !== "hidden";
 
 // One change to the wishlist, and then the playlist as it is now. A refusal is said, and nothing changes.
 async function absentAsk(key, command, about) {
@@ -36,8 +31,7 @@ function absentRow(one) {
   const row = el("div", "absent"), how = el("div", "absent-how"), line = el("span", "small absent-line");
   row.dataset.stands = one.stands;
   if (one.stands === "here") {
-    const there = press("link", () => go({ kind: "inbox", tab: "waiting" }));
-    there.textContent = one.line;
+    const there = press("link", () => go({ kind: "inbox", tab: "waiting" }), one.line);
     line.append(there);
   } else {
     line.textContent = one.line;
@@ -58,8 +52,7 @@ function absentRow(one) {
     off.setAttribute("aria-pressed", "true");
     how.append(off);
   } else if (!one.line) {
-    const get = press("ma-btn online-only", () => absentAsk(get, "want_add", { what: one.again }));
-    get.textContent = "Get it";
+    const get = press("ma-btn online-only", () => absentAsk(get, "want_add", { what: one.again }), "Get it");
     get.setAttribute("aria-label", `Get it · ${one.title}`);
     get.title = "Put it on your wishlist, where deepcrate looks for it";
     how.append(get);
@@ -96,8 +89,7 @@ function absentTold(list, place) {
       const ids = place.gotAll;
       place.gotAll = null;
       if (!(await absentAsk(undo, "want_none", { ids }))) place.gotAll = ids;
-    });
-    undo.textContent = "Undo";
+    }, "Undo");
     part.append(undo);
   } else if (open > 1) {
     const all = press("ma-btn online-only", async () => {
@@ -110,8 +102,7 @@ function absentTold(list, place) {
         all.disabled = false;
         said("library-said", String(why), true);
       }
-    });
-    all.textContent = open === songs.length ? `Get all ${open}` : `Get the other ${open}`;
+    }, open === songs.length ? `Get all ${open}` : `Get the other ${open}`);
     part.append(all);
   }
   return part;

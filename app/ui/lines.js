@@ -37,8 +37,7 @@ function drawList(part, which, words, found) {
       said("library-said", String(why), true);
     }
     more.disabled = false;
-  });
-  more.textContent = "More";
+  }, "More");
   rows.append(...found.songs.map(foundLine));
   part.replaceChildren(foundLabel(LINE_LISTS[which], found.songs.length, found.total > found.songs.length), rows, ...(found.more ? [more] : []));
 }

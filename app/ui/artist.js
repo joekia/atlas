@@ -397,8 +397,7 @@ async function artistPlace(place, have) {
       const orders = el("div", "line");
       for (const [one, label] of [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]]) {
         // Another order takes this one's place. Back does not walk through orders.
-        const pick = press("ma-btn", () => go({ kind: "artist", id: place.id, order: one }, false));
-        pick.textContent = label;
+        const pick = press("ma-btn", () => go({ kind: "artist", id: place.id, order: one }, false), label);
         pick.classList.toggle("is-on", one === order);
         orders.append(pick);
       }

@@ -115,8 +115,7 @@ function ignoreKey(one, card) {
 // The artist of a release: a way to their page when they have one.
 function wishArtist(one) {
   if (!one.artist_id) return el("span", "small", one.artist);
-  const name = press("wish-artist small", () => go({ kind: "artist", id: one.artist_id }));
-  name.textContent = one.artist;
+  const name = press("wish-artist small", () => go({ kind: "artist", id: one.artist_id }), one.artist);
   return name;
 }
 
@@ -254,8 +253,7 @@ function wantRow(first, rows) {
     row.classList.toggle("is-off", !id);
     row.dataset.stands = id ? one.stands : "";
     if (id && one.stands === "here") {
-      const there = press("link", () => go({ kind: "inbox", tab: "waiting" }));
-      there.textContent = one.line;
+      const there = press("link", () => go({ kind: "inbox", tab: "waiting" }), one.line);
       line.replaceChildren(there);
     } else {
       // That it is on the list is all there is to say of most of them. Since when is said when the row is pointed at.
@@ -354,13 +352,7 @@ function cameCard(one) {
 }
 
 // When the newest of what came was last looked at, as the Rust side counts time. 0 when it never was.
-function wishSeen() {
-  try {
-    return Number(localStorage.getItem("wish-seen")) || 0;
-  } catch (unused) {
-    return 0;
-  }
-}
+const wishSeen = () => Number(keptChoice("wish-seen")) || 0;
 
 // Finds what came since the tab with it was last looked at, and says on the Inbox that there is something. `open` is true
 // while it is looked at.
@@ -402,8 +394,7 @@ function lookedLine(page) {
       said("library-said", String(why), true);
       key.disabled = false;
     }
-  });
-  key.textContent = "Look again now";
+  }, "Look again now");
   key.hidden = page.looking;
   line.append(words, key);
   return line;
@@ -484,8 +475,7 @@ function missingPart(artist, page) {
     try {
       found = await tauri.core.invoke("artist_missing", { id: artist.id, name: artist.name || "", albums: artist.albums.map((album) => album.id) });
     } catch (why) {
-      const again = press("ma-btn", ask);
-      again.textContent = "Try again";
+      const again = press("ma-btn", ask, "Try again");
       part.replaceChildren(el("p", "small", String(why)), again);
       return;
     } finally {

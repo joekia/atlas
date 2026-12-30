@@ -261,8 +261,7 @@ const addBack = adding(async () => {
 function picksOf(all) {
   const line = el("div", "line picks-line");
   for (const [words, on, changes] of all.filter(Boolean)) {
-    const key = press("ma-btn", () => repick(changes));
-    key.textContent = words;
+    const key = press("ma-btn", () => repick(changes), words);
     key.classList.toggle("is-on", Boolean(on));
     key.setAttribute("aria-pressed", String(Boolean(on)));
     line.append(key);
@@ -270,11 +269,7 @@ function picksOf(all) {
   return line;
 }
 
-const picksAct = (words, act) => {
-  const key = press("ma-btn", act);
-  key.textContent = words;
-  return key;
-};
+const picksAct = (words, act) => press("ma-btn", act, words);
 
 // The name in every font there is. The app's own is the first.
 function fontRows(name, pick, own) {
@@ -299,8 +294,7 @@ function fontRows(name, pick, own) {
       } catch (why) {
         saidPicks(String(why));
       }
-    });
-    drop.textContent = "x";
+    }, "x");
     drop.title = "Take this font off the list";
     drop.setAttribute("aria-label", `Take ${called} off the list`);
     spot.append(row(called, fontWith(`"${family}"`, 400, false), { font: { f } }, Boolean(pick.font && pick.font.f === f)), drop);
@@ -325,8 +319,7 @@ async function drawPicks() {
     box.append(el("h3", "ma-label", label), ...nodes);
     return box;
   };
-  const head = el("div", "line picks-head"), close = press("mini", closePicks);
-  close.textContent = "Done";
+  const head = el("div", "line picks-head"), close = press("mini", closePicks, "Done");
   head.append(el("p", "picks-title", "The look"), close);
 
   const caps = font ? font.caps : true;

@@ -116,8 +116,7 @@ async function personPlace(place, have) {
     keys.append(key);
   }
   if (person.artist) {
-    const theirs = press("ma-btn", () => go({ kind: "artist", id: person.artist }));
-    theirs.textContent = "Artist page";
+    const theirs = press("ma-btn", () => go({ kind: "artist", id: person.artist }), "Artist page");
     keys.append(theirs);
   }
   words.append(keys);
@@ -128,8 +127,7 @@ async function personPlace(place, have) {
   let at = 0;
   for (const album of person.albums) {
     const part = el("section", "person-album"), head = el("div", "person-album-head"), title = el("div", "person-album-words"), first = at;
-    const name = press("link", () => go({ kind: "album", id: album.id }));
-    name.textContent = album.name || "No name";
+    const name = press("link", () => go({ kind: "album", id: album.id }), album.name || "No name");
     title.append(name, el("p", "small", [album.artist, album.year].filter(Boolean).join(" · ")));
     head.append(coverImage(album.cover, 0, album.id), title, el("span", "ma-data", plural(album.tracks.length, "song", "songs")));
     const rows = el("div", "tracks album-songs person-songs");

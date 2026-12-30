@@ -279,8 +279,7 @@ async function moveSong(list, song, to) {
 function makeGrip(row, list, songs, at) {
   const song = songs[at];
   row.dataset.at = song.at;
-  const grip = press("grip ma-data track-number", (event) => event.stopPropagation());
-  grip.textContent = at + 1;
+  const grip = press("grip ma-data track-number", (event) => event.stopPropagation(), at + 1);
   grip.title = "Pull to move";
   grip.setAttribute("aria-label", `${song.title}, number ${at + 1}. Up and down arrows move it`);
   row.querySelector(".track-number").replaceWith(grip);
@@ -554,8 +553,7 @@ async function playlistsPlace(place, have) {
     }
     const line = el("div", "line way");
     const step = (words, id) => {
-      const one = press("link", () => go({ kind: "playlists", id: id || undefined }));
-      one.textContent = words;
+      const one = press("link", () => go({ kind: "playlists", id: id || undefined }), words);
       one.dataset.folder = id || "";
       return one;
     };

@@ -22,11 +22,7 @@ const TRAY_COPIES = {
 };
 
 const trayClock = () => ({ now: Math.floor(Date.now() / 1000), ahead: -new Date().getTimezoneOffset() });
-const trayKey = (words, onPress, more = "") => {
-  const key = press(`ma-btn online-only ${more}`.trim(), onPress);
-  key.textContent = words;
-  return key;
-};
+const trayKey = (words, onPress, more = "") => press(`ma-btn online-only ${more}`.trim(), onPress, words);
 const trayIcon = (sign, words, onPress, more = "") => {
   const key = press(`ma-icon online-only ${more}`.trim(), onPress);
   buttonIcon(key, sign, words);
@@ -446,8 +442,7 @@ function drawSeekPage(place) {
     const key = press("ma-btn", () => {
       seekSort = sort;
       drawLists();
-    });
-    key.textContent = words;
+    }, words);
     key.dataset.sort = sort;
     return key;
   }));
@@ -594,8 +589,7 @@ function drawReviewPage(place) {
       const key = press("ma-btn", () => {
         copies = way;
         draw();
-      });
-      key.textContent = way === "replace" && have.length > 1 ? `Replace all ${have.length}` : name;
+      }, way === "replace" && have.length > 1 ? `Replace all ${have.length}` : name);
       key.classList.toggle("is-on", way === dup);
       key.setAttribute("aria-pressed", String(way === dup));
       return key;
@@ -641,8 +635,7 @@ function drawReviewPage(place) {
 
   function draw() {
     if (page.gone) {
-      const back = press("ma-btn", () => leave({ kind: "inbox" }));
-      back.textContent = "The Inbox";
+      const back = press("ma-btn", () => leave({ kind: "inbox" }), "The Inbox");
       root.replaceChildren(el("p", "body", "This folder is not in the Inbox any more."), back);
       return;
     }
@@ -666,8 +659,7 @@ function drawReviewPage(place) {
     // Songs of one album that came one by one, put together by Doctor.
     let together = null;
     if (page.together) {
-      const apart = press("link online-only", () => does(apart, { act: "apart" }));
-      apart.textContent = "Take apart";
+      const apart = press("link online-only", () => does(apart, { act: "apart" }), "Take apart");
       apart.title = "Each song goes back to the folder it came in";
       apart.disabled = page.waits || atIt;
       together = el("p", "small tray-together", `Put together from ${page.together} downloads of this album. `);
@@ -690,8 +682,7 @@ function drawReviewPage(place) {
         const key = press("ma-btn", () => {
           at = n;
           draw();
-        });
-        key.textContent = each.name || `Album ${n + 1}`;
+        }, each.name || `Album ${n + 1}`);
         key.classList.toggle("is-on", n === at);
         key.setAttribute("aria-pressed", String(n === at));
         return key;
@@ -709,8 +700,7 @@ function drawReviewPage(place) {
       const all = el("section", "tray-part"), box = el("div", "tray-files"), top = el("div", "artist-kind"), line = el("div", "line"), key = press("ma-btn", () => {
         files = !files;
         draw();
-      });
-      key.textContent = files ? "Hide" : "Show";
+      }, files ? "Hide" : "Show");
       key.setAttribute("aria-expanded", String(files));
       line.append(key);
       top.append(el("h3", "", "All files"), el("span", "ma-data", page.files.length), line);

@@ -18,16 +18,10 @@ let nowScrolledTo = 0;
 // What can stand under a line: how it sounds in our letters, and what it means in English. Each has a key over the lyrics
 // and a switch in the settings, kept for the next time.
 const UNDER = {
-  sound: { key: "now-sound", row: "word-sound", none: "no-sounds", on: true, shown: () => "How it sounds is under each line. Press to leave it out", gone: "How it sounds, under each line" },
-  english: { key: "now-english", row: "word-english", none: "no-english", on: true, shown: (told) => `English is under each line${told && told.english_by === "machine" ? ", made by a machine" : ""}. Press to leave it out`, gone: "English, under each line" },
+  sound: { key: "now-sound", row: "word-sound", none: "no-sounds", shown: () => "How it sounds is under each line. Press to leave it out", gone: "How it sounds, under each line" },
+  english: { key: "now-english", row: "word-english", none: "no-english", shown: (told) => `English is under each line${told && told.english_by === "machine" ? ", made by a machine" : ""}. Press to leave it out`, gone: "English, under each line" },
 };
-for (const one of Object.values(UNDER)) {
-  try {
-    one.on = localStorage.getItem(one.key) !== "off";
-  } catch (unused) {
-    // Nothing is kept here. They are shown, then.
-  }
-}
+for (const one of Object.values(UNDER)) one.on = keptChoice(one.key) !== "off";
 
 function nowIsOpen() {
   return !byId("now").hidden;

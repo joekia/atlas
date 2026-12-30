@@ -221,8 +221,7 @@ function smartPage(place, head, light) {
       draft.any = any;
       drawWays();
       changed();
-    });
-    key.textContent = words;
+    }, words);
     key.title = any ? "One rule that fits is enough" : "Every rule has to fit";
     return [any, key];
   });
@@ -243,8 +242,7 @@ function smartPage(place, head, light) {
       return one;
     }));
     return part;
-  })));
-  more.textContent = "Add a rule";
+  })), "Add a rule");
   more.setAttribute("aria-haspopup", "true");
   more.setAttribute("aria-expanded", "false");
   add.append(more);
@@ -272,8 +270,7 @@ function smartPage(place, head, light) {
       order.querySelector("input").value = limit;
       drawWays();
       changed();
-    });
-    one.textContent = words;
+    }, words);
     return one;
   }));
 
@@ -447,8 +444,7 @@ function smartMenu(box, key, kind, nodes, closed) {
 function smartTold(list) {
   const box = el("div", "smart-told"), parts = el("div", "vibe-parts"), { any, parts: all, order } = list.rules;
   parts.append(...all.flatMap((words, at) => [...(at ? [el("span", "small", any ? "or" : "and")] : []), el("span", "smart-part", words)]));
-  const change = press("ma-btn online-only", () => go({ kind: "smart", id: list.id }));
-  change.textContent = "Change the rules";
+  const change = press("ma-btn online-only", () => go({ kind: "smart", id: list.id }), "Change the rules");
   box.append(el("p", "ma-label", "Fills itself with"), parts, el("p", "small", order), change);
   return box;
 }

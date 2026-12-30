@@ -6,12 +6,7 @@
 // scrolled to. Read after app.js and before library.js, whose functions it uses once something is on show.
 "use strict";
 
-let photosShown = true;
-try {
-  photosShown = localStorage.getItem("artist-photos") !== "hidden";
-} catch (unused) {
-  // Nothing can be kept here: they are shown.
-}
+let photosShown = keptChoice("artist-photos") !== "hidden";
 
 // Who has which photo, and how long that is good for, in ms.
 const PHOTOS_GOOD = 10 * 60 * 1000;
@@ -113,8 +108,7 @@ function letterRow(letters, grid) {
     const key = press("letter", () => {
       const first = [...grid.children].find((card) => card.dataset.letter === letter);
       first.scrollIntoView({ block: "start", behavior: isCalm() ? "auto" : "smooth" });
-    });
-    key.textContent = letter;
+    }, letter);
     key.setAttribute("aria-label", `Go to ${letter}`);
     return key;
   }));
