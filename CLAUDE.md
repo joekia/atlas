@@ -114,6 +114,12 @@ the normal way from then on.
   the folder is imported as the release of the album you have (`--same-titles` makes the helper refuse a file whose
   title isn't that track's), then `merge_songs` moves the songs the album lacks into it and trashes the rest. A
   merge has no Undo in the history. Tested with real beets in `tests/beets/inbox_merge.sh`.
+- Titles written in signs (signs1; Joey, Dec 30: "DEEP SPACE" was refused because Blank Banshee 0 has it as "D ☰ ☰ P $ P Λ C E").
+  `spelled` in `doctor/doctor_intake.py` reads the signs as letters. That is a guess, so it only ever says "the same song" together
+  with a length within `BY_LOOK` seconds (`same_title`, `same_song`). Cyrillic letters are letters there, never signs. A copy in the library
+  says which of the folder's files it has (`there` in `api/inbox/item`), and a page offers no merge when that is all of them. A file that is as long as
+  the track it would go on, under another name, is asked about after the merge was refused (`ask`): a yes comes back as `same`, and Doctor
+  takes only what it asked.
 - Same artist and same name isn't always the same album (samename1, Dec 22: importing Weezer's 2001 album with Replace
   put the whole 1994 "Weezer" in the trash). `other_album` in `doctor/doctor_inbox.py` says which are clearly other
   albums: another MusicBrainz release group, or without one on both sides another original year and less than half the

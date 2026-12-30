@@ -30,6 +30,7 @@ def load(name):
 # What the modules reach through D(), which is __main__: here, this file.
 DATA_DIR, AUDIO = os.path.join(TMP, "data"), {".flac", ".mp3", ".m4a"}
 fsize = os.path.getsize
+sys.path.insert(0, os.path.join(ROOT, "doctor"))      # the Inbox reads a title the way the intake says
 intake, inbox = load("doctor_intake"), load("doctor_inbox")
 TAGS = {}
 inbox.song_tags = lambda path: dict({"artist": "", "album": "", "title": "", "total": 0, "years": [], "rg": ""}, **TAGS.get(os.path.basename(path), {}))

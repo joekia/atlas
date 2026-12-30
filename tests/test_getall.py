@@ -46,7 +46,7 @@ class Library:
         return False
 
     def query(self, _):
-        return [(s["title"], s["artist"], s.get("albumartist") or s["artist"], "Cannibalism", 1978, 1998, C) for s in self.songs]
+        return [(s["title"], s["artist"], s.get("albumartist") or s["artist"], "Cannibalism", 1978, 1998, C, s.get("length"), s.get("aid"), 1, 3) for s in self.songs]
 
     def get_album(self, aid):
         return type("Album", (), {"items": lambda _: self.albums[aid]})()
@@ -66,7 +66,8 @@ ns = {"re": re, "os": os, "json": json, "time": time, "unicodedata": unicodedata
       "_st": {"songs": (0, None), "ran": 0, "wished": (0, None), "lock": threading.Lock(), "jobs": [], "running": None, "jkick": threading.Event()}}
 for name in ("OTHER_TAKE", "NO_ALBUM", "EDITION", "CHOICE", "ALIKE", "KINDS", "SAME_SONG", "BESIDE_IT", "WITH_MORE", "WITH", "NUMBER", "A_NUMBER", "PART", "CREDIT", "NOT_THEM"):
     exec(re.search(r"^%s = .*(?:\n .*)*" % name, CODE, re.M)[0], ns)
-lift(SOURCE, ["read_json", "_tnorm", "file_title", "misplaced", "album_name", "artist_name", "kinds", "beside", "song_name", "a_song", "same_song", "library_songs",
+exec(re.search(r"^SIGNS = .*?(?=^def unique)", open(os.path.join(ROOT, "doctor", "doctor_intake.py"), encoding="utf-8").read(), re.M | re.S)[0], ns)
+lift(SOURCE, ["read_json", "_tnorm", "file_title", "misplaced", "album_name", "artist_name", "kinds", "beside", "song_name", "a_song", "same_song", "library_songs", "in_library", "there",
               "by_itself", "wished_songs",
               "is_full", "song_in", "file_song", "single_of", "goes_into", "import_bundle"], ns)
 A, B, C = ("%08d-0000-4000-8000-000000000000" % n for n in (1, 2, 3))
@@ -298,6 +299,23 @@ DOCTOR.LIB.transaction = meanwhile
 ns["library_songs"]()
 DOCTOR.LIB.transaction = slow
 check("songs read while an import ended are not kept: it may have brought one more", ns["_st"]["songs"] == (0, None))
+
+print("A title written in signs (Dec 30: \"DEEP SPACE\" and Blank Banshee's \"D ☰ ☰ P $ P Λ C E\")")
+drawn = {"title": "D ☰ ☰ P $ P Λ C E", "artist": "Blank Banshee", "length": 137.2, "aid": 97}
+DOCTOR.LIB.songs, ns["_st"]["songs"] = [drawn, {"title": "W0RLD VISI0N", "artist": "Blank Banshee", "length": 114.0, "aid": 98}], (0, None)
+plain, vision, other = file("DEEP SPACE", "Blank Banshee", 137.1), file("World Vision", "Blank Banshee", 114.0), file("Deep Space", "Blank Banshee", 150.0)
+check("the song is here", single([plain], release(A, "Blank Banshee 0", EGE, {}, 55, artist="Blank Banshee"))[0] == "here")
+check("  and says on which album", into([plain], release(A, "Blank Banshee 0", EGE, {}, 55, artist="Blank Banshee"))["album"] == "Cannibalism")
+check("  one that is 13 seconds longer isn't", single([other], release(A, "Blank Banshee 0", EGE, {}, 55, artist="Blank Banshee"))[0] == "look")
+files = [dict(f, rel=str(n)) for n, f in enumerate((plain, vision, other))]
+its = ns["there"]({"files": files}, {"id": 97})
+check("a copy says which of the files it has, with its own song", its == [{"rel": "0", "title": "D ☰ ☰ P $ P Λ C E", "disc": 1, "track": 3, "length": 137.2}], its)
+DOCTOR.LIB.songs = [dict(drawn, title="Interlude", length=n) for n in (40.0, 95.0)]
+ns["_st"]["songs"] = (0, None)
+its = ns["there"]({"files": [dict(file("Interlude", "Blank Banshee", n), rel=str(n)) for n in (94.0, 60.0)]}, {"id": 97})
+check("  two of one name go by their length, and a third isn't there", [(x["rel"], x["length"]) for x in its] == [("94.0", 95.0)], its)
+check("  not one that went to the trash", ns["there"]({"files": [dict(files[0], gone=True)]}, {"id": 97}) == [])
+library()
 
 print("What a folder is called")
 check("one song goes by its own name", ns["song_in"](looked([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))) == "Vitamin C")

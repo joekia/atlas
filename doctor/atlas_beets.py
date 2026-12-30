@@ -9,7 +9,7 @@ or a MusicBrainz hiccup can never take Doctor down:
       library is Doctor's to say (doctor_inbox.have_already), asked each time the Inbox is read. --id takes a
       MusicBrainz release or a Spotify album, as an id or a link.
   atlas_beets.py import DIR [--choice N=ID|N=asis|N=skip ...] [--dup keep|remove|skip] [--set FIELD=VALUE ...]
-                        [--same-titles]
+                        [--same-titles] [--same TRACK_ID=FILE ...]
       Imports DIR the way beets would, but with the choices made in Atlas instead of at a prompt. An album
       without a --choice stays where it is.
   atlas_beets.py unimport ALBUM_ID DEST_DIR
@@ -57,7 +57,7 @@ import time
 import traceback
 import unicodedata
 
-from doctor_intake import move_any, unique      # beside this file; it only needs the standard library
+from doctor_intake import BY_LOOK, move_any, spelled, unique      # beside this file; it only needs the standard library
 
 OUT = sys.stdout
 sys.stdout = sys.stderr          # anything beets or a plugin prints goes to stderr; stdout carries only our JSON
@@ -628,10 +628,21 @@ def compare(match, items):
     return rows, extra
 
 
-def same_title(a, b):
-    """Two titles that name the same song: case, punctuation and a bracketed note (Remastered, feat. X) aside."""
-    n = lambda s: re.sub(r"[\W_]+", "", re.sub(r"[\(\[][^\)\]]*[\)\]]", "", unicodedata.normalize("NFKC", s or "").casefold()))
-    return bool(n(a)) and n(a) == n(b)
+def same_title(a, b, apart=None):
+    """Two titles that name the same song: case, punctuation and a bracketed note (Remastered, feat. X) aside. Songs that are
+    as long as each other (apart: by how many seconds not) may also be the same by the look of their titles: "DEEP SPACE" and
+    "D ☰ ☰ P $ P Λ C E" (Dec 30: Blank Banshee's could not be added, and nobody could say it was the same song)."""
+    n = lambda s: re.sub(r"[\W_]+", "", re.sub(r"[\(\[][^\)\]]*[\)\]]", "", s))
+    plain = lambda s: n(unicodedata.normalize("NFKC", s or "").casefold())
+    if plain(a) and plain(a) == plain(b):
+        return True
+    return apart is not None and apart <= BY_LOOK and bool(n(spelled(a))) and n(spelled(a)) == n(spelled(b))
+
+
+def seconds_apart(item, track):
+    """How much longer or shorter a file is than a track, or None when that isn't known."""
+    a, b = item.get("length") or 0, getattr(track, "length", None) or 0
+    return abs(a - b) if a and b else None
 
 
 def make_session_class():
@@ -641,11 +652,13 @@ def make_session_class():
     class AtlasSession(importer.ImportSession):
         """Answers every question beets would ask with what was chosen in Atlas."""
 
-        def __init__(self, lib, paths, choices=None, dup="skip", same_titles=False):
+        def __init__(self, lib, paths, choices=None, dup="skip", same_titles=False, same=()):
             super().__init__(lib, None, paths, None)
             self.choices = choices or {}
             self.dup = dup
             self.same_titles = same_titles
+            self.same = set(same)       # (track id, file): Joey said that this file is that song
+            self.root = os.path.dirname(paths[0]) if os.path.isfile(paths[0]) else paths[0]
             self.tasks = []
             self.n = 0
 
@@ -686,9 +699,15 @@ def make_session_class():
             looked like): a file only goes onto a track that has its title. Otherwise beets would rename any file to
             fit the release, and the merge would then take it for a song you already have. The files that don't are left
             where they are and the rest go in (Dec 24: ten songs downloaded one by one are one folder now, and one odd
-            one shouldn't keep the other nine out); with none that fits, nothing goes in."""
+            one shouldn't keep the other nine out); with none that fits, nothing goes in. A file that is as long as the
+            track beets puts it on may still be that song under another name: _atlas_ask holds those, for the page to ask
+            about, and a yes comes back as --same."""
             if self.same_titles:
-                odd = {it: t for it, t in m.mapping.items() if not same_title(it.title, t.title)}
+                file = lambda it: os.path.relpath(text(it.path), self.root)
+                odd = {it: t for it, t in m.mapping.items() if (str(t.track_id), file(it)) not in self.same and not same_title(it.title, t.title, seconds_apart(it, t))}
+                near = lambda it, t: seconds_apart(it, t) is not None and seconds_apart(it, t) <= BY_LOOK
+                task._atlas_ask = [{"id": str(t.track_id), "rel": file(it), "title": it.title or os.path.basename(text(it.path) or ""),
+                                    "length": round(it.length or 0, 1), "is": track_row(t)} for it, t in odd.items() if t.track_id and near(it, t)]
                 extra = [it for it in getattr(m, "extra_items", None) or []]
                 if odd and len(odd) == len(m.mapping):
                     it, t = next(iter(odd.items()))
@@ -824,7 +843,8 @@ def cmd_import(a):
     if sets:
         config["import"]["set_fields"] = sets
     S = make_session_class()
-    session = S(lib, [path], choices=choices, dup=a.dup, same_titles=a.same_titles)
+    same = [tuple(s.split("=", 1)) for s in a.same or [] if "=" in s]
+    session = S(lib, [path], choices=choices, dup=a.dup, same_titles=a.same_titles, same=same)
     try:
         session.run()
     except Exception as ex:
@@ -844,7 +864,7 @@ def cmd_import(a):
                            "dups": getattr(task, "_atlas_dups", []), "dupAction": a.dup if getattr(task, "_atlas_dups", None) else None})
         else:
             why = err or ("you already have this album, so it was skipped" if getattr(task, "_atlas_dups", None) else "beets skipped it")
-            problems.append({"n": n, "why": why})
+            problems.append({"n": n, "why": why, "ask": getattr(task, "_atlas_ask", [])})
     if not result:
         fail("Nothing was imported: " + ("; ".join(p["why"] for p in problems) or "beets found no music it can read in this folder"), skipped=problems)
     left = []
@@ -1192,6 +1212,7 @@ def main():
     i.add_argument("--choice", action="append")
     i.add_argument("--dup", choices=sorted(DUP), default="skip")
     i.add_argument("--same-titles", action="store_true")
+    i.add_argument("--same", action="append")
     i.add_argument("--set", action="append")
     u = sub.add_parser("unimport")
     u.add_argument("album_id")
