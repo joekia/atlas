@@ -14,9 +14,14 @@ const FIX_NAMES = 4, FIX_COPIES = 4;
 function fixHear(words, album, song, from, wrong, file = null) {
   const hear = trayIcon("play", words, async () => {
     hear.disabled = true;
+    const mine = (playsAsked += 1);
     try {
       const found = await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title, ...(file && { new: file }) } });
-      took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
+      // Not when something else was asked to play meanwhile.
+      if (mine === playsAsked) {
+        farBack();
+        took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
+      }
     } catch (why) {
       wrong(String(why));
     }

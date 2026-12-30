@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="wishes.css">
   <link rel="stylesheet" href="people.css">
   <link rel="stylesheet" href="yours.css">
+  <link rel="stylesheet" href="connect.css">
   <link rel="stylesheet" href="news.css">
   <link rel="stylesheet" href="chain.css">
   <link rel="stylesheet" href="smart.css">
@@ -34,6 +35,7 @@
   <link rel="stylesheet" href="carry.css">
   <link rel="stylesheet" href="imports.css">
   <link rel="stylesheet" href="history.css">
+  <link rel="stylesheet" href="thisday.css">
   <link rel="stylesheet" href="inbox.css">
   <link rel="stylesheet" href="fixes.css">
   <link rel="stylesheet" href="room.css">
@@ -171,6 +173,7 @@
           <span class="ma-data now-machine" id="now-machine" hidden>By a machine</span>
           <button class="ma-icon" id="now-english" type="button" hidden></button>
           <button class="ma-icon" id="now-look" type="button" hidden></button>
+          <button class="ma-icon" id="now-more" type="button" aria-haspopup="menu" hidden></button>
           <button class="ma-icon" id="now-room" type="button"></button>
         </div>
         <p class="small" id="now-said"></p>
@@ -218,6 +221,10 @@
         </div>
       </section>
 
+      <section class="frame devices-box" id="devices-box" aria-labelledby="devices-name">
+        <h2 class="queue-name" id="devices-name">Devices</h2>
+        <div class="devices" id="devices"></div>
+      </section>
       <section class="frame words-box" id="words-box" aria-label="Lyrics"></section>
       <section class="frame people-box" id="people-box" aria-labelledby="people-name">
         <div class="queue-top"><h2 class="queue-name" id="people-name">Credits</h2><span class="ma-data" id="people-count"></span></div>
@@ -352,6 +359,7 @@
       <button class="ma-icon" id="toggle-people" type="button" aria-pressed="false" aria-label="Who made this song"></button>
       <button class="ma-icon" id="toggle-yours" type="button" aria-pressed="false" aria-label="You and this song"></button>
       <button class="ma-icon" id="toggle-queue" type="button" aria-controls="side" aria-expanded="true" aria-label="Queue"></button>
+      <span class="device-place" hidden><button class="ma-icon" id="toggle-devices" type="button" aria-pressed="false" aria-label="Devices"></button><span id="device-held" aria-hidden="true"></span></span>
       <button class="ma-icon" id="toggle-pop" type="button" aria-pressed="false" aria-label="Mini player"></button>
     </div>
     <p class="small bar-said" id="bar-said" role="status"></p>
@@ -366,6 +374,7 @@
   <script src="sung.js"></script>
   <script src="moving.js"></script>
   <script src="player.js"></script>
+  <script src="connect.js"></script>
   <!-- Drawn on Windows only (window-row.js). As on any window there, Tab does not stop at them. -->
   <div class="window-keys" id="window-keys" hidden>
     <button id="window-shrink" type="button" tabindex="-1"></button>
@@ -397,6 +406,7 @@
   <script src="wishes.js"></script>
   <script src="history.js"></script>
   <script src="yours.js"></script>
+  <script src="thisday.js"></script>
   <script src="roadmap.js"></script>
   <script src="news.js"></script>
   <script src="changes.js"></script>

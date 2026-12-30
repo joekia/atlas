@@ -89,6 +89,13 @@ function press(className, onPress) {
   return made;
 }
 
+// Puts the keyboard on something it does not stop at by itself, so that the next Tab goes on from there.
+function focusOn(node) {
+  node.tabIndex = -1;
+  node.addEventListener("blur", () => node.removeAttribute("tabindex"), { once: true });
+  node.focus({ preventScroll: true });
+}
+
 // Where a cover is asked for. An id goes into an address with every mark that means something there written out
 // of the way. `turn` is a mark of when it last changed, for a cover that keeps its id when it does (a playlist's).
 const coverAddress = (id, turn) => `/cover/${encodeURIComponent(id)}/400${turn ? `/v${turn}` : ""}`;
@@ -189,6 +196,7 @@ async function songRadio(song) {
   radioFor = song.id;
   const done = asking();
   const from = { kind: "radio", id: song.id, name: `${song.title || "No title"} radio`, cover: song.cover };
+  farBack();
   await change(tauri.core.invoke("song_radio", { id: song.id, from }));
   done();
   radioFor = null;
@@ -748,6 +756,7 @@ async function go(place, keep = true) {
   const before = keep && stoodAs(place);
   if (before) {
     const from = performance.now(), { saved, stale } = before.place;
+    thisDayUp(before);
     putBack(before, 0);
     followMoving();
     timed(`${here.kind} stood there still`, from);
@@ -944,9 +953,13 @@ async function refresh(quiet = false, lit = !quiet) {
     const scroll = scroller().scrollTop;
     coverTold = false;
     byId("where").textContent = made.title;
+    const on = document.activeElement, held = view.contains(on);
     view.replaceChildren(...made.nodes);
     // What was kept of this same place is old now.
     for (const old of drawn()) if (old.place === place && old.nodes) Object.assign(old, { nodes: made.nodes, title: made.title });
+    // The keyboard stays where it was when that is still there, and otherwise in the page: not at the top of the window.
+    if (held && on !== document.activeElement && view.contains(on)) on.focus({ preventScroll: true });
+    if (held && !view.contains(document.activeElement)) focusOn(view);
     said("library-said", made.empty, false);
     place.marks = made.marks;
     place.empty = made.empty;
@@ -978,6 +991,7 @@ async function openLibrary() {
   stood.clear();
   here = null;
   byId("page").classList.remove("map-queue");
+  openThisDay();
   if (await backToPlace()) return;
   const home = { kind: "orbits" };
   await go(home);
