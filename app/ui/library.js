@@ -89,6 +89,34 @@ function press(className, onPress, text) {
   return made;
 }
 
+// What a press asks for: the key rests until it is done. A refusal is said, and nothing changes.
+async function does(key, act) {
+  key.disabled = true;
+  try {
+    await act();
+  } catch (why) {
+    said("library-said", String(why), true);
+  }
+  key.disabled = false;
+}
+
+// Play, Shuffle and Play Last for the songs of `name`. `pressed` turns what a key does with
+// songs into what its press does.
+function playKeys(name, from, pressed) {
+  return [
+    ["play", "Play", (all) => playSongs(all, 0, from)],
+    ["shuffle", "Shuffle", async (all) => {
+      await playSongs(all, Math.floor(Math.random() * all.length), from);
+      setShuffle(true);
+    }],
+    ["playLast", "Play Last", (all) => addToQueue(all, false)],
+  ].map(([icon, label, act]) => {
+    const key = press(`ma-icon${icon === "play" ? " is-main" : ""}`, pressed(act));
+    buttonIcon(key, icon, `${label} · ${name}`);
+    return key;
+  });
+}
+
 // Puts the keyboard on something it does not stop at by itself, so that the next Tab goes on from there.
 function focusOn(node) {
   node.tabIndex = -1;

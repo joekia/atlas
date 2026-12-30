@@ -450,16 +450,10 @@ function pinCard(list) {
   const words = el("span", "pin-words");
   words.append(el("span", "pin-name", list.name || "No name"), el("span", "ma-data", list.counted));
   open.append(coverImage(list.cover, list.turn), words);
-  const play = press("ma-icon is-main", async () => {
-    play.disabled = true;
-    try {
-      const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
-      if (songs.length) await playSongs(songs, 0, fromList(list));
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    play.disabled = !list.songs;
-  });
+  const play = press("ma-icon is-main", () => does(play, async () => {
+    const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
+    if (songs.length) await playSongs(songs, 0, fromList(list));
+  }).then(() => (play.disabled = !list.songs)));
   play.disabled = !list.songs;
   buttonIcon(play, "play", `Play · ${list.name || "No name"}`);
   card.append(open, editKey("mini", list.name || "No name", () => listEdits(list)), pinKey(list, true), play);

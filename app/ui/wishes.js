@@ -66,24 +66,17 @@ function wishesChanged() {
 
 // The key that puts a release on the wishlist, and takes it off again.
 function wantKey(one, source) {
-  const key = press("ma-icon online-only want-key", async () => {
-    key.disabled = true;
-    try {
-      if (one.wanted) {
-        await tauri.core.invoke("want_remove", { id: one.wanted });
-        one.wanted = null;
-      } else {
-        one.wanted = (await tauri.core.invoke("want_add", { what: { ...one, source } })).id;
-      }
-      tellWanted(one.id, one.wanted);
-      wishesChanged();
-      await wishesAgain();
-    } catch (why) {
-      said("library-said", String(why), true);
+  const key = press("ma-icon online-only want-key", () => does(key, async () => {
+    if (one.wanted) {
+      await tauri.core.invoke("want_remove", { id: one.wanted });
+      one.wanted = null;
+    } else {
+      one.wanted = (await tauri.core.invoke("want_add", { what: { ...one, source } })).id;
     }
-    key.disabled = false;
-    key.drawWanted(one.wanted);
-  });
+    tellWanted(one.id, one.wanted);
+    wishesChanged();
+    await wishesAgain();
+  }).then(() => key.drawWanted(one.wanted)));
   if (one.id) key.dataset.release = one.id;
   key.drawWanted = (wanted) => {
     one.wanted = wanted;
@@ -217,16 +210,6 @@ function wantRow(first, rows) {
   const open = one.again.why === "replace" && one.album;
   const sleeve = wishCover({ id: one.sleeve, album: open ? one.album : null, title: one.title }, 500);
   words.append(el("p", "want-title", one.title), el("p", "small", [one.artist, one.kind === "song" ? "Song" : one.year].filter(Boolean).join(" · ")));
-  // What a press does with this one. A refusal is said, and nothing changes.
-  const does = async (key, act) => {
-    key.disabled = true;
-    try {
-      await act();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    key.disabled = false;
-  };
   const again = press("ma-icon online-only want-again", () => does(again, async () => {
     const answer = await tauri.core.invoke("want_again", { id });
     said("library-said", (answer && answer.said) || "", false);

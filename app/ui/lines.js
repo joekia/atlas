@@ -27,17 +27,11 @@ function foundLine({ song, line, sound, english, from }) {
 const LINE_LISTS = { sung: "Lyrics", english: "In other languages" };
 
 function drawList(part, which, words, found) {
-  const rows = el("div", "tracks"), more = press("ma-btn", async () => {
-    more.disabled = true;
-    try {
-      const all = (await tauri.core.invoke("search_lines", { words, all: which }))[which];
-      if (all.songs.length) drawList(part, which, words, all);
-      markPlaying();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    more.disabled = false;
-  }, "More");
+  const rows = el("div", "tracks"), more = press("ma-btn", () => does(more, async () => {
+    const all = (await tauri.core.invoke("search_lines", { words, all: which }))[which];
+    if (all.songs.length) drawList(part, which, words, all);
+    markPlaying();
+  }), "More");
   rows.append(...found.songs.map(foundLine));
   part.replaceChildren(foundLabel(LINE_LISTS[which], found.songs.length, found.total > found.songs.length), rows, ...(found.more ? [more] : []));
 }

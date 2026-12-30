@@ -318,16 +318,10 @@ function trayOut(first) {
 function seekChip(first) {
   const chip = el("div", "tray-chip"), open = press("tray-chip-open", () => go({ kind: "soulseek", id: one.id, words: one.words })), line = el("span", "ma-data"), name = el("span", "tray-chip-name");
   let one = first;
-  const off = trayIcon("out", "Forget this search", async () => {
-    off.disabled = true;
-    try {
-      await tauri.core.invoke("soulseek_clear", { what: one.id });
-      chip.remove();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    off.disabled = false;
-  });
+  const off = trayIcon("out", "Forget this search", () => does(off, async () => {
+    await tauri.core.invoke("soulseek_clear", { what: one.id });
+    chip.remove();
+  }));
   open.append(name, line);
   chip.append(open, off);
   chip.tell = (now) => {

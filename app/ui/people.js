@@ -102,19 +102,7 @@ async function personPlace(place, have) {
   const facts = [plural(songs.length, "song", "songs"), plural(person.albums.length, "release", "releases")];
   words.append(artistName(person.name || "No name"), el("p", "body person-did", person.did), el("p", "ma-data", facts.join("  //  ")));
   const keys = el("div", "artist-keys");
-  for (const [icon, label, act] of songs.length ? [
-    ["play", "Play", () => playSongs(songs, 0, from)],
-    ["shuffle", "Shuffle", async () => {
-      await playSongs(songs, Math.floor(Math.random() * songs.length), from);
-      setShuffle(true);
-    }],
-    ["playLast", "Play Last", () => addToQueue(songs, false)],
-  ] : []) {
-    const key = press("ma-icon", act);
-    buttonIcon(key, icon, `${label} · ${person.name}`);
-    key.classList.toggle("is-main", icon === "play");
-    keys.append(key);
-  }
+  if (songs.length) keys.append(...playKeys(person.name, from, (act) => () => act(songs)));
   if (person.artist) {
     const theirs = press("ma-btn", () => go({ kind: "artist", id: person.artist }), "Artist page");
     keys.append(theirs);

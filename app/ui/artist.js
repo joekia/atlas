@@ -364,20 +364,7 @@ async function artistPlace(place, have) {
         keys.querySelectorAll("button").forEach((key) => (key.disabled = false));
       }
     };
-    for (const [icon, label, act] of [
-      ["play", "Play", (all) => playSongs(all, 0, from)],
-      ["shuffle", "Shuffle", async (all) => {
-        await playSongs(all, Math.floor(Math.random() * all.length), from);
-        setShuffle(true);
-      }],
-      ["playLast", "Play Last", (all) => addToQueue(all, false)],
-    ]) {
-      const key = press("ma-icon", withSongs(act));
-      buttonIcon(key, icon, `${label} · ${artist.name}`);
-      key.classList.toggle("is-main", icon === "play");
-      keys.append(key);
-    }
-    keys.append(loveKey("artist", artist), picksKey(worn));
+    keys.append(...playKeys(artist.name, from, withSongs), loveKey("artist", artist), picksKey(worn));
     hero.append(keys);
   }
 
