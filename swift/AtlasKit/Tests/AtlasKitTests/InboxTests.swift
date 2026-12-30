@@ -325,6 +325,9 @@ import Testing
         #expect(page.notes["bundle pl-1"]?.words == "Importing 2 songs. · Left: 1 needs a look, 1 is not in the Inbox any more")
         try await until("the rest") { page.tray?.bundles?.first?.folders == ["k403", "k404", "k405"] }
         #expect(page.tray?.bundles?.first?.keys == [])
+        // Nothing can go in any more: Doctor refuses, and says so on the card.
+        await library.importBundle(page, ["k403"], row: "bundle pl-1")
+        #expect(page.notes["bundle pl-1"] == .init(words: "Nothing in it can go in without a look.", isWrong: true))
         // The second one is there until all of it is in.
         await library.importBundle(page, ["k500"], row: "waiting k500")
         try await until("the first song") { page.tray?.bundles?.last?.keys.count == 2 }

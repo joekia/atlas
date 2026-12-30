@@ -227,6 +227,10 @@ impl Tray {
                 };
                 let (left, started): (Vec<_>, Vec<_>) = keys.iter().map(|key| (key.clone(), why(key))).partition(|(_, why)| why.is_some());
                 let (left, started): (Vec<Json>, Vec<Json>) = (left.into_iter().map(|(key, why)| json!({"key": key, "why": why})).collect(), started.into_iter().map(|(key, _)| key).collect());
+                if started.is_empty() {
+                    let no = json!({"ok": false, "msg": "Nothing in it can go in without a look.", "started": [], "left": left});
+                    return Reply::page(400, "application/json", no.to_string().as_bytes());
+                }
                 started.iter().for_each(|key| self.import(key, "skip"));
                 self.bundles.iter_mut().for_each(|one| one["keys"].as_array_mut().unwrap().retain(|key| !started.contains(key)));
                 self.bundles.retain(|one| one["coming"] != 0 || one["keys"].as_array().is_some_and(|keys| !keys.is_empty()));
