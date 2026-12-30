@@ -32,7 +32,7 @@ pub const NAMES: &[&str] = &[
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
     "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs", "sound_alone",
     "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "this_day", "this_day_songs", "vibe", "vibe_ready", "video_beside", "video_of", "video_songs",
-    "video_trouble", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
+    "video_trouble", "video_wrong", "wanted_songs", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
 ];
 
 /// What the Tauri app answers itself: a window's own affair, or bytes, which go another way.
@@ -592,6 +592,7 @@ impl Home {
                 let (id, name, albums) = (with.text("id")?, with.text("name")?, with.get::<Vec<String>>("albums")?);
                 pages.page(server, &format!("top/{id}"), || wishes::top(server, &self.credits, &name, &albums))
             }
+            "wanted_songs" => wishes::wanted(server, &with.get::<Vec<Json>>("songs")?),
             "want_add" => wishes::want(server, &with.get("what")?),
             "want_remove" => wishes::unwant(server, &with.text("id")?),
             // All songs of an imported playlist that are not here, by Atlas's id for it. `want_none` takes them off again.

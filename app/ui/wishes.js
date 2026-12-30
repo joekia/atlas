@@ -50,6 +50,9 @@ function sleeveImage(one, size) {
   return box;
 }
 
+// A release goes by MusicBrainz's id for it, and what has none by its names.
+const wishName = (one) => one.id || [one.kind, one.artist, one.title].join("\n").toLowerCase();
+
 // Every key for the same release, on every page that is kept for Back, says the same.
 function tellWanted(release, wanted) {
   for (const key of everywhere(".want-key")) if (release && key.dataset.release === release) key.drawWanted(wanted);
@@ -69,11 +72,11 @@ function wantKey(one, source) {
     } else {
       one.wanted = (await tauri.core.invoke("want_add", { what: { ...one, source } })).id;
     }
-    tellWanted(one.id, one.wanted);
+    tellWanted(wishName(one), one.wanted);
     wishesChanged();
     await wishesAgain();
   }).then(() => key.drawWanted(one.wanted)));
-  if (one.id) key.dataset.release = one.id;
+  key.dataset.release = wishName(one);
   key.drawWanted = (wanted) => {
     one.wanted = wanted;
     buttonIcon(key, wanted ? "wanted" : "want", wanted ? `On your wishlist. Press to take it off · ${one.title}` : `Want it · ${one.title}`);
@@ -222,7 +225,7 @@ function wantRow(first, rows) {
       id = (await tauri.core.invoke("want_add", { what: one.again })).id;
       rows.set(id, row);
     }
-    tellWanted(one.sleeve, id);
+    tellWanted(one.sleeve || wishName(one.again), id);
     draw();
     await wishesAgain(false);
   }));

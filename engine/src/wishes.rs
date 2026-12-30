@@ -19,7 +19,7 @@ use crate::credits::Credits;
 use crate::days;
 use crate::looks::{piece, refused};
 use crate::media::{Answer, Gate};
-use crate::shelf::{self, Shelf};
+use crate::shelf::{self, Shelf, letters};
 use crate::subsonic::Server;
 use crate::when::{DAYS, MONTHS, capital};
 
@@ -380,6 +380,16 @@ pub fn want(server: &Server, what: &Json) -> Result<Json, String> {
     body["mbid"] = what["mbid"].as_str().or(what["id"].as_str()).filter(|id| is_an_id(id)).into();
     let answer = atlas::tell(server, "/api/wants", &body)?;
     answer["item"]["id"].as_str().map(|id| json!({"id": id})).ok_or_else(|| "Atlas did not say what became of it.".to_string())
+}
+
+/// Where songs that are not in the library stand on the wishlist, each `{artist, title}`: a list as long, with the place of each
+/// there, or null. It is for the bookmarks on a list that stands already. One that came in since is not wanted any more.
+pub fn wanted(server: &Server, songs: &[Json]) -> Result<Json, String> {
+    let all = atlas::get(server, "/api/wants")?;
+    let named = |one: &Value| ["artist", "title"].map(|part| letters(one[part].as_str().unwrap_or_default()));
+    let still = all["items"].as_array().ok_or("Atlas answered, but not with a wishlist.")?.iter().filter(|one| one["kind"] == "song" && one["have"].is_null());
+    let places: HashMap<[String; 2], &Value> = still.map(|one| (named(one), &one["id"])).collect();
+    Ok(songs.iter().map(|song| places.get(&named(song)).map_or(Json::Null, |place| (*place).clone())).collect())
 }
 
 /// Takes something off the wishlist, by its place there.

@@ -43,6 +43,7 @@
 .tray-bundle-songs .tray-card > .tray-keys { grid-column: auto; }
 .tray-bundle-songs .tray-title { font-size: 14px; line-height: 20px; }
 .tray-bundle-songs .tray-words { gap: 2px; }
+.tray-into { margin: 0; font-size: 13px; line-height: 18px; color: #e8e9eb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tray-bundle-songs .tray-words > .ma-data { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With room for it the keys stand beside the words, and how a song stands has a column of its own. */
 @container (min-width: 621px) {
@@ -51,8 +52,8 @@
   .tray-bundle-songs .tray-card { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 224px) auto; }
   .tray-bundle-songs .tray-words { display: contents; }
   .tray-bundle-songs .tray-words > * { grid-column: 2; }
-  .tray-bundle-songs .tray-words > .tray-state { grid-column: 3; grid-row: 1 / 5; }
-  .tray-bundle-songs :is(.tray-cover, .tray-card > .tray-keys) { grid-row: 1 / 5; }
+  .tray-bundle-songs .tray-words > .tray-state { grid-column: 3; grid-row: 1 / 6; }
+  .tray-bundle-songs :is(.tray-cover, .tray-card > .tray-keys) { grid-row: 1 / 6; }
   .tray-bundle-songs .tray-card > .tray-keys { grid-column: 4; }
 }
 .tray-cover { display: block; padding: 0; border: 0; background: none; cursor: pointer; align-self: start; container-type: inline-size; }

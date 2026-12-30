@@ -342,7 +342,8 @@ fn is_busy(job: &Value) -> bool {
 /// `bundles` is what "Get all" of a playlist asked for, until all of it is in: `{id, name, list, words, keys, folders, doing,
 /// failed}`. `list` is Navidrome's id of the playlist, for its cover, or null. `folders` are the keys of its folders in `waiting`, and
 /// `keys` those of them that can go in now, all with one press (`bundle` of `Inbox::tell`). Each of its folders has the
-/// bundle's id as `bundle`, and is neither in `ready` nor in `about`: its card says how it stands. It is missing while Atlas
+/// bundle's id as `bundle`, and is neither in `ready` nor in `about`: its card says how it stands. `into` says which album its
+/// song goes into, in words: "Into Low Orbit · 2019", or "Best match: …" where that is not settled. `bundles` is missing while Atlas
 /// has not told of any since the start: then each folder stands by itself.
 ///
 /// `moving` is what is on its way: `{user, dir, title, artist, sleeve, want, state, words, facts, percent, files}`,
@@ -481,6 +482,8 @@ fn a_folder(one: &Value, bundle: Option<&Bundle>, now: Now) -> Json {
     let percent = best.iter().map(|one| number(&one["pct"])).min().filter(|_| first.is_some());
     let (missing, astray) = (sum("missing"), sum("misplaced"));
     let single = bundle.and_then(|_| one["single"].as_str());
+    // Which album its song goes into is Doctor's to say. It is not always the one beets likes best.
+    let goes = Some(&one["into"]).filter(|goes| bundle.is_some() && goes["album"].is_string());
     let words = match one["state"].as_str().unwrap_or_default() {
         _ if single.is_some() => match single.unwrap_or_default() {
             "ready" => "Ready",
@@ -499,7 +502,7 @@ fn a_folder(one: &Value, bundle: Option<&Bundle>, now: Now) -> Json {
         _ if astray > 0 => format!("{astray} {} on the wrong track", if astray == 1 { "file is" } else { "files are" }),
         _ => "Needs a look".to_string(),
     };
-    // In a bundle a folder goes by the song that was asked for, and its album stands with the facts.
+    // In a bundle a folder goes by the song that was asked for, and says which album that goes into.
     let song = bundle.and_then(|_| one["song"].as_str());
     let title = match first {
         _ if song.is_some() => song.unwrap_or_default().to_string(),
@@ -507,13 +510,22 @@ fn a_folder(one: &Value, bundle: Option<&Bundle>, now: Now) -> Json {
         Some(first) => text(&first["album"]).to_string(),
         None => text(&one["name"]).to_string(),
     };
-    let year = first.map(|first| number(&first["year"])).filter(|year| *year > 0).map(|year| year.to_string());
+    let year_of = |album: &Value| Some(number(&album["year"])).filter(|year| *year > 0).map(|year| year.to_string());
+    let of = goes.or(first.copied());
+    let into = of.filter(|album| bundle.is_some() && album["album"].is_string()).map(|album| {
+        let how = match goes {
+            Some(_) if single == Some("here") => "On",
+            Some(_) => "Into",
+            None => "Best match:",
+        };
+        format!("{how} {}", in_a_line([Some(text(&album["album"]).to_string()), year_of(album)]))
+    });
+    let year = first.filter(|_| bundle.is_none()).and_then(|first| year_of(first));
     let together = Some(put_together(one)).filter(|many| *many > 1).map(|many| format!("{many} downloads in one"));
-    let album = song.and(first).and_then(|first| first["album"].as_str()).map(str::to_string);
-    let facts = [album, year, Some(songs(number(&one["files"]))), together, quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
+    let facts = [year, song.is_none().then(|| songs(number(&one["files"]))), together, quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
     let (doing, failed) = a_job(&one["job"]);
     json!({
-        "key": one["key"], "title": title, "artist": first.map(|first| first["artist"].clone()), "folder": one["name"], "sleeve": first.and_then(|first| first["rg"].as_str()).filter(|id| is_an_id(id)),
+        "key": one["key"], "title": title, "artist": of.map(|album| album["artist"].clone()), "into": into, "folder": one["name"], "sleeve": of.and_then(|album| album["rg"].as_str()).filter(|id| is_an_id(id)),
         "state": one["state"], "words": words, "facts": in_a_line(facts), "percent": percent.filter(|_| bundle.is_none()), "doing": doing, "failed": failed,
         "bundle": bundle.map(|bundle| &bundle.told["id"]),
     })

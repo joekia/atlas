@@ -419,7 +419,7 @@ fn main() {
                 let told: Vec<Json> = lines(&asked()).iter().map(|line| line.as_str().and_then(line_told).map_or(Json::Null, |told| told.1.into())).collect();
                 let is_foreign = told.iter().any(|line| !line.is_null());
                 // To see it come later: so many times it is still to be made.
-                if is_foreign && english_waits.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+                if is_foreign && english_waits.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
                     return Reply::json(r#"{"of": "ja", "state": "waiting", "lines": []}"#);
                 }
                 Reply::json(&if !is_foreign { json!({"of": "en", "state": "none"}) } else { json!({"of": "ja", "state": "made", "by": "a model", "lines": told}) }.to_string())
