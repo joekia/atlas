@@ -1,82 +1,65 @@
-//! The two versions of ATLAS are asked by the same names, with the same words beside them. This holds what is answered
-//! here against `app/src/main.rs`, so that a command that is added or changed there is noticed here.
+//! The pages of the Tauri app ask by names. Most are answered here, for the Swift app too, and the others by `app/src/main.rs`
+//! itself. This holds the three against each other, so that no page asks for something that nobody answers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::path::Path;
 
 use atlas_shared::{ELSEWHERE, NAMES, UPDATES, WRITES};
-
-/// Answered here and not by the Tauri app, whose pages ask for none of them.
-const FIRST_HERE: [&str; 6] = ["artist_top", "connect_app", "download_add", "download_remove", "download_way", "downloads"];
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|why| panic!("{path}: {why}"))
 }
 
-/// The names the Tauri app answers to.
-fn theirs(main: &str) -> BTreeSet<String> {
+/// The names the app answers to itself.
+fn its_own() -> BTreeSet<String> {
+    let main = read("../app/src/main.rs");
     let list = main.split("tauri::generate_handler![").nth(1).and_then(|rest| rest.split(']').next()).expect("the list of commands");
     list.split(',').map(|name| name.trim().rsplit("::").next().unwrap_or_default().to_string()).filter(|name| !name.is_empty()).collect()
 }
 
-/// What comes with each command there: the words that are not Tauri's own.
-fn with_them(main: &str) -> BTreeMap<String, Vec<String>> {
-    let mut found = BTreeMap::new();
-    for part in main.split("#[tauri::command]").skip(1) {
-        let from = part.find("fn ").expect("a function") + 3;
-        let (name, rest) = part[from..].split_once('(').expect("its words");
-        // Up to the bracket that closes the list.
-        let mut deep = 1;
-        let end = rest.find(|letter| {
-            deep += i32::from(letter == '(') - i32::from(letter == ')');
-            deep == 0
-        });
-        let words = rest[..end.expect("an end")].split(',').filter_map(|word| word.trim().split_once(": "));
-        let words = words.filter(|(_, kind)| !["tauri::", "'_", "Arc<"].iter().any(|theirs| kind.starts_with(theirs)));
-        found.insert(name.to_string(), words.map(|(word, _)| word.trim().to_string()).collect());
-    }
-    found
-}
-
-#[test]
-fn every_command_of_the_other_app_is_answered_here_or_said_to_be_elsewhere() {
-    let theirs = theirs(&read("../app/src/main.rs"));
-    assert!(theirs.len() > 130, "the list was read: {}", theirs.len());
-    let ours: BTreeSet<String> = NAMES.iter().chain(&UPDATES).chain(ELSEWHERE.iter().map(|(name, _)| name)).map(ToString::to_string).collect();
-    assert_eq!(theirs.difference(&ours).collect::<Vec<_>>(), Vec::<&String>::new(), "asked there and not known here");
-    let first: BTreeSet<String> = FIRST_HERE.iter().map(ToString::to_string).collect();
-    assert_eq!(ours.difference(&theirs).cloned().collect::<BTreeSet<_>>(), first, "known here and not asked there");
-    assert_eq!(NAMES.len() + UPDATES.len() + ELSEWHERE.len(), ours.len(), "none is in both lists, or twice");
-}
-
-#[test]
-fn each_is_asked_with_the_same_words() {
-    let (main, here) = (read("../app/src/main.rs"), read("src/commands.rs"));
-    // Read by name in one place for several.
-    let shared = [
-        ("question(with)", vec!["typed", "now", "zone", "year"]),
-        ("day()", vec!["now", "ahead"]),
-        ("ids()", vec!["ids"]),
-        ("songs()", vec!["songs"]),
-        ("self.artist_look(", vec!["id", "name", "albums"]),
-    ];
-    let with = with_them(&main);
-    let mut wrong = Vec::new();
-    for name in NAMES {
-        let Some((_, arm)) = here.split_once(&format!("            \"{name}\" => ")) else {
-            wrong.push(format!("{name}: no answer"));
-            continue;
-        };
-        // An answer ends where the next one begins.
-        let arm = arm.split("\n            \"").next().unwrap_or_default();
-        for word in with.get(*name).into_iter().flatten().filter(|word| *word != "have") {
-            let by_name = arm.contains(&format!("\"{word}\""));
-            let by_other = shared.iter().any(|(call, words)| arm.contains(call) && words.contains(&word.as_str()));
-            if !by_name && !by_other {
-                wrong.push(format!("{name}: \"{word}\" is not read"));
+/// Every name the pages ask for in words, and what they hand to the functions of theirs that ask for it.
+fn asked(folder: &Path, found: &mut BTreeSet<String>) {
+    for one in std::fs::read_dir(folder).expect("the pages").map(|one| one.expect("a page").path()) {
+        if one.is_dir() {
+            asked(&one, found);
+        } else if one.extension().is_some_and(|kind| kind == "js") {
+            let script = std::fs::read_to_string(&one).expect("a script");
+            for way in ["invoke(\"", "changeList(\"", "backupDoes(\"", "askCorrected(\""] {
+                found.extend(script.split(way).skip(1).filter_map(|rest| rest.split('"').next()).map(str::to_string));
             }
         }
     }
-    assert_eq!(wrong, Vec::<String>::new());
+}
+
+fn names(all: &[&str]) -> BTreeSet<String> {
+    all.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn every_name_a_page_asks_for_is_answered_here_or_by_the_app_and_never_by_both() {
+    let (own, here) = (its_own(), names(NAMES));
+    let mut wanted = BTreeSet::new();
+    asked(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/ui"), &mut wanted);
+    assert!(wanted.len() > 130 && own.len() > 20, "the pages and the list were read: {}, {}", wanted.len(), own.len());
+    assert_eq!(wanted.iter().filter(|name| !own.contains(*name) && !here.contains(*name)).collect::<Vec<_>>(), Vec::<&String>::new(), "asked for, and answered by nobody");
+    assert_eq!(own.intersection(&here).collect::<Vec<_>>(), Vec::<&String>::new(), "answered twice");
+    assert_eq!(here.len(), NAMES.len(), "none is in the list twice");
+}
+
+#[test]
+fn what_the_app_answers_itself_is_said_here_with_why() {
+    let elsewhere: Vec<&str> = ELSEWHERE.iter().map(|(name, _)| *name).chain(UPDATES).collect();
+    assert_eq!(its_own(), names(&elsewhere));
+}
+
+/// What the app has answered in the order it is asked (`AT_ONCE`).
+#[test]
+fn what_is_answered_at_once_is_among_the_names() {
+    let main = read("../app/src/main.rs");
+    let list = main.split("const AT_ONCE").nth(1).and_then(|rest| rest.split("];").next()).expect("the list");
+    let at_once: BTreeSet<String> = list.split('"').skip(1).step_by(2).map(str::to_string).collect();
+    assert!(at_once.contains("player_press"), "the list was read: {at_once:?}");
+    assert_eq!(at_once.difference(&names(NAMES)).collect::<Vec<_>>(), Vec::<&String>::new());
 }
 
 #[test]

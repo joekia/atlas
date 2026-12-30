@@ -219,7 +219,8 @@ pages = sorted(name for name in os.listdir(UI) if name.endswith(".html"))
 scripts = sorted(name for name in os.listdir(UI) if name.endswith(".js"))
 sheets = sorted(name for name in os.listdir(UI) if name.endswith(".css")) + sorted(f"refresh/{name}" for name in os.listdir(os.path.join(UI, "refresh")) if name.endswith(".css"))
 rust = read(os.path.join(HERE, "src", "main.rs"))
-commands = set()
+# Nearly all of them are answered in shared/, the app's own in main.rs.
+commands = set(re.findall(r'"(\w+)"', re.search(r"pub const NAMES: &\[&str\] = &\[([^\]]+)\]", read(os.path.join(HERE, "..", "shared", "src", "commands.rs"))).group(1)))
 for handlers in re.findall(r"generate_handler!\[([^\]]+)\]", rust):
     commands |= {name.strip().split("::")[-1] for name in handlers.split(",") if name.strip()}
 

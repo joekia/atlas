@@ -53,6 +53,8 @@ try:
     shutil.copytree(os.path.join(ROOT, "app/src"), os.path.join(TMP, "app/src"))
     os.makedirs(os.path.join(TMP, "engine/src"))
     shutil.copy(os.path.join(ROOT, "engine/src/window.rs"), os.path.join(TMP, "engine/src"))
+    os.makedirs(os.path.join(TMP, "shared/src"))
+    shutil.copy(os.path.join(ROOT, "shared/src/commands.rs"), os.path.join(TMP, "shared/src"))
     write("news-drawings.js", '"use strict";\n\nconst NEWS_DRAWINGS = {\n  made_up() {},\n};\n')
 
     write("changes.js", changes(drop(1)))

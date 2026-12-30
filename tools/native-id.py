@@ -13,7 +13,7 @@ import hashlib, os, subprocess, sys
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 BUILT_FROM = ["app/Cargo.lock", "app/Cargo.toml", "app/build.rs", "app/canary.conf.json", "app/capabilities", "app/icons", "app/mac",
               "app/rust-toolchain.toml", "app/src", "app/tauri.conf.json", "app/update-key.pub",
-              "engine/Cargo.toml", "engine/src", "tools/package-mac.sh"]
+              "engine/Cargo.toml", "engine/src", "shared/Cargo.toml", "shared/src", "tools/package-mac.sh"]
 
 
 def git(*what):
