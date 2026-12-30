@@ -48,7 +48,11 @@ final class OpenPage: Identifiable {
     @ObservationIgnored var isDrawn = false
     @ObservationIgnored var isStale = false
     /// Explore is for one day.
-    @ObservationIgnored let day = ExplorePage.today()
+    @ObservationIgnored var day = ExplorePage.today()
+    /// What was played on this day came after Explore was drawn: it stands at the end of it, where it pushes nothing away.
+    var thisDayIsLast = false
+    /// Where it stands on the page, for Show me.
+    @ObservationIgnored var thisDayAt: ClosedRange<Double>?
     @ObservationIgnored var asks = 0
     var asksMore = false
     /// The places on the wishlist of all that was put there with one key, for its Undo.
@@ -148,6 +152,8 @@ final class LibraryModel {
     let asks = Asks()
     /// What waits, wherever the app is.
     let trays: TrayModel
+    /// What was played on today's date in other years.
+    let thisDay: ThisDayModel
     let carry = Carry()
     /// How many pages somebody waits for.
     private var asked = 0
@@ -180,17 +186,33 @@ final class LibraryModel {
         (self.engine, self.player, self.covers) = (engine, player, covers)
         fonts = OwnFonts(engine: engine)
         trays = TrayModel(engine: engine)
+        thisDay = ThisDayModel(engine: engine, player: player)
         shows = UserDefaults.standard.stringArray(forKey: "shows").map(Set.init) ?? Shows.atFirst
         showsAudiomuse = UserDefaults.standard.string(forKey: "audiomuse-playlists") != "hidden"
         showsMonths = UserDefaults.standard.string(forKey: "months") != "hidden"
         showsMissing = UserDefaults.standard.string(forKey: "absent-songs") != "hidden"
         showsPhotos = UserDefaults.standard.object(forKey: "artist-photos") as? Bool ?? true
+        thisDay.isUp = { [weak self] in self?.line.up ?? false }
+        thisDay.came = { [weak self] in
+            guard let self, !noThisDay.isEmpty else { return }
+            if said.words == noThisDay { say("") }
+            noThisDay = ""
+        }
+        for turn in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(forName: turn, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.dayTurned() } }
+        }
         player.follows.append { [weak self] player in
             guard let self, let song = player.song, let loved = song.loved, isLoved(song.id, song.loved) != loved else { return }
             loves[song.id] = loved
             lovesChanged()
         }
     }
+
+    /// The day it is where the person is.
+    var today: String { thisDay.today }
+    /// What Show me said of a date with nothing. It goes when the card comes after all.
+    @ObservationIgnored var noThisDay = ""
+    @ObservationIgnored var turning: Task<Void, Never>?
 
     // MARK: Going
 
@@ -219,6 +241,7 @@ final class LibraryModel {
             if keep { Keyboard.endsTyping() }
             #endif
         }
+        if place == .explore { next.thisDayIsLast = !thisDay.opens() }
         if keep, let here, here.isDrawn { trail.append(here) }
         next.comes = !keep ? .stays : place.tab?.place == place ? .tab : .deeper
         here = next
@@ -227,7 +250,7 @@ final class LibraryModel {
     }
 
     private func keeps(_ place: Place) -> OpenPage? {
-        guard let was = kept[place], was.content != nil, place != .explore || was.day == ExplorePage.today() else { return nil }
+        guard let was = kept[place], was.content != nil, place != .explore || was.day == today else { return nil }
         guard case .tray(let box)? = was.content else { return was.again() }
         // The Inbox keeps itself up to date. The one that is there for Back stays as it is.
         guard !trail.contains(where: { $0 === was }), was !== here else { return nil }
@@ -261,6 +284,8 @@ final class LibraryModel {
         here?.asks += 1
         was.scroll = ScrollPosition(y: was.scrolled)
         was.comes = .back
+        // Nobody sees the page now, so a card that came late goes to its own place.
+        if was.place == .explore { was.thisDayIsLast = !thisDay.opens() }
         here = was
         if case .search(let words) = was.place { typed = words } else { typed = "" }
         say(was.empty)
@@ -314,6 +339,7 @@ final class LibraryModel {
     /// The first page of the app, or all of it again after another sign-in.
     func open() {
         (trail, kept, moved) = ([], [:], [])
+        thisDay.forget()
         here = nil
         go(Self.home)
         askKeys()
@@ -437,7 +463,16 @@ final class LibraryModel {
             guard let told = got.page else { return nil }
             return Made(title: "Credits", content: .person(told), empty: told.albums.isEmpty ? "None of their songs are in the library any more." : "", marks: [got.mark])
         case .explore, .mix:
-            let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": false, "have": had])
+            let day = today
+            if page.place == .explore {
+                Task {
+                    await thisDay.ask()
+                    if page === here { _ = await looksForListens() }
+                }
+            }
+            let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(day), "again": false, "have": had])
+            page.day = day
+            if page.place == .explore, page.content == nil { page.thisDayIsLast = !thisDay.isShown }
             if page.place == .explore { askPair(for: page) }
             guard let told = got.page else { return nil }
             return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])
@@ -499,7 +534,7 @@ final class LibraryModel {
             Task { await ask(chain) }
             return Made(title: Chain.name, content: .chain(chain))
         case .history(let words):
-            Task { looksForListens() }
+            Task { _ = await looksForListens() }
             if case .history(let history)? = page.content {
                 Task { await ask(history) }
                 return nil
@@ -614,7 +649,7 @@ final class LibraryModel {
         guard let page = here, !page.asksMore else { return }
         say("Making another mix.")
         asksMore(page) { [self] () async throws(Because) in
-            let _: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": true, "have": nil])
+            let _: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(today), "again": true, "have": nil])
             // Explore may lie under the mix's own page. It shows the new mix when it comes back.
             for was in trail where [.explore, .mix].contains(was.place) { was.isStale = true }
             if page === here { refresh() } else { page.isStale = true }
@@ -846,7 +881,7 @@ final class LibraryModel {
     /// The songs at the side that are not in the queue.
     @ObservationIgnored var besides: () -> [String] = { [] }
     /// Has Atlas look for what was listened to since.
-    @ObservationIgnored var looksForListens: () -> Void = {}
+    @ObservationIgnored var looksForListens: () async -> Bool = { false }
     /// The connection is back.
     @ObservationIgnored var returned: () -> Void = {}
 

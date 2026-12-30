@@ -10,6 +10,7 @@ struct ExploreView: View {
     var body: some View {
         MixHead(app: app, page: page, told: told, isWhole: false)
         if app.library.line.up { VibeBand(app: app) }
+        if !page.thisDayIsLast { ThisDayCard(app: app, page: page) }
         ForEach([ExplorePage.Row(label: "Picked for today", albums: told.albums)] + told.rows, id: \.label) { row in
             if !row.albums.isEmpty {
                 Text(row.label).label().foregroundStyle(palette.inkFaint).padding(.top, 16).accessibilityAddTraits(.isHeader)
@@ -17,6 +18,7 @@ struct ExploreView: View {
             }
             if row.label == "Picked for today", let pair = page.pair { ChainBand(app: app, pair: pair).transition(.opacity) }
         }
+        if page.thisDayIsLast { ThisDayCard(app: app, page: page) }
     }
 }
 

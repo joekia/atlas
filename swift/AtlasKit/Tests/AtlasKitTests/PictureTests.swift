@@ -807,6 +807,28 @@ struct PictureTests {
         }
     }
 
+    /// What was played on today's date in other years, on Explore, and its picture on the screen after the update.
+    @Test func onThisDay() async throws {
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app), thisDay = app.library.thisDay
+        await app.start()
+        await app.library.showThisDay()
+        #expect(thisDay.isShown)
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("thisday")
+        thisDay.unfold()
+        try await Task.sleep(for: .milliseconds(700))
+        await thisDay.press(.last, thisDay.years[1])
+        stage.window.setContentSize(CGSize(width: 720, height: 800))
+        try await Task.sleep(for: .milliseconds(1200))
+        try stage.keep("thisday-narrow")
+        stage.window.setContentSize(CGSize(width: 1280, height: 820))
+        app.news.open(release: 2)
+        try await until("the release") { app.news.isOpen }
+        try await Task.sleep(for: .milliseconds(2500))
+        try stage.keep("thisday-news")
+    }
+
     /// What "Get all" of a playlist asked for: shut, open, and in a narrow window.
     @Test func theBundles() async throws {
         let server = try Server(bundles: 200)

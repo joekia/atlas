@@ -14,12 +14,13 @@ final class Server: @unchecked Sendable {
     /// `videos`: the songs with a music video, and how it is (`shared/examples/parts/videos.rs`).
     /// `waits`: milliseconds before each answer. `englishWaits`: how often the English is still to be made.
     /// `bundles`: two playlists asked for songs, the second for so many (`shared/examples/parts/tray.rs`).
-    init(moves: String = "", videos: String = "", waits: Int = 0, englishWaits: Int = 0, bundles: Int? = nil) throws {
+    /// `thisDay`: today's date has listens in other years.
+    init(moves: String = "", videos: String = "", waits: Int = 0, englishWaits: Int = 0, bundles: Int? = nil, thisDay: Bool = true) throws {
         let swift = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let output = Pipe()
         process.executableURL = swift.deletingLastPathComponent().appending(path: "shared/target/release/examples/pretend")
         process.arguments = [swift.appending(path: "build/songs").path()]
-        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos, "PRETEND_ENGLISH_WAITS": "\(englishWaits)", "PRETEND_WAIT": "\(waits)", "PRETEND_BUNDLES": bundles.map(String.init) ?? ""]) { $1 }
+        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos, "PRETEND_ENGLISH_WAITS": "\(englishWaits)", "PRETEND_WAIT": "\(waits)", "PRETEND_THIS_DAY": thisDay ? "" : "none", "PRETEND_BUNDLES": bundles.map(String.init) ?? ""]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         try process.run()

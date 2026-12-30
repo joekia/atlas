@@ -78,13 +78,19 @@ public final class Player {
         do throws(Because) { took(try await engine.ask("queue")) } catch { say(error.why, wrong: true) }
     }
 
+    /// How often somebody asked for something to play. What was asked for last plays, also when its songs take longer to come.
+    @ObservationIgnored private(set) var wished = 0
+    @discardableResult func wishes() -> Int { wished += 1; return wished }
+
     /// Asks something that is answered with news. A refusal is said on the bar.
     @discardableResult
     public func ask(_ what: String, _ with: Json = [:]) async -> Bool {
+        let starts = ["queue_play", "queue_jump", "queue_hear", "song_radio"].contains(what)
+        if starts { wishes() }
         if let elsewhere { return await elsewhere(what, with) }
         do throws(Because) {
             took(try await engine.ask(what, with))
-            if ["queue_play", "queue_jump", "queue_hear", "song_radio"].contains(what) { began() }
+            if starts { began() }
             return true
         } catch {
             say(error.why, wrong: true)

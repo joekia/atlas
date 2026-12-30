@@ -169,6 +169,7 @@ private struct Drawing: View {
     var body: some View {
         switch leaf.release.drawing {
         case "yours": DrawnYours(app: app, loved: leaf.loved)
+        case "thisday": DrawnDays(app: app, loved: leaf.loved)
         default: Color.clear.frame(height: 1)
         }
     }
@@ -223,6 +224,50 @@ private struct DrawnYours: View {
 
     private func label(_ words: String) -> some View { Text(words).label().foregroundStyle(Color(0xffffff, 0xd1 / 255.0)) }
     private func cover(_ at: Int, _ side: Double) -> some View { CoverView(covers: app.covers, path: Covers.path(loved.cover(at))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).clipped() }
+}
+
+/// The same leaf of a calendar over and over, today's, each with some covers and a sign to play them. No years: nobody says that
+/// these covers were played in one of them.
+private struct DrawnDays: View {
+    let app: AppModel
+    let loved: Loved
+    @State private var came = false
+    @Environment(\.window) private var window
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        let (wide, high) = (window.width, window.height), side = clamp(44, min(0.064 * wide, 0.115 * high), 108), gap = clamp(4, 0.005 * wide, 8), many = [4, 2, 3, 1]
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Every \(ThisDay.name(of: .now))").label().foregroundStyle(Color(0xffffff, 0xd1 / 255.0)).padding(.bottom, 12)
+            ForEach(many.indices, id: \.self) { at in
+                let before = many[..<at].reduce(0, +)
+                HStack(spacing: clamp(14, 0.018 * wide, 28)) {
+                    leaf(side)
+                    HStack(spacing: gap) {
+                        ForEach(0..<many[at], id: \.self) { CoverView(covers: app.covers, path: Covers.path(loved.cover(before + $0))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).clipped() }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    SignView(name: "play", size: 0.34 * side).foregroundStyle(Color(0xf6f6f4))
+                }
+                .padding(.vertical, clamp(6, 0.013 * high, 14))
+                .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x5c / 255.0)).frame(height: 1) }
+                .opacity(came || calm ? 1 : 0).offset(y: came || calm ? 0 : 18)
+                .animation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.7).delay(0.25 + Double(at) * 0.13), value: came)
+            }
+        }
+        .onAppear { came = true }
+        .accessibilityHidden(true)
+    }
+
+    private func leaf(_ side: Double) -> some View {
+        let small = max(11, 0.14 * side)
+        return VStack(spacing: 0) {
+            Text(Date.now.formatted(.dateTime.month(.abbreviated).locale(ThisDay.english))).type(.mono, small, line: 1.55 * small, tracking: 0.12).textCase(.uppercase).foregroundStyle(Color(0x0a0a0a)).frame(maxWidth: .infinity).background(Color(0xf6f6f4))
+            Text(Date.now.formatted(.dateTime.day().locale(ThisDay.english))).type(.display, 0.62 * side, line: 0.62 * side).foregroundStyle(Color(0xf6f6f4)).frame(maxHeight: .infinity)
+        }
+        .frame(width: 0.92 * side, height: side)
+        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x9c / 255.0)) }
+    }
 }
 
 /// Along the bottom: what else went in, or the names when there is more than one. Then the keys.

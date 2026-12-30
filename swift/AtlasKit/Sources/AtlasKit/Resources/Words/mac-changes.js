@@ -23,7 +23,9 @@ const CHANGES = [
       "Play Next has a new sign: the play arrow stands at the top of the list, and Play Last keeps it at the foot.",
       "iPad: pull Now playing down from anywhere, the words too, and swipe in from the left edge to go back, from Now playing as well.",
       "iPhone: the queue pulls Now playing down once it is at its top, and a swipe from the left edge is not taken by a song's row any more.",
-      "A music video opened again goes on where you left it, also when it is another cut than the song."
+      "A music video opened again goes on where you left it, also when it is another cut than the song.",
+      "On this day, on Explore under the daily mix: what you played on today's date in other years, a row for each. Press one to hear that day again, in the order you played it.",
+      "Get all on a playlist: its songs stand on one card in the Inbox, with one Import for all that are ready. The card says how many are here, on their way, in need of a look and not found. It shows once Atlas and Doctor on the NAS have their half."
     ],
     "better": [
       "Devices shows a new song on your other devices at once. Until now a song from an album with several discs was never told, and the others stayed at the song before.",
@@ -36,7 +38,9 @@ const CHANGES = [
       "Update the iPhone and iPad: one that has the new ATLAS does not get it a second time, and one that is locked is tried again after ten minutes.",
       "Add to playlist shows the cover of each playlist, and the one you added to last stands at the top.",
       "Add to playlist is in the menu with the three dots on Now playing.",
-      "Play here waits for a song that takes long to arrive. Until now it said that the song didn't start. The other device plays on until the sound is here."
+      "Play here waits for a song that takes long to arrive. Until now it said that the song didn't start. The other device plays on until the sound is here.",
+      "The name of the device that plays stays inside the screen on the iPhone and iPad.",
+      "Lyrics: the English under a foreign line stays when Atlas does not answer once."
     ]
   },
   {

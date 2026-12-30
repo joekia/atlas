@@ -161,10 +161,11 @@ public final class AppModel {
         past.isUp = { [weak library] in library?.line.up ?? false }
         past.came = { [weak yours, weak library] in
             Task { await yours?.ask() }
+            Task { await library?.thisDay.ask(anew: true) }
             if case .history(let history)? = library?.here?.content { Task { await library?.ask(history) } }
         }
-        past.isLooked = { [weak self] in self.map { $0.isOn(.yours) || $0.library.here?.place.isHistory == true } ?? false }
-        library.looksForListens = { [weak past] in Task { await past?.look() } }
+        past.isLooked = { [weak self] in self.map { $0.isOn(.yours) || $0.library.here?.place.isHistory == true || $0.library.here?.place == .explore } ?? false }
+        library.looksForListens = { [weak past] in await past?.look() ?? false }
         yours.isLooked = { [weak self] in self?.isOn(.yours) ?? false }
         yours.changed = { [weak library] in library?.markFiles() }
         library.besides = { [weak yours] in yours?.shown.past?.next.compactMap(\.id) ?? [] }
@@ -380,6 +381,7 @@ public final class AppModel {
         #endif
         stage = .signedIn
         await player.open()
+        past.forget()
         library.open()
         Task { [connect] in await connect.ask() }
         guard readies else { return }
@@ -819,6 +821,7 @@ public final class AppModel {
         switch place {
         case "orbits": library.go(.orbits)
         case "explore": library.go(.explore)
+        case "thisday": Task { await library.showThisDay() }
         case "albums": library.go(.albums("newest"))
         case "songs": library.go(.songs("title"))
         case "artists": library.go(.artists)
