@@ -22,11 +22,7 @@ const TRAY_COPIES = {
 };
 
 const trayClock = () => ({ now: Math.floor(Date.now() / 1000), ahead: -new Date().getTimezoneOffset() });
-const trayKey = (words, onPress, more = "") => {
-  const key = press(`ma-btn online-only ${more}`.trim(), onPress);
-  key.textContent = words;
-  return key;
-};
+const trayKey = (words, onPress, more = "") => press(`ma-btn online-only ${more}`.trim(), onPress, words);
 const trayIcon = (sign, words, onPress, more = "") => {
   const key = press(`ma-icon online-only ${more}`.trim(), onPress);
   buttonIcon(key, sign, words);
@@ -135,11 +131,8 @@ function findKey(one) {
 }
 
 function seekField(words) {
-  const form = el("form", "past-ask online-only"), field = el("input", "field"), key = el("button", "ma-icon");
-  Object.assign(field, { type: "text", maxLength: 200, value: words, placeholder: "Search Soulseek", autocomplete: "off", spellcheck: false });
-  field.setAttribute("autocapitalize", "off");
-  field.setAttribute("autocorrect", "off");
-  field.setAttribute("aria-label", "Search Soulseek");
+  const form = el("form", "past-ask online-only"), key = el("button", "ma-icon");
+  const field = textField("Search Soulseek", { maxLength: 200, value: words, placeholder: "Search Soulseek" });
   key.type = "submit";
   buttonIcon(key, "search", "Search Soulseek");
   form.append(field, key);
@@ -322,16 +315,10 @@ function trayOut(first) {
 function seekChip(first) {
   const chip = el("div", "tray-chip"), open = press("tray-chip-open", () => go({ kind: "soulseek", id: one.id, words: one.words })), line = el("span", "ma-data"), name = el("span", "tray-chip-name");
   let one = first;
-  const off = trayIcon("out", "Forget this search", async () => {
-    off.disabled = true;
-    try {
-      await tauri.core.invoke("soulseek_clear", { what: one.id });
-      chip.remove();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    off.disabled = false;
-  });
+  const off = trayIcon("out", "Forget this search", () => does(off, async () => {
+    await tauri.core.invoke("soulseek_clear", { what: one.id });
+    chip.remove();
+  }));
   open.append(name, line);
   chip.append(open, off);
   chip.tell = (now) => {
@@ -446,8 +433,7 @@ function drawSeekPage(place) {
     const key = press("ma-btn", () => {
       seekSort = sort;
       drawLists();
-    });
-    key.textContent = words;
+    }, words);
     key.dataset.sort = sort;
     return key;
   }));
@@ -461,8 +447,7 @@ function drawSeekPage(place) {
     later = null;
     newer.hidden = true;
     for (const key of sorts.querySelectorAll("[data-sort]")) {
-      key.classList.toggle("is-on", key.dataset.sort === seekSort);
-      key.setAttribute("aria-pressed", String(key.dataset.sort === seekSort));
+      lightKey(key, key.dataset.sort === seekSort);
     }
     // Copies with a loss are folded as long as there is one without.
     const open = unfolded === null ? !page.lossless.length : unfolded;
@@ -521,9 +506,8 @@ function drawReviewPage(place) {
   head.append(cover, about);
   const wrong = el("p", "small"), field = el("form", "past-ask online-only");
   tellText(wrong, "");
-  const words = el("input", "field"), lookUp = el("button", "ma-icon");
-  Object.assign(words, { type: "text", maxLength: 300, placeholder: "MusicBrainz link, or Artist - Album", autocomplete: "off", spellcheck: false });
-  words.setAttribute("aria-label", "Look it up by a MusicBrainz or Spotify link, or by artist and album");
+  const words = textField("Look it up by a MusicBrainz or Spotify link, or by artist and album", { maxLength: 300, placeholder: "MusicBrainz link, or Artist - Album" });
+  const lookUp = el("button", "ma-icon");
   lookUp.type = "submit";
   buttonIcon(lookUp, "search", "Look it up");
   field.append(words, lookUp);
@@ -572,8 +556,7 @@ function drawReviewPage(place) {
         picked[album.n] = one.id;
         draw();
       });
-      key.classList.toggle("is-on", one === chosen);
-      key.setAttribute("aria-pressed", String(one === chosen));
+      lightKey(key, one === chosen);
       const about = el("span", "tray-option-words"), notes = el("span", "tray-notes");
       about.append(el("span", "tray-option-name", one.id === "asis" ? "As it is" : [one.artist, one.title].filter(Boolean).join(" · ")), el("span", "ma-data", one.id === "asis" ? [one.facts, [one.artist, one.title].filter(Boolean).join(" · ")].filter(Boolean).join(": ") : one.facts));
       notes.append(...[one.spotify && "From Spotify", ...one.notes].filter(Boolean).map((note) => el("span", "tray-note", note)));
@@ -594,10 +577,8 @@ function drawReviewPage(place) {
       const key = press("ma-btn", () => {
         copies = way;
         draw();
-      });
-      key.textContent = way === "replace" && have.length > 1 ? `Replace all ${have.length}` : name;
-      key.classList.toggle("is-on", way === dup);
-      key.setAttribute("aria-pressed", String(way === dup));
+      }, way === "replace" && have.length > 1 ? `Replace all ${have.length}` : name);
+      lightKey(key, way === dup);
       return key;
     }));
     part.append(head, ...have.map((one) => {
@@ -641,8 +622,7 @@ function drawReviewPage(place) {
 
   function draw() {
     if (page.gone) {
-      const back = press("ma-btn", () => leave({ kind: "inbox" }));
-      back.textContent = "The Inbox";
+      const back = press("ma-btn", () => leave({ kind: "inbox" }), "The Inbox");
       root.replaceChildren(el("p", "body", "This folder is not in the Inbox any more."), back);
       return;
     }
@@ -666,8 +646,7 @@ function drawReviewPage(place) {
     // Songs of one album that came one by one, put together by Doctor.
     let together = null;
     if (page.together) {
-      const apart = press("link online-only", () => does(apart, { act: "apart" }));
-      apart.textContent = "Take apart";
+      const apart = press("link online-only", () => does(apart, { act: "apart" }), "Take apart");
       apart.title = "Each song goes back to the folder it came in";
       apart.disabled = page.waits || atIt;
       together = el("p", "small tray-together", `Put together from ${page.together} downloads of this album. `);
@@ -690,10 +669,8 @@ function drawReviewPage(place) {
         const key = press("ma-btn", () => {
           at = n;
           draw();
-        });
-        key.textContent = each.name || `Album ${n + 1}`;
-        key.classList.toggle("is-on", n === at);
-        key.setAttribute("aria-pressed", String(n === at));
+        }, each.name || `Album ${n + 1}`);
+        lightKey(key, n === at);
         return key;
       }));
       parts.push(tabs);
@@ -709,8 +686,7 @@ function drawReviewPage(place) {
       const all = el("section", "tray-part"), box = el("div", "tray-files"), top = el("div", "artist-kind"), line = el("div", "line"), key = press("ma-btn", () => {
         files = !files;
         draw();
-      });
-      key.textContent = files ? "Hide" : "Show";
+      }, files ? "Hide" : "Show");
       key.setAttribute("aria-expanded", String(files));
       line.append(key);
       top.append(el("h3", "", "All files"), el("span", "ma-data", page.files.length), line);

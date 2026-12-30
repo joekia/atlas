@@ -168,15 +168,13 @@ function settingKeys(row) {
   box.setAttribute("role", "group");
   const isOn = row.some ? row.some.has : (value) => row.now() === value;
   box.append(...among.map(([value, words]) => {
-    const key = press("set-key", () => (row.some ? row.some.set(value, !isOn(value)) : row.set(value)));
-    key.textContent = words;
+    const key = press("set-key", () => (row.some ? row.some.set(value, !isOn(value)) : row.set(value)), words);
     key.dataset.value = value;
     return key;
   }));
   return [box, () => {
     for (const key of box.children) {
-      key.classList.toggle("is-on", Boolean(isOn(key.dataset.value)));
-      key.setAttribute("aria-pressed", String(Boolean(isOn(key.dataset.value))));
+      lightKey(key, isOn(key.dataset.value));
     }
   }, box];
 }
@@ -220,8 +218,7 @@ function makeSettings() {
     part.append(name, ...group.rows.map((row) => makeSetting(row, group)));
     if (group.note) part.append(el("p", "small set-note", group.note));
     group.part = part;
-    const key = press("set-jump", () => part.scrollIntoView({ behavior: isCalm() ? "auto" : "smooth", block: "start" }));
-    key.textContent = group.name;
+    const key = press("set-jump", () => part.scrollIntoView({ behavior: isCalm() ? "auto" : "smooth", block: "start" }), group.name);
     group.key = key;
     byId("settings-index").append(key);
     byId("settings-groups").append(part);
@@ -283,8 +280,7 @@ function dropLines(drop) {
   }
   const news = drop.release && NEWS.find((one) => one.release === drop.release);
   if (news) {
-    const key = press("ma-btn", () => openNews(newsFor(news)));
-    key.textContent = "See it";
+    const key = press("ma-btn", () => openNews(newsFor(news)), "See it");
     key.dataset.release = drop.release;
     box.append(key);
   }
@@ -344,8 +340,7 @@ async function copyLog() {
 function showSettings(name) {
   settingsTab = name;
   for (const tab of settingsTabs) {
-    tab.classList.toggle("is-on", tab.textContent === name);
-    tab.setAttribute("aria-pressed", String(tab.textContent === name));
+    lightKey(tab, tab.textContent === name);
   }
   byId("settings-all").hidden = name !== "Settings";
   byId("settings-log").hidden = name !== "Log";
@@ -390,8 +385,7 @@ document.addEventListener("DOMContentLoaded", () => {
   makeSettings();
   makeDrops();
   settingsTabs = SETTINGS_TABS.map((name) => {
-    const tab = press("past-view", () => showSettings(name));
-    tab.textContent = name;
+    const tab = press("past-view", () => showSettings(name), name);
     return tab;
   });
   byId("settings-tabs").prepend(...settingsTabs);

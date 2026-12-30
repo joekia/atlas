@@ -9,18 +9,11 @@
 
 // The heart of an album or an artist. `thing` is what the page shows of it.
 function loveKey(kind, thing) {
-  const key = press("ma-icon online-only love-key", async () => {
-    key.disabled = true;
-    try {
-      thing.loved = (await tauri.core.invoke("love_mark", { kind, id: thing.id, on: !thing.loved })).loved;
-      if (kind === "album") markAlbums(thing.id, thing.loved);
-      lovesChanged();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    key.disabled = false;
-    draw();
-  });
+  const key = press("ma-icon online-only love-key", () => does(key, async () => {
+    thing.loved = (await tauri.core.invoke("love_mark", { kind, id: thing.id, on: !thing.loved })).loved;
+    if (kind === "album") markAlbums(thing.id, thing.loved);
+    lovesChanged();
+  }).then(draw));
   const draw = () => buttonIcon(key, thing.loved ? "loved" : "love", thing.loved ? "Loved. Press to take it back" : `Love this ${kind}`);
   draw();
   return key;
@@ -28,17 +21,13 @@ function loveKey(kind, thing) {
 
 // The hearts on the cards of an album, on every page that is kept for Back.
 function markAlbums(id, loved) {
-  for (const node of [...view.childNodes, ...drawn().flatMap((was) => was.nodes || [])]) {
-    for (const card of node.querySelectorAll(".card[data-album]")) {
-      if (card.dataset.album === id) card.classList.toggle("is-loved", loved);
-    }
-  }
+  for (const card of everywhere(".card[data-album]")) if (card.dataset.album === id) card.classList.toggle("is-loved", loved);
 }
 
 // The heart of a song's row. The song that plays has its own on the player bar, and this one does what that one does.
 // `row.heart` draws how the song stands now.
 function songHeart(row, song) {
-  const key = press("mini track-heart", async (event) => {
+  const key = press("mini track-heart", (event) => {
     event.stopPropagation();
     if (!lineUp) return;
     if (current() && current().id === song.id) {
@@ -46,16 +35,12 @@ function songHeart(row, song) {
       return;
     }
     const on = !song.loved;
-    key.disabled = true;
-    try {
+    does(key, async () => {
       took(await tauri.core.invoke("love_song", { id: song.id, on }));
       markSongs(song.id, on);
       lovesChanged();
       note(`love: "${song.title}" is ${on ? "loved now" : "not loved any more"}. Navidrome was told`);
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    key.disabled = false;
+    });
   });
   row.heart = (loved) => {
     song.loved = loved;
@@ -93,19 +78,7 @@ function favoriteSongs(songs, seconds) {
   const top = el("div", "fav-top"), words = el("div");
   words.append(el("h2", "fav-name", "Favorites"), el("p", "ma-data", [plural(songs.length, "song", "songs"), seconds && longClock(seconds), "every song you love"].filter(Boolean).join("  //  ")));
   const keys = el("div", "artist-keys");
-  for (const [icon, label, act] of [
-    ["play", "Play", () => playSongs(songs, 0, FROM_LOVED)],
-    ["shuffle", "Shuffle", async () => {
-      await playSongs(songs, Math.floor(Math.random() * songs.length), FROM_LOVED);
-      setShuffle(true);
-    }],
-    ["playLast", "Play Last", () => addToQueue(songs, false)],
-  ]) {
-    const key = press("ma-icon", act);
-    buttonIcon(key, icon, `${label} · Favorites`);
-    key.classList.toggle("is-main", icon === "play");
-    keys.append(key);
-  }
+  keys.append(...playKeys("Favorites", FROM_LOVED, (act) => () => act(songs)));
   top.append(words, keys);
   const strip = el("div", "fav-strip");
   strip.append(...songs.map((song, at) => {

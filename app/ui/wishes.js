@@ -52,11 +52,7 @@ function sleeveImage(one, size) {
 
 // Every key for the same release, on every page that is kept for Back, says the same.
 function tellWanted(release, wanted) {
-  for (const node of [...view.childNodes, ...drawn().flatMap((was) => was.nodes || [])]) {
-    for (const key of node.querySelectorAll(".want-key")) {
-      if (release && key.dataset.release === release) key.drawWanted(wanted);
-    }
-  }
+  for (const key of everywhere(".want-key")) if (release && key.dataset.release === release) key.drawWanted(wanted);
 }
 
 // Something was put on the wishlist or taken off. An Inbox that is kept for Back is asked for again once it is back.
@@ -66,30 +62,22 @@ function wishesChanged() {
 
 // The key that puts a release on the wishlist, and takes it off again.
 function wantKey(one, source) {
-  const key = press("ma-icon online-only want-key", async () => {
-    key.disabled = true;
-    try {
-      if (one.wanted) {
-        await tauri.core.invoke("want_remove", { id: one.wanted });
-        one.wanted = null;
-      } else {
-        one.wanted = (await tauri.core.invoke("want_add", { what: { ...one, source } })).id;
-      }
-      tellWanted(one.id, one.wanted);
-      wishesChanged();
-      await wishesAgain();
-    } catch (why) {
-      said("library-said", String(why), true);
+  const key = press("ma-icon online-only want-key", () => does(key, async () => {
+    if (one.wanted) {
+      await tauri.core.invoke("want_remove", { id: one.wanted });
+      one.wanted = null;
+    } else {
+      one.wanted = (await tauri.core.invoke("want_add", { what: { ...one, source } })).id;
     }
-    key.disabled = false;
-    key.drawWanted(one.wanted);
-  });
+    tellWanted(one.id, one.wanted);
+    wishesChanged();
+    await wishesAgain();
+  }).then(() => key.drawWanted(one.wanted)));
   if (one.id) key.dataset.release = one.id;
   key.drawWanted = (wanted) => {
     one.wanted = wanted;
     buttonIcon(key, wanted ? "wanted" : "want", wanted ? `On your wishlist. Press to take it off · ${one.title}` : `Want it · ${one.title}`);
-    key.classList.toggle("is-on", Boolean(wanted));
-    key.setAttribute("aria-pressed", String(Boolean(wanted)));
+    lightKey(key, wanted);
   };
   key.drawWanted(one.wanted);
   return key;
@@ -115,8 +103,7 @@ function ignoreKey(one, card) {
 // The artist of a release: a way to their page when they have one.
 function wishArtist(one) {
   if (!one.artist_id) return el("span", "small", one.artist);
-  const name = press("wish-artist small", () => go({ kind: "artist", id: one.artist_id }));
-  name.textContent = one.artist;
+  const name = press("wish-artist small", () => go({ kind: "artist", id: one.artist_id }), one.artist);
   return name;
 }
 
@@ -190,8 +177,7 @@ function wishLists(title, lists, chosen, draw) {
   part.append(head);
   const pick = (which) => {
     for (const key of keys.children) {
-      key.classList.toggle("is-on", key.dataset.list === which.name);
-      key.setAttribute("aria-pressed", String(key.dataset.list === which.name));
+      lightKey(key, key.dataset.list === which.name);
     }
     part.querySelector(".wish-part")?.remove();
     part.append(draw(which));
@@ -218,16 +204,6 @@ function wantRow(first, rows) {
   const open = one.again.why === "replace" && one.album;
   const sleeve = wishCover({ id: one.sleeve, album: open ? one.album : null, title: one.title }, 500);
   words.append(el("p", "want-title", one.title), el("p", "small", [one.artist, one.kind === "song" ? "Song" : one.year].filter(Boolean).join(" · ")));
-  // What a press does with this one. A refusal is said, and nothing changes.
-  const does = async (key, act) => {
-    key.disabled = true;
-    try {
-      await act();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    key.disabled = false;
-  };
   const again = press("ma-icon online-only want-again", () => does(again, async () => {
     const answer = await tauri.core.invoke("want_again", { id });
     said("library-said", (answer && answer.said) || "", false);
@@ -254,8 +230,7 @@ function wantRow(first, rows) {
     row.classList.toggle("is-off", !id);
     row.dataset.stands = id ? one.stands : "";
     if (id && one.stands === "here") {
-      const there = press("link", () => go({ kind: "inbox", tab: "waiting" }));
-      there.textContent = one.line;
+      const there = press("link", () => go({ kind: "inbox", tab: "waiting" }), one.line);
       line.replaceChildren(there);
     } else {
       // That it is on the list is all there is to say of most of them. Since when is said when the row is pointed at.
@@ -354,13 +329,7 @@ function cameCard(one) {
 }
 
 // When the newest of what came was last looked at, as the Rust side counts time. 0 when it never was.
-function wishSeen() {
-  try {
-    return Number(localStorage.getItem("wish-seen")) || 0;
-  } catch (unused) {
-    return 0;
-  }
-}
+const wishSeen = () => Number(keptChoice("wish-seen")) || 0;
 
 // Finds what came since the tab with it was last looked at, and says on the Inbox that there is something. `open` is true
 // while it is looked at.
@@ -402,8 +371,7 @@ function lookedLine(page) {
       said("library-said", String(why), true);
       key.disabled = false;
     }
-  });
-  key.textContent = "Look again now";
+  }, "Look again now");
   key.hidden = page.looking;
   line.append(words, key);
   return line;
@@ -421,10 +389,9 @@ function arrivedParts(all) {
 
 function comingPart(page) {
   if (!page.coming.length) return [];
-  const head = el("div", "artist-kind"), cards = el("div", "wish-outs");
-  head.append(el("h3", "", "Coming out"), el("span", "ma-data", page.coming.length));
+  const cards = el("div", "wish-outs");
   cards.append(...page.coming.map(comingCard));
-  return [head, cards];
+  return [kindHead("Coming out", page.coming.length), cards];
 }
 
 // What is new, one list at a time: a key at the right says which, and has the others under it.
@@ -484,8 +451,7 @@ function missingPart(artist, page) {
     try {
       found = await tauri.core.invoke("artist_missing", { id: artist.id, name: artist.name || "", albums: artist.albums.map((album) => album.id) });
     } catch (why) {
-      const again = press("ma-btn", ask);
-      again.textContent = "Try again";
+      const again = press("ma-btn", ask, "Try again");
       part.replaceChildren(el("p", "small", String(why)), again);
       return;
     } finally {

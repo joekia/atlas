@@ -6,8 +6,7 @@
 
 // A part of the page: its name, how many there are in all, and the way to all of them.
 function shelf(name, count, all, place, things) {
-  const part = el("section", "shelf"), head = el("header", "shelf-head"), title = el("h2", "shelf-name", name), more = press("shelf-all", () => go(place));
-  more.textContent = all;
+  const part = el("section", "shelf"), head = el("header", "shelf-head"), title = el("h2", "shelf-name", name), more = press("shelf-all", () => go(place), all);
   // The name leads there too. The keyboard has the words at the right for it.
   title.addEventListener("click", () => go(place));
   head.append(title, el("span", "ma-data", count === null ? "" : count.toLocaleString("en-US")), more);

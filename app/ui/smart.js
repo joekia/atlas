@@ -50,13 +50,7 @@ function smartPick(label, options, value, act) {
 }
 
 function smartField(label, value, such, act) {
-  const field = el("input", "field smart-number");
-  field.type = "text";
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.placeholder = such;
-  field.value = value;
-  field.setAttribute("aria-label", label);
+  const field = textField(label, { placeholder: such, value }, "field smart-number");
   field.addEventListener("input", () => act(field.value.trim()));
   return field;
 }
@@ -221,14 +215,12 @@ function smartPage(place, head, light) {
       draft.any = any;
       drawWays();
       changed();
-    });
-    key.textContent = words;
+    }, words);
     key.title = any ? "One rule that fits is enough" : "Every rule has to fit";
     return [any, key];
   });
   const drawWays = () => ways.forEach(([any, key]) => {
-    key.classList.toggle("is-on", draft.any === any);
-    key.setAttribute("aria-pressed", String(draft.any === any));
+    lightKey(key, draft.any === any);
   });
   which.append(el("span", "body", "Songs that fit"), ...ways.map(([, key]) => key), el("span", "body", "of these rules"));
 
@@ -243,8 +235,7 @@ function smartPage(place, head, light) {
       return one;
     }));
     return part;
-  })));
-  more.textContent = "Add a rule";
+  })), "Add a rule");
   more.setAttribute("aria-haspopup", "true");
   more.setAttribute("aria-expanded", "false");
   add.append(more);
@@ -272,8 +263,7 @@ function smartPage(place, head, light) {
       order.querySelector("input").value = limit;
       drawWays();
       changed();
-    });
-    one.textContent = words;
+    }, words);
     return one;
   }));
 
@@ -316,7 +306,7 @@ function smartValues(rule, field, takes, but, changed) {
 // Any number of things for one rule, each to be taken out again with a press. For what the library has a list of, that
 // list opens under the field, and what is typed leaves only what has it.
 function smartSome(rule, field, but, changed) {
-  const chips = el("span", "smart-chips"), box = el("div", "smart-add"), typed = el("input", "field smart-type"), listed = field.from_list && !/contains/.test(rule.way);
+  const chips = el("span", "smart-chips"), box = el("div", "smart-add"), typed = textField(field.words, {}, "field smart-type"), listed = field.from_list && !/contains/.test(rule.way);
   const drawn = () => {
     chips.replaceChildren(...rule.values.flatMap((value, at) => {
       const chip = press("vibe-part smart-chip", () => {
@@ -342,10 +332,6 @@ function smartSome(rule, field, but, changed) {
     }
     typed.value = "";
   };
-  typed.type = "text";
-  typed.autocomplete = "off";
-  typed.spellcheck = false;
-  typed.setAttribute("aria-label", field.words);
   box.append(typed);
   drawn();
   if (!listed) {
@@ -447,8 +433,7 @@ function smartMenu(box, key, kind, nodes, closed) {
 function smartTold(list) {
   const box = el("div", "smart-told"), parts = el("div", "vibe-parts"), { any, parts: all, order } = list.rules;
   parts.append(...all.flatMap((words, at) => [...(at ? [el("span", "small", any ? "or" : "and")] : []), el("span", "smart-part", words)]));
-  const change = press("ma-btn online-only", () => go({ kind: "smart", id: list.id }));
-  change.textContent = "Change the rules";
+  const change = press("ma-btn online-only", () => go({ kind: "smart", id: list.id }), "Change the rules");
   box.append(el("p", "ma-label", "Fills itself with"), parts, el("p", "small", order), change);
   return box;
 }

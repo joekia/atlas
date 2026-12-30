@@ -8,12 +8,7 @@
 "use strict";
 
 // Can be switched off under Show: the months are among the other playlists then.
-let monthsShown = true;
-try {
-  monthsShown = localStorage.getItem("months") !== "hidden";
-} catch (unused) {
-  // Nothing can be kept here: they are shown.
-}
+let monthsShown = keptChoice("months") !== "hidden";
 
 // How long what was played most is good for, in ms, and how many of it the band shows.
 const PLAYED_GOOD = 10 * 60 * 1000, PLAYED_IN_BAND = 12;
@@ -116,8 +111,7 @@ function monthBand(list, songs) {
     cover.title = `Open ${name}`;
     cover.setAttribute("aria-label", cover.title);
     makeDraggable(cover, listInHand(list));
-    const title = press("month-name", () => go({ kind: "playlist", id: list.id }));
-    title.textContent = name;
+    const title = press("month-name", () => go({ kind: "playlist", id: list.id }), name);
     words.append(title, el("p", "ma-data", [month.slice(0, 4), listFacts(list)].join("  //  ")));
     const play = press("ma-icon is-main", () => playSongs(songs, 0, fromList(list)));
     play.disabled = !songs.length;
@@ -132,8 +126,7 @@ function monthBand(list, songs) {
     cover.title = `Make the playlist for ${name}`;
     cover.setAttribute("aria-label", cover.title);
     words.append(el("p", "month-name", name), el("p", "ma-data", `${month.slice(0, 4)}  //  no playlist yet`));
-    const key = press("ma-btn online-only", make);
-    key.textContent = "Make it";
+    const key = press("ma-btn online-only", make, "Make it");
     keys.append(key);
   }
   top.append(words, keys);

@@ -102,22 +102,9 @@ async function personPlace(place, have) {
   const facts = [plural(songs.length, "song", "songs"), plural(person.albums.length, "release", "releases")];
   words.append(artistName(person.name || "No name"), el("p", "body person-did", person.did), el("p", "ma-data", facts.join("  //  ")));
   const keys = el("div", "artist-keys");
-  for (const [icon, label, act] of songs.length ? [
-    ["play", "Play", () => playSongs(songs, 0, from)],
-    ["shuffle", "Shuffle", async () => {
-      await playSongs(songs, Math.floor(Math.random() * songs.length), from);
-      setShuffle(true);
-    }],
-    ["playLast", "Play Last", () => addToQueue(songs, false)],
-  ] : []) {
-    const key = press("ma-icon", act);
-    buttonIcon(key, icon, `${label} · ${person.name}`);
-    key.classList.toggle("is-main", icon === "play");
-    keys.append(key);
-  }
+  if (songs.length) keys.append(...playKeys(person.name, from, (act) => () => act(songs)));
   if (person.artist) {
-    const theirs = press("ma-btn", () => go({ kind: "artist", id: person.artist }));
-    theirs.textContent = "Artist page";
+    const theirs = press("ma-btn", () => go({ kind: "artist", id: person.artist }), "Artist page");
     keys.append(theirs);
   }
   words.append(keys);
@@ -128,8 +115,7 @@ async function personPlace(place, have) {
   let at = 0;
   for (const album of person.albums) {
     const part = el("section", "person-album"), head = el("div", "person-album-head"), title = el("div", "person-album-words"), first = at;
-    const name = press("link", () => go({ kind: "album", id: album.id }));
-    name.textContent = album.name || "No name";
+    const name = press("link", () => go({ kind: "album", id: album.id }), album.name || "No name");
     title.append(name, el("p", "small", [album.artist, album.year].filter(Boolean).join(" · ")));
     head.append(coverImage(album.cover, 0, album.id), title, el("span", "ma-data", plural(album.tracks.length, "song", "songs")));
     const rows = el("div", "tracks album-songs person-songs");

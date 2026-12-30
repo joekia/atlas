@@ -1,7 +1,6 @@
 /* Music videos (watch.js). A video lies over the whole window, at its own shape, on a soft light of its own colours. The
    light is wider than the window, so what stands out is clipped: a box that only hides it can still be scrolled to it. */
 .watch { position: fixed; z-index: 25; inset: 0; overflow: hidden; overflow: clip; background: #000; color: #f6f6f4; outline: none; user-select: none; -webkit-user-select: none; }
-.watch[hidden], .watch [hidden] { display: none; }
 .watch.is-resting { cursor: none; }
 .is-watching :is(#page, #bar, #cover-light) { visibility: hidden; }
 #watch-glow { position: absolute; inset: -12%; width: 124%; height: 124%; filter: blur(48px) brightness(.44) saturate(1.2); }
@@ -59,11 +58,9 @@
 /* The key on the cover of the song that plays. It goes by the cover's own width (dressed.css). */
 .now-watch { position: absolute; z-index: 2; left: 14px; top: calc(min(100cqw, 53vh, 100vh - var(--deck) - var(--text) - 170px) - 54px);
   display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 15px 0 12px; font: 600 15px/1 var(--font-sans); color: #f6f6f4; background: #050505c7; border: 1px solid #ffffff7a; cursor: pointer; }
-.now-watch[hidden] { display: none; }
 .now-watch:hover { background: #f6f6f4; color: #0a0a0a; border-color: #f6f6f4; }
 .now-watch:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .bar-song:has(#watch-key:not([hidden])) { grid-template-columns: clamp(44px, 6.2vh, 70px) minmax(0, 1fr) auto auto; }
-#watch-key[hidden] { display: none; }
 #watch-key + #love { margin-left: -8px; }
 
 /* An artist's, in a row (their page). */

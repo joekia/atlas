@@ -143,8 +143,7 @@ function arrivedTab() {
     out.box.hidden = !out.box.hidden;
     unfold.textContent = out.box.hidden ? "Show" : "Hide";
     unfold.setAttribute("aria-expanded", String(!out.box.hidden));
-  });
-  unfold.textContent = "Show";
+  }, "Show");
   unfold.setAttribute("aria-expanded", "false");
   out.box.hidden = true;
   out.keys.append(unfold);
@@ -192,8 +191,7 @@ function drawBox(place) {
   const show = () => {
     for (const [name, tab] of Object.entries(tabs)) {
       const on = name === place.tab;
-      tab.key.classList.toggle("is-on", on);
-      tab.key.setAttribute("aria-pressed", String(on));
+      lightKey(tab.key, on);
       tab.panel.hidden = !on;
     }
   };

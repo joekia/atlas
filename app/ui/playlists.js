@@ -52,13 +52,7 @@ function boxKey(words, onPress, type = "button") {
 // Asks for a name. null when the box was put away.
 function askName(title, value, words) {
   const form = el("form", "ask-part");
-  const field = el("input", "field");
-  field.type = "text";
-  field.maxLength = 200;
-  field.value = value;
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.setAttribute("aria-label", title);
+  const field = textField(title, { maxLength: 200, value });
   const keys = el("div", "line");
   keys.append(boxKey(words, null, "submit"), boxKey("Cancel", () => answerWith(null)));
   form.append(el("p", "ma-label", title), field, keys);
@@ -170,13 +164,7 @@ async function addToPlaylist(songs) {
     make.disabled = !words.trim();
   };
   const form = el("form", "line");
-  const field = el("input", "field");
-  field.type = "text";
-  field.maxLength = 200;
-  field.placeholder = "Find one, or name a new one";
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.setAttribute("aria-label", field.placeholder);
+  const field = textField("Find one, or name a new one", { maxLength: 200, placeholder: "Find one, or name a new one" });
   field.addEventListener("input", () => draw(field.value));
   const make = boxKey("New playlist", () => answerWith({ make: field.value }));
   make.classList.add("ask-make");
@@ -234,29 +222,18 @@ async function smallPicture(file) {
   return Array.from(new Uint8Array(await made.arrayBuffer()));
 }
 
-function chooseCover(id) {
-  const choose = el("input");
-  choose.type = "file";
-  choose.accept = "image/*";
-  choose.addEventListener("change", async () => {
-    const file = choose.files[0];
-    if (!file) {
-      return;
-    }
-    let picture;
-    try {
-      picture = await smallPicture(file);
-    } catch (why) {
-      said("library-said", "That file could not be read as a picture.", true);
-      note(`playlists: a cover could not be read. ${why}`);
-      return;
-    }
-    said("library-said", "Sending the cover to Navidrome.", false);
-    if ((await changeList("playlist_cover", { id, picture })) !== undefined) {
-      refresh();
-    }
-  });
-  choose.click();
+async function chooseCover(id) {
+  const file = await chooseFile("image/*");
+  let picture;
+  try {
+    picture = await smallPicture(file);
+  } catch (why) {
+    said("library-said", "That file could not be read as a picture.", true);
+    note(`playlists: a cover could not be read. ${why}`);
+    return;
+  }
+  said("library-said", "Sending the cover to Navidrome.", false);
+  if ((await changeList("playlist_cover", { id, picture })) !== undefined) refresh();
 }
 
 // ---- Moving songs
@@ -279,8 +256,7 @@ async function moveSong(list, song, to) {
 function makeGrip(row, list, songs, at) {
   const song = songs[at];
   row.dataset.at = song.at;
-  const grip = press("grip ma-data track-number", (event) => event.stopPropagation());
-  grip.textContent = at + 1;
+  const grip = press("grip ma-data track-number", (event) => event.stopPropagation(), at + 1);
   grip.title = "Pull to move";
   grip.setAttribute("aria-label", `${song.title}, number ${at + 1}. Up and down arrows move it`);
   row.querySelector(".track-number").replaceWith(grip);
@@ -451,16 +427,10 @@ function pinCard(list) {
   const words = el("span", "pin-words");
   words.append(el("span", "pin-name", list.name || "No name"), el("span", "ma-data", list.counted));
   open.append(coverImage(list.cover, list.turn), words);
-  const play = press("ma-icon is-main", async () => {
-    play.disabled = true;
-    try {
-      const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
-      if (songs.length) await playSongs(songs, 0, fromList(list));
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    play.disabled = !list.songs;
-  });
+  const play = press("ma-icon is-main", () => does(play, async () => {
+    const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
+    if (songs.length) await playSongs(songs, 0, fromList(list));
+  }).then(() => (play.disabled = !list.songs)));
   play.disabled = !list.songs;
   buttonIcon(play, "play", `Play · ${list.name || "No name"}`);
   card.append(open, editKey("mini", list.name || "No name", () => listEdits(list)), pinKey(list, true), play);
@@ -470,9 +440,9 @@ function pinCard(list) {
 }
 
 // The line above one kind of thing: its name, and how many there are.
-function kindHead(words, count) {
+function kindHead(words, count, ...more) {
   const head = el("div", "artist-kind");
-  head.append(el("h3", "", words), el("span", "ma-data", count));
+  head.append(el("h3", "", words), el("span", "ma-data", count), ...more);
   return head;
 }
 
@@ -554,8 +524,7 @@ async function playlistsPlace(place, have) {
     }
     const line = el("div", "line way");
     const step = (words, id) => {
-      const one = press("link", () => go({ kind: "playlists", id: id || undefined }));
-      one.textContent = words;
+      const one = press("link", () => go({ kind: "playlists", id: id || undefined }), words);
       one.dataset.folder = id || "";
       return one;
     };

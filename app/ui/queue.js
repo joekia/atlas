@@ -54,8 +54,7 @@ function partHead(part, songs, again) {
     if (again) {
       const line = el("p", "ma-label", name && place ? "From " : name ? `From ${name}` : "Next");
       if (name && place) {
-        const back = press("queue-back", () => goTo(place));
-        back.textContent = name;
+        const back = press("queue-back", () => goTo(place), name);
         line.append(back);
       }
       head.append(line);
@@ -187,8 +186,7 @@ function drawMix() {
   const on = Boolean(queue.mix), key = byId("queue-mix"), line = byId("queue-mixes"), says = playing.mix;
   sign("queue-mix", "mix", on ? "Songs mix into each other. Bit-perfect up to the mix and after it" : "Mix songs into each other");
   if ((key.getAttribute("aria-pressed") === "true") !== on) {
-    key.setAttribute("aria-pressed", String(on));
-    key.classList.toggle("is-on", on);
+    lightKey(key, on);
     // What it says of shuffle and autoplay has to do with it.
     drawAutoplay();
   }

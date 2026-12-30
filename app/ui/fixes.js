@@ -85,8 +85,7 @@ function fixRepair(album, song, keyFor, wrong) {
       const more = press("link", () => {
         all = true;
         draw(now);
-      });
-      more.textContent = `and ${copies.length - first.length} more`;
+      }, `and ${copies.length - first.length} more`);
       parts.push(more);
     }
     parts.push(...hear.map((one) => hearRow(one, now)));
@@ -108,8 +107,7 @@ function fixNames(names) {
   const line = el("p", "small fix-names"), first = names.slice(0, names.length > FIX_NAMES + 1 ? FIX_NAMES : names.length);
   line.append(first.join(", "));
   if (first.length < names.length) {
-    const more = press("link", () => line.replaceChildren(names.join(", ")));
-    more.textContent = `and ${names.length - first.length} more`;
+    const more = press("link", () => line.replaceChildren(names.join(", ")), `and ${names.length - first.length} more`);
     line.append(" ", more);
   }
   return line;

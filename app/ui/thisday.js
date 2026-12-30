@@ -206,8 +206,7 @@ function thisDayRow(one) {
   const year = press("this-day-year", (event) => {
     event.stopPropagation();
     go({ kind: "history", words: one.date });
-  });
-  year.textContent = one.year;
+  }, one.year);
   year.title = `Open ${one.name} in History`;
   year.setAttribute("aria-label", year.title);
   covers.append(...one.covers.map(thisDayCover));

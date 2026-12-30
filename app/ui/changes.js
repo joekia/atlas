@@ -30,7 +30,10 @@ const CHANGES = [
       "A note at the bottom left says when a new version is ready. A press on it shows the new version and this one, and Update closes ATLAS and opens the new one.",
       "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept.",
       "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music.",
-      "The Inbox: files can be thrown out of a folder one after another, also while Doctor looks it up again. One thing that takes long does not hold up what you press after it."
+      "The Inbox: files can be thrown out of a folder one after another, also while Doctor looks it up again. One thing that takes long does not hold up what you press after it.",
+      "Add to playlist is in the menu with the three dots on Now playing.",
+      "English under foreign lyrics comes by itself when it is made while the song plays, and stays when Atlas does not answer once.",
+      "Play here waits for a song that takes long to arrive, and begins where the other device is by then. It used to say that the song didn't start."
     ]
   },
   {

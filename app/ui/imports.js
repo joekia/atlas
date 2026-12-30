@@ -86,8 +86,7 @@ function importRow(list, place) {
   row.dataset.stands = list.stands;
   if (list.gone) {
     row.classList.add("is-gone");
-    const undo = press("ma-btn online-only", () => importsBack([list.id], place));
-    undo.textContent = "Undo";
+    const undo = press("ma-btn online-only", () => importsBack([list.id], place), "Undo");
     undo.setAttribute("aria-label", `Undo · ${list.name}`);
     row.append(el("span", "small", `Deleted “${list.name}”`), undo);
     return row;
@@ -109,8 +108,7 @@ function importRow(list, place) {
     for (const key of keys.children) key.disabled = true;
     if (!(await act([list.id], place))) for (const key of keys.children) key.disabled = false;
   };
-  const bring = press("ma-btn online-only", once(importsBring)), bin = press("ma-icon online-only is-danger", once(importsDelete));
-  bring.textContent = "Import";
+  const bring = press("ma-btn online-only", once(importsBring)), bin = press("ma-icon online-only is-danger", once(importsDelete), "Import");
   bring.setAttribute("aria-label", `Import · ${list.name}`);
   buttonIcon(bin, "bin", `Delete · ${list.name}`);
   keys.append(bring, bin);
@@ -165,8 +163,7 @@ function importsPage(place, lists) {
         const empty = open.filter((list) => !list.here).length;
         const more = [copies.length && `${plural(copies.length, "is a copy", "are copies")} of another one.`, empty && `${plural(empty, "starts", "start")} out empty, as none of its songs are here yet.`].filter(Boolean).join(" ");
         if (await askSure(`Import all ${open.length} playlists? They come in within a few minutes. ${more}`.trim(), "Import them")) importsBring(open.map((list) => list.id), place);
-      });
-      every.textContent = `Import all ${open.length}`;
+      }, `Import all ${open.length}`);
       keys.append(every);
       if (copies.length) {
         const same = press("ma-btn online-only", async () => {
@@ -174,8 +171,7 @@ function importsPage(place, lists) {
           same.disabled = true;
           const now = await tauri.core.invoke("imports", { have: null }).then((got) => got.page.copies, (why) => (said("library-said", String(why), true), []));
           if (!now.length || !(await importsDelete(now, place))) same.disabled = false;
-        });
-        same.textContent = `Delete ${plural(copies.length, "copy", "copies")}`;
+        }, `Delete ${plural(copies.length, "copy", "copies")}`);
         same.title = "The ones whose songs are all in another one by the same name";
         keys.append(same);
       }
@@ -186,8 +182,7 @@ function importsPage(place, lists) {
       keys.append(bin);
     }
     if (place.binned) {
-      const ids = place.binned, undo = press("ma-btn online-only", () => importsBack(ids, place));
-      undo.textContent = "Undo";
+      const ids = place.binned, undo = press("ma-btn online-only", () => importsBack(ids, place), "Undo");
       undo.setAttribute("aria-label", `Undo · ${ids.length} deleted`);
       keys.append(el("span", "small", `${ids.length} deleted.`), undo);
     }
@@ -266,8 +261,7 @@ async function importPlace(place) {
     if (await act([list.id], place)) leave(tab || { kind: "playlists", tab: "apple" });
     else for (const key of keys.children) key.disabled = false;
   };
-  const bring = press("ma-btn online-only", done(importsBring)), bin = press("ma-icon online-only is-danger", done(importsDelete));
-  bring.textContent = "Import";
+  const bring = press("ma-btn online-only", done(importsBring)), bin = press("ma-icon online-only is-danger", done(importsDelete), "Import");
   buttonIcon(bin, "bin", `Delete · ${list.name}`);
   if (!list.stands) keys.append(bring, bin);
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", list.line.join("  //  ")), keys);

@@ -7,13 +7,6 @@
 const TABS = { orbits: "rings", explore: "explore", library: "albums", playlists: "playlists", favorites: "love", inbox: "tray" };
 const TAB_LOOKS = [["both", "Icons and names"], ["icons", "Icons"], ["names", "Names"]];
 
-const keptChoice = (name, or) => {
-  try {
-    return localStorage.getItem(name) || or;
-  } catch (unused) {
-    return or;
-  }
-};
 let tabLook = TAB_LOOKS.some(([look]) => look === keptChoice("tabs")) ? keptChoice("tabs") : "both";
 let tabsLeave = keptChoice("tabs-now", "leave") === "leave";
 

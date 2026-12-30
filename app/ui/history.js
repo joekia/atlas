@@ -100,8 +100,7 @@ function pastYear(calendar, write, turnTo) {
     key.disabled = by < 0 ? year <= years[0] : year >= years[1];
     return key;
   };
-  const name = press("past-year-name", () => write(String(year)));
-  name.textContent = year;
+  const name = press("past-year-name", () => write(String(year)), year);
   name.title = `All of ${year}`;
   const scale = el("p", "past-scale");
   scale.append(el("span", "small", "Less"), ...[0, 1, 2, 3, 4].map((shade) => {
@@ -113,8 +112,7 @@ function pastYear(calendar, write, turnTo) {
 
   const spot = (at) => [Math.floor((at + first) / 7) + 1, ((at + first) % 7) + 2];
   for (let month = 0; month < 12; month += 1) {
-    const at = Math.round((Date.UTC(year, month, 1) - Date.UTC(year, 0, 1)) / 86400000), key = press("past-month", () => write(`${MONTHS_SHORT[month].toLowerCase()} ${year}`));
-    key.textContent = MONTHS_SHORT[month];
+    const at = Math.round((Date.UTC(year, month, 1) - Date.UTC(year, 0, 1)) / 86400000), key = press("past-month", () => write(`${MONTHS_SHORT[month].toLowerCase()} ${year}`), MONTHS_SHORT[month]);
     // Under it the first week that is all this month's.
     key.style.gridArea = `1 / ${spot(at + 6)[0]} / auto / span 4`;
     key.tabIndex = -1;
@@ -189,8 +187,7 @@ function someAtFirst(box, all, first, draw) {
       box.append(...rest.map((one, at) => draw(one, first + at)));
       more.remove();
       markPlaying();
-    });
-    more.textContent = `More · ${rest.length}`;
+    }, `More · ${rest.length}`);
     part.push(more);
   }
   return part;
@@ -255,12 +252,6 @@ function pastRow(song, mark, more, play) {
   return row;
 }
 
-function pastHead(words, count, ...keys) {
-  const head = kindHead(words, count);
-  head.append(...keys);
-  return head;
-}
-
 // How many there were in each of these, as columns. A column pressed is asked for too.
 function pastColumns(label, all, write) {
   const box = el("figure", "past-chart"), told = el("p", "ma-data"), columns = el("div", "past-columns"), most = Math.max(1, ...all.map((one) => one.many));
@@ -322,7 +313,7 @@ function mostPlayed(answer, name, place, write) {
   const play = press("ma-icon", () => playFrom(here[0].id));
   buttonIcon(play, "play", "Play these · the most played songs");
   const list = el("div", "past-songs");
-  section(pastHead("Songs", of(songs.length, answer.songs), ...(here.length ? [play] : [])), ...someAtFirst(list, songs, PAST_SONGS, (song, at) => {
+  section(kindHead("Songs", of(songs.length, answer.songs), ...(here.length ? [play] : [])), ...someAtFirst(list, songs, PAST_SONGS, (song, at) => {
     const row = pastRow(song, at + 1, grouped(song.times), () => playFrom(song.id));
     row.style.setProperty("--much", (song.times / most).toFixed(4));
     return row;
@@ -368,8 +359,7 @@ function pastSession(one) {
     const all = press("ma-btn past-more", () => {
       list.replaceChildren(...rows.map(row));
       markPlaying();
-    });
-    all.textContent = `All ${rows.length} songs`;
+    }, `All ${rows.length} songs`);
     list.append(all);
   }
   part.append(head, list);
@@ -409,26 +399,13 @@ function dayByDay(answer, place) {
 
 // What was pressed last, Most played or Day by day. It stays for every stretch of time, and for the next time the app is
 // opened. Until one was pressed, a single day is shown session by session and anything longer by what was played most.
-let pastView = "";
-try {
-  const kept = localStorage.getItem("past-view");
-  if (PAST_VIEWS.some(([kind]) => kind === kept)) pastView = kept;
-} catch (unused) {
-  // Nothing can be kept here.
-}
+let pastView = PAST_VIEWS.map(([kind]) => kind).find((kind) => kind === keptChoice("past-view")) || "";
 
 function pastPage(place, first) {
-  const page = el("div", "past"), head = el("div", "past-head"), spans = el("div", "past-spans"), side = el("form", "past-ask"), field = el("input", "field"), clear = press("ma-icon", () => empty());
+  const page = el("div", "past"), head = el("div", "past-head"), spans = el("div", "past-spans"), side = el("form", "past-ask"), clear = press("ma-icon", () => empty());
+  const field = textField("What to look for in your history: names, dates and times", { maxLength: 120, placeholder: "Radiohead last summer at night" });
   const read = el("div", "past-read"), band = el("section", "past-band"), inside = el("div", "past-in"), views = el("div", "past-views"), body = el("div", "past-body"), foot = el("p", "small past-foot");
   let answer = first, asked = 0, waits = 0, light = null, lit = "", drawn = "";
-  field.type = "text";
-  field.maxLength = 120;
-  field.placeholder = "Radiohead last summer at night";
-  field.setAttribute("aria-label", "What to look for in your history: names, dates and times");
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.setAttribute("autocapitalize", "off");
-  field.setAttribute("autocorrect", "off");
   buttonIcon(clear, "out", "Clear");
   side.append(field, clear);
   side.addEventListener("submit", (event) => {
@@ -477,10 +454,8 @@ function pastPage(place, first) {
     const keys = [["", "All time"], ["this year", "This year"], ["this month", "This month"], ["last 7 days", "Last 7 days"]];
     for (let year = years[1] - 1; year >= years[0]; year -= 1) keys.push([String(year), String(year)]);
     spans.replaceChildren(...keys.map(([stretch, words]) => {
-      const key = press("past-span", () => write(stretch));
-      key.textContent = words;
-      key.classList.toggle("is-on", typed === stretch);
-      key.setAttribute("aria-pressed", String(typed === stretch));
+      const key = press("past-span", () => write(stretch), words);
+      lightKey(key, typed === stretch);
       return key;
     }));
     clear.hidden = !place.words;
@@ -491,8 +466,7 @@ function pastPage(place, first) {
         field.value = place.words;
         ask();
         field.focus();
-      });
-      chip.textContent = one.label;
+      }, one.label);
       chip.title = `Look for the words "${words}" instead`;
       return chip;
     }), el("span", "small past-hint", "Press one to look for its words instead.")] : []));
@@ -534,8 +508,7 @@ function pastPage(place, first) {
       });
       key.append(words);
       if (kind === "days") key.append(el("span", "ma-data", manyOf(answer.sittings.count, "session", "sessions")));
-      key.classList.toggle("is-on", kind === view);
-      key.setAttribute("aria-pressed", String(kind === view));
+      lightKey(key, kind === view);
       return key;
     }));
     if (!answer.listens) body.replaceChildren(el("p", "body", answer.all ? "You listened to nothing like that. Try fewer words, or a longer time." : "There is nothing yet. Atlas gets what you listen to from ListenBrainz."));

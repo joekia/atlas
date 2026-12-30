@@ -500,15 +500,15 @@ impl Home {
                     None => self.history.songs(server, &with.get::<Option<Vec<String>>>("ids")?.unwrap_or_default(), &album),
                 }
             }
-            "song_past" => {
-                let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);
-                let before = self.listens.before(&id);
-                self.history.song(server, &history::Song { id, title, artist, album }, with.get("now")?, &days::Zone::new(with.get("zone")?), before)
-            }
             "this_day" => self.history.this_day(server, with.get("now")?, &days::Zone::new(with.get("zone")?)),
             "this_day_songs" => {
                 let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
                 self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), &album)
+            }
+            "song_past" => {
+                let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);
+                let before = self.listens.before(&id);
+                self.history.song(server, &history::Song { id, title, artist, album }, with.get("now")?, &days::Zone::new(with.get("zone")?), before)
             }
             "wishes" => {
                 let day = day()?;

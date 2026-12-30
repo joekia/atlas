@@ -18,16 +18,10 @@ let nowScrolledTo = 0;
 // What can stand under a line: how it sounds in our letters, and what it means in English. Each has a key over the lyrics
 // and a switch in the settings, kept for the next time.
 const UNDER = {
-  sound: { key: "now-sound", row: "word-sound", none: "no-sounds", on: true, shown: () => "How it sounds is under each line. Press to leave it out", gone: "How it sounds, under each line" },
-  english: { key: "now-english", row: "word-english", none: "no-english", on: true, shown: (told) => `English is under each line${told && told.english_by === "machine" ? ", made by a machine" : ""}. Press to leave it out`, gone: "English, under each line" },
+  sound: { key: "now-sound", row: "word-sound", none: "no-sounds", shown: () => "How it sounds is under each line. Press to leave it out", gone: "How it sounds, under each line" },
+  english: { key: "now-english", row: "word-english", none: "no-english", shown: (told) => `English is under each line${told && told.english_by === "machine" ? ", made by a machine" : ""}. Press to leave it out`, gone: "English, under each line" },
 };
-for (const one of Object.values(UNDER)) {
-  try {
-    one.on = localStorage.getItem(one.key) !== "off";
-  } catch (unused) {
-    // Nothing is kept here. They are shown, then.
-  }
-}
+for (const one of Object.values(UNDER)) one.on = keptChoice(one.key) !== "off";
 
 function nowIsOpen() {
   return !byId("now").hidden;
@@ -139,8 +133,7 @@ function drawUnderKeys(told) {
     const key = byId(id);
     key.hidden = !(told && told[name]);
     buttonIcon(key, name, on ? shown(told) : gone);
-    key.classList.toggle("is-on", on);
-    key.setAttribute("aria-pressed", String(on));
+    lightKey(key, on);
     byId("words").classList.toggle(none, !on);
   }
   byId("now-machine").hidden = !(UNDER.english.on && told && told.english && told.english_by === "machine");
@@ -195,12 +188,37 @@ async function askWords(song) {
   }
 }
 
+// English that Atlas is still making, or could not be asked for: for the song that is on it is asked for again every 24 seconds,
+// for four minutes, and comes under the lines that stand there.
+async function askEnglish() {
+  const song = nowFor, had = song && wordsOf.get(song.id);
+  if (!had || !(had.english_waits || had.no_english) || !wordsOnShow()) return;
+  had.turns = (had.turns || 0) + 1;
+  if (had.turns % 3 !== 1 || had.turns > 30) return;
+  const told = await tauri.core.invoke("lyrics", { id: song.id }).catch(() => null);
+  if (!told || !told.english || nowFor?.id !== song.id || wordsOf.get(song.id) !== had) return;
+  wordsOf.set(song.id, told);
+  const rows = [...byId("words").children], isOn = UNDER.english.on;
+  if (rows.length !== told.lines.length || told.lines.some((line, at) => line.text !== had.lines[at]?.text)) return drawNow();
+  // They are put there unseen, and come as if their key had been pressed.
+  UNDER.english.on = false;
+  drawUnderKeys(told);
+  told.lines.forEach((line, at) => {
+    if (!line.english) return;
+    const under = Object.assign(el("span", "word-english", line.english), { lang: "en" }), sound = rows[at].querySelector(".word-sound"), back = rows[at].querySelector(".word-back");
+    if (sound) sound.after(under);
+    else rows[at].insertBefore(under, back);
+  });
+  if (isOn) switchUnder("english");
+}
+
 // The next song's lyrics are asked for while this one plays, so that they are there when it starts.
 setInterval(() => {
   const next = wordsOnShow() && lineUp && isGoing() && queue.at !== null && queue.songs[queue.at + 1];
   if (next && nowFor && wordsOf.has(nowFor.id) && !wordsOf.has(next.id)) {
     askWords(next);
   }
+  askEnglish();
 }, 8000);
 
 // Whether the words follow the song. While they do not, they are all clear, to be read.

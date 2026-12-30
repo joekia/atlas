@@ -1111,7 +1111,7 @@ async fn song(session: tauri::State<'_, Session>, id: String) -> Result<Json, St
 #[tauri::command]
 async fn lyrics(session: tauri::State<'_, Session>, id: String) -> Result<Json, String> {
     let pages = session.pages.clone();
-    ask(&session, move |server| pages.page(server, &format!("lyrics/{id}"), || words::page(server, &id)).map(|read| words::shown(&read))).await
+    ask(&session, move |server| words::kept(&pages, server, &id).map(|read| words::shown(&read))).await
 }
 
 /// Report only complete local files. Never fetch audio to answer this question.
