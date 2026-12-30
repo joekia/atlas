@@ -84,6 +84,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_backup.py",
+      "dest": "scripts/atlas_backup.py",
+      "container": "atlas"
+    },
+    {
       "src": "server/atlas_words.py",
       "dest": "scripts/atlas_words.py",
       "container": "atlas"

@@ -478,6 +478,11 @@ the normal way from then on.
   Everything is in memory, and nothing of it goes to the log. A question stays open up to 25 s, on a thread of its own. It has no
   sign-in, like the rest of Atlas. A command makes one of Joey's devices play or stop: a test uses made-up devices, never his.
   `tests/test_connect.py`.
+- **ATLAS Backup (0.6.82, backup1; Joey, Dec 28: "Backup all"):** `server/atlas_backup.py` says what there is and hands it out; the
+  copying is the desktop app's (`engine/src/backup.rs` there), and the shapes are at the top of the file. No sign-in ever goes in:
+  what goes in is a list, never Navidrome's own database or beets' config. A new file of Atlas's or Doctor's that can't be worked out
+  or fetched again belongs on that list. Keep the zip small, the app waits three minutes for it: the photos Navidrome fetches for
+  itself (`artwork/hashed`) made it 3.7 GB. An empty library is an error, never an empty list. `tests/test_backup.py`.
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
   the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and

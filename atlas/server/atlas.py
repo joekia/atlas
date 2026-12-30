@@ -56,8 +56,9 @@ import atlas_english  # noqa: E402  (beside this file: English under foreign lyr
 import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in place of a broken one, repair1)
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
+import atlas_backup  # noqa: E402  (beside this file: what the desktop app keeps a safety copy of, backup1)
 
-VERSION = "0.6.81"
+VERSION = "0.6.82"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -5082,6 +5083,7 @@ def slskd_cancel(user, f, remove=False):
 
 REPAIR_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
 CONNECT = atlas_connect.Connect()
+BACKUP = atlas_backup.Backup(HOME, DOCTOR_DIR, BEETS_DB, ND_DB, MUSIC_ROOT, VIDEO_DIR, log)
 REPAIR = atlas_repair.Repair(HOME, DOCTOR_DIR, BEETS_DB, MUSIC_ROOT, {
     "call": slskd_call, "start": slskd_search_start, "queue": slskd_queue, "files": slskd_folder_files, "cancel": slskd_cancel, "state": slskd_state,
     "why": SLSKD_WHY, "base": slsk_base, "folder": slsk_dir, "quality": slsk_quality, "error": SlskdError}, log=log)
@@ -5917,6 +5919,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, '{"error":"not found"}')
         self.send_part(path, "video/mp4" if name.endswith(".mp4") else "image/webp", (("Cache-Control", "public, max-age=31536000, immutable"),))
 
+    def backup(self, what, q):
+        """A safety copy for the desktop app (atlas_backup.py)."""
+        if not self.same_site():
+            return self.send(403, '{"error":"that came from another site"}')
+        if what == "":
+            code, res = BACKUP.view()
+            return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
+        if what == "/file":
+            found = BACKUP.file((q.get("part") or [""])[0], (q.get("name") or [""])[0])
+            if not found:
+                return self.send(404, '{"error":"That file isn\'t there any more."}')
+            return self.send_part(found[0], "application/octet-stream", (("Cache-Control", "no-store"), ("ETag", '"%d-%d"' % (found[1], os.path.getsize(found[0])))))
+        if what == "/data":
+            try:
+                made = BACKUP.data()
+            except (atlas_backup.Unsure, OSError, sqlite3.Error) as e:
+                log("backup: the data could not be gathered: %s" % type(e).__name__)
+                return self.send(503, json.dumps({"error": str(e) if isinstance(e, atlas_backup.Unsure) else "Atlas could not gather its data for the backup."}))
+            try:
+                return self.send_part(made, "application/zip", (("Cache-Control", "no-store"),))
+            finally:
+                os.unlink(made)
+        return self.send(404, '{"error":"not found"}')
+
     def send_part(self, path, kind, more):
         """A file, or the part of it that is asked for (Range), in pieces."""
         size = os.path.getsize(path)
@@ -6043,6 +6069,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/connect/queue":
                 code, res = CONNECT.queue((q.get("device") or [""])[0])
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
+            if path == "/api/backup" or path.startswith("/api/backup/"):
+                return self.backup(path[11:], q)
             if path == "/api/repair":
                 only = (q.get("song") or [None])[0]
                 code, res = REPAIR.view(only) if only is None or re.fullmatch(r"\d{1,12}", only) else (404, {"error": "That song isn't being repaired."})

@@ -1,16 +1,16 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "getall1",
+  "release": "backup1",
   "installed": "2026-12-30",
   "versions": {
-    "atlas_server": "0.6.81",
+    "atlas_server": "0.6.82",
     "atlas_app": "0.6.72",
     "doctor": "2.26.0",
     "inbox": "2.18.0",
     "intake": "2.8"
   },
   "files": {
-    "scripts/atlas.py": "941a3858a607cd9fcb461f7456e58fc90f450c6e7ccfb4a31d237d7ef8291253",
+    "scripts/atlas.py": "cf0a47932581008e6a8522c57781ff2f73dd32e530a77d148c246e231861873c",
     "scripts/library_doctor.py": "dee6813cba530697245147c9afb6264f4c2038e6836c367fc386bd69db414841",
     "scripts/doctor_inbox.py": "cb1fb8342c173c669e4a16c6aa6fc1c3d581d084f29795ffe1a5345d7f97d0fb",
     "scripts/doctor_intake.py": "f8c433b07be983f77e33268ae47b078aa8d876be00be7a418912fe8276c38ee1",
@@ -39,7 +39,8 @@
     "scripts/doctor_repair.py": "2b679a262ecff7cab00d1b04d095a2c043bd8aaa8f89d8601614b095f112e3cf",
     "scripts/atlas_english.py": "5189b14be679935e11bd256d0760ec41242ccf777cd6a5bd6a3e30da58ae6e95",
     "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff",
-    "scripts/atlas_connect.py": "cca0540fada9386c9c77dfb7796241e7a8c8767bb94656d6e7e5d3b0ac2ab822"
+    "scripts/atlas_connect.py": "cca0540fada9386c9c77dfb7796241e7a8c8767bb94656d6e7e5d3b0ac2ab822",
+    "scripts/atlas_backup.py": "1f16568902ca67819370f754fa3308922075dfe7954b55a219d9005a2ace559b"
   },
   "app": "68c1c63caef56ccca9afc195871b64a911b58c561176524d2018c8e67d9fbfef",
   "history": [
@@ -1088,6 +1089,14 @@
       "commit": "49950c4def6f1961cf4b31a49693f7de4db0b873",
       "sha256": "6d99b1e5b6f45fb00e1618ecbc782fb391d51498571c3b977c75e7ba723f2bcd",
       "note": "Get all of a playlist as one import, English lyrics that waited, Atlas and Doctor cleaned up"
+    },
+    {
+      "release": "backup1",
+      "action": "installed",
+      "date": "2026-12-30",
+      "commit": "26b6bc256843a052ae99eb326e3b89df46272d52",
+      "sha256": "262c7d0fd145bd71eca3a81c8ae094863a38d943d3cf7fc98255dfbcf971bdbc",
+      "note": "Atlas's half of ATLAS Backup: the desktop app can copy the music, the playlists, hearts and plays"
     }
   ]
 }
