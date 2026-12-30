@@ -236,6 +236,7 @@ Each test makes up a small fake world and checks what the code does in it:
 - `tests/test_dupes.py`: made-up duplicate albums, checking which copy Doctor keeps.
 - `tests/test_fine.py`: a made-up report and wishlist, checking It's fine and Undo.
 - `tests/test_wishlist.py`: a fake deepcrate that behaves like the real one, checking each wishlist state.
+- `tests/test_getall.py`: single songs out of a playlist, checking which may be imported without a look.
 - `tests/test_deploy.py`: a fake NAS in a temp folder, running a whole release, install and rollback.
 - `tests/beets/*.sh` (run by `tools/nas-check.sh`): real beets in a throwaway copy of Doctor's container, for
   imports, delete and restore, Rename, English names (with a stand-in for MusicBrainz) and artists' English names.

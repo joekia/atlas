@@ -133,6 +133,14 @@ the normal way from then on.
   written before a file moves; "Take apart" goes by it and marks those folders `apart`, so they are left alone. A job and
   a bundle never run at once (`_st["work"]`). A merge (`--same-titles`) now leaves a song that isn't on the release in the
   Inbox and takes the rest; it used to refuse them all. `tests/test_bundles.py`, `tests/beets/inbox_bundle.sh`.
+- "Get all" of a playlist is one import (getall1; Joey, Dec 29: "the songs/searches will hold a trigger that will bundle them all under
+  one import button"). Atlas marks each wish with the playlists that asked for it (`batch` in `wants.json`) and tells what came of them:
+  `bundles` in `GET api/wants` (`wants_bundles`), with the Inbox keys of their folders. `null` there means it doesn't know yet (after a
+  start), not none. Doctor says how each folder stands as a single song: `single` in `api/inbox` (`single_of`: ready, merge, here,
+  look, or null), and `inbox_import_bundle {keys}` takes in the ready and merge ones, each decided again when its turn comes. beets'
+  percent says nothing about one song of an album (32% off one of twenty), so `single_of` goes by the song: file, track and wish must
+  name the same one, in the same take, by the same artist, within 20 s. 24 of 24 real songs came out right (Dec 30). When unsure it is
+  "look", never a guess. `tests/test_getall.py`, `tests/test_wishlist.py`, `tests/beets/inbox_getall.sh`.
 - One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
   the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
   batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),
