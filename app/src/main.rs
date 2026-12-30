@@ -1591,10 +1591,11 @@ async fn inbox(session: tauri::State<'_, Session>, inbox: tauri::State<'_, Arc<i
     ask(&session, move |server| browse::unless_had(inbox.ask(server).map(|all| inbox::told(&all, wishes::Now { time: now, ahead })), have.as_deref())).await
 }
 
-/// How many albums wait in the Inbox (`inbox::count`).
+/// How many albums wait in the Inbox (`Inbox::count`).
 #[tauri::command]
-async fn inbox_count(session: tauri::State<'_, Session>) -> Result<Json, String> {
-    ask(&session, inbox::count).await
+async fn inbox_count(session: tauri::State<'_, Session>, inbox: tauri::State<'_, Arc<inbox::Inbox>>) -> Result<Json, String> {
+    let inbox = inbox.inner().clone();
+    ask(&session, move |server| inbox.count(server)).await
 }
 
 /// One folder of the Inbox, track by track (`inbox::review`).

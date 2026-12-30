@@ -33,24 +33,57 @@ use crate::subsonic::Server;
 /// What a read says when the reader was told to stop.
 pub const STOPPED: &str = "The reading was stopped.";
 
+/// Where a reader is in a song, and the part of it that it took last.
+#[derive(Default)]
+struct Hand {
+    /// The next byte to hand over, counted from the song's first.
+    at: u64,
+    have: Vec<u8>,
+    /// Where in the song that part starts.
+    have_from: u64,
+}
+
+impl Hand {
+    /// The bytes that are in hand from the place the reader is at. Empty when that place is not in hand.
+    fn ready(&self) -> &[u8] {
+        let Some(skip) = self.at.checked_sub(self.have_from).and_then(|skip| usize::try_from(skip).ok()) else { return &[] };
+        self.have.get(skip..).unwrap_or_default()
+    }
+
+    fn give(&mut self, out: &mut [u8]) -> usize {
+        let ready = self.ready();
+        let count = ready.len().min(out.len());
+        out[..count].copy_from_slice(&ready[..count]);
+        self.at += count as u64;
+        count
+    }
+
+    /// Moves to another place. `end` says how long the song's file is.
+    fn go(&mut self, to: SeekFrom, end: impl FnOnce() -> io::Result<u64>) -> io::Result<u64> {
+        let place = match to {
+            SeekFrom::Start(place) => Some(place),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => end()?.checked_add_signed(by),
+        };
+        self.at = place.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "That place is before the song's first byte, or too far on to count."))?;
+        Ok(self.at)
+    }
+}
+
 /// One song, read from the store.
 pub struct SongReader {
     desk: Arc<Desk>,
     server: Arc<Server>,
     id: String,
-    /// The next byte to hand over, counted from the song's first.
-    at: u64,
+    hand: Hand,
     /// How long the song's file is, once the store has said.
     total: Option<u64>,
-    /// The part taken from the store last, and where in the song it starts.
-    have: Vec<u8>,
-    have_from: u64,
     stop: Arc<AtomicBool>,
 }
 
 impl SongReader {
     pub(crate) fn new(desk: Arc<Desk>, server: Arc<Server>, id: &str, stop: Arc<AtomicBool>) -> SongReader {
-        SongReader { desk, server, id: id.to_string(), at: 0, total: None, have: Vec::new(), have_from: 0, stop }
+        SongReader { desk, server, id: id.to_string(), hand: Hand::default(), total: None, stop }
     }
 
     /// How long the song's file is, in bytes. The store is asked for the song's start when it has not said
@@ -73,7 +106,7 @@ impl SongReader {
                 Taken::Part { bytes, total } => {
                     self.total = total.or(self.total);
                     let any = !bytes.is_empty();
-                    (self.have, self.have_from) = (bytes, from);
+                    (self.hand.have, self.hand.have_from) = (bytes, from);
                     return Ok(any);
                 }
                 Taken::End(total) => {
@@ -86,12 +119,6 @@ impl SongReader {
             }
         }
     }
-
-    /// The bytes that are in hand from the place the reader is at. Empty when that place is not in hand.
-    fn in_hand(&self) -> &[u8] {
-        let Some(skip) = self.at.checked_sub(self.have_from).and_then(|skip| usize::try_from(skip).ok()) else { return &[] };
-        self.have.get(skip..).unwrap_or_default()
-    }
 }
 
 impl Read for SongReader {
@@ -99,17 +126,13 @@ impl Read for SongReader {
         if out.is_empty() {
             return Ok(0);
         }
-        if self.in_hand().is_empty() {
-            let at_the_end = self.total.is_some_and(|total| self.at >= total);
-            if at_the_end || !self.take(self.at)? {
+        if self.hand.ready().is_empty() {
+            let at_the_end = self.total.is_some_and(|total| self.hand.at >= total);
+            if at_the_end || !self.take(self.hand.at)? {
                 return Ok(0);
             }
         }
-        let ready = self.in_hand();
-        let count = ready.len().min(out.len());
-        out[..count].copy_from_slice(&ready[..count]);
-        self.at += count as u64;
-        Ok(count)
+        Ok(self.hand.give(out))
     }
 }
 
@@ -117,16 +140,9 @@ impl Seek for SongReader {
     /// Moves to another place in the song. Nothing is fetched until the next read, but for a place counted
     /// from the end, which needs the file's length.
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let place = match to {
-            SeekFrom::Start(place) => Some(place),
-            SeekFrom::Current(by) => self.at.checked_add_signed(by),
-            SeekFrom::End(by) => match self.length()? {
-                Some(total) => total.checked_add_signed(by),
-                None => return Err(io::Error::other("Navidrome does not say how long the song's file is, so a place can't be counted from its end.")),
-            },
-        };
-        self.at = place.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "That place is before the song's first byte, or too far on to count."))?;
-        Ok(self.at)
+        // The length is asked for first, for the store is this reader's to ask.
+        let end = if let SeekFrom::End(_) = to { self.length()? } else { None };
+        self.hand.go(to, || end.ok_or_else(|| io::Error::other("Navidrome does not say how long the song's file is, so a place can't be counted from its end.")))
     }
 }
 
@@ -143,9 +159,7 @@ pub struct Follower {
     name: String,
     /// How long its file is. A file that is another length by now is another file.
     total: u64,
-    at: u64,
-    have: Vec<u8>,
-    have_from: u64,
+    hand: Hand,
     /// Asked before each look into the store, with whether the follower is waiting for bytes to arrive.
     stop: Box<dyn Fn(bool) -> bool + Send>,
     lost: Arc<AtomicBool>,
@@ -153,18 +167,13 @@ pub struct Follower {
 
 impl Follower {
     pub(crate) fn new(desk: Arc<Desk>, name: String, total: u64, stop: Box<dyn Fn(bool) -> bool + Send>) -> Follower {
-        Follower { desk, name, total, at: 0, have: Vec::new(), have_from: 0, stop, lost: Arc::default() }
+        Follower { desk, name, total, hand: Hand::default(), stop, lost: Arc::default() }
     }
 
     /// Becomes true when the song could not be read on: it was put away or changed, or the follower was
     /// stopped. A decoder's own error does not always say that it was the reading that failed.
     pub fn lost(&self) -> Arc<AtomicBool> {
         self.lost.clone()
-    }
-
-    fn in_hand(&self) -> &[u8] {
-        let Some(skip) = self.at.checked_sub(self.have_from).and_then(|skip| usize::try_from(skip).ok()) else { return &[] };
-        self.have.get(skip..).unwrap_or_default()
     }
 
     /// Takes the bytes at the place the follower is at, once they are here.
@@ -174,10 +183,10 @@ impl Follower {
             if (self.stop)(waiting) {
                 return Err(io::Error::other(STOPPED));
             }
-            match self.desk.peek(&self.name, self.at, STRIDE) {
+            match self.desk.peek(&self.name, self.hand.at, STRIDE) {
                 Some((total, bytes)) if total == self.total => {
                     if !bytes.is_empty() {
-                        (self.have, self.have_from) = (bytes, self.at);
+                        (self.hand.have, self.hand.have_from) = (bytes, self.hand.at);
                         return Ok(());
                     }
                 }
@@ -192,28 +201,18 @@ impl Follower {
 
 impl Read for Follower {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if out.is_empty() || self.at >= self.total {
+        if out.is_empty() || self.hand.at >= self.total {
             return Ok(0);
         }
-        if self.in_hand().is_empty() {
+        if self.hand.ready().is_empty() {
             self.take().inspect_err(|_| self.lost.store(true, Ordering::SeqCst))?;
         }
-        let ready = self.in_hand();
-        let count = ready.len().min(out.len());
-        out[..count].copy_from_slice(&ready[..count]);
-        self.at += count as u64;
-        Ok(count)
+        Ok(self.hand.give(out))
     }
 }
 
 impl Seek for Follower {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let place = match to {
-            SeekFrom::Start(place) => Some(place),
-            SeekFrom::Current(by) => self.at.checked_add_signed(by),
-            SeekFrom::End(by) => self.total.checked_add_signed(by),
-        };
-        self.at = place.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "That place is before the song's first byte, or too far on to count."))?;
-        Ok(self.at)
+        self.hand.go(to, || Ok(self.total))
     }
 }

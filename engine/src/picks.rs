@@ -19,6 +19,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Map, Value as Json, json};
 
+use crate::looks::refused;
 use crate::media::{Answer, plain};
 use crate::shelf::{held, put};
 use crate::updates::sum;
@@ -163,7 +164,7 @@ impl Picks {
         let kind = match ending(file) {
             Some("png") => "image/png",
             Some("jpg") => "image/jpeg",
-            _ => return Answer { status: 404, headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string())], body: b"There is no picture at that address.".to_vec() },
+            _ => return refused(404, "There is no picture at that address."),
         };
         match self.bytes(file) {
             Ok(body) => Answer {
@@ -172,7 +173,7 @@ impl Picks {
                 headers: vec![("Content-Type", kind.to_string()), ("Content-Length", body.len().to_string()), ("Cache-Control", "private, max-age=86400".to_string())],
                 body,
             },
-            Err(why) => Answer { status: 404, headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string())], body: why.into_bytes() },
+            Err(why) => refused(404, &why),
         }
     }
 }

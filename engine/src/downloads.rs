@@ -21,7 +21,8 @@ use crate::kept::key;
 use crate::media::Desk;
 use crate::offline::Snapshots;
 use crate::playlists;
-use crate::subsonic::{Server, SubsonicError};
+use crate::shelf::put;
+use crate::subsonic::{self, Server, SubsonicError};
 
 /// How long is waited before a song that did not come is tried again: at first, and at the most.
 const RETRY_FIRST: Duration = Duration::from_secs(4);
@@ -216,7 +217,7 @@ impl Downloads {
         for part in book.list.wants.iter().flat_map(|want| &want.parts) {
             let missing = |id: &&String| !book.lost.contains(*id) && !desk.downloaded(server, id);
             if let Some(id) = part.songs.iter().find(missing) {
-                let covers = part.cover.iter().filter(|_| part.songs.first() == Some(id)).flat_map(|cover| COVERS.map(|size| format!("/cover/{}/{size}", encoded(cover)))).collect();
+                let covers = part.cover.iter().filter(|_| part.songs.first() == Some(id)).flat_map(|cover| COVERS.map(|size| format!("/cover/{}/{size}", subsonic::written_out(cover)))).collect();
                 return Some((id.clone(), covers));
             }
         }
@@ -284,15 +285,7 @@ fn parts(server: &Server, pages: &Snapshots, kind: Kind, id: &str) -> Result<Vec
     }
 }
 
-/// An id as it stands in an address.
-fn encoded(id: &str) -> String {
-    id.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
-}
-
-/// Under another name first, so that a list is never half a list.
 fn write(book: &Book) -> Result<(), String> {
     let Some(file) = &book.file else { return Err("The list of downloads was not opened.".to_string()) };
-    let part = file.with_extension("part");
-    let done = file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&part, serde_json::to_vec(&book.list)?)).and_then(|()| fs::rename(&part, file));
-    done.map_err(|why| format!("The list of downloads could not be kept: {why}."))
+    serde_json::to_vec(&book.list).map_err(Into::into).and_then(|bytes| put(file, &bytes)).map_err(|why| format!("The list of downloads could not be kept: {why}."))
 }

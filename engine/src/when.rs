@@ -298,9 +298,16 @@ fn a_month(text: &str, whole: bool) -> Option<i64> {
     }).map(|at| at as i64)
 }
 
-fn capital(word: &str) -> String {
-    let mut letters = word.chars();
+/// "lead vocals" as it stands at the start of a line.
+pub(crate) fn capital(words: &str) -> String {
+    let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// "On its way" as it stands inside a sentence.
+pub(crate) fn small(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect())
 }
 
 /// "9", "9:30", "21:30", with "am", "pm" or nothing after it.

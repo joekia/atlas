@@ -535,7 +535,7 @@ impl Home {
                 let day = day()?;
                 browse::unless_had(self.inbox.ask(server).map(|all| inbox::told(&all, day)), have)
             }
-            "inbox_count" => inbox::count(server),
+            "inbox_count" => self.inbox.count(server),
             "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?), have),
             "inbox_tell" => self.inbox.tell(server, &with.get("what")?),
             "fixes" => {

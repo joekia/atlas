@@ -48,6 +48,8 @@ pub struct Inbox {
 struct Kept {
     pressed: u64,
     slow: Option<Slow>,
+    /// The bundles as Atlas told them last (`Bundle`). While it does not answer, a folder still belongs where it did.
+    bundles: Json,
 }
 
 /// What seldom changes, with when it was asked for, and what the Inbox was like then.
@@ -81,8 +83,7 @@ impl Inbox {
         if let (Err(why), Err(_)) = (&inbox, &soulseek) {
             return Err(why.clone());
         }
-        // An Atlas that knows of no bundles is not one that did not answer.
-        let bundles = wants.as_ref().ok().map(|wants| wants["bundles"].as_array().cloned().unwrap_or_default());
+        let bundles = self.bundles(wants.as_ref().ok());
         let mut all = json!({"searches": searches.unwrap_or_default()["searches"], "wants": wants.unwrap_or_default()["items"], "bundles": bundles});
         match inbox {
             Ok(inbox) => {
@@ -97,6 +98,28 @@ impl Inbox {
             Err(why) => all["soulseek_why"] = why.into(),
         }
         Ok(all)
+    }
+
+    /// The bundles in what Atlas answered, or the last it told when it did not. Null until it did.
+    fn bundles(&self, wants: Option<&Value>) -> Json {
+        let mut kept = self.kept();
+        if let Some(wants) = wants {
+            // An Atlas that knows of no bundles is not one that did not answer.
+            kept.bundles = wants["bundles"].as_array().cloned().unwrap_or_default().into();
+        }
+        kept.bundles.clone()
+    }
+
+    /// How many albums wait in the Inbox for somebody to look: `{waiting, ready}`. What Doctor is still at does not count, and
+    /// a bundle counts as one.
+    pub fn count(&self, server: &Server) -> Result<Json, String> {
+        let (inbox, wants) = thread::scope(|all| {
+            let wants = all.spawn(|| Who::Atlas.asked(server, "/api/wants", PATIENCE).ok().filter(|(status, _)| *status == 200).map(|(_, wants)| wants));
+            (Who::Doctor.asked(server, "/api/inbox", PATIENCE), wants.join().ok().flatten())
+        });
+        let bundles = self.bundles(wants.as_ref());
+        let (status, inbox) = inbox?;
+        if status != 200 { Err(Who::Doctor.refused(status, &inbox)) } else { Ok(counted(&inbox, &Bundle::all(&bundles, &inbox))) }
     }
 
     /// Adds what was imported and what was thrown out.
@@ -159,7 +182,8 @@ impl Inbox {
         };
         let answer = have_doctor(server, &self.token, &mut body);
         let mut kept = self.kept();
-        *kept = Kept { pressed: kept.pressed + 1, slow: None };
+        kept.pressed += 1;
+        kept.slow = None;
         drop(kept);
         answer.map(|answer| json!({"said": in_a_line([Some(text(&answer["msg"]).to_string()), what_was_left(&answer["left"])])}))
     }
@@ -238,18 +262,6 @@ fn looked_for(what: &Json) -> Json {
     body
 }
 
-/// How many albums wait in the Inbox for somebody to look: `{waiting, ready}`. What Doctor is still at does not count, and a
-/// bundle counts as one.
-pub fn count(server: &Server) -> Result<Json, String> {
-    let (inbox, wants) = thread::scope(|all| {
-        // Without Atlas each folder counts by itself.
-        let wants = all.spawn(|| Who::Atlas.asked(server, "/api/wants", PATIENCE).ok().filter(|(status, _)| *status == 200).map(|(_, wants)| wants));
-        (Who::Doctor.asked(server, "/api/inbox", PATIENCE), wants.join().ok().flatten().unwrap_or_default())
-    });
-    let (status, inbox) = inbox?;
-    if status != 200 { Err(Who::Doctor.refused(status, &inbox)) } else { Ok(counted(&inbox, &Bundle::all(&wants["bundles"], &inbox))) }
-}
-
 fn counted(inbox: &Value, bundles: &[Bundle]) -> Json {
     let waits = |one: &Value| matches!(one["state"].as_str(), Some("ready" | "dupe" | "look" | "nomatch" | "error")) && !is_busy(&one["job"]);
     let some: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().filter(|one| waits(one) && whose_bundle(bundles, one).is_none()).collect();
@@ -326,8 +338,8 @@ fn is_busy(job: &Value) -> bool {
 /// `bundles` is what "Get all" of a playlist asked for, until all of it is in: `{id, name, list, words, keys, folders, doing}`.
 /// `list` is Navidrome's id of the playlist, for its cover, or null. `folders` are the keys of its folders in `waiting`, and
 /// `keys` those of them that can go in now, all with one press (`bundle` of `Inbox::tell`). Each of its folders has the
-/// bundle's id as `bundle`, and is neither in `ready` nor in `about`: its card says how it stands. It is missing when Atlas did
-/// not tell of any: then each folder stands by itself.
+/// bundle's id as `bundle`, and is neither in `ready` nor in `about`: its card says how it stands. It is missing while Atlas
+/// has not told of any since the start: then each folder stands by itself.
 ///
 /// `moving` is what is on its way: `{user, dir, title, artist, sleeve, want, state, words, facts, percent, files}`,
 /// and what came in the last minutes. When deepcrate gets it for the wishlist, `want` is its place there, and it goes

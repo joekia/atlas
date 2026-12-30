@@ -203,7 +203,7 @@ fn slow(late: Duration) -> (FakeNavidrome, One, One) {
     let is_late = Arc::new(AtomicBool::new(false));
     let waits = is_late.clone();
     let server = FakeNavidrome::start_with_open_lines(move |call| match (call.path.as_str(), call.param("id")) {
-        ("/rest/stream", Some("s-long")) => {
+        ("/rest/stream", Some("s-long" | "s-late")) => {
             if waits.load(Ordering::SeqCst) {
                 thread::sleep(late);
             }
@@ -211,7 +211,7 @@ fn slow(late: Duration) -> (FakeNavidrome, One, One) {
         }
         _ => theirs.answer(call).unwrap_or_else(|| library(call)),
     });
-    let (pad, phone) = (one(&server, "iPad", "ipad", &["s-1"]), one(&server, "iPhone", "iphone", &["s-long", "s-2"]));
+    let (pad, phone) = (one(&server, "iPad", "ipad", &["s-1"]), one(&server, "iPhone", "iphone", &["s-long", "s-2", "s-late"]));
     pad.until(&phone, "the iPhone to be on the list", |device| device["here"] == true);
     phone.table.jump(0);
     let there = phone.table.app.server.clone().unwrap();
@@ -245,6 +245,27 @@ fn a_song_that_does_not_arrive_does_not_begin_by_itself_later() {
     assert!(pad.table.lines().contains("the song is not here yet"), "{}", pad.table.lines());
     thread::sleep(Duration::from_millis(2200));
     assert!(!pad.table.playing.goes() && phone.table.playing.goes());
+    // Play is pressed here after all: the iPhone stands once the song is heard here.
+    pad.table.playing.press(Press::Play).unwrap();
+    pad.until(&phone, "the iPhone to stand", |device| device["playing"] == false);
+    assert!(pad.table.playing.goes() && !phone.table.playing.goes());
+}
+
+#[test]
+fn another_song_that_is_put_on_meanwhile_is_not_paused_for_the_one_before() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1500));
+    pad.connect.patient(Duration::from_millis(600), Duration::from_millis(1000));
+    let (connect, id) = (pad.connect.clone(), phone.me());
+    let brings = thread::spawn(move || connect.here(&id));
+    pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+    thread::sleep(Duration::from_millis(300));
+    pad.table.jump(2);
+    brings.join().unwrap().unwrap();
+    assert!(pad.table.playing.goes() && pad.table.shown()["song"]["id"] == "s-late", "{}", pad.table.shown());
+    // It is on its way itself, and the iPhone plays on until it is heard.
+    assert!(pad.table.shown()["moves"] == false && phone.table.playing.goes());
+    pad.until(&phone, "the iPhone to stand", |device| device["playing"] == false);
+    assert!(pad.table.playing.goes() && !phone.table.playing.goes());
 }
 
 #[test]
@@ -278,6 +299,26 @@ fn a_pause_that_is_left_at_that_is_no_error() {
     pad.table.playing.press(Press::Pause).unwrap();
     brings.join().unwrap().unwrap();
     assert!(!pad.table.playing.goes() && phone.table.playing.goes());
+    // And Play later on takes over, as it would have at once.
+    pad.table.playing.press(Press::Play).unwrap();
+    pad.until(&phone, "the iPhone to stand", |device| device["playing"] == false);
+    assert!(pad.table.playing.goes() && !phone.table.playing.goes());
+}
+
+#[test]
+fn a_song_that_was_left_paused_and_replaced_pauses_nobody() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1800));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_secs(20));
+    let (connect, id) = (pad.connect.clone(), phone.me());
+    let brings = thread::spawn(move || connect.here(&id));
+    pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+    pad.table.playing.press(Press::Pause).unwrap();
+    brings.join().unwrap().unwrap();
+    // Another song here, later: that is not what was brought.
+    pad.table.jump(1);
+    pad.table.until("the other song", |shown| shown["song"]["id"] == "s-2" && shown["moves"] == true);
+    thread::sleep(Duration::from_millis(600));
+    assert!(phone.table.playing.goes());
 }
 
 #[test]

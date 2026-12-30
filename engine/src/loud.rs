@@ -10,6 +10,8 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
+use crate::shelf::put;
+
 /// Where it is kept, and what is in there: nothing when the file is missing or says nothing that makes sense.
 pub struct Loud {
     file: PathBuf,
@@ -34,12 +36,7 @@ impl Loud {
         if kept.unwrap_or(100) == percent {
             return Ok(());
         }
-        if let Some(folder) = self.file.parent() {
-            fs::create_dir_all(folder).map_err(|why| why.to_string())?;
-        }
-        // Beside it first: a computer that goes out in the middle leaves the old one whole.
-        let beside = self.file.with_extension("new");
-        fs::write(&beside, json!({"percent": percent}).to_string()).and_then(|()| fs::rename(&beside, &self.file)).map_err(|why| why.to_string())?;
+        put(&self.file, json!({"percent": percent}).to_string().as_bytes()).map_err(|why| why.to_string())?;
         *kept = Some(percent);
         Ok(())
     }

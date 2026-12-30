@@ -82,8 +82,6 @@ pub struct ServerInfo {
     pub kind: Option<String>,
     /// The server's own version, such as "0.65.0", when it says.
     pub version: Option<String>,
-    /// True when the server speaks the OpenSubsonic extensions.
-    pub open_subsonic: bool,
 }
 
 /// What Navidrome knows about one song.
@@ -103,7 +101,6 @@ pub struct Song {
     pub size: Option<u64>,
     pub bit_depth: Option<u32>,
     pub sampling_rate: Option<u32>,
-    pub channel_count: Option<u32>,
     /// Its number on the album, and the disc it is on.
     pub track: Option<u32>,
     pub disc: Option<u32>,
@@ -427,7 +424,6 @@ impl Server {
         ServerInfo {
             kind: text(&answer, "type"),
             version: text(&answer, "serverVersion"),
-            open_subsonic: answer.get("openSubsonic").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 
@@ -920,7 +916,6 @@ fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
         size: number("size"),
         bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
         sampling_rate: number("samplingRate").and_then(|n| u32::try_from(n).ok()),
-        channel_count: number("channelCount").and_then(|n| u32::try_from(n).ok()),
         track: above_zero(song, "track"),
         disc: above_zero(song, "discNumber"),
         // Navidrome writes when the song was starred, and leaves the field out when it is not.

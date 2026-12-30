@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::atlas::{self, Who};
-use crate::browse::{Json, a_song, in_words};
+use crate::browse::{Json, a_song, at_once, broke_off, in_words};
 use crate::looks::{a_part, asked_for, no_such_part, piece, refused};
 use crate::media::{Answer, Desk, PART, Patience, RETRY_FIRST, RETRY_LONGEST, WAIT};
 use crate::moving::shown;
@@ -271,11 +271,7 @@ impl Videos {
     fn learn_songs(&self, server: &Server, ids: &[String]) -> Result<(), String> {
         let mut learnt = Vec::new();
         for some in ids.chunks(AT_ONCE) {
-            let came: Vec<_> = std::thread::scope(|scope| {
-                let asked: Vec<_> = some.iter().map(|id| scope.spawn(|| server.song(id))).collect();
-                asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(SubsonicError::BadAnswer("asking for it broke off".into())))).collect()
-            });
-            for (song, id) in came.into_iter().zip(some) {
+            for (song, id) in at_once(some, |id| server.song(id), broke_off).into_iter().zip(some) {
                 match song {
                     Ok(song) => learnt.push((id.clone(), json!({"by": song.artist_ids, "year": song.year, "song": a_song(&song)}))),
                     // It is gone from the library since Atlas last looked.

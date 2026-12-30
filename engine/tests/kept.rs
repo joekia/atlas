@@ -183,7 +183,7 @@ fn a_song_bigger_than_all_the_room_is_not_kept_and_keeping_one_again_takes_its_p
 }
 
 #[test]
-fn songs_are_deleted_one_at_a_time_or_all_at_once_and_nothing_else_is() {
+fn a_song_is_deleted_and_nothing_else_is() {
     let folder = Folder::new();
     let mut disk = Disk::open(&folder.0, 1_000_000);
     for name in ["a", "b", "c"] {
@@ -194,10 +194,8 @@ fn songs_are_deleted_one_at_a_time_or_all_at_once_and_nothing_else_is() {
     disk.remove(&key("b"));
     disk.remove(&key("never kept"));
     assert_eq!((disk.used().0, disk.has(&key("b")), file_of(&folder, "b").exists()), (2, false, false));
-    disk.clear();
-    assert_eq!(disk.used(), (0, 0));
-    assert_eq!(folder.files(), ["notes.txt"]);
-    assert_eq!(Disk::open(&folder.0, 1_000_000).used(), (0, 0));
+    assert_eq!(folder.files().len(), 3, "a, c and the notes");
+    assert_eq!(Disk::open(&folder.0, 1_000_000).used().0, 2);
 }
 
 #[test]
@@ -231,7 +229,6 @@ fn a_folder_that_cant_be_used_keeps_nothing_and_breaks_nothing() {
     assert!(Disk::write(disk.dir(), number, "audio/flac", b"abc").is_err());
     assert_eq!(disk.get(&key("one")), None);
     disk.remove(&key("one"));
-    disk.clear();
     assert_eq!(fs::read(blocked).unwrap(), b"a file");
 
     // A file that was never written, and a name that is not one this gives, are not adopted.

@@ -187,6 +187,15 @@ pub(crate) struct File<'a> {
     pub far: &'a dyn Fn(u64, u64),
 }
 
+/// Fetches a file of Atlas's, a `what`, and gives it its name once all of it is here.
+pub(crate) fn bring_whole(server: &Server, desk: &Desk, address: &str, path: &Path, most: u64, what: &str) -> Result<(), String> {
+    let part = path.with_extension("part");
+    match bring(server, desk, address, &part, most)? {
+        Got::New(_) => fs::rename(&part, path).map_err(|why| format!("The {what} could not be kept: {why}.")),
+        _ => Err(format!("Atlas does not have that {what}.")),
+    }
+}
+
 /// Fetches a file of Atlas's to this place. When it comes to nothing, nothing is left there.
 pub(crate) fn bring(server: &Server, desk: &Desk, path: &str, to: &Path, most: u64) -> Result<Got, String> {
     let came = fetch(server, desk, &File { path, most, have: None, begun: None, to: &|_| Ok(to.to_path_buf()), wanted: &|| true, far: &|_, _| () });
@@ -273,8 +282,13 @@ pub(crate) fn from_on(agent: &ureq::Agent, server: &Server, path: &str, from: u6
         }
     }
     let range = response.headers().get("Content-Range").and_then(|value| value.to_str().ok()).unwrap_or_default();
-    let total = range.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
+    let total = total_of(range, from);
     Ok(Some((total.ok_or("Atlas sent another part than the one asked for.")?, response.into_body().into_reader())))
+}
+
+/// How long the whole file is, from the Content-Range of a part that begins at `from`. None when it is another part.
+fn total_of(range: &str, from: u64) -> Option<u64> {
+    range.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok())
 }
 
 /// The bytes of a file from one place to another, both included, when that is another file than `have`.
@@ -293,7 +307,7 @@ pub(crate) fn part(agent: &ureq::Agent, server: &Server, path: &str, have: Optio
     }
     let said = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
     let (range, mark) = (said("Content-Range"), said("ETag").trim_matches('"').to_string());
-    let total = range.strip_prefix(&format!("bytes {from}-")).and_then(|rest| rest.split_once('/')).and_then(|(_, total)| total.parse().ok());
+    let total = total_of(&range, from);
     let total = total.ok_or("Atlas sent another part than the one asked for.")?;
     // (one more than there can be, so that the end is read too: only then is the line free for the next part)
     let bytes = response.body_mut().with_config().limit(to - from + 2).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;

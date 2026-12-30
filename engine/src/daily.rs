@@ -14,7 +14,7 @@ use serde_json::json;
 
 use crate::atlas;
 use crate::browse::{Json, a_song, an_album, in_words};
-use crate::smart::{self, Facts, Key};
+use crate::smart::{self, Facts, key_of};
 use crate::subsonic::{AlbumOrder, Server, Song, SongOrder};
 
 /// How many songs the mix has.
@@ -37,8 +37,7 @@ pub(crate) fn facts(song: &Song, keys: &BTreeMap<String, String>) -> Facts {
     Facts {
         bpm: song.bpm.map(f64::from),
         genres: song.genres.clone(),
-        // "F#m 11A": the name comes first.
-        key: keys.get(&song.id).and_then(|key| Key::read(key.split(' ').next()?)),
+        key: key_of(keys.get(&song.id)),
     }
 }
 

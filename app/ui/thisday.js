@@ -59,7 +59,11 @@ function thisDayCard(place) {
 async function fillThisDay(place) {
   const own = place.thisDay;
   // Yesterday's makes room for today's in one go, but does not wait long for it.
-  const old = setTimeout(() => own.today !== today() && own.card.classList.add("is-old"), THIS_DAY_OLD);
+  const old = setTimeout(() => {
+    if (own.today === today()) return;
+    own.hadKeys = thisDayAt(own);
+    own.card.classList.add("is-old");
+  }, THIS_DAY_OLD);
   try {
     let told = await askThisDay();
     // It may have been on its way since before midnight.
@@ -96,6 +100,12 @@ function thisDayUp(was) {
   was.nodes = [...others.slice(0, 2), place.thisDay.card, ...others.slice(2)];
 }
 
+// Whether the keyboard is in the card, and in which of its rows.
+function thisDayAt(own) {
+  const on = document.activeElement;
+  return { held: own.card.contains(on), nth: [...own.rows.values()].findIndex(({ row }) => row.contains(on)) };
+}
+
 // Only when it says something else than before is it drawn, and only what is not as it was. Another day comes in while the
 // one before goes, and the card gets its new height softly.
 function drawThisDay(place, { today: its, years }) {
@@ -104,7 +114,8 @@ function drawThisDay(place, { today: its, years }) {
   if (own.drawn === what) return;
   if (own.eases) own.eases.cancel();
   const turns = own.today !== its, was = [...own.rows.values()].map(({ row }) => row), high = card.offsetHeight, top = was.length ? was[0].offsetTop : 0;
-  const on = document.activeElement, held = card.contains(on), nth = was.findIndex((row) => row.contains(on));
+  // Out of sight, the card has lost the keyboard already.
+  const { held, nth } = (wasOld && document.activeElement === document.body && own.hadKeys) || thisDayAt(own);
   if (turns) own.all = false;
   Object.assign(own, { drawn: what, today: its, years });
   if (years.length) card.hidden = false;

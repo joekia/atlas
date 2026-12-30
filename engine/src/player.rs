@@ -897,7 +897,7 @@ impl Player {
     /// - `song`: the current song as the queue has it, or null, and `serial`, its number there
     /// - `goes`: whether the sound goes or is about to, `moves`: whether it comes out right now, `opening`: whether the
     ///   engine is still getting the song ready, `settles`: whether the song waits for another one to follow it. Nothing is
-    ///   fetched for it until then, and its cover is not either
+    ///   fetched for it until then, and its cover is not either. `arrives`: whether the song is on its way, in either player
     /// - `at`, `length`: where in how long a song, in seconds, `can_jump`: whether the slider can be moved
     /// - `sound`: the id of the song that is in a player, `by`: "engine", "other" or null, `play`: another number for each play
     /// - `signal`, `keys`, `mix`: what the bar says (`bar`), `volume`: `{percent, words}`
@@ -926,6 +926,7 @@ impl Player {
             "moves": self.waits.is_none() && if self.engine.song.is_empty() { self.other.goes() && self.other.moves } else { self.engine.stands == Stands::Playing },
             "opening": self.waits.is_some() || self.engine.stands == Stands::Opening,
             "settles": self.waits.is_some(),
+            "arrives": self.waits.is_some() || self.engine.stands == Stands::Opening || self.other.goes() && !self.other.ready,
             "at": self.at(),
             "length": length,
             "can_jump": length > 0.0 && (self.waits.is_some() || self.other.holds() || self.engine.lives()),
