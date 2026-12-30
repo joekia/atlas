@@ -247,7 +247,9 @@ struct SmartTests {
         line.insertText("Sad, slow, like Panchiko,\nfor a very long walk home through the rain after the last train", replacementRange: line.selectedRange())
         try await until("it to grow") { line.frame.height > high }
         #expect(vibe.typed == "Sad, slow, like Panchiko, for a very long walk home through the rain after the last train")
-        #expect(line.frame.height.truncatingRemainder(dividingBy: high / 2) < 1, "Only whole lines.")
+        // A screen that is not Retina rounds heights to whole points.
+        let lines = line.frame.height / (high / 2)
+        #expect(abs(lines - lines.rounded()) < 0.05, "Only whole lines.")
         line.insertText(String(repeating: "a", count: 500), replacementRange: line.selectedRange())
         #expect(vibe.typed.count == Vibe.letters)
         line.selectAll(nil)
