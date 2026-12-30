@@ -25,7 +25,7 @@ const CHANGES = [
     "better": [
       "Without a connection the Settings keep their tabs and their search.",
       "Add to a playlist shows each playlist's cover, and the one you last added to stands on top. A new name or cover counts as a change too.",
-      "In Canary only: the start of a new look with rounded corners. The switch is in the Settings, under Canary, and is off until you turn it on.",
+      "In Canary only: a new look, with rounded corners, a player bar and tabs of its own, and covers that lead each page. The switch is in the Settings, under Canary, and is off until you turn it on.",
       "Next has a clearer icon: the play sign stands at the top of the list, and for Add to queue at its end, as before.",
       "A note at the bottom left says when a new version is ready. A press on it shows the new version and this one, and Update closes ATLAS and opens the new one.",
       "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept.",

@@ -203,6 +203,10 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   #bar { grid-template-columns: minmax(0, var(--song-share)) auto minmax(min-content, 1fr) auto auto auto; }
   .bar .time-scale { min-width: var(--wave-min); }
 }
+/* With the Devices key and the video key both there, a narrow window shares what is left with the song's name. */
+@media (max-width: 1200px) {
+  #bar:has(.device-place:not([hidden])):has(#watch-key:not([hidden])) { --wave-min: 64px; }
+}
 .bar-song { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto; }
 .bar-song:has(#watch-key:not([hidden])) { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto auto; }
 .bar :is(.cover, .cover-key) { border-radius: calc(var(--round-player) - var(--deck-pad)); }
@@ -467,7 +471,8 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 /* Inbox and the optional Apple Music import tab. The highlight follows
    the active button without measuring the names or replacing hit targets. */
 .box-head { align-items: center; justify-content: space-between; border: 0; gap: var(--space-4); }
-.box-head .wish-tabs, .wish-tabs.list-tabs {
+/* The Settings' tabs have the same classes, and a shape of their own further down. */
+.box-head .wish-tabs, .wish-tabs.list-tabs:where(:not(#settings-tabs)) {
   --choices: 5;
   position: relative;
   isolation: isolate;
@@ -483,9 +488,9 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   border-radius: var(--round-l);
   background: var(--surface-1);
 }
-.wish-tabs.list-tabs { --choices: 2; max-width: calc(var(--tray-width) / 2); }
-.offline .wish-tabs.list-tabs { display: none; }
-.wish-tabs:is(.list-tabs, .box-head > *)::before {
+.wish-tabs.list-tabs:where(:not(#settings-tabs)) { --choices: 2; max-width: calc(var(--tray-width) / 2); }
+.offline .wish-tabs.list-tabs:where(:not(#settings-tabs)) { display: none; }
+.wish-tabs:is(.list-tabs, .box-head > *):where(:not(#settings-tabs))::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -500,7 +505,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 .wish-tabs:has(> :nth-child(3).is-on) { --column: 2; }
 .wish-tabs:has(> :nth-child(4).is-on) { --column: 3; }
 .wish-tabs:has(> :nth-child(5).is-on) { --column: 4; }
-:is(.box-head, .list-tabs) .past-view {
+:is(.box-head, .list-tabs:where(:not(#settings-tabs))) .past-view {
   justify-content: center;
   align-items: center;
   gap: var(--space-2);
@@ -829,6 +834,8 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   .ask-update .update-ground { transition: scale var(--press); }
   .ask-update .update-ground:active { scale: var(--update-press); }
 }
+/* It came in once (refresh.js). When Now playing or the Settings shut over it, it just stands there. */
+#view .has-come { animation: none !important; }
 @keyframes sleeve-enter {
   from { opacity: .65; transform: translate(var(--detail-inset), var(--space-2)) scale(var(--sleeve-start)); }
 }

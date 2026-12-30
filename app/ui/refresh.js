@@ -21,6 +21,10 @@ if (refreshOn) {
   sheet.setAttribute("blocking", "render");
   document.head.append(sheet);
   document.documentElement.classList.add("is-refresh");
+  // A page comes in once. A stylesheet would play it again each time that Now playing or the Settings shut over it.
+  document.addEventListener("animationend", ({ animationName, target }) => {
+    if (/-(enter|reveal|arrive)$/.test(animationName) && target.closest("#view")) target.classList.add("has-come");
+  });
 }
 
 // Opens the window's page anew in the other look, as when ATLAS is started. The song plays on: the engine is on the Rust side.
