@@ -1,4 +1,5 @@
 import CoreText
+import QuartzCore
 import SwiftUI
 
 #if os(macOS)
@@ -130,9 +131,6 @@ enum Face: String, CaseIterable, Sendable {
         return ["夜", "の", "한"].map { CTFontCopyFontDescriptor(CTFontCreateForString(font, $0 as CFString, CFRange(location: 0, length: 1))) } + [system]
     }
 
-    /// From the top of the letters' room to its foot, for a size of 1.
-    var tall: Double { self == .display ? 1.1973 : 1.3 }
-
     /// How high the system makes a line of it: it rounds what stands above the letters' foot, and what hangs below.
     func high(_ size: Double) -> Double {
         let font = ct(size)
@@ -172,4 +170,12 @@ func clock(_ seconds: Double) -> String {
     guard seconds.isFinite else { return "unknown" }
     let whole = Int(max(0, seconds))
     return "\(whole / 60):\(whole % 60 < 10 ? "0" : "")\(whole % 60)"
+}
+
+/// Changes layers at once: the system would have each change fade.
+@MainActor func withoutActions(_ change: () -> Void) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    change()
+    CATransaction.commit()
 }

@@ -3,6 +3,8 @@ import SwiftUI
 /// What a release brought: its words at the left on black, the drawing at the right in the light of the covers it is made
 /// with (`app/ui/news.css`).
 struct NewsView: View {
+    /// Where the three lights behind it stand.
+    private static let spots = [CGRect(x: 0.34, y: -0.72, width: 1.1, height: 1.7), CGRect(x: 0.08, y: 0.18, width: 1.06, height: 1.6), CGRect(x: 0.66, y: 0.12, width: 0.78, height: 1.34)]
     let app: AppModel
     let head: Double, edge: Double
     @Environment(\.window) private var window
@@ -36,7 +38,7 @@ struct NewsView: View {
                 .background {
                     ZStack {
                         Color(0x050505)
-                        ForEach(Array(news.leaves.enumerated()), id: \.element.id) { at, leaf in if let shades = leaf.shades { NewsLight(shades: shades).opacity(at == news.at ? 1 : 0).animation(.easeOut(duration: 0.9), value: news.at) } }
+                        ForEach(Array(news.leaves.enumerated()), id: \.element.id) { at, leaf in if let shades = leaf.shades { StillLights(shades: shades, spots: Self.spots).opacity(at == news.at ? 1 : 0).animation(.easeOut(duration: 0.9), value: news.at) } }
                         Rectangle().fill(ImagePaint(image: Image(decorative: Self.grain, scale: 1)))
                         LinearGradient(stops: [.init(color: Color(0x050505), location: 0.06), .init(color: Color(0x050505, 0xd9 / 255.0), location: 0.34), .init(color: Color(0x050505, 0x66 / 255.0), location: 0.66), .init(color: Color(0x050505, 0x4d / 255.0), location: 1)], startPoint: .leading, endPoint: .trailing)
                         LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0.7), .init(color: Color(0x050505, 0xbf / 255.0), location: 1)], startPoint: .top, endPoint: .bottom)
@@ -97,24 +99,6 @@ struct NewsView: View {
         }
         return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: .init(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(data: Data(dots) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     }()
-}
-
-/// Three soft lights over a ground, which stand still.
-private struct NewsLight: View {
-    let shades: Colours.Shades
-    private static let spots = [CGRect(x: 0.34, y: -0.72, width: 1.1, height: 1.7), CGRect(x: 0.08, y: 0.18, width: 1.06, height: 1.6), CGRect(x: 0.66, y: 0.12, width: 0.78, height: 1.34)]
-    var body: some View {
-        Canvas { pen, room in
-            pen.fill(Path(CGRect(origin: .zero, size: room)), with: .color(Color(dots: shades.ground)))
-            for (spot, colour) in zip(Self.spots, shades.shines) {
-                var light = pen
-                light.translateBy(x: spot.midX * room.width, y: spot.midY * room.height)
-                light.scaleBy(x: spot.width * room.width / 2, y: spot.height * room.height / 2)
-                let stops = (0...8).map { Gradient.Stop(color: Color(dots: colour).opacity((1 + cos(.pi * Double($0) / 8)) / 2), location: Double($0) / 8) }
-                light.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(Gradient(stops: stops), center: .zero, startRadius: 0, endRadius: 1))
-            }
-        }
-    }
 }
 
 private struct NewsThing: View {

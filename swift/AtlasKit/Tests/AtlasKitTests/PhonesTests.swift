@@ -25,7 +25,7 @@ import Testing
     private func phone(_ id: String = "phone-01", written: Double = 1_000, days: Double = 6, here: Bool = true, playing: Bool = false, front: Bool = false, model: String = "iPhone19,2", busy: Bool? = nil) -> ConnectModel.Device {
         var device = ConnectModel.Device(device: id, here: here, name: "iPhone", kind: "iphone", playing: here ? playing : nil)
         if playing { device.song = .init(id: "s-1") }
-        device.app = .written(About(commit: "old", written: written, until: Self.now + days * Phones.day, model: model, front: front, busy: busy ?? (front || playing)))
+        device.app = .of(About(commit: "old", written: written, until: Self.now + days * Phones.day, model: model, front: front, busy: busy ?? (front || playing)))
         return device
     }
     private func list(_ devices: ConnectModel.Device..., on: Bool = true) -> ConnectModel.List { .init(me: "mac-0001", name: "MacBook", on: on, devices: devices) }
@@ -156,7 +156,7 @@ import Testing
         (updates.keeps, updates.putAway) = ({ _ in }, nil)
         func mac(_ way: About.Way? = nil, takes: [String] = ["load", "bring"], here: Bool = true) -> ConnectModel.List {
             var mac = ConnectModel.Device(device: "mac-0001", here: here, name: "MacBook", kind: "mac", takes: takes)
-            mac.app = .written(About(brings: build, phones: way.map { ["phone-01": $0] } ?? [:]))
+            mac.app = .of(About(brings: build, phones: way.map { ["phone-01": $0] } ?? [:]))
             return .init(me: "phone-01", name: "iPhone", on: true, devices: [mac])
         }
         updates.heard(mac(), commit: "old", written: 1_000)

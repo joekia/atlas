@@ -74,12 +74,29 @@ private final class Letters: NSObject, NSLayoutManagerDelegate {
     }
 }
 
+private struct LargeText {
+    @Binding var words: String
+    let hint: String, size: Double, most: Int, label: String, hugs: Bool, wants: Int
+    let ink: Color, faint: Color
+    let focused: (Bool) -> Void
+    let enter: () -> Bool
+
+    @MainActor func makeCoordinator() -> Holder { Holder(self) }
+
+    @MainActor func fits(_ proposal: ProposedViewSize, _ view: LargeView, isEmpty: Bool) -> CGSize {
+        let room: Double = proposal.width.map { $0.isFinite ? max(1, Double($0)) : 1e6 } ?? 1e6, shown = isEmpty ? view.hint : view.letters, was = shown.room.size.width
+        // A little more, so that rounding never takes a line.
+        let found = shown.measure(in: room), wide = hugs || room == 1e6 ? min(room, max(6.697 * size, found.wide.rounded(.up) + 1)) : room
+        if !isEmpty { shown.room.size.width = was }
+        return CGSize(width: wide, height: Double(found.lines) * size)
+    }
+}
+
 #if os(macOS)
 private typealias PlatformFont = NSFont
 
 private final class LargeView: NSTextView {
     let letters: Letters, hint = Letters()
-    var hintInk = PlatformColor.gray
     var focuses: (Bool) -> Void = { _ in }
 
     init(_ letters: Letters) {
@@ -120,13 +137,7 @@ private final class LargeView: NSTextView {
     }
 }
 
-private struct LargeText: NSViewRepresentable {
-    @Binding var words: String
-    let hint: String, size: Double, most: Int, label: String, hugs: Bool, wants: Int
-    let ink: Color, faint: Color
-    let focused: (Bool) -> Void
-    let enter: () -> Bool
-
+extension LargeText: NSViewRepresentable {
     @MainActor final class Holder: NSObject, NSTextViewDelegate {
         var of: LargeText
         var wants = 0
@@ -154,8 +165,6 @@ private struct LargeText: NSViewRepresentable {
             return true
         }
     }
-
-    func makeCoordinator() -> Holder { Holder(self) }
 
     func makeNSView(context: Context) -> LargeView {
         let view = LargeView(Letters())
@@ -190,12 +199,7 @@ private struct LargeText: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: LargeView, context: Context) -> CGSize? {
-        let room: Double = proposal.width.map { $0.isFinite ? max(1, Double($0)) : 1e6 } ?? 1e6, shown = view.string.isEmpty ? view.hint : view.letters, was = shown.room.size.width
-        let found = shown.measure(in: room), least = 6.697 * size
-        // A little more, so that rounding never takes a line.
-        let wide = hugs || room == 1e6 ? min(room, max(least, found.wide.rounded(.up) + 1)) : room
-        if shown === view.letters { shown.room.size.width = was }
-        return CGSize(width: wide, height: Double(found.lines) * size)
+        fits(proposal, view, isEmpty: view.string.isEmpty)
     }
 }
 #else
@@ -227,13 +231,7 @@ private final class LargeView: UITextView {
     }
 }
 
-private struct LargeText: UIViewRepresentable {
-    @Binding var words: String
-    let hint: String, size: Double, most: Int, label: String, hugs: Bool, wants: Int
-    let ink: Color, faint: Color
-    let focused: (Bool) -> Void
-    let enter: () -> Bool
-
+extension LargeText: UIViewRepresentable {
     @MainActor final class Holder: NSObject, UITextViewDelegate {
         var of: LargeText
         var wants = 0
@@ -252,8 +250,6 @@ private struct LargeText: UIViewRepresentable {
             return view.text.utf16.count - range.length + new.utf16.count <= of.most
         }
     }
-
-    func makeCoordinator() -> Holder { Holder(self) }
 
     func makeUIView(context: Context) -> LargeView {
         let view = LargeView(Letters())
@@ -278,10 +274,7 @@ private struct LargeText: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: LargeView, context: Context) -> CGSize? {
-        let room: Double = proposal.width.map { $0.isFinite ? max(1, Double($0)) : 1e6 } ?? 1e6, shown = view.text.isEmpty ? view.hint : view.letters, was = shown.room.size.width
-        let found = shown.measure(in: room), wide = hugs || room == 1e6 ? min(room, max(6.697 * size, found.wide.rounded(.up) + 1)) : room
-        if shown === view.letters { shown.room.size.width = was }
-        return CGSize(width: wide, height: Double(found.lines) * size)
+        fits(proposal, view, isEmpty: view.text.isEmpty)
     }
 }
 #endif

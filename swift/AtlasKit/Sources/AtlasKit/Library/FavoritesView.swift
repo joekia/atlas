@@ -77,7 +77,7 @@ struct LovedList: View {
         LazyVStack(spacing: 0) {
             Rectangle().fill(palette.line).frame(height: 1)
             ForEach(Array(songs.enumerated()), id: \.element.id) { at, song in
-                SongRow(app: app, song: song, who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { library.play(songs, at: at, from: FavoritesPage.from) }
+                SongRow(app: app, song: song, who: who(song)) { library.play(songs, at: at, from: FavoritesPage.from) }
             }
         }
     }

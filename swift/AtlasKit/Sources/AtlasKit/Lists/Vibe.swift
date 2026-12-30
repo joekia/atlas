@@ -217,7 +217,7 @@ struct VibeView: View {
                 LazyVStack(spacing: 0) {
                     Rectangle().fill(palette.line).frame(height: 1)
                     ForEach(Array(songs.enumerated()), id: \.offset) { at, song in
-                        SongRow(app: app, song: song, who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { library.play(songs, at: at, from: vibe.from) }
+                        SongRow(app: app, song: song, who: who(song)) { library.play(songs, at: at, from: vibe.from) }
                             .onHover { if $0 { vibe.pointed = at } else if vibe.pointed == at { vibe.pointed = nil } }
                     }
                 }

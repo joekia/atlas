@@ -458,10 +458,6 @@ private struct PartHead: View {
     }
 }
 
-extension View {
-    /// The open hand over what can be pulled.
-}
-
 /// Hears a press with the mouse's other button, and where in the view it was. Everything else goes through.
 struct OtherButton {
     let press: (CGPoint) -> Void

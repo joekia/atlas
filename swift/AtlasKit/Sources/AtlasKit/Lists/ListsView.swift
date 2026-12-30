@@ -323,7 +323,7 @@ struct ListView: View {
 
     private func row(_ song: Song, _ at: Int) -> some View {
         let library = app.library, canChange = told.card.fixed != true
-        return SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "),
+        return SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: who(song),
                        list: canChange ? ListRow(pulls: pulls, at: at) { Task { await library.takeOut(of: told, at) } } : nil) { library.play(told.tracks, at: at, from: told.card.from) }
             .background(pulls.held == at ? palette.surface2 : .clear)
             .opacity(pulls.held == at ? 0.6 : 1)
@@ -334,11 +334,7 @@ struct ListView: View {
     private var keys: some View {
         let library = app.library, songs = told.tracks, list = told.card, title = name(list.name)
         return HStack(spacing: 8) {
-            if !songs.isEmpty {
-                HeadKey(sign: "play", words: "Play · \(title)", main: true) { library.play(songs, at: 0, from: list.from) }
-                HeadKey(sign: "playNext", words: "Play Next") { library.add(songs, next: true) }
-                HeadKey(sign: "playLast", words: "Play Last") { library.add(songs, next: false) }
-            }
+            if !songs.isEmpty { ListenKeys(app: app, songs: songs, from: list.from, words: "Play · \(title)") }
             if library.line.up {
                 HeadKey(sign: told.pinned ? "pinned" : "pin", words: "\(told.pinned ? "Unpin" : "Pin") · \(title)", isOn: told.pinned) { library.pin(list, !told.pinned) }.padding(.leading, songs.isEmpty ? 0 : 12)
                 HeadKey(sign: "edit", words: "Edit · \(title)") { app.menu.open(at: "edit", for: title, library.edits(list)) }.opensMenu(app.menu, "edit")

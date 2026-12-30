@@ -47,12 +47,6 @@ class StepsHost: PlatformView {
     /// Everything anew, for another size, song or colour.
     func draw() {}
 
-    final func still(_ change: () -> Void) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        change()
-        CATransaction.commit()
-    }
     private func sized() {
         guard bounds.size != drawn else { return }
         drawn = bounds.size
@@ -96,7 +90,7 @@ struct HowFar {
     final class Host: StepsHost {
         private let line = CALayer()
         var player: Player?
-        var ink = Color.white { didSet { if ink != oldValue { still { line.backgroundColor = PlatformColor(ink).cgColor } } } }
+        var ink = Color.white { didSet { if ink != oldValue { withoutActions { line.backgroundColor = PlatformColor(ink).cgColor } } } }
 
         override func draw() {
             if line.superlayer == nil {
@@ -105,7 +99,7 @@ struct HowFar {
             }
             guard let player else { return }
             let to = CGRect(x: 0, y: 0, width: dot(player.stands, of: player.shown.length, on: bounds.width, scale: scale), height: bounds.height)
-            if line.frame != to { still { line.frame = to } }
+            if line.frame != to { withoutActions { line.frame = to } }
         }
     }
 
@@ -165,7 +159,7 @@ struct WaveBars {
             all.addPath(bars)
             all.addPath(line)
             count = to.count
-            still {
+            withoutActions {
                 if mark.superlayer == nil {
                     for (layer, colour) in [(barsAhead, 0x717882), (restAhead, 0x5a6069), (allHeard, 0xf1f4f8)] as [(CAShapeLayer, UInt32)] { layer.fillColor = PlatformColor(Color(colour)).cgColor }
                     mark.backgroundColor = PlatformColor(Color(0xffca85)).cgColor
@@ -191,7 +185,7 @@ struct WaveBars {
             guard here != stood else { return }
             stood = here
             let cut = min(wide, WaveBars.cut(here, bars: count))
-            still {
+            withoutActions {
                 heard.frame = CGRect(x: 0, y: 0, width: cut, height: high)
                 ahead.frame = CGRect(x: cut, y: 0, width: wide - cut, height: high)
                 // The bars stay where they are while what they are seen through moves.

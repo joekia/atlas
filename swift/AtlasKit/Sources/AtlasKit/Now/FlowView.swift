@@ -77,11 +77,10 @@ final class FlowCanvas: PlatformView {
 
     private func fits() {
         guard metal.frame != bounds, bounds.width > 0 else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        metal.frame = bounds
-        metal.drawableSize = CGSize(width: bounds.width.rounded(), height: bounds.height.rounded())
-        CATransaction.commit()
+        withoutActions {
+            metal.frame = bounds
+            metal.drawableSize = CGSize(width: bounds.width.rounded(), height: bounds.height.rounded())
+        }
         run()
     }
 

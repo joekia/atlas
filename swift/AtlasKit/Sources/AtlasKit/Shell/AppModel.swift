@@ -303,6 +303,13 @@ public final class AppModel {
         await beginsPhones()
         #else
         saysItsApp()
+        NotificationCenter.default.addObserver(forName: Sight.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.saysItsApp() } }
+        var goes = player.shown.goes
+        player.follows.append { [weak self] player in
+            guard goes != player.shown.goes else { return }
+            goes = player.shown.goes
+            self?.saysItsApp()
+        }
         #endif
     }
 
@@ -340,14 +347,11 @@ public final class AppModel {
     /// Tells the Mac which ATLAS this is, whether it is on the screen and whether it plays, each time one of these changes.
     private func saysItsApp() {
         let mine = About.mine(plays: player.shown.goes)
-        withObservationTracking { _ = player.shown.goes } onChange: { [weak self] in Task { @MainActor in self?.saysItsApp() } }
-        if sight == nil { sight = NotificationCenter.default.addObserver(forName: Sight.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.saysItsApp() } } }
         guard mine.commit != nil, mine != saidOfApp else { return }
         saidOfApp = mine
-        Task { [engine] in let _: Json? = try? await engine.ask("connect_app", ["app": .written(mine)]) }
+        Task { [engine] in let _: Json? = try? await engine.ask("connect_app", ["app": .of(mine)]) }
     }
     @ObservationIgnored private var saidOfApp: About?
-    @ObservationIgnored private var sight: (any NSObjectProtocol)?
     #endif
 
     func checkSession() async {
@@ -438,8 +442,8 @@ public final class AppModel {
         nowIsOpen ? closeNow() : openNow()
     }
 
-    public func openSettings(_ tab: String = "Settings") {
-        guard stage == .signedIn, let tab = SettingsModel.Tab(rawValue: tab) else { return }
+    public func openSettings() {
+        guard stage == .signedIn else { return }
         news.shut()
         Task { await backup.look() }
         guard !settings.isOpen else { return }
@@ -448,7 +452,7 @@ public final class AppModel {
         #if os(iOS)
         Keyboard.endsTyping()
         #endif
-        settings.open(tab)
+        settings.open(.settings)
         queue.askAutoplay()
     }
     func toggleSettings() { settings.isOpen ? settings.shut() : openSettings() }
@@ -469,7 +473,6 @@ public final class AppModel {
         // With the words in the side place they move into the page, and the place is shut.
         if side == .lyrics { sideIsOpen = false }
         songs()
-        lyrics.follow(player.song, after: player.lineup)
     }
 
     func closeNow() {
@@ -518,9 +521,9 @@ public final class AppModel {
     func go(album id: String?) { if let id { library.goTo(.album(id)) } }
     func go(artist id: String?) { if let id { library.goTo(.artist(id)) } }
 
-    /// One page back. From Now playing it leaves that.
     /// How far a finger has pulled the page aside, on its way back to the one before.
     var pulledBack = 0.0
+    /// One page back. From Now playing it leaves that.
     func back() {
         if searchIsTyped {
             // What was typed has no page yet: only the search is left.
@@ -548,21 +551,14 @@ public final class AppModel {
     /// The cover whose light lies over the window, when it is an album's page that is on show.
     var litBy: (id: String, covers: [String])? {
         guard !nowCovers, !settings.isOpen, let page = library.here else { return nil }
-        switch page.content {
-        case .album(let album):
-            let covers = Covers.forLight([album.cover])
-            return covers.isEmpty ? nil : (album.id, covers)
-        case .artist(let artist):
-            let covers = page.look?.lights(artist.albums) ?? Covers.forLight(artist.albums.map(\.cover))
-            return covers.isEmpty ? nil : (artist.id, covers)
-        case .person(let person):
-            let covers = Covers.forLight(person.albums.map(\.cover))
-            return covers.isEmpty ? nil : (person.id, covers)
-        case .smart, .vibe, .chain:
-            let covers = Covers.forLight(page.songs.map(\.cover))
-            return covers.isEmpty ? nil : ("\(ObjectIdentifier(page))", covers)
-        default: return nil
+        let (id, covers): (String, [String]) = switch page.content {
+        case .album(let album): (album.id, Covers.forLight([album.cover]))
+        case .artist(let artist): (artist.id, page.look?.lights(artist.albums) ?? Covers.forLight(artist.albums.map(\.cover)))
+        case .person(let person): (person.id, Covers.forLight(person.albums.map(\.cover)))
+        case .smart, .vibe, .chain: ("\(ObjectIdentifier(page))", Covers.forLight(page.songs.map(\.cover)))
+        default: ("", [])
         }
+        return covers.isEmpty ? nil : (id, covers)
     }
     /// The large cover that is to move: the song's on Now playing, or the album's on its page.
     var moves: MovingModel.Wish? {
@@ -686,7 +682,6 @@ public final class AppModel {
         yours.draw(came: true)
     }
 
-    // A screen of its own, and not here yet.
     public func toggleMini() { mini.toggle() }
 
     /// The whole screen for the song that plays.
@@ -725,7 +720,6 @@ public final class AppModel {
         (moving.allIsCovered, map.isCovered) = (isCovered, isCovered || newsLies)
         lyrics.isOnShow = wordsAreOnShow
         songs()
-        lyrics.follow(player.song, after: player.lineup)
     }
     /// The box with the new version and this one. Only the cross puts the note away, and Settings still has the key.
     func asksForUpdate() {

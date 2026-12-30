@@ -185,7 +185,7 @@ public enum Start {
             // A Mac that has a newer one for this phone, as it would say so. "mac open" opens the box too, "mac on" is how it goes on.
             case "mac":
                 var mac = ConnectModel.Device(device: "mac-0001", here: true, name: "MacBook Pro Canary", kind: "mac", takes: of == "cable" ? [] : ["bring"])
-                mac.app = .written(About(brings: Build(commit: "new", written: 2, version: "0.2.0", number: 10), phones: of == "on" ? ["me"  : .init(state: "installs")] : [:]))
+                mac.app = .of(About(brings: Build(commit: "new", written: 2, version: "0.2.0", number: 10), phones: of == "on" ? ["me"  : .init(state: "installs")] : [:]))
                 app.updates.heard(.init(me: "me", on: true, devices: [mac]), commit: "old", written: 1)
                 if ["open", "cable"].contains(of) { app.asksForUpdate() }
             case "foot": app.closeNow()

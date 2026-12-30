@@ -240,10 +240,7 @@ final class FilmView: PlatformView {
 
     private func place() {
         let scale = max(bounds.width / shape.width, bounds.height / shape.height), size = CGSize(width: shape.width * scale, height: shape.height * scale)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        picture.frame = CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) * down, width: size.width, height: size.height)
-        CATransaction.commit()
+        withoutActions { picture.frame = CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) * down, width: size.width, height: size.height) }
     }
 
     #if os(macOS)

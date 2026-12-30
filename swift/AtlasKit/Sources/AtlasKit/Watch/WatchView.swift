@@ -101,7 +101,7 @@ private struct Inside: View {
             HStack(alignment: .bottom, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(name(on.song.title, or: "No title")).type(.display, size, line: 0.95 * size).textCase(.uppercase).accessibilityAddTraits(.isHeader)
-                    Text([on.song.artist, on.song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sansMedium, 16, line: 21.6).foregroundStyle(Color(0xe8e9eb)).frame(minHeight: 21.6)
+                    Text(who(on.song)).type(.sansMedium, 16, line: 21.6).foregroundStyle(Color(0xe8e9eb)).frame(minHeight: 21.6)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)

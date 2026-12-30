@@ -36,7 +36,8 @@ enum Told: Sendable {
 /// The Rust side, as Swift asks it. Every question may wait for the network or the disk, so each is asked on a thread of
 /// its own kind and never on the main one. Answers are read there too: the main thread gets values, not JSON.
 public final class Engine: Sendable {
-    @MainActor private var notes: (String) -> Void = { _ in }
+    /// Writes something into the Log.
+    @MainActor var note: (String) -> Void = { _ in }
     public struct Setup: Sendable {
         public var settings: URL
         public var cache: URL
@@ -78,16 +79,10 @@ public final class Engine: Sendable {
         }
     }
 
-    /// Writes something into the Log.
-    @MainActor var note: (String) -> Void {
-        get { notes }
-        set { notes = newValue }
-    }
-
     /// Asks for something the app can do without. When it can't be had, only the Log says why, after `words`.
     @MainActor func tried<Answer: Decodable & Sendable>(_ what: String, _ with: Json = [:], as: Answer.Type = Answer.self, or words: String) async -> Answer? {
         do throws(Because) { return try await ask(what, with) } catch {
-            notes("\(words) \(error.why)")
+            note("\(words) \(error.why)")
             return nil
         }
     }
@@ -120,7 +115,6 @@ public final class Engine: Sendable {
     /// Whether plays, hearts and changes to playlists go out. Off until it is switched on.
     public func report(_ on: Bool) { bridge.report(on: on) }
 
-    /// Has the app keep itself up to date from now on.
     /// Has this device seen by the others, and what it is called there until it gets another name.
     func connect(kind: String, name: String) {
         asks.async { [bridge] in try? bridge.connect(kind: kind, computer: name) }
@@ -130,6 +124,7 @@ public final class Engine: Sendable {
     /// Whether a music video is on show: it takes what another device presses.
     func videoOn(_ on: Bool) { bridge.videoOn(on: on) }
 
+    /// Has the app keep itself up to date from now on.
     func keepItself(_ itself: Itself) { bridge.keepItself(itself: itself) }
 
     /// This app works: it is far enough to show its window.

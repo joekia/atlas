@@ -6,7 +6,7 @@ import SwiftUI
 /// Left alone: Orbits, the words on Now playing, Across the room and the tabs.
 @MainActor
 enum Refresh {
-    enum Size: CaseIterable {
+    enum Size {
         /// Keys, fields, rows, and covers in a list.
         case key
         /// Covers, cards, menus, notes, and photos of artists.

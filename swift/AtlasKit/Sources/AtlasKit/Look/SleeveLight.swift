@@ -93,25 +93,23 @@ final class LightsView: PlatformView {
     #endif
 
     func shine(_ shades: Colours.Shades) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        root.backgroundColor = Color(dots: shades.ground).cgColor
-        for (light, colour) in zip(lights, shades.shines) {
-            light.colors = (0...8).map { CGColor(srgbRed: Double(colour.x) / 255, green: Double(colour.y) / 255, blue: Double(colour.z) / 255, alpha: (1 + cos(.pi * Double($0) / 8)) / 2) }
+        withoutActions {
+            root.backgroundColor = Color(dots: shades.ground).cgColor
+            for (light, colour) in zip(lights, shades.shines) {
+                light.colors = (0...8).map { CGColor(srgbRed: Double(colour.x) / 255, green: Double(colour.y) / 255, blue: Double(colour.z) / 255, alpha: (1 + cos(.pi * Double($0) / 8)) / 2) }
+            }
         }
-        CATransaction.commit()
     }
 
     private func place() {
         guard bounds.size != room else { return }
         room = bounds.size
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for (light, spot) in zip(lights, Self.spots) {
-            light.bounds = CGRect(x: 0, y: 0, width: spot.wide * room.width, height: spot.high * room.height)
-            light.position = CGPoint(x: (spot.x + spot.wide / 2) * room.width, y: (spot.y + spot.high / 2) * room.height)
+        withoutActions {
+            for (light, spot) in zip(lights, Self.spots) {
+                light.bounds = CGRect(x: 0, y: 0, width: spot.wide * room.width, height: spot.high * room.height)
+                light.position = CGPoint(x: (spot.x + spot.wide / 2) * room.width, y: (spot.y + spot.high / 2) * room.height)
+            }
         }
-        CATransaction.commit()
         drift()
     }
 

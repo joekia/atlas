@@ -191,7 +191,7 @@ final class Phones {
     private func says() {
         guard let build else { return }
         // With `phones` in it Connect takes the press "bring".
-        tells(.written(About(brings: build, phones: puts ? ways : nil)))
+        tells(.of(About(brings: build, phones: puts ? ways : nil)))
     }
 
     #if os(macOS)
@@ -215,10 +215,6 @@ final class Phones {
 
 extension ConnectModel.Device {
     var about: About? { app?.read() }
-}
-
-extension Json {
-    static func written(_ value: some Encodable) -> Json { (try? JSONEncoder().encode(value)).flatMap { try? JSONDecoder().decode(Json.self, from: $0) } ?? .none }
 }
 
 #if os(iOS)

@@ -67,7 +67,6 @@ public struct Shown: Codable, Equatable, Sendable {
     public struct Other: Codable, Equatable, Sendable {
         public var number: Int
         public var song: String
-        public var from: Double?
         public var on: Bool
         public var jumps: Int
         public var to: Double?
@@ -130,21 +129,6 @@ public struct Lineup: Decodable, Equatable, Sendable {
     public init() {}
 
     public var current: Song? { at.flatMap { songs.indices.contains($0) ? songs[$0] : nil } }
-
-    enum CodingKeys: String, CodingKey { case songs, serials, at, `repeat`, shuffle, from, sleep, mix, cleared }
-
-    public init(from decoder: any Decoder) throws {
-        let told = try decoder.container(keyedBy: CodingKeys.self)
-        songs = try told.decode([Song].self, forKey: .songs)
-        serials = try told.decodeIfPresent([Int].self, forKey: .serials) ?? []
-        at = try told.decodeIfPresent(Int.self, forKey: .at)
-        `repeat` = try told.decodeIfPresent(String.self, forKey: .repeat) ?? "off"
-        shuffle = try told.decodeIfPresent(Bool.self, forKey: .shuffle) ?? false
-        from = try told.decodeIfPresent(From.self, forKey: .from)
-        sleep = try told.decodeIfPresent(Sleep.self, forKey: .sleep)
-        mix = try told.decodeIfPresent(Json.self, forKey: .mix)
-        cleared = try told.decodeIfPresent(Int.self, forKey: .cleared) ?? 0
-    }
 }
 
 /// What the engine answers to a press, or tells by itself: how the player stands, and the queue when that changed.

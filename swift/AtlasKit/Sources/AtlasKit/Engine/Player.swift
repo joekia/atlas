@@ -35,7 +35,7 @@ public final class Player {
     @ObservationIgnored private var jumps = 0
     @ObservationIgnored private var dials = 0
     @ObservationIgnored private var hush: Task<Void, Never>?
-    /// Told after each news, with what was on show before. For what is no screen: the second player, the system's controls.
+    /// Told after each news. For what is no screen: the second player, the system's controls.
     @ObservationIgnored public var follows: [@MainActor (Player) -> Void] = []
 
     /// Where the presses go in place of the engine: to another device, which this player stands for (`ConnectModel`).

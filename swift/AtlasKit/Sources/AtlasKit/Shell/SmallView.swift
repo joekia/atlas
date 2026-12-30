@@ -16,7 +16,7 @@ struct SmallFoot: View {
     var body: some View {
         let player = app.barPlayer, song = player.song, keys = player.shown.keys, open = app.settings.isOpen ? nil : app.library.here?.place.tab
         // Whose song it is, and first where it plays when that is not here.
-        let under = [app.connect.other.map { "On \($0.called)" }, song?.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ").nonEmpty
+        let under = [app.connect.other.map { "On \($0.called)" }, song?.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
         VStack(spacing: Self.gap) {
             HStack(spacing: 4) {
                 Button(action: app.openNow) {
@@ -24,7 +24,7 @@ struct SmallFoot: View {
                         CoverView(covers: app.covers, path: app.barSleeve).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(song.map { name($0.title, or: "No title") } ?? "Nothing is playing").type(.sansSemi, 14, line: 18)
-                            if let under { Text(under).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }
+                            if !under.isEmpty { Text(under).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }
                         }
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,8 +135,8 @@ struct SmallNow: View {
                     } else { SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 }, isAtLeft: true) }
                     Spacer(minLength: 8)
                     if app.connect.isThere { SignKey(sign: "devices", words: app.barPlace.map { "Devices. The sound is on \($0)" } ?? "Devices", on: app.barPlace != nil, size: Self.key, icon: 18) { app.devicesAreUp = true } }
-                    ForEach([Side.lyrics, .queue, .yours], id: \.self) { side in
-                        SignKey(sign: side.sign, words: Self.words(side), can: other == nil, on: other == nil && app.smallSide == side, size: Self.key, icon: 18) { app.pressSmall(side) }.opacity(other == nil ? 1 : 0.35)
+                    ForEach([(Side.lyrics, "Lyrics"), (.queue, "Queue"), (.yours, "You and this song")], id: \.0) { side, words in
+                        SignKey(sign: side.sign, words: words, can: other == nil, on: other == nil && app.smallSide == side, size: Self.key, icon: 18) { app.pressSmall(side) }.opacity(other == nil ? 1 : 0.35)
                     }
                 }
                 .pullsNow(app)
@@ -151,16 +151,6 @@ struct SmallNow: View {
         .padding(.top, edges.top).padding(.bottom, max(12, edges.bottom))
         // Wherever nothing else takes the finger.
         .background { Color.clear.contentShape(.rect).pullsNow(app) }
-    }
-
-    private static func words(_ side: Side) -> String {
-        switch side {
-        case .lyrics: "Lyrics"
-        case .queue: "Queue"
-        case .credits: "Song credits"
-        case .yours: "You and this song"
-        case .devices: "Devices"
-        }
     }
 
     private var head: some View {
@@ -186,7 +176,7 @@ struct SmallNow: View {
                 CoverView(covers: app.covers, path: app.barCover).clipShape(.rect(cornerRadius: 3)).glides(in: cover).frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name(song.title, or: "No title")).type(.sansSemi, 16, line: 20)
-                    Text([song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sans, 13, line: 17).foregroundStyle(palette.barMuted)
+                    Text(who(song)).type(.sans, 13, line: 17).foregroundStyle(palette.barMuted)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -231,7 +221,7 @@ private struct TheirSong: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 8) {
                     NowTitle(title: song.map { name($0.title, or: "No title") } ?? "Nothing is playing", dressed: false, width: room.size.width, high: window.height)
-                    Text([song?.artist, song?.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sans, 15, line: 21).foregroundStyle(palette.barMuted).lineLimit(2)
+                    Text(song.map(who) ?? "").type(.sans, 15, line: 21).foregroundStyle(palette.barMuted).lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
             }
@@ -254,5 +244,3 @@ struct DevicesSheet: View {
             .preferredColorScheme(.dark)
     }
 }
-
-private extension String { var nonEmpty: String? { isEmpty ? nil : self } }

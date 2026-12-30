@@ -90,10 +90,7 @@ final class MovingHost: PlatformView {
     }
 
     private func place() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        film?.layer.frame = CGRect(origin: .zero, size: bounds.size)
-        CATransaction.commit()
+        withoutActions { film?.layer.frame = CGRect(origin: .zero, size: bounds.size) }
     }
 
     /// Only the place that has the video now speaks for it.

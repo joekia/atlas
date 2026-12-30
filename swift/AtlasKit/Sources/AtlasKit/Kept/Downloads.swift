@@ -95,9 +95,8 @@ final class Downloads {
     }
 
     private func tellWay() {
-        let may = overCellular || { if case .wifi = reach { true } else { false } }()
-        Task { [way] in
-            do throws(Because) { _ = try await engine.ask("download_way", ["way": .text(way.rawValue), "fetches": .yes(may)], as: Json.self) } catch { engine.note("downloads: the way could not be told: \(error.why)") }
+        Task { [way, mayFetch] in
+            do throws(Because) { _ = try await engine.ask("download_way", ["way": .text(way.rawValue), "fetches": .yes(mayFetch)], as: Json.self) } catch { engine.note("downloads: the way could not be told: \(error.why)") }
         }
     }
 

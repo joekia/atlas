@@ -34,17 +34,7 @@ struct Header: View {
         // Over an artist's picture the line comes once the page goes under it.
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).opacity(app.staged.map { $0.up < 24 } == true ? 0 : 1) }
         .padding(.top, edges.top)
-        .onChange(of: app.searches) {
-            #if os(macOS)
-            types = true
-            #else
-            // Not while the window still has the key in hand: iOS leaves the field without the keyboard then.
-            Task {
-                try? await Task.sleep(for: .milliseconds(50))
-                types = true
-            }
-            #endif
-        }
+        .onChange(of: app.searches) { typesNow() }
     }
 
     private var wide: some View {
@@ -95,18 +85,20 @@ struct Header: View {
             try? await Task.sleep(for: .milliseconds(stays))
             if !Task.isCancelled { app.headIsAway = true }
         }
-        .onChange(of: app.searches) {
-            #if os(macOS)
-            types = true
-            #else
-            // Not while the window still has the key in hand: iOS leaves the field without the keyboard then.
-            Task {
-                try? await Task.sleep(for: .milliseconds(50))
-                types = true
-            }
-            #endif
-        }
+        .onChange(of: app.searches) { typesNow() }
         .zIndex(5)
+    }
+
+    private func typesNow() {
+        #if os(macOS)
+        types = true
+        #else
+        // Not while the window still has the key in hand: iOS leaves the field without the keyboard then.
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            types = true
+        }
+        #endif
     }
 
     private var noLine: some View {

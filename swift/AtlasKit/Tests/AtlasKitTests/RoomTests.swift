@@ -216,7 +216,8 @@ struct RoomTests {
         let server = try Server(), (app, stage) = try await open(server, [rook]), room = app.room
         app.openRoom()
         try await until("the cover") { isHere(app, rook) && room.scene?.kind == .cover && room.cover != nil }
-        #expect(room.record.contains { $0.contains("could not be fetched") } && room.film == nil && room.scene?.by == "Rook")
+        try await until("the line in the record") { app.record.lines.contains { $0.contains("across the room") && $0.contains("could not be fetched") } }
+        #expect(room.film == nil && room.scene?.by == "Rook")
         // With less motion asked for nothing drifts.
         room.want(false)
         try await until("the page") { isGone(app) }

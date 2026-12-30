@@ -11,29 +11,18 @@ struct BarSizes: Equatable {
     init(_ window: CGSize) {
         let (wide, high) = (window.width, window.height), tight = wide <= 1100
         #if os(macOS)
-        share = wide <= 960 ? 0.24 : tight ? 0.26 : 0.27
+        (share, isNarrow) = (wide <= 960 ? 0.24 : tight ? 0.26 : 0.27, false)
+        small = tight ? CGSize(width: 31, height: 32) : CGSize(width: 36, height: 36)
+        sideKey = wide <= 960 ? CGSize(width: 26, height: 32) : small
         #else
-        share = tight ? 0.31 : 0.27
-        #endif
-        #if os(macOS)
-        isNarrow = false
-        #else
-        isNarrow = wide < 820
+        (share, isNarrow) = (tight ? 0.31 : 0.27, wide < 820)
+        small = CGSize(width: tight ? 34 : 38, height: 40)
+        // For a finger, in the room the volume leaves.
+        sideKey = CGSize(width: tight ? 34 : 40, height: 40)
         #endif
         gap = tight ? 10 : clamp(12, 0.016 * wide, 30)
         (inner, keys, time) = tight ? (8, 0, 6) : (12, 4, 10)
         side = wide <= 1040 ? 0 : 4
-        #if os(macOS)
-        small = tight ? CGSize(width: 31, height: 32) : CGSize(width: 36, height: 36)
-        #else
-        small = CGSize(width: tight ? 34 : 38, height: 40)
-        #endif
-        #if os(macOS)
-        sideKey = wide <= 960 ? CGSize(width: 26, height: 32) : small
-        #else
-        // For a finger, in the room the volume leaves.
-        sideKey = CGSize(width: tight ? 34 : 40, height: 40)
-        #endif
         deck = clamp(80, 0.106 * high, 116)
         cover = isNarrow ? 56 : clamp(44, 0.062 * high, 70)
         title = clamp(14, 0.0123 * wide, 18)
@@ -51,18 +40,11 @@ struct BarView: View {
     var body: some View {
         // Another device's, while that one is controlled from here.
         let sizes = BarSizes(window), player = app.barPlayer, wave = app.connect.other == nil ? app.wave : app.connect.wave
+        let time = TimeBlock(player: player, wave: wave, gap: sizes.time), signal = SignalPath(player: player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
         Row(share: sizes.share, gap: sizes.gap) {
             SongBlock(app: app, sizes: sizes)
             Transport(player: player, sizes: sizes)
-            if sizes.isNarrow {
-                VStack(alignment: .leading, spacing: 5) {
-                    TimeBlock(player: player, wave: wave, gap: sizes.time)
-                    SignalPath(player: player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
-                }
-            } else {
-                TimeBlock(player: player, wave: wave, gap: sizes.time)
-                SignalPath(player: player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
-            }
+            if sizes.isNarrow { VStack(alignment: .leading, spacing: 5) { time; signal } } else { time; signal }
             // An iPad has keys of its own for that.
             #if os(macOS)
             // How loud another device is stays with that device.
@@ -117,7 +99,7 @@ private struct SongBlock: View {
                 .accessibilityLabel(held ? "Devices" : "Now playing and lyrics")
             HStack(spacing: sizes.inner - 8) {
                 VStack(alignment: .leading, spacing: 3) {
-                    LinkWords(words: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", can: song?.album_id != nil) { app.go(album: song?.album_id) }
+                    LinkWords(words: song.map { name($0.title, or: "No title") } ?? "Nothing is playing", can: song?.album_id != nil) { app.go(album: song?.album_id) }
                         .type(.sansSemi, sizes.title, line: 1.25 * sizes.title, tracking: -0.022)
                     HStack(spacing: 5) {
                         let (artist, album) = (song?.artist ?? "", song?.album ?? "")

@@ -440,7 +440,7 @@ private struct FoundList: View {
                 LazyVStack(spacing: 0) {
                     Rectangle().fill(palette.line).frame(height: 1)
                     ForEach(Array(list.songs.enumerated()), id: \.offset) { _, one in
-                        SongRow(app: app, song: one.song, who: [one.song.artist, one.song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "), found: one) { app.library.hear(one) }
+                        SongRow(app: app, song: one.song, who: who(one.song), found: one) { app.library.hear(one) }
                     }
                 }
                 if list.more { BracketKey(words: "More", can: !page.asksMore) { app.library.allLines(which) } }

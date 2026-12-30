@@ -235,10 +235,10 @@ struct BridgeTests {
             return try JSONDecoder().decode(News.self, from: Data("{\"player\":\(String(decoding: JSONEncoder().encode(shown), as: UTF8.self))\(songs)}".utf8))
         }
         player.took(try news(5, goes: true))
-        player.took(try news(3, goes: false, songs: ",\"songs\":[{\"id\":\"a\"}],\"at\":0"))
+        player.took(try news(3, goes: false, songs: ",\"songs\":[{\"id\":\"a\"}],\"at\":0,\"serials\":[1],\"repeat\":\"off\",\"shuffle\":false,\"cleared\":0"))
         #expect(player.shown.goes)
         #expect(player.song?.id == "a")
-        player.took(try news(2, goes: false, songs: ",\"songs\":[],\"at\":null"))
+        player.took(try news(2, goes: false, songs: ",\"songs\":[],\"at\":null,\"serials\":[],\"repeat\":\"off\",\"shuffle\":false,\"cleared\":0"))
         #expect(player.song?.id == "a")
     }
 

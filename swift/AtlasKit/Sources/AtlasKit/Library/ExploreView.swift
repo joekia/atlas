@@ -32,7 +32,7 @@ struct MixView: View {
         LazyVStack(spacing: 0) {
             Rectangle().fill(palette.line).frame(height: 1)
             ForEach(Array(told.mix.enumerated()), id: \.offset) { at, song in
-                SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { app.library.play(told.mix, at: at, from: told.from) }
+                SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: who(song)) { app.library.play(told.mix, at: at, from: told.from) }
             }
         }
     }
@@ -74,9 +74,7 @@ private struct MixHead: View {
                     Text("\(plural(songs.count, "song", "songs")) // \(longClock(songs.reduce(0) { $0 + ($1.seconds ?? 0) }))").data()
                     if !isWhole { Text(told.artists).small().foregroundStyle(palette.inkMuted) }
                     HStack(spacing: 8) {
-                        HeadKey(sign: "play", words: "Play · Daily mix", main: true) { library.play(songs, at: 0, from: told.from) }
-                        HeadKey(sign: "playNext", words: "Play Next") { library.add(songs, next: true) }
-                        HeadKey(sign: "playLast", words: "Play Last") { library.add(songs, next: false) }
+                        ListenKeys(app: app, songs: songs, from: told.from, words: "Play · Daily mix")
                         if library.line.up {
                             HeadKey(sign: "again", words: "Get a new one", can: !page.asksMore) { library.anotherMix() }.padding(.leading, 12)
                             HeadKey(sign: "listAdd", words: "Keep as playlist") { library.addToPlaylist(songs) }

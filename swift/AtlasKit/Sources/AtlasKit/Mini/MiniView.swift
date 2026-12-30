@@ -90,7 +90,7 @@ private struct MiniWords: View {
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        let title = song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", artist = song?.artist ?? ""
+        let title = song.map { name($0.title, or: "No title") } ?? "Nothing is playing", artist = song?.artist ?? ""
         ZStack {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).type(.sansSemi, isTall ? 15 : 14, line: isTall ? 20 : 19, tracking: -0.012).lineLimit(1)
@@ -270,11 +270,10 @@ private struct MiniLights: NSViewRepresentable {
             super.layout()
             guard bounds.size != room else { return }
             room = bounds.size
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            let side = 0.9 * max(room.width, room.height)
-            for (light, spot) in zip(lights, Self.spots) { (light.bounds.size, light.position) = (CGSize(width: side, height: side), CGPoint(x: spot.x * room.width, y: spot.y * room.height)) }
-            CATransaction.commit()
+            withoutActions {
+                let side = 0.9 * max(room.width, room.height)
+                for (light, spot) in zip(lights, Self.spots) { (light.bounds.size, light.position) = (CGSize(width: side, height: side), CGPoint(x: spot.x * room.width, y: spot.y * room.height)) }
+            }
             drift()
         }
 

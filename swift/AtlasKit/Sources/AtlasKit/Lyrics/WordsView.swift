@@ -200,38 +200,34 @@ final class WordsView: PlatformScroll {
         parts.removeAll()
         askedParts.removeAll()
         setFor = (room, scale, windowHigh)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        rows.forEach { $0.layer.removeFromSuperlayer() }
-        var y = (style.isAcross ? 0.3 : 0.21) * windowHigh
-        rows = lines.map { line in
-            let row = Row(RowSheet(line, width: width, style: style))
-            row.top = y
-            row.layer.frame = CGRect(x: Self.left, y: y, width: width, height: row.sheet.height)
-            row.still.frame = row.layer.bounds.insetBy(dx: -RowSheet.edge, dy: -RowSheet.edge)
-            row.still.contentsGravity = .resize
-            page.root.addSublayer(row.layer)
-            y += row.sheet.height
-            return row
+        withoutActions {
+            rows.forEach { $0.layer.removeFromSuperlayer() }
+            var y = (style.isAcross ? 0.3 : 0.21) * windowHigh
+            rows = lines.map { line in
+                let row = Row(RowSheet(line, width: width, style: style))
+                row.top = y
+                row.layer.frame = CGRect(x: Self.left, y: y, width: width, height: row.sheet.height)
+                row.still.frame = row.layer.bounds.insetBy(dx: -RowSheet.edge, dy: -RowSheet.edge)
+                row.still.contentsGravity = .resize
+                page.root.addSublayer(row.layer)
+                y += row.sheet.height
+                return row
+            }
+            page.set(CGSize(width: room.width, height: y + (style.isAcross ? 0.7 : 0.48) * windowHigh))
+            go(to: following ? place(of: sung.head) : down)
+            drawAtOnce()
+            dress(slow: false)
+            if slides && !calm && stood.count == rows.count {
+                for (row, before) in zip(rows, stood) { slide(row.layer, by: before - (row.top - down), wait: 0, over: 0.42) }
+            }
         }
-        page.set(CGSize(width: room.width, height: y + (style.isAcross ? 0.7 : 0.48) * windowHigh))
-        go(to: following ? place(of: sung.head) : down)
-        drawAtOnce()
-        dress(slow: false)
-        if slides && !calm && stood.count == rows.count {
-            for (row, before) in zip(rows, stood) { slide(row.layer, by: before - (row.top - down), wait: 0, over: 0.42) }
-        }
-        CATransaction.commit()
         page.tell(rows.map { ($0.sheet.row, $0.layer.frame) })
         goOn()
     }
 
     private func fits() {
         if room == setFor.size && scale == setFor.scale && windowHigh == setFor.window { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fades.frame = bounds
-        CATransaction.commit()
+        withoutActions { fades.frame = bounds }
         guard !lines.isEmpty else { return }
         if room.width == setFor.size.width && scale == setFor.scale && windowHigh == setFor.window {
             // Only higher or lower: the rows stay as they are set.
@@ -286,10 +282,7 @@ final class WordsView: PlatformScroll {
     }
 
     private func still(_ row: Row, hidden: Bool) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        row.still.isHidden = hidden
-        CATransaction.commit()
+        withoutActions { row.still.isHidden = hidden }
     }
 
     /// Puts the picture a row wants on show, or asks for it.
@@ -397,16 +390,15 @@ final class WordsView: PlatformScroll {
         guard !rows.isEmpty else { return }
         pointed = nil
         let from = down, high = room.height
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        go(to: place(of: sung.head))
-        let by = down - from
-        guard by != 0, !calm else { return }
-        guard abs(by) <= high else { return fadeIn(page.root, 0.32) }
-        let standing = rows.indices.filter { rows[$0].top < from + 2 * high && rows[$0].top + rows[$0].sheet.height > from - high }
-        let first = standing.firstIndex(of: max(0, sung.head)) ?? 0
-        for (nth, at) in standing.enumerated() { slide(rows[at].layer, by: by, wait: Double(min(6, max(0, nth - first + 1))) * 0.034, over: 0.64) }
+        withoutActions {
+            go(to: place(of: sung.head))
+            let by = down - from
+            guard by != 0, !calm else { return }
+            guard abs(by) <= high else { return fadeIn(page.root, 0.32) }
+            let standing = rows.indices.filter { rows[$0].top < from + 2 * high && rows[$0].top + rows[$0].sheet.height > from - high }
+            let first = standing.firstIndex(of: max(0, sung.head)) ?? 0
+            for (nth, at) in standing.enumerated() { slide(rows[at].layer, by: by, wait: Double(min(6, max(0, nth - first + 1))) * 0.034, over: 0.64) }
+        }
     }
 
     private func slide(_ layer: CALayer, by: Double, wait: Double, over: Double) {
@@ -529,11 +521,10 @@ final class WordsView: PlatformScroll {
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.mask = fades
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        // The mask goes along with what is scrolled, or it would leave with it.
-        fades.frame = bounds
-        CATransaction.commit()
+        withoutActions {
+            // The mask goes along with what is scrolled, or it would leave with it.
+            fades.frame = bounds
+        }
         fits()
     }
 
@@ -647,11 +638,10 @@ private final class Live {
 
     init(_ sheet: RowSheet, far: Int, calm: Bool, picture: @escaping (RowSheet.Part) -> CGImage?) {
         (self.sheet, self.far, self.picture) = (sheet, far, picture)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.frame = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
-        sheet.row.rest == true ? dots(calm: calm) : words(calm: calm)
-        CATransaction.commit()
+        withoutActions {
+            layer.frame = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
+            sheet.row.rest == true ? dots(calm: calm) : words(calm: calm)
+        }
     }
 
     private func words(calm: Bool) {
@@ -756,12 +746,11 @@ private final class Live {
             if abs(is_ - ms) < (moves ? 8 : 0.5) { return }
         }
         kept = (ms, now, moves)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.speed = moves ? 1 : 0
-        layer.timeOffset = Self.start + ms / 1000
-        layer.beginTime = moves ? layer.superlayer?.convertTime(now, from: nil) ?? now : 0
-        CATransaction.commit()
+        withoutActions {
+            layer.speed = moves ? 1 : 0
+            layer.timeOffset = Self.start + ms / 1000
+            layer.beginTime = moves ? layer.superlayer?.convertTime(now, from: nil) ?? now : 0
+        }
         if !moves { settle() }
     }
 
@@ -816,10 +805,7 @@ private final class Live {
 @MainActor private func fade(_ layer: CALayer, to solid: Double, from: Double? = nil, _ time: Double) {
     guard layer.opacity != Float(solid) || from != nil else { return }
     let stands = from.map(Float.init) ?? layer.presentation()?.opacity ?? layer.opacity
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layer.opacity = Float(solid)
-    CATransaction.commit()
+    withoutActions { layer.opacity = Float(solid) }
     guard time > 0 else { return layer.removeAnimation(forKey: "fades") }
     let fades = CABasicAnimation(keyPath: "opacity")
     (fades.fromValue, fades.toValue, fades.duration) = (stands, solid, time)
@@ -837,10 +823,7 @@ private final class Live {
 /// One picture turns into another.
 @MainActor private func turnPicture(_ layer: CALayer, to picture: CGImage, _ time: Double) {
     let before = layer.contents
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layer.contents = picture
-    CATransaction.commit()
+    withoutActions { layer.contents = picture }
     guard time > 0, let before else { return layer.removeAnimation(forKey: "turns") }
     let turns = CABasicAnimation(keyPath: "contents")
     (turns.fromValue, turns.toValue, turns.duration) = (before, picture, time)

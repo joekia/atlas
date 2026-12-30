@@ -235,6 +235,7 @@ extension View {
         #endif
     }
 
+    /// The open hand over what can be pulled.
     @ViewBuilder func grab(_ can: Bool) -> some View {
         #if os(macOS)
         pointerStyle(can ? .grabIdle : nil)

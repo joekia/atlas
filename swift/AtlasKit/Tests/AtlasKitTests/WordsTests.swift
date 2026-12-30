@@ -71,9 +71,9 @@ struct WordsTests {
     }
 
     @Test func aLongTitleStandsOnTwoLines() {
-        #expect(NowTitle.parts("Paper Boats") == ["Paper Boats"])
-        #expect(NowTitle.parts("The Long Way Home From the Harbour") == ["The Long Way Home", "From the Harbour"])
-        #expect(NowTitle.parts("Supercalifragilisticexpialidocious") == ["Supercalifragilisticexpialidocious"])
+        #expect(NameFace.own.lines("Paper Boats", most: 24) == ["Paper Boats"])
+        #expect(NameFace.own.lines("The Long Way Home From the Harbour", most: 24) == ["The Long Way Home", "From the Harbour"])
+        #expect(NameFace.own.lines("Supercalifragilisticexpialidocious", most: 24) == ["Supercalifragilisticexpialidocious"])
     }
 
     /// The pieces of a row are as wide together as the row is set, and stand where they are drawn.

@@ -272,10 +272,7 @@ final class WatchHost: PlatformView {
     }
 
     private func place() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        film?.layer.frame = CGRect(origin: .zero, size: bounds.size)
-        CATransaction.commit()
+        withoutActions { film?.layer.frame = CGRect(origin: .zero, size: bounds.size) }
     }
 
     #if os(macOS)

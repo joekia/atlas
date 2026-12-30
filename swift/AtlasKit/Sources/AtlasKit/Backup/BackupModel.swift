@@ -6,12 +6,11 @@ import SwiftUI
 final class BackupModel {
     /// As the engine tells it: the top of `engine/src/backup.rs`. What nobody knows yet is nothing.
     struct Stand: Decodable, Equatable, Sendable {
-        struct Folder: Decodable, Equatable, Sendable { let path: String, place: String, name: String, here: Bool, free_bytes: Double? }
-        struct Failed: Decodable, Equatable, Sendable { let what: String, why: String }
-        /// `at` and `checked` are in seconds since 1970. `failed` names the first ones of the `missing`.
-        struct Last: Decodable, Equatable, Sendable { let at: Double, new: Int, changed: Int, older: Int, checked: Double, missing: Int, failed: [Failed] }
+        struct Folder: Decodable, Equatable, Sendable { let place: String, name: String, here: Bool, free_bytes: Double? }
+        /// `at` and `checked` are in seconds since 1970.
+        struct Last: Decodable, Equatable, Sendable { let at: Double, new: Int, changed: Int, checked: Double, missing: Int }
         struct Part: Decodable, Equatable, Sendable, Identifiable { let id: String, count: Int?, albums: Int?, artists: Int?, bytes: Double?, stands: String }
-        struct Runs: Decodable, Equatable, Sendable { let what: String, name: String, done: Int, of: Int, bytes_done: Double, bytes_of: Double, seconds_left: Double? }
+        struct Runs: Decodable, Equatable, Sendable { let what: String, done: Int, of: Int, bytes_done: Double, bytes_of: Double, seconds_left: Double? }
         var folder: Folder?
         var last: Last?
         var parts: [Part]
