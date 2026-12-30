@@ -4022,9 +4022,13 @@ def dc_tasks(conf):
     """deepcrate's download tasks by "Artist - Title": finished, failed and running."""
     tasks = {}
     for kind in ("completed", "failed", "active"):
-        for t in dc_call(conf, "GET", "/api/v1/downloads/%s?limit=500" % kind).get("items") or []:
-            if t.get("wishlistKey") and t.get("id"):
-                tasks[t["wishlistKey"]] = t
+        for page in range(40):      # deepcrate tells the newest first, and at most 500 at once
+            items = dc_call(conf, "GET", "/api/v1/downloads/%s?limit=500&offset=%d" % (kind, page * 500)).get("items") or []
+            for t in items:
+                if t.get("wishlistKey") and t.get("id"):
+                    tasks[t["wishlistKey"]] = t
+            if len(items) < 500:
+                break
     return tasks
 
 

@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="atlas-wishlist-test-")
@@ -90,7 +91,9 @@ class FakeDeepcrate:
             return {}
         if method == "GET" and path.startswith("/api/v1/downloads/"):
             kind = path.split("/")[4].split("?")[0]
-            return {"items": [t for t in self.tasks.values() if t["status"] in groups[kind]]}
+            ask = dict(urllib.parse.parse_qsl(path.split("?")[1]))
+            newest = [t for t in reversed(list(self.tasks.values())) if t["status"] in groups[kind]]
+            return {"items": newest[int(ask["offset"]):][:int(ask["limit"])]}
         if method == "DELETE" and path == "/api/v1/downloads":
             for tid in body["ids"]:
                 t = self.tasks.pop(tid, None)
@@ -668,6 +671,12 @@ lists(a=("A", [("Y", "Shared", "Z"), ("Y", "Only A", "Z")]), b=("B", [("Y", "Sha
 undone, _ = atlas.playlist_wish("a"), atlas.playlist_wish("b")
 atlas.wants_remove({"ids": undone["ids"]}, undo=True)
 check("Undo of one playlist leaves the song that another one asked for too", counts("b") == [2, 0, 2, 0] and told("a") is None and not wished("Only A"), (told("a"), told("b")))
+
+many = [dc.task("Somebody", "Old %d" % n, "completed", time.time() - 9e6) for n in range(1100)]
+known = atlas.dc_tasks(atlas.dc_conf())
+check("deepcrate has more than 500 finished downloads: all of them are known, the oldest too", all(t["wishlistKey"] in known for t in many), len(known))
+for t in many:
+    del dc.tasks[t["id"]]
 
 print("Nothing old about")
 fresh = {"status": "completed", "queuedAt": iso(NOW + 100), "startedAt": iso(NOW + 100), "completedAt": iso(NOW + 200)}
