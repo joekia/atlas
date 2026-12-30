@@ -102,12 +102,10 @@ struct KindHead: View {
     var count = 0
     /// In the place of the number.
     var words: String?
-    @Environment(\.window) private var window
 
     var body: some View {
-        let size = clamp(24, 0.02 * window.width, 36)
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+            PeopleHead(words: label)
             Text(words ?? "\(count)").data()
         }
     }

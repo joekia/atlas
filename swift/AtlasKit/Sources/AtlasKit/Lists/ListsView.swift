@@ -3,7 +3,6 @@ import SwiftUI
 /// The playlists, or what is in one folder of them.
 struct ListsView: View {
     let app: AppModel
-    let page: OpenPage
     let told: ListsPage
     let inside: String?
     /// On the iPhone and the iPad they can be drawn small, and are at first.
@@ -144,7 +143,6 @@ private struct ListSpot: View {
     /// Its page has the pencil and the pin: a small cover has no room for them.
     let isSmall: Bool
     @State private var hovered = false
-    @Environment(\.palette) private var palette
 
     var body: some View {
         let library = app.library, title = name(list.name)
@@ -239,11 +237,7 @@ private struct PinCard: View {
             .hand()
             .carried(library.carry, list.id, can: library.line.up) { library.put(list: list.id, in: $0) }
             SignKey(sign: "play", words: "Play · \(title)", can: list.songs > 0 && !asks, main: true, size: CGSize(width: 46, height: 46), icon: 14, rim: .clear, ground: tint, hoverGround: .white) {
-                Task {
-                    asks = true
-                    await library.play(list)
-                    asks = false
-                }
+                $asks.during { await library.play(list) }
             }
         }
         .padding(EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 19))

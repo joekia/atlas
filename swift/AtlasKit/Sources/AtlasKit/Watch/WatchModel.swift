@@ -109,8 +109,6 @@ final class WatchModel {
     private(set) var asksWrong = false
     /// The light beside it.
     private(set) var light: CGImage?
-    /// What went wrong, for the record.
-    @ObservationIgnored private(set) var record: [String] = []
 
     let film: WatchFilm
     @ObservationIgnored let spots = Spots()
@@ -152,10 +150,7 @@ final class WatchModel {
     }
 
     @ObservationIgnored var writes: (String) -> Void = { _ in }
-    private func note(_ words: String) {
-        record = record.suffix(99) + [words]
-        writes(words)
-    }
+    private func note(_ words: String) { writes(words) }
 
     // MARK: Which songs have one
 

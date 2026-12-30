@@ -87,18 +87,10 @@ struct MissingTold: View {
         HStack(spacing: 16) {
             Text(page.gotAll.map { "\(plural($0.count, "song", "songs")) went on your wishlist." } ?? "\(plural(many, "song is", "songs are")) not here yet. Each goes in its place once it is in your library.").small().foregroundStyle(palette.inkMuted)
             if up, page.gotAll != nil {
-                BracketKey(words: "Undo", can: !asks) { once { await app.library.wantNone(on: page) } }
+                BracketKey(words: "Undo", can: !asks) { $asks.during { await app.library.wantNone(on: page) } }
             } else if up, missing.open > 1 {
-                BracketKey(words: missing.open == many ? "Get all \(many)" : "Get the other \(missing.open)", can: !asks) { once { await app.library.wantAll(missing, on: page) } }
+                BracketKey(words: missing.open == many ? "Get all \(many)" : "Get the other \(missing.open)", can: !asks) { $asks.during { await app.library.wantAll(missing, on: page) } }
             }
-        }
-    }
-
-    private func once(_ act: @escaping () async -> Void) {
-        asks = true
-        Task {
-            await act()
-            asks = false
         }
     }
 }
@@ -163,20 +155,12 @@ struct MissingRow: View {
         if library.line.up {
             if one.retry != nil { sign("again", "Have deepcrate look once more · \(title)") { await library.wantAgain(one) } }
             if one.wanted != nil { sign("wanted", "Take it off your wishlist · \(title)") { await library.unwant(one) } } else if one.line.isEmpty {
-                BracketKey(words: "Get it", can: !asks, high: 28) { once { await library.want(one) } }.help("Put it on your wishlist, where deepcrate looks for it").accessibilityLabel("Get it · \(title)")
+                BracketKey(words: "Get it", can: !asks, high: 28) { $asks.during { await library.want(one) } }.help("Put it on your wishlist, where deepcrate looks for it").accessibilityLabel("Get it · \(title)")
             }
         }
     }
 
     private func sign(_ sign: String, _ words: String, _ act: @escaping () async -> Void) -> some View {
-        SignKey(sign: sign, words: words, can: !asks, size: CGSize(width: 32, height: 32), icon: 14, rests: palette.ink, rim: .clear) { once(act) }
-    }
-
-    private func once(_ act: @escaping () async -> Void) {
-        asks = true
-        Task {
-            await act()
-            asks = false
-        }
+        SignKey(sign: sign, words: words, can: !asks, size: CGSize(width: 32, height: 32), icon: 14, rests: palette.ink, rim: .clear) { $asks.during(act) }
     }
 }

@@ -234,27 +234,16 @@ private struct PartHead: View {
     let label: String
     let more: String
     var play: (() -> Void)?
-    @Environment(\.window) private var window
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let size = clamp(24, 0.02 * window.width, 36)
         HStack(spacing: 12) {
-            Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+            PeopleHead(words: label)
             Text(more).data()
             Spacer(minLength: 0)
-            if let play { BoxedSign(sign: "play", words: "Play these · the most played songs", press: play) }
+            if let play { SignKey(sign: "play", words: "Play these · the most played songs", rests: palette.ink, rim: palette.lineStrong, press: play) }
         }
     }
-}
-
-/// A round sign with a line round it.
-private struct BoxedSign: View {
-    let sign: String, words: String
-    let press: () -> Void
-    @State private var hovered = false
-    @Environment(\.palette) private var palette
-    var body: some View { SignKey(sign: sign, words: words, rests: palette.ink, rim: hovered ? palette.ink : palette.lineStrong, press: press).onHover { hovered = $0 } }
 }
 
 private struct MostPlayed: View {
@@ -527,7 +516,6 @@ private struct DayByDay: View {
     let app: AppModel
     let history: History
     @Environment(\.cards) private var cards
-    @Environment(\.palette) private var palette
 
     private struct Line: Identifiable {
         enum Kind { case day(String), session(PastPage.Session) }
@@ -604,7 +592,7 @@ private struct SessionView: View {
                 Text(session.found < session.listens ? "\(grouped(session.found)) of \(many(session.listens, "song", "songs"))" : "\(many(session.listens, "song", "songs")) // \(longClock(session.seconds))").data().foregroundStyle(palette.inkFaint)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if session.songs.contains(where: { $0.id != nil }) { BoxedSign(sign: "play", words: "Play this session · \(session.name)") { play(0) } }
+            if session.songs.contains(where: { $0.id != nil }) { SignKey(sign: "play", words: "Play this session · \(session.name)", rests: palette.ink, rim: palette.lineStrong) { play(0) } }
         }
         .padding(.top, 12)
     }

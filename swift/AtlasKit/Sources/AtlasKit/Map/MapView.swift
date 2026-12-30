@@ -20,41 +20,38 @@ struct MapView: View {
     }
 }
 
-#if os(macOS)
 /// The page is one and stays; what holds it comes and goes.
-private struct MapPage: NSViewRepresentable {
+private struct MapPage {
     let map: MapModel
-    func makeNSView(context: Context) -> Holder { Holder(map.view) }
-    func updateNSView(_ view: Holder, context: Context) {}
 
-    final class Holder: NSView {
+    final class Holder: PlatformView {
         init(_ page: WKWebView) {
             super.init(frame: page.frame)
-            wantsLayer = true
-            layer?.backgroundColor = CGColor(srgbRed: 10 / 255, green: 10 / 255, blue: 10 / 255, alpha: 1)
+            let ground = CGColor(srgbRed: 10 / 255, green: 10 / 255, blue: 10 / 255, alpha: 1)
             page.frame = bounds
+            #if os(macOS)
+            wantsLayer = true
+            layer?.backgroundColor = ground
             page.autoresizingMask = [.width, .height]
+            #else
+            layer.backgroundColor = ground
+            page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            #endif
             addSubview(page)
         }
         required init?(coder: NSCoder) { nil }
     }
 }
+
+#if os(macOS)
+extension MapPage: NSViewRepresentable {
+    func makeNSView(context: Context) -> Holder { Holder(map.view) }
+    func updateNSView(_ view: Holder, context: Context) {}
+}
 #else
-private struct MapPage: UIViewRepresentable {
-    let map: MapModel
+extension MapPage: UIViewRepresentable {
     func makeUIView(context: Context) -> Holder { Holder(map.view) }
     func updateUIView(_ view: Holder, context: Context) {}
-
-    final class Holder: UIView {
-        init(_ page: WKWebView) {
-            super.init(frame: page.frame)
-            backgroundColor = UIColor(red: 10 / 255, green: 10 / 255, blue: 10 / 255, alpha: 1)
-            page.frame = bounds
-            page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            addSubview(page)
-        }
-        required init?(coder: NSCoder) { nil }
-    }
 }
 #endif
 
@@ -68,7 +65,6 @@ struct MapChrome: ViewModifier {
 
 /// With the map alone the window is moved by a strip at its top.
 struct BareRow: View {
-    let high: Double
     var body: some View {
         VStack(spacing: 0) {
             #if os(macOS)

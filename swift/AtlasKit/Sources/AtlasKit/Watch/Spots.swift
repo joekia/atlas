@@ -61,21 +61,15 @@ private struct Spot {
     }
 }
 
-#if os(macOS)
-extension Spot: NSViewRepresentable {
-    func makeNSView(context: Context) -> SpotView { SpotView(frame: .zero) }
-    func updateNSView(_ view: SpotView, context: Context) { update(view) }
-}
-#else
-extension Spot: UIViewRepresentable {
-    func makeUIView(context: Context) -> SpotView {
+extension Spot: HostedView {
+    func make() -> SpotView {
         let view = SpotView(frame: .zero)
+        #if os(iOS)
         view.isUserInteractionEnabled = false
+        #endif
         return view
     }
-    func updateUIView(_ view: SpotView, context: Context) { update(view) }
 }
-#endif
 
 extension View {
     /// A picture that a video can grow out of.

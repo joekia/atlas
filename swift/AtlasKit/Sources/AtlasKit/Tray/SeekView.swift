@@ -296,12 +296,13 @@ private struct CopyRow: View {
 /// A line with a file: its name, how large it is, and one thing more.
 struct FileLine: View {
     let name: String?, size: String?, last: String?
+    var ink: Color?, lastInk: Color?
     @Environment(\.palette) private var palette
     var body: some View {
         HStack(spacing: 12) {
-            Text(name ?? "").type(.sans, 13, line: 24).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(name ?? "").type(.sans, 13, line: 24).lineLimit(1).foregroundStyle(ink ?? palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
             Text(size ?? "").type(.mono, 12, line: 24).frame(width: 68, alignment: .trailing)
-            Text(last ?? "").type(.mono, 12, line: 24).fixedSize().frame(minWidth: 72, alignment: .trailing)
+            Text(last ?? "").type(.mono, 12, line: 24).foregroundStyle(lastInk ?? palette.inkMuted).fixedSize().frame(minWidth: 72, alignment: .trailing)
         }
         .foregroundStyle(palette.inkMuted)
     }

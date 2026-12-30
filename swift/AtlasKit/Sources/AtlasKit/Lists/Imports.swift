@@ -272,11 +272,7 @@ private struct Once<Key: View>: View {
     @State private var asks = false
     var body: some View {
         key(!asks) {
-            asks = true
-            Task {
-                await act()
-                asks = false
-            }
+            $asks.during(act)
         }
     }
 }
@@ -294,7 +290,7 @@ private struct ImportRow: View {
         HStack(spacing: 16) {
             if card.isGone {
                 Text("Deleted “\(title)”").small().foregroundStyle(palette.inkMuted).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                if up { BracketKey(words: "Undo", can: !asks) { once { await library.putBack([card.id], imports) } }.accessibilityLabel("Undo · \(title)") }
+                if up { BracketKey(words: "Undo", can: !asks) { $asks.during { await library.putBack([card.id], imports) } }.accessibilityLabel("Undo · \(title)") }
             } else {
                 Button { library.go(.imported(card.id)) } label: {
                     HStack(spacing: 14) {
@@ -318,8 +314,8 @@ private struct ImportRow: View {
                     HStack(spacing: 8) { if card.stands == "wrong" { Rectangle().fill(palette.signal).frame(width: 8, height: 8) }; Text(card.said).small().multilineTextAlignment(.trailing) }.frame(maxWidth: 245, alignment: .trailing).help(card.said)
                 } else if up {
                     HStack(spacing: 8) {
-                        BracketKey(words: "Import", can: !asks) { once { await library.bring([card.id], imports) } }.accessibilityLabel("Import · \(title)")
-                        RedKey(sign: "bin", words: "Delete · \(title)", can: !asks, size: 36, hasRing: false) { once { await library.throwOut([card.id], imports) } }
+                        BracketKey(words: "Import", can: !asks) { $asks.during { await library.bring([card.id], imports) } }.accessibilityLabel("Import · \(title)")
+                        RedKey(sign: "bin", words: "Delete · \(title)", can: !asks, size: 36, hasRing: false) { $asks.during { await library.throwOut([card.id], imports) } }
                     }
                 }
             }
@@ -327,14 +323,6 @@ private struct ImportRow: View {
         .frame(minHeight: card.isGone ? 44 : 76)
         .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1).offset(y: -1) }
         .padding(.top, 1)
-    }
-
-    private func once(_ act: @escaping () async -> Void) {
-        asks = true
-        Task {
-            await act()
-            asks = false
-        }
     }
 }
 
@@ -382,11 +370,5 @@ struct ImportView: View {
         }
     }
 
-    private func decide(_ bring: Bool) {
-        asks = true
-        Task {
-            await app.library.decide(told.card, bring: bring)
-            asks = false
-        }
-    }
+    private func decide(_ bring: Bool) { $asks.during { await app.library.decide(told.card, bring: bring) } }
 }

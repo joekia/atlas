@@ -90,7 +90,7 @@ extension LibraryModel {
     func ask(_ vibe: Vibe, more: Bool = false) async {
         vibe.asked += 1
         let mine = vibe.asked
-        (vibe.waits, vibe.adds) = (true, more)
+        (vibe.waits, vibe.adds, vibe.asks) = (true, more, false)
         guard line.up else { return (vibe.told, vibe.isWrong) = (["Atlas picks the songs, and it can't be reached. They come once it can."], false) }
         vibe.asks = true
         if vibe.ones.isEmpty { (vibe.told, vibe.isWrong) = (["Going through your songs…"], false) }

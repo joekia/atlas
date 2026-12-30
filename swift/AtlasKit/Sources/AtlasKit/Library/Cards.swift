@@ -122,10 +122,7 @@ struct PhotoView: View {
                             image.scaledToFill().frame(width: room.size.width * 1.24, height: room.size.height * 1.24).blur(radius: 18, opaque: true).colorMultiply(Color(white: 0.55)).position(x: room.size.width / 2, y: room.size.height / 2)
                             image.scaledToFit().frame(width: room.size.width, height: room.size.height)
                         } else {
-                            let size = CGSize(width: picture.image.width, height: picture.image.height), scale = max(room.size.width / size.width, room.size.height / size.height)
-                            image.frame(width: size.width * scale, height: size.height * scale)
-                                .offset(x: (room.size.width - size.width * scale) / 2, y: (room.size.height - size.height * scale) * 0.18)
-                                .frame(width: room.size.width, height: room.size.height, alignment: .topLeading)
+                            Fitted(picture: picture.image, box: room.size, down: 0.18)
                                 .scaleEffect(grows && !calm ? 1.035 : 1)
                                 .animation(calm ? nil : .timingCurve(0.2, 0.7, 0.2, 1, duration: 0.6), value: grows)
                         }
@@ -196,7 +193,7 @@ struct SongRow: View {
                 if isLoved, library.shows.contains("song-loved") { SignView(name: "loved", size: 12).foregroundStyle(palette.inkMuted).accessibilityHidden(true) }
                 if let seconds = song.seconds, seconds > 0 { Text(clock(seconds)).data().foregroundStyle(palette.inkMuted).fixedSize() }
                 if let plus, !offline { SignKey(sign: "more", words: plus.words, size: SmallNow.key, press: plus.press).padding(.trailing, -10) } else if !offline {
-                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, does(title, isLoved)) }
+                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, does(isLoved)) }
                         .opensMenu(app.menu, key).padding(.trailing, -10)
                 }
             }
@@ -213,7 +210,7 @@ struct SongRow: View {
         .accessibilityAction { play() }
     }
 
-    private func does(_ title: String, _ isLoved: Bool) -> [PopMenu.Row] {
+    private func does(_ isLoved: Bool) -> [PopMenu.Row] {
         let library = app.library
         return [
             .init(isLoved ? "loved" : "love", isLoved ? "Take the heart back" : "Love") { library.love(song) },
@@ -256,7 +253,7 @@ struct SongRow: View {
                 #if os(iOS)
                 // The same menu as on a small screen: a finger points at nothing.
                 if plus == nil, !offline {
-                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, does(title, isLoved)) }
+                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, does(isLoved)) }
                         .opensMenu(app.menu, key)
                 }
                 #else

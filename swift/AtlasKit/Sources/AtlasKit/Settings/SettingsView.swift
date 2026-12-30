@@ -32,7 +32,7 @@ struct SettingsView: View {
         .onScrollGeometryChange(for: [Double].self) { [$0.contentOffset.y, $0.contentSize.height, $0.containerSize.height] } action: { _, now in
             settings.scrolled = now[0]
             settings.room = (now[1], now[2])
-            app.markSettings()
+            settings.mark()
         }
         .contentMargins(.trailing, 16, for: .scrollContent)
         .padding(.trailing, -16)
@@ -80,7 +80,7 @@ private struct SettingsHead: View {
         .zIndex(2)
     }
 
-    private var names: some View { ForEach(SettingsModel.Tab.allCases, id: \.self) { tab in PageTab(words: tab.rawValue, on: app.settings.tab == tab) { app.settings.turn(to: tab) } } }
+    private var names: some View { ForEach(SettingsModel.Tab.allCases, id: \.self) { tab in TabName(words: tab.rawValue, on: app.settings.tab == tab) { app.settings.turn(to: tab) } } }
 
     private var field: some View {
         let settings = app.settings
@@ -101,27 +101,6 @@ private struct SettingsHead: View {
             .frame(width: window.isSmall ? nil : clamp(140, 0.28 * wide, 240))
             .padding(.bottom, window.isSmall ? 0 : 9)
             .accessibilityLabel("Find a setting")
-    }
-}
-
-/// One of the names along the top of a page.
-struct PageTab: View {
-    let words: String
-    var size = 30.0
-    let on: Bool
-    let press: () -> Void
-    @State private var hovered = false
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        Button(action: press) {
-            Text(words).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(on || hovered ? Color(0xf6f6f4) : palette.inkMuted)
-                .fixedSize()
-                .padding(.bottom, 12)
-                .overlay(alignment: .bottom) { if on { Rectangle().fill(Color(0xf6f6f4)).frame(height: 2) } }
-                .contentShape(.rect)
-        }
-        .buttonStyle(Plain()).onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -149,12 +128,12 @@ private struct SettingsList: View {
                     ForEach(parts) { part in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(part.name).type(.display, 26, line: 26).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).accessibilityAddTraits(.isHeader)
-                            VStack(spacing: 0) { ForEach(part.rows) { SettingRow(app: app, setting: $0, wanted: wanted, isNarrow: wide <= 560) } }
+                            VStack(spacing: 0) { ForEach(part.rows) { SettingRow(setting: $0, wanted: wanted, isNarrow: wide <= 560) } }
                             if !part.note.isEmpty { Text(part.note).small().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 13).overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) } }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("settings")).minY } action: {
                             settings.tops[part.name] = $0
-                            app.markSettings()
+                            settings.mark()
                         }
                     }
                 }
@@ -164,6 +143,10 @@ private struct SettingsList: View {
         .frame(maxWidth: 1080, alignment: .leading)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { wide = $0 }
         .onChange(of: settings.typed) { settings.scroll.scrollTo(edge: .top) }
+        .onChange(of: parts.map(\.name), initial: true) {
+            settings.parts = $1
+            settings.mark()
+        }
     }
 
     /// The parts, at the left. It stays while the settings go by.
@@ -200,17 +183,7 @@ private struct SettingsList: View {
     }
 }
 
-extension AppModel {
-    /// Marks the part of the settings that is at the top, in the list at the left.
-    func markSettings() {
-        guard settings.tab == .settings else { return }
-        let wanted = settings.wanted
-        settings.mark(allSettings.filter { part in part.rows.contains { $0.fits(wanted, in: part.name) } }.map(\.name))
-    }
-}
-
 private struct SettingRow: View {
-    let app: AppModel
     let setting: Setting
     let wanted: [String]
     let isNarrow: Bool

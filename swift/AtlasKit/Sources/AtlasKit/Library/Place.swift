@@ -80,7 +80,6 @@ enum Place: Hashable, Sendable {
     /// What is said while it is asked for.
     var waits: String {
         switch self {
-        case .orbits: "Loading your library…"
         case .history: "Getting what you listened to…"
         case .inbox, .soulseek: "Asking Atlas."
         case .review: "Asking Library Doctor."
@@ -113,7 +112,6 @@ enum Shows {
 
 /// An answer with its mark. With the mark of what is on show sent along, the engine says "the same" when nothing changed.
 struct Marked<Page: Decodable & Sendable>: Decodable, Sendable {
-    var same: Bool?
     var mark: String?
     var page: Page?
 }

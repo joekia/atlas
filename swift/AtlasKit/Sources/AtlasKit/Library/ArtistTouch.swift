@@ -10,7 +10,6 @@ struct ArtistTouch: View {
     @Environment(\.window) private var window
     @Environment(\.edges) private var edges
     @Environment(\.cards) private var cards
-    @Environment(\.palette) private var palette
 
     private var wide: Double { window.isSmall ? 150 : clamp(150, 0.2 * window.width, 196) }
 
@@ -94,12 +93,10 @@ private struct TouchHead<End: View>: View {
     var count: Int?
     @ViewBuilder let end: End
     @Environment(\.palette) private var palette
-    @Environment(\.window) private var window
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            let size = clamp(24, 0.02 * window.width, 36)
-            Text(words).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+            PeopleHead(words: words)
             if let count { Text("\(count)").data().foregroundStyle(palette.inkMuted) }
             Spacer(minLength: 0)
             end
@@ -177,10 +174,7 @@ private struct TopPart: View {
         VStack(alignment: .leading, spacing: 6) {
             TouchHead(words: top.areKnownBest ? "Top songs" : "Most played") {
                 if top.hasMore, library.line.up {
-                    Button {
-                        asks = true
-                        Task { await library.moreTop(artist, on: page); asks = false }
-                    } label: { Text(asks ? "Getting more" : "More").type(.sansSemi, 12, line: 28).foregroundStyle(palette.inkMuted).padding(.leading, 24).contentShape(.rect) }
+                    Button { $asks.during { await library.moreTop(artist, on: page) } } label: { Text(asks ? "Getting more" : "More").type(.sansSemi, 12, line: 28).foregroundStyle(palette.inkMuted).padding(.leading, 24).contentShape(.rect) }
                         .buttonStyle(Plain()).disabled(asks)
                 }
             }

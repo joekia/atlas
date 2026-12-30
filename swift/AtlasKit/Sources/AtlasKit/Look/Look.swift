@@ -179,3 +179,69 @@ func clock(_ seconds: Double) -> String {
     change()
     CATransaction.commit()
 }
+
+extension Binding where Value == Bool {
+    /// True for as long as something is done: its key rests meanwhile.
+    @MainActor func during(_ act: @escaping () async -> Void) {
+        wrappedValue = true
+        Task {
+            await act()
+            wrappedValue = false
+        }
+    }
+}
+
+#if os(macOS)
+typealias PlatformHosted = NSViewRepresentable
+#else
+typealias PlatformHosted = UIViewRepresentable
+#endif
+
+/// A view of AppKit or UIKit in a page, made and changed the same way on both.
+@MainActor protocol HostedView: PlatformHosted where Coordinator == Void {
+    associatedtype Hosted: PlatformView
+    func make() -> Hosted
+    func update(_ view: Hosted)
+    /// The page let go of it.
+    static func ends(_ view: Hosted)
+}
+
+extension HostedView {
+    static func ends(_ view: Hosted) {}
+    #if os(macOS)
+    func makeNSView(context: Context) -> Hosted { make() }
+    func updateNSView(_ view: Hosted, context: Context) { update(view) }
+    static func dismantleNSView(_ view: Hosted, coordinator: Void) { ends(view) }
+    #else
+    func makeUIView(context: Context) -> Hosted { make() }
+    func updateUIView(_ view: Hosted, context: Context) { update(view) }
+    static func dismantleUIView(_ view: Hosted, coordinator: Void) { ends(view) }
+    #endif
+}
+
+/// A view that is told when it can be seen and when not: behind other windows on the Mac, or with the app put aside on iOS. It gets
+/// no presses on the Mac.
+class SeenView: PlatformView {
+    /// It came to light or went out of it, or into another window.
+    func sightChanged() {}
+
+    #if os(macOS)
+    final var isSeen: Bool { window?.occlusionState.contains(.visible) ?? false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        if let window { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
+        sightChanged()
+    }
+    #else
+    final var isSeen: Bool { window != nil && !Sight.shared.isOut }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil) }
+        sightChanged()
+    }
+    #endif
+    @objc private func seen() { sightChanged() }
+}

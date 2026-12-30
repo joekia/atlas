@@ -418,13 +418,17 @@ extension LibraryModel {
         return place.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// Leaves a release out from now on, or no longer. Its card stays until the tab is left.
-    func leave(out one: Release, _ on: Bool, _ page: TrayPage) async {
+    /// Leaves a release out from now on, or no longer, and tells whether that was done. Its card stays until the tab is left.
+    @discardableResult func leave(out one: Release, _ on: Bool, _ page: TrayPage) async -> Bool {
         let what: Json = ["id": one.id.map(Json.text) ?? .none, "artist": .text(one.artist ?? ""), "title": .text(one.title ?? "")]
         do throws(Because) {
             _ = try await engine.ask("release_ignore", ["what": what, "on": .yes(on)], as: Json.self)
             withAnimation(.easeOut(duration: 0.16)) { page.leave(out: one, on) }
-        } catch { say(error.why, wrong: true) }
+            return true
+        } catch {
+            say(error.why, wrong: true)
+            return false
+        }
     }
 
     func lookForReleases(_ page: TrayPage) async {

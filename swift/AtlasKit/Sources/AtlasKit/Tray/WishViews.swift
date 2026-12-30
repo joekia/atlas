@@ -109,13 +109,7 @@ struct WantKey: View {
         }
     }
 
-    private func press() {
-        asks = true
-        Task {
-            await app.library.want(one, source: source)
-            asks = false
-        }
-    }
+    private func press() { $asks.during { await app.library.want(one, source: source) } }
 }
 
 /// The artist of a release: a way to their page when they have one.
@@ -198,15 +192,12 @@ struct Wanted: View {
 
 /// A row of the Inbox: its cover, what it is, how it stands, and its keys. In a narrow place how it stands goes under what it is.
 struct BoxRow<Cover: View, About: View, Stands: View, Keys: View>: View {
-    /// How far it is, along the foot of the row.
-    var far: Double?
     var isDim = false
     @ViewBuilder let cover: Cover
     @ViewBuilder let about: About
     @ViewBuilder let stands: Stands
     @ViewBuilder let keys: Keys
     @Environment(\.cards) private var cards
-    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         HStack(spacing: 16) {
@@ -280,16 +271,10 @@ private struct LoadRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if hasArtist { Text(one.facts ?? "").type(.mono, 12, line: 24).foregroundStyle(palette.inkFaint) }
                     ForEach(Array(one.files.enumerated()), id: \.offset) { _, file in
-                        HStack(spacing: 12) {
-                            Text(file.name ?? "").type(.sans, 13, line: 24).lineLimit(1).foregroundStyle(["active", "done"].contains(file.state) ? palette.ink : palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading)
-                            Text(file.size ?? "").type(.mono, 12, line: 24).frame(width: 68, alignment: .trailing)
-                            Text(file.words ?? "").type(.mono, 12, line: 24).foregroundStyle(file.state == "failed" ? palette.signal : palette.inkMuted).fixedSize().frame(minWidth: 72, alignment: .trailing)
-                        }
-                        .foregroundStyle(palette.inkMuted)
+                        FileLine(name: file.name, size: file.size, last: file.words, ink: ["active", "done"].contains(file.state) ? palette.ink : nil, lastInk: file.state == "failed" ? palette.signal : nil)
                     }
                 }
-                .padding(.leading, 15)
-                .overlay(alignment: .leading) { Rectangle().fill(palette.line).frame(width: 1) }
+                .modifier(FilesBox())
                 .padding(EdgeInsets(top: 4, leading: 68, bottom: 12, trailing: 0))
             }
         }
@@ -446,14 +431,17 @@ private struct PickLine: View {
 /// Fades what was left out, and lays the way back over it.
 private struct LeftOut: ViewModifier {
     let app: AppModel
-    let page: TrayPage
+    /// None on an artist's page: nothing is left out there.
+    let page: TrayPage?
     let one: Release
     let isOut: Bool
+    /// It is no longer left out.
+    var then: () -> Void = {}
     @Environment(\.palette) private var palette
 
     func body(content: Content) -> some View {
         content.opacity(isOut ? 0.28 : 1)
-            .overlay { if isOut { GeometryReader { room in BracketKey(words: "Bring back") { Task { await app.library.leave(out: one, false, page) } }.background(palette.ground).position(x: room.size.width / 2, y: 0.32 * room.size.height + 16) } } }
+            .overlay { if isOut, let page { GeometryReader { room in BracketKey(words: "Bring back") { Task { if await app.library.leave(out: one, false, page) { then() } } }.background(palette.ground).position(x: room.size.width / 2, y: 0.32 * room.size.height + 16) } } }
     }
 }
 
@@ -532,20 +520,7 @@ struct ReleaseCard: View {
             Text(one.album != nil ? "In your library" : [one.day, one.kind == "Album" ? nil : one.kind].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.mono, 11, line: 16).foregroundStyle(palette.inkMuted).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .opacity(isOut ? 0.28 : 1)
-        .overlay {
-            if isOut, let page {
-                GeometryReader { room in
-                    BracketKey(words: "Bring back") {
-                        Task {
-                            await library.leave(out: one, false, page)
-                            isBack = true
-                        }
-                    }
-                    .background(palette.ground).position(x: room.size.width / 2, y: 0.32 * room.size.height + 16)
-                }
-            }
-        }
+        .modifier(LeftOut(app: app, page: page, one: one, isOut: isOut) { isBack = true })
         .contentShape(.rect)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .contain)

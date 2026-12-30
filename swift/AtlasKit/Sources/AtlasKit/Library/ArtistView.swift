@@ -34,8 +34,7 @@ struct ArtistView: View {
             if !kind.label.isEmpty || (at == 0 && artist.albums.count > 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     if !kind.label.isEmpty {
-                        let size = clamp(24, 0.02 * window.width, 36)
-                        Text(kind.label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+                        PeopleHead(words: kind.label)
                         Text("\(kind.albums.count)").data().foregroundStyle(palette.inkMuted)
                     }
                     Spacer(minLength: 0)
@@ -193,7 +192,7 @@ struct Fitted: View {
 }
 
 /// A video with no sound, round and round. It stands still while nobody can see it.
-final class FilmView: PlatformView {
+final class FilmView: SeenView {
     private let player = AVQueuePlayer()
     private let picture = AVPlayerLayer()
     private var round: AVPlayerLooper?
@@ -236,6 +235,7 @@ final class FilmView: PlatformView {
         turn()
     }
 
+    override func sightChanged() { turn() }
     private func turn() { goes && isSeen && file != nil ? player.play() : player.pause() }
 
     private func place() {
@@ -247,26 +247,9 @@ final class FilmView: PlatformView {
     override var isFlipped: Bool { true }
     private var root: CALayer { layer! }
     override func layout() { super.layout(); place() }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private var isSeen: Bool { window?.occlusionState.contains(.visible) ?? false }
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
-        if let window { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
-        turn()
-    }
-    @objc private func seen() { turn() }
     #else
     private var root: CALayer { layer }
-    private var isSeen: Bool { window != nil && !Sight.shared.isOut }
     override func layoutSubviews() { super.layoutSubviews(); place() }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
-        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil) }
-        turn()
-    }
-    @objc private func seen() { turn() }
     #endif
 }
 
@@ -278,20 +261,12 @@ struct Film {
     let begins: @MainActor () -> Void
     /// Called when it can't be played.
     var fails: @MainActor () -> Void = {}
-    @MainActor func update(_ view: FilmView) {
+}
+
+extension Film: HostedView {
+    func make() -> FilmView { FilmView(frame: .zero) }
+    func update(_ view: FilmView) {
         view.goes = goes
         view.show(file, wide: wide, high: high, down: down, begins: begins, fails: fails)
     }
 }
-
-#if os(macOS)
-extension Film: NSViewRepresentable {
-    func makeNSView(context: Context) -> FilmView { FilmView(frame: .zero) }
-    func updateNSView(_ view: FilmView, context: Context) { update(view) }
-}
-#else
-extension Film: UIViewRepresentable {
-    func makeUIView(context: Context) -> FilmView { FilmView(frame: .zero) }
-    func updateUIView(_ view: FilmView, context: Context) { update(view) }
-}
-#endif

@@ -228,7 +228,7 @@ extension LibraryModel {
     /// Asks which songs fit now.
     func ask(_ editor: RuleEditor) async {
         editor.asked += 1
-        editor.waits = true
+        (editor.waits, editor.asks) = (true, false)
         let mine = editor.asked, rules = editor.rules.map(\.id)
         guard line.up else { return (editor.told, editor.isWrong) = ("Navidrome can't be reached. The songs come once it can.", false) }
         editor.asks = true

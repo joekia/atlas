@@ -75,11 +75,15 @@ final class SettingsModel {
     func openDrops(_ open: Bool) { dropsAreOpen = open }
 
     /// Which part is at the top. At the very end it is the last one.
-    func mark(_ shown: [String]) {
+    func mark() {
+        guard tab == .settings else { return }
         let atEnd = scrolled > 0 && scrolled + room.seen >= room.all - 2
-        let on = atEnd ? shown.last : shown.last { (tops[$0] ?? .infinity) - scrolled <= 120 } ?? shown.first
+        let on = atEnd ? parts.last : parts.last { (tops[$0] ?? .infinity) - scrolled <= 120 } ?? parts.first
         if on != marked { marked = on }
     }
+
+    /// The names of the parts on show.
+    @ObservationIgnored var parts: [String] = []
 
     // MARK: The sound devices
 

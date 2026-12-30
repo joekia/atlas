@@ -65,7 +65,7 @@ final class MovingFilm: Identifiable {
 }
 
 /// The place a video is shown in. It gets no presses: those are for the cover.
-final class MovingHost: PlatformView {
+final class MovingHost: SeenView {
     var film: MovingFilm? { didSet { if film !== oldValue { changed(oldValue) } } }
 
     override init(frame: CGRect) {
@@ -86,7 +86,7 @@ final class MovingHost: PlatformView {
         guard let film else { return }
         root.addSublayer(film.layer)
         place()
-        look()
+        sightChanged()
     }
 
     private func place() {
@@ -94,47 +94,22 @@ final class MovingHost: PlatformView {
     }
 
     /// Only the place that has the video now speaks for it.
-    private func look() { if let film, film.layer.superlayer === root { film.isSeen = isSeen } }
+    override func sightChanged() { if let film, film.layer.superlayer === root { film.isSeen = isSeen } }
 
     #if os(macOS)
     override var isFlipped: Bool { true }
     private var root: CALayer { layer! }
     override func layout() { super.layout(); place() }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private var isSeen: Bool { window?.occlusionState.contains(.visible) ?? false }
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
-        if let window { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
-        look()
-    }
-    @objc private func seen() { look() }
     #else
     private var root: CALayer { layer }
-    private var isSeen: Bool { window != nil && !Sight.shared.isOut }
     override func layoutSubviews() { super.layoutSubviews(); place() }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
-        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil) }
-        look()
-    }
-    @objc private func seen() { look() }
     #endif
 }
 
 struct MovingPicture { let film: MovingFilm }
 
-#if os(macOS)
-extension MovingPicture: NSViewRepresentable {
-    func makeNSView(context: Context) -> MovingHost { MovingHost(frame: .zero) }
-    func updateNSView(_ view: MovingHost, context: Context) { view.film = film }
-    static func dismantleNSView(_ view: MovingHost, coordinator: ()) { view.film = nil }
+extension MovingPicture: HostedView {
+    func make() -> MovingHost { MovingHost(frame: .zero) }
+    func update(_ view: MovingHost) { view.film = film }
+    static func ends(_ view: MovingHost) { view.film = nil }
 }
-#else
-extension MovingPicture: UIViewRepresentable {
-    func makeUIView(context: Context) -> MovingHost { MovingHost(frame: .zero) }
-    func updateUIView(_ view: MovingHost, context: Context) { view.film = film }
-    static func dismantleUIView(_ view: MovingHost, coordinator: ()) { view.film = nil }
-}
-#endif

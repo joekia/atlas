@@ -285,18 +285,13 @@ final class WatchHost: PlatformView {
 
 struct WatchPicture { let film: WatchFilm }
 
-#if os(macOS)
-extension WatchPicture: NSViewRepresentable {
-    func makeNSView(context: Context) -> WatchHost { WatchHost(frame: .zero) }
-    func updateNSView(_ view: WatchHost, context: Context) { view.film = film }
-}
-#else
-extension WatchPicture: UIViewRepresentable {
-    func makeUIView(context: Context) -> WatchHost {
+extension WatchPicture: HostedView {
+    func make() -> WatchHost {
         let view = WatchHost(frame: .zero)
+        #if os(iOS)
         view.isUserInteractionEnabled = false
+        #endif
         return view
     }
-    func updateUIView(_ view: WatchHost, context: Context) { view.film = film }
+    func update(_ view: WatchHost) { view.film = film }
 }
-#endif

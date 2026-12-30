@@ -62,12 +62,13 @@ struct InboxView: View {
     }
 }
 
-private struct TabName: View {
+/// One of the names along the top of a page, with how many there are and whether something is new.
+struct TabName: View {
     let words: String
-    let count: Int
-    let size: Double
+    var count = 0
+    var size = 30.0
     let on: Bool
-    let isNews: Bool
+    var isNews = false
     let press: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
@@ -130,11 +131,10 @@ struct TrayHead<Keys: View>: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let size = clamp(24, 0.02 * window.width, 36)
         // Keys that have no room beside it stand under it.
         (window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(ZStackLayout(alignment: .topLeading))) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+                PeopleHead(words: label)
                 if let words = words ?? count.map(String.init) { Text(words).data().foregroundStyle(palette.inkFaint) }
             }
             if window.isSmall { Wrap(gap: 8) { keys } } else {

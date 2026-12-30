@@ -205,26 +205,11 @@ struct WaveBars {
     }
 }
 
-#if os(macOS)
-extension HowFar: NSViewRepresentable {
-    func makeNSView(context: Context) -> Host { Host(frame: .zero) }
-    func updateNSView(_ view: Host, context: Context) { update(view) }
-    static func dismantleNSView(_ view: Host, coordinator: ()) { view.steps.stop() }
+extension HowFar: HostedView {
+    func make() -> Host { Host(frame: .zero) }
+    static func ends(_ view: Host) { view.steps.stop() }
 }
-extension WaveBars: NSViewRepresentable {
-    func makeNSView(context: Context) -> Host { Host(frame: .zero) }
-    func updateNSView(_ view: Host, context: Context) { update(view) }
-    static func dismantleNSView(_ view: Host, coordinator: ()) { view.steps.stop() }
+extension WaveBars: HostedView {
+    func make() -> Host { Host(frame: .zero) }
+    static func ends(_ view: Host) { view.steps.stop() }
 }
-#else
-extension HowFar: UIViewRepresentable {
-    func makeUIView(context: Context) -> Host { Host(frame: .zero) }
-    func updateUIView(_ view: Host, context: Context) { update(view) }
-    static func dismantleUIView(_ view: Host, coordinator: ()) { view.steps.stop() }
-}
-extension WaveBars: UIViewRepresentable {
-    func makeUIView(context: Context) -> Host { Host(frame: .zero) }
-    func updateUIView(_ view: Host, context: Context) { update(view) }
-    static func dismantleUIView(_ view: Host, coordinator: ()) { view.steps.stop() }
-}
-#endif

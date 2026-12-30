@@ -3,7 +3,6 @@ import SwiftUI
 /// The page that is on show, in a box of its own that scrolls.
 struct PageView: View {
     let app: AppModel
-    @Environment(\.palette) private var palette
 
     var body: some View {
         if let page = app.library.here { Opened(app: app, page: page).id(ObjectIdentifier(page)) }
@@ -34,7 +33,6 @@ private struct Opened: View {
     @Bindable var page: OpenPage
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
-    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         let said = app.library.said
@@ -90,7 +88,7 @@ private struct Opened: View {
         case .album(let album): AlbumView(app: app, page: page, album: album)
         case .explore(let told): ExploreView(app: app, page: page, told: told)
         case .mix(let told): MixView(app: app, page: page, told: told)
-        case .lists(let told): ListsView(app: app, page: page, told: told, inside: { if case .folder(let id) = page.place { id } else { nil } }())
+        case .lists(let told): ListsView(app: app, told: told, inside: { if case .folder(let id) = page.place { id } else { nil } }())
         case .list(let told): ListView(app: app, page: page, told: told)
         case .imports(let imports): ImportsView(app: app, page: page, imports: imports)
         case .imported(let told): ImportView(app: app, told: told)
@@ -109,7 +107,7 @@ private struct Opened: View {
         case .artist(let artist): ArtistView(app: app, page: page, artist: artist)
         #endif
         case .search(let found): FoundList(app: app, page: page, found: found)
-        case .map, .later, nil: EmptyView()
+        case .map, nil: EmptyView()
         }
     }
 

@@ -366,31 +366,30 @@ final class MovingModel {
         spot.film = nil
     }
 
+    @ObservationIgnored private var asksAgain: Task<Void, Never>?
     private func whoMoves() async {
         guard !isAsking else { return }
         isAsking = true
+        var again = 60.0
         do throws(Because) {
             albums = Set(try await engine.ask("moving_albums", as: [String].self))
             tendSoon()
             // An album that came in since is found within the hour.
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(3600))
-                self?.isAsking = false
-                await self?.whoMoves()
-            }
-        } catch {
-            note("moving covers: \(error.why)")
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(60))
-                self?.isAsking = false
-                await self?.whoMoves()
-            }
+            again = 3600
+        } catch { note("moving covers: \(error.why)") }
+        asksAgain?.cancel()
+        asksAgain = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(again))
+            guard !Task.isCancelled else { return }
+            self?.isAsking = false
+            await self?.whoMoves()
         }
     }
 
     /// Somebody else signed in, or the same one anew.
     func begins() {
         albums = nil
+        asksAgain?.cancel()
         isAsking = false
         tendSoon()
     }

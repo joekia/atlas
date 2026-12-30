@@ -333,8 +333,7 @@ struct ClipsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                let size = clamp(24, 0.02 * window.width, 36)
-                Text("Videos").type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+                PeopleHead(words: "Videos")
                 Text("\(clips.count)").data().foregroundStyle(palette.inkMuted)
             }
             ScrollView(.horizontal) {

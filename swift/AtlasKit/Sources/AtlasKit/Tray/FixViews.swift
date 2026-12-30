@@ -412,8 +412,7 @@ private struct FixRow: View {
                         Text(under.words).small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                     } keys: { keys(under.keys, "\(name(one.title)), \(under.words)") }
                     .frame(minHeight: 34)
-                    .padding(.leading, 15)
-                    .overlay(alignment: .leading) { Rectangle().fill(palette.line).frame(width: 1) }
+                    .modifier(FilesBox())
                 }
             }
             .gone(line.isGone)

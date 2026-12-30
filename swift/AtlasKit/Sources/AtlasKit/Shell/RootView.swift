@@ -133,7 +133,7 @@ struct SignedIn: View {
             if app.mapIsDrawn { MapView(app: app) }
             if let page = app.staged { ArtistStage(app: app, page: page).id(ObjectIdentifier(page)).transition(.identity) }
             if !(isSmall || isOver) || !app.nowCovers { VStack(spacing: 0) {
-                Group { if isOver { Color.clear.allowsHitTesting(false) } else if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
+                Group { if isOver { Color.clear.allowsHitTesting(false) } else if app.isBare { BareRow() } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
                 if app.mapIsDrawn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
                     ZStack { if hasNow { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
                         .offset(x: app.pulledBack)
@@ -165,7 +165,7 @@ struct SignedIn: View {
                 }
                 // These two stay where they are, whatever comes and goes under them.
                 VStack(spacing: 0) {
-                    Group { if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
+                    Group { if app.isBare { BareRow() } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
                     HStack(spacing: 0) {
                         Spacer(minLength: 0)
                         if window.width > 900, app.nowIsOpen || !app.mapIsDrawn { beside(edge) }
