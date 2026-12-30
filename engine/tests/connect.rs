@@ -10,7 +10,7 @@ mod atlas;
 mod table;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -194,6 +194,89 @@ fn it_plays_on_there_when_it_cannot_be_played_here() {
     mac.table.speaker.refuses.store(true, Ordering::SeqCst);
     assert!(mac.connect.here(&pc.me()).is_err());
     assert!(pc.table.playing.goes(), "it was told to pause, and nothing plays anywhere");
+}
+
+/// An iPhone that plays a song of a minute, which has all of it, and an iPad that has to wait this long for any part of it.
+fn slow(late: Duration) -> (FakeNavidrome, One, One) {
+    let atlas = Atlas::new();
+    let (library, long, theirs) = (library(), plain_flac(&signal(16, 2, 60 * 44_100), 2, 4096).0, atlas.clone());
+    let is_late = Arc::new(AtomicBool::new(false));
+    let waits = is_late.clone();
+    let server = FakeNavidrome::start_with_open_lines(move |call| match (call.path.as_str(), call.param("id")) {
+        ("/rest/stream", Some("s-long")) => {
+            if waits.load(Ordering::SeqCst) {
+                thread::sleep(late);
+            }
+            Reply::file(call, "audio/flac", &long)
+        }
+        _ => theirs.answer(call).unwrap_or_else(|| library(call)),
+    });
+    let (pad, phone) = (one(&server, "iPad", "ipad", &["s-1"]), one(&server, "iPhone", "iphone", &["s-long", "s-2"]));
+    pad.until(&phone, "the iPhone to be on the list", |device| device["here"] == true);
+    phone.table.jump(0);
+    let there = phone.table.app.server.clone().unwrap();
+    pad.until(&phone, "the song", |device| device["playing"] == true && phone.table.app.desk.song_here(&there, "s-long").is_some_and(|(here, total)| here == total));
+    is_late.store(true, Ordering::SeqCst);
+    (server, pad, phone)
+}
+
+/// Joey, Dec 29, 2026, from the iPhone to the iPad: "a error is shown and a pause then play is needed". A song that comes made
+/// small comes whole before it can begin, and that took longer than it was waited for.
+#[test]
+fn a_song_that_is_long_on_its_way_is_waited_for() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1500));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_secs(20));
+    let left = phone.table.shown()["at"].as_f64().unwrap();
+    pad.connect.here(&phone.me()).unwrap();
+    // The music went on over there meanwhile, and goes on here from where it was by then.
+    let (here, there) = (pad.table.shown(), phone.table.shown());
+    let (at, stood) = (here["at"].as_f64().unwrap(), there["at"].as_f64().unwrap());
+    assert!(here["moves"] == true && there["goes"] == false && stood > left + 3.0, "{here} {there}");
+    assert!((at - stood).abs() < 4.0, "it began at {at}, and over there it was at {stood} (it left at {left})");
+}
+
+#[test]
+fn a_song_that_does_not_arrive_does_not_begin_by_itself_later() {
+    let (_server, pad, phone) = slow(Duration::from_millis(2500));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_millis(1000));
+    assert_eq!(pad.connect.here(&phone.me()).unwrap_err(), "The song takes too long to arrive.");
+    assert!(!pad.table.playing.goes() && phone.table.playing.goes());
+    assert!(pad.table.lines().contains("the song is not here yet"), "{}", pad.table.lines());
+    thread::sleep(Duration::from_millis(2200));
+    assert!(!pad.table.playing.goes() && phone.table.playing.goes());
+}
+
+#[test]
+fn a_pause_and_a_place_chosen_while_it_is_on_its_way_hold() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1800));
+    pad.connect.patient(Duration::from_millis(900), Duration::from_secs(20));
+    let brings = |then: &dyn Fn()| {
+        let (connect, id) = (pad.connect.clone(), phone.me());
+        let brings = thread::spawn(move || connect.here(&id));
+        pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+        then();
+        brings.join().unwrap()
+    };
+    // Paused, and on again: no error comes of it, and the iPhone stands once it is heard here.
+    brings(&|| {
+        pad.table.playing.press(Press::Pause).unwrap();
+        thread::sleep(Duration::from_millis(600));
+        pad.table.playing.press(Press::Play).unwrap();
+        pad.table.playing.press(Press::Jump(50.0)).unwrap();
+    }).unwrap();
+    assert!(pad.table.shown()["at"].as_f64().unwrap() >= 50.0 && !phone.table.playing.goes());
+}
+
+#[test]
+fn a_pause_that_is_left_at_that_is_no_error() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1800));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_secs(20));
+    let (connect, id) = (pad.connect.clone(), phone.me());
+    let brings = thread::spawn(move || connect.here(&id));
+    pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+    pad.table.playing.press(Press::Pause).unwrap();
+    brings.join().unwrap().unwrap();
+    assert!(!pad.table.playing.goes() && phone.table.playing.goes());
 }
 
 #[test]
