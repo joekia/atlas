@@ -978,7 +978,8 @@ async function refresh(quiet = false, lit = !quiet) {
     // What was kept of this same place is old now.
     for (const old of drawn()) if (old.place === place && old.nodes) Object.assign(old, { nodes: made.nodes, title: made.title });
     // The keyboard stays where it was when that is still there, and otherwise in the page: not at the top of the window.
-    if (held && on !== document.activeElement && view.contains(on)) on.focus({ preventScroll: true });
+    // What had it only in passing (focusOn) has given up its place for it on the way, in Windows' web view.
+    if (held && on !== document.activeElement && view.contains(on)) on.tabIndex < 0 && !on.hasAttribute("tabindex") ? focusOn(on) : on.focus({ preventScroll: true });
     if (held && !view.contains(document.activeElement)) focusOn(view);
     said("library-said", made.empty, false);
     place.marks = made.marks;
