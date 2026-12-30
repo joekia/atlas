@@ -3522,6 +3522,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif op == "inbox_trash_file":     # one file out of an Inbox folder; Undo restores its trash batch
                     msg, bid = inbox.trash_file_action(f)
                     undo = {"op": "bin_restore", "id": bid} if bid else None
+                elif op == "inbox_import_bundle":
+                    msg, extra["started"], extra["left"] = inbox.import_bundle([k for k in multi.get("keys", []) if k])
                 else:
                     msg = do_action(f)
             if isinstance(msg, tuple):

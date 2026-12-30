@@ -562,6 +562,17 @@ def pct(dist):
         return 0
 
 
+def fit(dist):
+    """The same without the songs of the release that aren't there: how well one song by itself matches the album it is on."""
+    try:
+        gone = dist._penalties.get("missing_tracks") or []
+        each = dist._weights["missing_tracks"]
+        most = dist.max_distance - each * len(gone)
+        return max(0, min(100, round((1 - (dist.raw_distance - each * sum(gone)) / most) * 100))) if most > 0 else None
+    except Exception:
+        return None
+
+
 def penalties(dist):
     try:
         return sorted({k.replace("_", " ") for k in dist.keys()})
@@ -745,7 +756,7 @@ def cmd_lookup(a):
         for m in cands:
             rows, extra = compare(m, items)
             out_c.append({
-                "pct": pct(m.distance), "distance": round(float(m.distance), 4), "penalties": penalties(m.distance),
+                "pct": pct(m.distance), "fit": fit(m.distance), "distance": round(float(m.distance), 4), "penalties": penalties(m.distance),
                 "info": album_summary(m.info, len(items)), "rows": rows, "extra": extra,
                 "missing": sum(1 for r in rows if r["file"] is None),
             })
@@ -833,8 +844,8 @@ def cmd_import(a):
         else:
             why = err or ("you already have this album, so it was skipped" if getattr(task, "_atlas_dups", None) else "beets skipped it")
             problems.append({"n": n, "why": why})
-    if not result and problems:
-        fail("Nothing was imported: " + "; ".join(p["why"] for p in problems), skipped=problems)
+    if not result:
+        fail("Nothing was imported: " + ("; ".join(p["why"] for p in problems) or "beets found no music it can read in this folder"), skipped=problems)
     left = []
     if os.path.isdir(path):
         for root, dirs, files in os.walk(path):

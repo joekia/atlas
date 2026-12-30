@@ -40,7 +40,7 @@ import time
 import traceback
 import unicodedata
 
-INBOX_VERSION = "2.17.0"
+INBOX_VERSION = "2.18.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -56,6 +56,7 @@ BUNDLE = os.environ.get("DOCTOR_BUNDLE", "1") != "0"
 
 _st = {"lock": threading.Lock(), "kick": threading.Event(), "jkick": threading.Event(), "jobs": [], "done": [], "running": None,
        "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None), "tags": {},
+       "songs": (0, None), "wished": (0, None),
        "parts": {}, "work": threading.Lock()}     # work: held while a job runs or a bundle is made, never both at once
 
 
@@ -357,6 +358,148 @@ def state_of(e, rec, best):
     return "look"
 
 
+# ---- A song that was asked for with others (getall1). "Get all" of a playlist brings its songs one by one, and one press takes in
+# all that need no look (Joey, Dec 29: "bundle them all under one import button"). `state_of` can't say which those are: to
+# beets a perfect song alone is a match of 75% off an album of four and 32% off one of twenty. So what counts here is the song: the
+# file, the track beets puts it on and the wish have to name the same one, in the same take, by the same artist. Anything
+# less sure is left for him to look at.
+
+ALIKE = 20      # seconds a file may be longer or shorter than its track
+SPOTIFY_SAYS = re.compile(r"\s+-\s+[^-]*\b(remaster(ed)?|version|edit|mix|mono|stereo|live|remix|from|single|acoustic|demo|instrumental|bonus|deluxe)\b.*$", re.I)
+WITH = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s.*$", re.I)
+PART = re.compile(r"\b(?:part|pt|no|vol|chapter)\b\.?\s*(\d+|[ivx]+)\b", re.I)
+CREDIT = re.compile(r"\s*(?:[,;/&+]|\b(?:feat|ft)\b\.?|\b(?:featuring|with|and|x)\b)\s*", re.I)
+
+
+def takes(name):
+    """What a name says a song is, beside itself: {"live"}, {"remix"}, {"part 2"}."""
+    s = unicodedata.normalize("NFKC", name or "").casefold()
+    return {re.sub(r"(?<=remix)(es|ed)$|s$", "", m[0]) for m in OTHER_TAKE.finditer(s)} | {"part " + m[1] for m in PART.finditer(s)}
+
+
+def a_song(title, artist):
+    """What says which song it is: the ways its title may be written, what take it is, and its artists."""
+    def plain(s):
+        return _tnorm("".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)))
+    s, credit = unicodedata.normalize("NFKC", title or ""), unicodedata.normalize("NFKC", artist or "")
+    short = SPOTIFY_SAYS.sub("", s)
+    return {"forms": {f for f in map(plain, (s, short, WITH.sub("", short))) if f}, "takes": takes(s),
+            "artists": {n for n in map(artist_name, [credit] + CREDIT.split(credit)) if n}}
+
+
+def same_song(a, b):
+    return bool(a["forms"] & b["forms"] and a["artists"] & b["artists"]) and a["takes"] == b["takes"]
+
+
+def library_songs():
+    """{a way to write a title: the songs in the library by it}, read again after half a minute and after each job."""
+    at, kept = _st["songs"]
+    if kept is None or now() - at > 30:
+        kept = {}
+        with D().LIB.transaction() as tx:
+            rows = tx.query("SELECT title, artist, albumartist FROM items")
+        for title, artist, albumartist in rows:
+            s = a_song(title, artist)
+            s["artists"] |= a_song("", albumartist)["artists"]
+            for f in s["forms"]:
+                kept.setdefault(f, []).append(s)
+        _st["songs"] = (now(), kept)
+    return kept
+
+
+def wished_songs():
+    """The songs on Atlas's wishlist, read again when it changes."""
+    path = os.environ.get("DOCTOR_WANTS") or os.path.join(os.environ.get("BEETSDIR", "/config/beets"), "atlas", "wants.json")
+    try:
+        at = os.path.getmtime(path)
+    except OSError:
+        return []
+    if _st["wished"][0] != at:
+        _st["wished"] = (at, [dict(a_song(w.get("title"), w.get("artist")), album=re.sub(r"\s+-\s+(single|ep)\s*$", "", w.get("album") or "", flags=re.I))
+                              for w in read_json(path, {}).get("items") or [] if w.get("kind") == "song"])
+    return _st["wished"][1]
+
+
+def song_in(rec):
+    """The song's name, when a folder is one song by itself: that is what somebody asked for, not its album."""
+    files = [f for a in ((rec or {}).get("result") or {}).get("albums") or [] for f in a.get("files") or []]
+    return (files[0].get("title") or None) if len(files) == 1 else None
+
+
+def is_full(aid):
+    """Has a copy every song of its release? Then a song it lacks isn't on that release."""
+    its = [{k: i.get(k) or 0 for k in ("disc", "track", "tracktotal", "disctotal")} for i in D().LIB.get_album(aid).items()]
+    missing, discs, expected = D().completeness(its)
+    return bool(expected) and not missing and not discs
+
+
+def single_of(e, rec):
+    """How the songs of a folder stand by themselves, and the import that brings them in without a look:
+    "ready" (it goes in as it is), "merge" (the album is here and lacks it), "here" (in the library already, on whatever
+    album), "look" (not sure enough), or None (not looked up yet)."""
+    if not rec or rec.get("stale"):
+        return None, None
+    albums = (rec.get("result") or {}).get("albums") or []
+    if rec.get("error") or len(albums) != 1:
+        return "look", None
+    a = albums[0]
+    by = (a.get("tags") or {}).get("artist")
+
+    def said(f):        # no title in it: the last part of the file's name
+        return a_song(f.get("title") or re.sub(r"^.*\s-\s", "", file_title(f)), f.get("artist") or by)
+    songs = [said(f) for f in a.get("files") or []]
+    here = [any(same_song(s, x) for form in s["forms"] for x in library_songs().get(form, ())) for s in songs]
+    if songs and all(here):
+        return "here", None
+    asked = [next((w for w in wished_songs() if same_song(s, w)), None) for s in songs]
+    if not songs or not all(asked):     # a song nobody asked for, or another take of it
+        return "look", None
+    albums_asked, own = {album_name(w["album"]) for w in asked if w["album"]}, album_name((a.get("tags") or {}).get("album"))
+    best = None
+    for c in a.get("candidates") or []:
+        i, on = c["info"], [r for r in c.get("rows") or [] if r.get("file")]
+        if c.get("fit") is None or c.get("extra") or len(on) != len(songs) or misplaced(c):
+            continue
+        if not all(same_song(said(r["file"]), a_song(r["track"].get("title"), r["track"].get("artist") or i.get("artist")))
+                   and (not r["track"].get("length") or abs(r.get("lengthDiff") or 0) <= ALIKE) for r in on):
+            continue
+        of = {t for s in ("album", "albumdisambig", "albumtype") for t in takes(i.get(s))} & {"live", "remix", "instrumental", "acoustic", "demo", "karaoke"}
+        if any(of - w["takes"] - takes(w["album"]) for w in asked):
+            continue
+        called, copies = album_name(i.get("album")), c.get("dups") or []
+        named = called in albums_asked
+        # An album by another name than the one asked for: only when the file says so too, or beets is sure of it.
+        if not named and (i.get("va") or called != own and c["fit"] < READY_PCT):
+            continue
+        # One MusicBrainz gives no kind is mostly a sampler with the album's name on it.
+        rank = (named, bool(copies), bool(i.get("albumtype")), c["fit"])
+        if not best or rank > best[0]:
+            best = (rank, i.get("id"), copies)
+    if not best or len(best[2]) > 1 or not CHOICE.match(f"{a['n']}={best[1]}"):
+        return "look", None
+    _, mbid, copies = best
+    how = {"choices": [f"{a['n']}={mbid}"], "dup": "merge" if copies else "skip"}
+    if not copies:
+        return ("look", None) if any(here) else ("ready", how)
+    if not CHOICE.match(f"{a['n']}={copies[0]['mbid']}") or is_full(copies[0]["id"]):
+        return "look", None
+    return "merge", how
+
+
+def import_bundle(keys):
+    """Import on a playlist's bundle: every folder of it that needs no look goes in, each an import of its own. Comes back with the
+    words for it, the keys of those, and why the others stay: here, look, waits (not looked up, or being worked on) or gone."""
+    started, left = [], []
+    for k in dict.fromkeys(keys):
+        e = entry(k)
+        single = single_of(e, lookup_of(e))[0] if e else "gone"
+        if single in ("ready", "merge") and queue({"op": "import", "key": k, "name": e["name"], "single": True}):
+            started.append(k)
+        else:
+            left.append({"key": k, "why": single if single in ("here", "look", "gone") else "waits"})
+    return (f"Importing {len(started)}…" if started else "Nothing in it can go in without a look."), started, left
+
+
 def job_for(key):
     with _st["lock"]:
         if _st["running"] and _st["running"].get("key") == key:
@@ -376,13 +519,16 @@ def api_inbox():
     for e in entries():
         rec = lookup_of(e)
         best = best_of(rec) if rec and not rec.get("error") else None
-        st = state_of(e, rec, best)
+        st, job = state_of(e, rec, best), job_for(e["key"])
+        busy = _st["lookup"] == e["key"] or (job or {}).get("state") in ("queued", "running")
         counts["all"] += 1
         counts[st] = counts.get(st, 0) + 1
         items.append({"key": e["key"], "name": e["name"], "files": e["files"], "size": e["size"], "changed": e["changed"],
                       "state": st, "best": best, "quality": quality_of(rec), "albums": len(best or []) or None,
                       "lookedUp": (rec or {}).get("at"), "error": (rec or {}).get("error"),
-                      "bundle": bundle_said(e["name"], book), "searched": (rec or {}).get("searched"), "job": job_for(e["key"]),
+                      "bundle": bundle_said(e["name"], book), "searched": (rec or {}).get("searched"), "job": job,
+                      "single": None if busy else single_of(e, rec)[0],
+                      "song": song_in(rec),
                       "looking": _st["lookup"] == e["key"]})
     with _st["lock"]:
         running = dict(_st["running"]) if _st["running"] else None
@@ -1299,7 +1445,7 @@ def job_worker():
             _st["done"].append(dict(job, state="done" if ok else "failed", msg=msg, ended=now(),
                                     back=[key_of(n) for n in _st.get("back") or []]))
             _st["done"] = _st["done"][-60:]
-        _st["list"] = (0, None)
+        _st["list"], _st["songs"] = (0, None), (0, None)
         try:
             D().invalidate()
         except Exception:
@@ -1324,6 +1470,12 @@ def run_import(job):
     if not e:
         return "That folder isn't in the Inbox any more."
     rec = lookup_of(e) or {}
+    if job.get("single"):       # one of a bundle. Asked again now: the one before it may have brought its album, or the song
+        single, how = single_of(e, rec)
+        if not how:
+            why = {"here": "the song is in your library already", "look": "it needs a look"}.get(single, "it changed since, and is looked up again")
+            return f"Couldn't import {e['name']}: {why}."
+        job = dict(job, **how)
     choices = list(job.get("choices") or [])
     dup = job.get("dup") or "skip"
     replaced = None
