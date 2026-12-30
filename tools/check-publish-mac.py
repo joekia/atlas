@@ -103,7 +103,7 @@ check("--look finds it right, and sends nothing", code == 0 and "is right: Updat
 code, said = the.run("--canary", "swift/first-run")
 canary = the.update("mac-canary")
 check("it goes to ATLAS Canary, as Mac Canary 1", code == 0 and "Mac Canary 1 is out: Updates by itself" in said and canary["number"] == 1, said)
-check("  the update is as the app reads it", {key: canary[key] for key in ("app", "format", "commit", "native", "pages", "title")} == {"app": "local.atlas.swift.canary", "format": 1, "commit": one, "native": one, "pages": {}, "title": "Updates by itself"} and "windows" not in canary, canary)
+check("  the update is as the app reads it", {key: canary[key] for key in ("app", "format", "commit", "native", "pages", "title", "version")} == {"app": "local.atlas.swift.canary", "format": 1, "commit": one, "native": one, "pages": {}, "title": "Updates by itself", "version": "0.2.0"} and "windows" not in canary, canary)
 check("  made has its offset", canary["made"][19] in "+-" and canary["made"][-3] == ":" and len(canary["made"]) == 25, canary["made"])
 check("  the app is on a branch of its own, and whole", canary["mac"]["branch"] == "mac-canary-build" and the.fetched("mac-canary") == open(os.path.join(folder, "ATLAS Canary.zip"), "rb").read())
 envelope = json.loads(git(the.github, "show", "mac-canary:update.json"))
