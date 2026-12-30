@@ -217,8 +217,22 @@ time.sleep(1)
 is_("the new look comes on in the large window", page.wait(f"{IN_LOOK % ('true', 'true')} && byId('library').checkVisibility()", 30))
 is_("and in the mini player by itself", mini.wait(IN_LOOK % ("true", "true"), 15), mini.js("document.head.innerHTML"))
 is_("the song played on all the while", page.wait(f"/Second Wind/.test(byId('bar').textContent) && playing.goes && playingAt() > {was}", 15), [was, page.js("[byId('bar').innerText, playing.goes, playingAt()]")])
-time.sleep(2)
-shot("7-new-look")
+# Its pages, in the web view of Windows itself: nothing beside the window, nothing under the player bar's keys, and the tabs in
+# one row. The first press may only end the opening.
+FITS = """(() => {
+  const tabs = [...document.querySelectorAll('.wish-tabs .past-view')].filter((one) => one.checkVisibility()).map((one) => Math.round(one.getBoundingClientRect().top));
+  const bar = byId('bar').getBoundingClientRect();
+  return document.documentElement.scrollWidth <= innerWidth && bar.bottom <= innerHeight && bar.right <= innerWidth && new Set(tabs).size < 2;
+})()"""
+for at, name in enumerate(["library", "playlists", "favorites", "inbox", "settings"]):
+    page.js(f"byId('go-{name}').click()")
+    if at == 0:
+        time.sleep(4)
+        page.js(f"byId('go-{name}').click()")
+    time.sleep(2.5)
+    is_(f"in the new look {name} fits its window", page.js(FITS), page.js("[document.documentElement.scrollWidth, innerWidth, [...document.querySelectorAll('.wish-tabs .past-view')].map((one) => one.getBoundingClientRect().top)]"))
+    shot(f"7-new-look-{name}")
+page.js("byId('go-settings').click()")
 page.js("setTimeout(() => setRefresh(false)); true")
 time.sleep(1)
 is_("and it goes again in both", page.wait(f"{IN_LOOK % ('false', 'false')} && byId('library').checkVisibility()", 30) and mini.wait(IN_LOOK % ("false", "false"), 15))
