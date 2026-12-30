@@ -4223,6 +4223,35 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.locator(".tray-option").nth(2).click();
     await key(".tray-review-head", "Import").click();
     is("one that is not here yet is just imported", await until(() => window.FAKE_ASKED.filter(([name]) => name === "inbox_tell").at(-1)[1].what.dup === "skip") && JSON.stringify((await asked("inbox_tell")).at(-1).what.replace) === "[]");
+    // The album has the song already, under a title in signs, and a song Doctor is not sure of (Joey, Dec 30: Blank Banshee 0).
+    const withIt = (have, dup, more) => page.evaluate(async ([have, dup, more]) => {
+      window.FAKE_REVIEW = {};
+      const one = (await window.__TAURI__.core.invoke("inbox_review", { key: "k4" })).page.albums[0], option = one.options[0];
+      const album = { ...one, songs: 1, options: [{ ...option, have: [{ ...option.have[0], facts: "2012 · 15 songs · FLAC 24/48", more: true, ...have }], dup }, one.options[3]] };
+      window.FAKE_REVIEW = { albums: [album], ...more };
+    }, [have, dup, more]);
+    await withIt({ has: "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17", whole: true }, "here", {});
+    await until(() => document.querySelector(".tray-has"), null, 20000);
+    await page.locator(".tray-option").first().click();
+    is("a song the album has already is named, and nothing is offered to add", await page.evaluate(() => {
+      const part = document.querySelector(".tray-copies"), keys = [...document.querySelectorAll(".tray-review-head .tray-keys button")];
+      return part.querySelector(".tray-has").textContent === "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17" && [...part.querySelectorAll(".tray-ways button")].map((one) => one.textContent).join() === "Replace it,Keep both" && !part.querySelector(".is-on")
+        && part.textContent.includes("Nothing in this folder is new. It can go to the trash.") && keys.length === 1 && keys[0].textContent === "Throw it out" && !document.querySelector(".tray-ask");
+    }));
+    await shot(page, "inbox-review-here");
+    await key(".tray-review-head", "Throw it out").click();
+    is("the folder goes only after a yes", await until(() => byId("ask").open) && (await asked("inbox_tell")).at(-1).what.act === "import");
+    await key("#ask", "Cancel").click();
+    await key(".tray-ways", "Keep both").click();
+    is("it can still come in beside the other", await page.evaluate(() => [...document.querySelectorAll(".tray-review-head .tray-keys button")].map((one) => one.textContent || one.getAttribute("aria-label")).join() === "Import beside it,Throw the folder out"));
+    await withIt({}, "merge", { ask: [{ id: "CD/01.flac", says: "“Song 1” (3:41) is as long as track 3, “S0NG $” (3:41)." }] });
+    is("what Doctor is not sure of is asked at the top of the page", await until(() => document.querySelector(".tray-ask"), null, 20000) && await page.evaluate(() => {
+      const part = document.querySelector(".tray-ask");
+      return part.previousElementSibling.matches(".tray-review-head") && part.querySelector("h3").textContent === "Is it the same song?" && part.textContent.includes("“Song 1” (3:41) is as long as track 3") && part.querySelectorAll("button").length === 1;
+    }));
+    await shot(page, "inbox-review-ask");
+    await key(".tray-ask", "Yes, the same song").click();
+    is("and a yes brings it in as that song", await until(() => window.FAKE_ASKED.filter(([name]) => name === "inbox_tell").at(-1)[1].what.same) && JSON.stringify((await asked("inbox_tell")).at(-1).what) === JSON.stringify({ key: "k4", act: "import", picks: { 0: "rel-1" }, dup: "merge", replace: [], same: ["CD/01.flac"] }));
     await page.fill(".tray-which .field", "The Quiet Hours - Glass");
     await page.evaluate(() => (window.FAKE_REVIEW = { waits: true, doing: "Being looked up" }));
     is("what is being typed stays while the page changes under it", await until(() => document.querySelector(".tray-review-head .tray-state").textContent === "Being looked up", null, 20000) && await page.evaluate(() => document.activeElement === document.querySelector(".tray-which .field") && document.activeElement.value === "The Quiet Hours - Glass" && document.querySelector(".tray-review-head .ma-btn").disabled));
@@ -5361,4 +5390,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./update-steps.js")({ part, open, whole, is, shot });
   await require("./refresh-steps.js")({ part, open, whole, is, shot });
   await require("./backup-steps.js")({ part, open, is, shot });
+  await require("./slide-steps.js")({ part, open, is, shot });
 };
