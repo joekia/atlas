@@ -438,7 +438,10 @@ fn soulseek_is_asked_only_what_was_pressed() {
 #[test]
 fn a_folder_is_looked_at_track_by_track() {
     let (is, server) = nas(&[]);
-    let page = inbox::review(&server, "abc123").unwrap();
+    // What Navidrome has. It is only asked for when something of the folder is here already.
+    let library = || json!([{"id": "al-other", "name": "Weezer", "artist": "Somebody Else", "year": 1994, "songs": 10}, {"id": "al-1", "name": "Weezer", "artist": "Weezer", "year": 1994, "songs": 10}]);
+    let not_asked = || -> Value { panic!("nothing of it is here") };
+    let page = inbox::review(&server, "abc123", library).unwrap();
     assert_eq!([&page["folder"], &page["facts"], &page["searched"], &page["waits"], &page["doing"]], [&json!("Weezer - Blue"), &json!("4 songs · FLAC 16/44.1 · 120 MB"), &json!("Weezer - Blue"), &json!(false), &json!("")]);
     assert_eq!(page["files"], json!([{"name": "CD/01.flac", "size": "30 MB", "song": true}, {"name": "cover.jpg", "size": "400 KB", "song": false}]));
     let album = &page["albums"][0];
@@ -453,17 +456,19 @@ fn a_folder_is_looked_at_track_by_track() {
     ]));
     assert_eq!(first["others"], json!([{"file": "99 Bonus.flac", "id": "CD/99 Bonus.flac", "time": "3:21", "gone": false}]));
     // The one that is here has more songs than the folder, which is a part of it.
-    assert_eq!([&first["have"], &first["dup"]], [&json!([{"id": 460, "title": "Weezer", "artist": "Weezer", "facts": "1994 · 10 songs · MP3 320", "more": true}]), &json!("merge")]);
+    assert_eq!([&first["have"], &first["dup"]], [&json!([{"id": 460, "title": "Weezer", "artist": "Weezer", "facts": "1994 · 10 songs · MP3 320", "more": true, "album": "al-1"}]), &json!("merge")]);
     assert_eq!(album["options"][1]["dup"], "skip");
     let second = &album["options"][1];
     assert_eq!([&second["spotify"], &second["sleeve"], &second["facts"], &second["tracks"][0]["at"]], [&json!(true), &Value::Null, &json!("1994 · Geffen · US · CD · Deluxe"), &json!("2-1")]);
     assert_eq!(each(&album["options"][2]["tracks"], "title"), ["My Name Is Jonas", "No One Else"]);
     assert_eq!([&page["key"], &page["together"]], [&json!("abc123"), &json!(0)]);
-    let whole = inbox::review(&server, "went1n").unwrap();
+    // While Navidrome does not have it, there is nothing to open.
+    assert_eq!(inbox::review(&server, "abc123", || Value::Null).unwrap()["albums"][0]["options"][0]["have"][0]["album"], Value::Null);
+    let whole = inbox::review(&server, "went1n", library).unwrap();
     assert_eq!([&whole["key"], &whole["together"]], [&json!("abc123"), &json!(4)], "a folder that went into another is answered for by that one");
-    assert_eq!(inbox::review(&server, "gone").unwrap(), json!({"gone": true}));
+    assert_eq!(inbox::review(&server, "gone", not_asked).unwrap(), json!({"gone": true}));
     let before = is.calls().len();
-    assert_eq!([inbox::review(&server, "../state").unwrap(), inbox::review(&server, "").unwrap()], [json!({"gone": true}), json!({"gone": true})]);
+    assert_eq!([inbox::review(&server, "../state", not_asked).unwrap(), inbox::review(&server, "", not_asked).unwrap()], [json!({"gone": true}), json!({"gone": true})]);
     assert_eq!(is.calls().len(), before);
 }
 
@@ -476,7 +481,7 @@ fn a_folder_that_is_looked_up_again_can_still_lose_a_file() {
             one.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             Reply::json(&one.to_string())
         });
-        let page = inbox::review(&Server::new(&is.base, "joey-test", "zebra-7").unwrap(), "abc123").unwrap();
+        let page = inbox::review(&Server::new(&is.base, "joey-test", "zebra-7").unwrap(), "abc123", || json!([])).unwrap();
         (page["waits"] == true, page["busy"] == true)
     };
     assert_eq!(review(json!({})), (false, false));

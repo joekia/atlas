@@ -133,6 +133,8 @@ impl Tray {
                 folder(5, "Nobody", "Tape 4", "nomatch", 1500, json!({"name": "unknown tape 4 (1994)", "quality": {"format": "MP3", "bitrate": 320_000}})),
                 folder(6, "Rook", "Belfry", "waiting", 1600, json!({})),
                 folder(7, "Lowlight", "Night Service", "look", 3000, json!({"job": {"op": "import", "state": "failed", "msg": "Error: beets stopped part way."}})),
+                // The library here has this one (al-1), so its name on the page of the folder opens it. It does not have "Crossings".
+                folder(8, "Mira Vale", "Low Tide", "dupe", 3200, json!({})),
         ];
         items.extend(more);
         Tray {

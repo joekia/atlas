@@ -621,6 +621,9 @@ function drawReviewPage(place) {
     return box;
   }
 
+  // The name of a copy that is here. It opens the album, and Back comes back to this page as it was.
+  const copyName = (one, name) => (one.album ? press("link", () => go({ kind: "album", id: one.album }), name) : name);
+
   function copiesPart() {
     const have = haveOf(), part = el("section", "tray-part tray-copies"), head = el("div", "artist-kind"), box = el("div", "tray-ways");
     if (!have.length) return null;
@@ -638,7 +641,9 @@ function drawReviewPage(place) {
     }));
     part.append(head, ...have.map((one) => {
       const line = el("p", "tray-have");
-      line.append(el("span", "tray-option-name", `${one.artist} · ${one.title}`), el("span", "ma-data", one.facts));
+      const name = el("span", "tray-option-name");
+      name.append(copyName(one, `${one.artist} · ${one.title}`));
+      line.append(name, el("span", "ma-data", one.facts));
       return line;
     }), box, say);
     return part;
@@ -707,8 +712,13 @@ function drawReviewPage(place) {
       together = el("p", "small tray-together", `Put together from ${page.together} downloads of this album. `);
       together.append(apart);
     }
+    const mine = have.map((copy) => {
+      const line = el("p", "ma-data tray-mine", "In your library: ");
+      line.append(copyName(copy, copy.title), ` · ${copy.facts}`);
+      return line;
+    });
     const state = el("p", "tray-state ma-label", page.doing || (one && one.percent !== null ? `${one.percent}% alike` : ""));
-    about.replaceChildren(state, el("h2", "tray-name", title), el("p", "tray-artist", (one && one.artist) || ""), el("p", "ma-data", page.facts), el("p", "ma-data", `Folder: ${page.folder}`), ...(together ? [together] : []), keys, wrong);
+    about.replaceChildren(state, el("h2", "tray-name", title), el("p", "tray-artist", (one && one.artist) || ""), el("p", "ma-data", page.facts), el("p", "ma-data", `Folder: ${page.folder}`), ...mine, ...(together ? [together] : []), keys, wrong);
     head.classList.toggle("is-doing", Boolean(page.doing));
     if (lit !== (sleeve || title)) {
       lit = sleeve || title;

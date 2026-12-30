@@ -218,11 +218,11 @@
   const reviewPage = (key) => {
     const track = (at, more = {}) => ({ at: String(at), title: `Song ${at}`, time: "3:41", file: `0${at} Song ${at}.flac`, id: `CD/0${at}.flac`, off: "", astray: "", ...more, gone: thrown.has(more.id || `CD/0${at}.flac`) });
     const option = (n, more = {}) => ({ id: `rel-${n}`, title: "Glass Harbour", artist: "The Quiet Hours", sleeve: `rg-${n + 2}`, percent: 91 - n * 9, facts: `20${n + 10} · Harbour Records · US · CD`, notes: [], spotify: false, tracks: many(6, (at) => track(at + 1)), others: [], have: [], dup: "skip", ...more });
-    const had = { id: 460, title: "Glass Harbour", artist: "The Quiet Hours", facts: "2011 · 10 songs · MP3 320", more: false };
+    const had = { id: 460, title: "Glass Harbour", artist: "The Quiet Hours", facts: "2011 · 10 songs · MP3 320", more: false, album: "al-4" };
     return { key, folder: "The Quiet Hours - Glass Harbour [FLAC]", facts: "7 songs · FLAC 16/44.1 · 288 MB", doing: "", failed: "", why: null, searched: null, waits: false, busy: false,
       albums: [{ n: 0, name: "Glass Harbour", songs: 7, first: "rel-1", options: [
         option(1, { notes: ["1 song missing", "1 file not on it"], tracks: [track(1), track(2, { off: "11 s off" }), track(3, { astray: "A second copy of 1", file: "01 Song 1 (1).flac" }), track(4, { file: null, id: null }), track(5), track(6)], others: [{ file: "99 Bonus.flac", id: "CD/99.flac", time: "2:02", gone: thrown.has("CD/99.flac") }], have: [had], dup: "replace" }),
-        option(2, { have: [had, { ...had, id: 461, title: "Glass Harbour (Live)", more: true }], dup: "keep" }), option(3, { spotify: true, sleeve: null }), { ...option(4), id: "asis", percent: null, sleeve: null, facts: "Keep what the files say of themselves", title: "Glass Harbour", tracks: many(7, (at) => track(at + 1)) },
+        option(2, { have: [had, { ...had, id: 461, title: "Glass Harbour (Live)", more: true, album: null }], dup: "keep" }), option(3, { spotify: true, sleeve: null }), { ...option(4), id: "asis", percent: null, sleeve: null, facts: "Keep what the files say of themselves", title: "Glass Harbour", tracks: many(7, (at) => track(at + 1)) },
       ] }], files: many(9, (n) => ({ name: n < 7 ? `CD/0${n + 1} Song ${n + 1}.flac` : `scan${n}.jpg`, size: n < 7 ? "38 MB" : "2 MB", song: n < 7 })), ...thrownOut(), ...(window.FAKE_REVIEW || {}) };
   };
   // Files thrown out of the folder one by one: Doctor looks it up again after each, for as long as a step likes.
