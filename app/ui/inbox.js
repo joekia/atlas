@@ -20,6 +20,8 @@ const TRAY_COPIES = {
   merge: ["Add what is missing", "Add what is missing", (days) => `Only the songs your album lacks are added to it. The others go to the trash for ${days} days. This has no Undo.`],
   keep: ["Keep both", "Import beside it", () => "Both stay in your library."],
 };
+// A copy that has every song that comes in: nothing is missing to add, and the folder can go.
+const TRAY_HERE = "Nothing in this folder is new. It can go to the trash.";
 
 const trayClock = () => ({ now: Math.floor(Date.now() / 1000), ahead: -new Date().getTimezoneOffset() });
 const trayKey = (words, onPress, more = "") => press(`ma-btn online-only ${more}`.trim(), onPress, words);
@@ -583,23 +585,23 @@ function drawReviewPage(place) {
   const optionOf = (album) => album.options.find((one) => one.id === (picked[album.n] ?? album.first)) || album.options[0];
   // Every copy that is here of what is picked, each once.
   const haveOf = () => [...new Map(page.albums.flatMap((album) => optionOf(album).have).map((one) => [one.id, one])).values()];
-  // Doctor adds songs to an album only when there is one copy of it.
-  const canMerge = () => page.albums.every((album) => optionOf(album).have.length < 2);
+  // Doctor adds songs to an album only when there is one copy of it, and when it lacks one.
+  const canMerge = () => page.albums.every((album) => optionOf(album).have.length < 2) && !(page.albums.length && page.albums.every((album) => optionOf(album).have.some((one) => one.whole)));
   // What is best for each of them. When that is not the same for all, nothing is thrown out unless it is picked.
   const dupOf = () => {
     const best = [...new Set(page.albums.map((album) => optionOf(album).dup).filter((dup) => dup !== "skip"))];
     return copies || (best.length > 1 ? "keep" : best[0] || "skip");
   };
 
-  async function importIt(key) {
-    const have = haveOf(), dup = have.length ? dupOf() : "skip";
+  async function importIt(key, same = null) {
+    const have = haveOf(), dup = same ? "merge" : have.length ? dupOf() : "skip";
     const goes = dup === "replace" ? have : [];
     if (goes.length > 1) {
       const names = goes.map((one) => `${one.artist} · ${one.title} (${one.facts})`).join("\n");
       if (!(await askSure(`${plural(goes.length, "album", "albums")} you have go to the trash for ${trayDays} days:\n${names}`, "Replace them all", "Replace all of these?"))) return;
     }
     const picks = Object.fromEntries(page.albums.map((album) => [album.n, optionOf(album).id]));
-    does(key, { act: "import", picks, dup, replace: goes.map((one) => String(one.id)) });
+    does(key, { act: "import", picks, dup, replace: goes.map((one) => String(one.id)), ...(same && { same }) });
   }
 
   function options(album) {
@@ -629,7 +631,7 @@ function drawReviewPage(place) {
     if (!have.length) return null;
     head.append(el("h3", "", "You have this already"));
     const dup = dupOf(), less = dup === "replace" && have.some((one) => one.more);
-    const say = el("p", less ? "small is-wrong" : "small", `${less ? "What you have has more songs than what comes in. " : ""}${TRAY_COPIES[dup][2](trayDays)}`);
+    const say = el("p", less ? "small is-wrong" : "small", `${less ? "What you have has more songs than what comes in. " : ""}${dup === "here" ? TRAY_HERE : TRAY_COPIES[dup][2](trayDays)}`);
     box.setAttribute("role", "group");
     box.append(...Object.entries(TRAY_COPIES).filter(([way]) => way !== "merge" || canMerge()).map(([way, [name]]) => {
       const key = press("ma-btn", () => {
@@ -643,9 +645,21 @@ function drawReviewPage(place) {
       const line = el("p", "tray-have");
       const name = el("span", "tray-option-name");
       name.append(copyName(one, `${one.artist} · ${one.title}`));
-      line.append(name, el("span", "ma-data", one.facts));
+      line.append(name, el("span", "ma-data", one.facts), ...(one.has ? [el("span", "tray-has", one.has)] : []));
       return line;
     }), box, say);
+    return part;
+  }
+
+  // What Doctor could not tell when it was to add songs to the album.
+  function askPart() {
+    if (!page.ask || !page.ask.length || page.waits) return null;
+    const part = el("section", "tray-part tray-ask"), head = el("div", "artist-kind"), many = page.ask.length > 1, keys = el("div", "tray-ways");
+    head.append(el("h3", "", many ? "Are they the same songs?" : "Is it the same song?"));
+    const yes = trayKey(many ? "Yes, the same songs" : "Yes, the same song", () => importIt(yes, page.ask.map((one) => one.id)), "is-on");
+    yes.disabled = atIt || goes.size + went.size > 0;
+    keys.append(yes);
+    part.append(head, ...page.ask.map((one) => el("p", "small", one.says)), keys);
     return part;
   }
 
@@ -696,13 +710,15 @@ function drawReviewPage(place) {
     // What the keyboard is at, or what is being typed, is so again once the page is drawn anew.
     const was = document.activeElement, spot = was === words && [words.selectionStart, words.selectionEnd];
     const nameOf = (key) => key.getAttribute("aria-label") || key.textContent, held = !spot && root.contains(was) && nameOf(was);
-    const take = trayKey(have.length ? TRAY_COPIES[dupOf()][1] : "Import", () => importIt(take), "is-on");
-    take.disabled = page.waits || !album || atIt || goes.size + went.size > 0;
-    const out = trayIcon("bin", "Throw the folder out", async () => {
-      if (await throwOut(page.folder)) does(out, { act: "out", keys: [page.key] });
-    }, "is-danger");
+    const throwIt = async (key) => {
+      if (await throwOut(page.folder)) does(key, { act: "out", keys: [page.key] });
+    };
+    const out = trayIcon("bin", "Throw the folder out", () => throwIt(out), "is-danger");
+    // It is all in the library: then there is nothing to import, unless it is to take the other's place or stand beside it.
+    const here = have.length > 0 && dupOf() === "here", take = here ? trayKey("Throw it out", () => throwIt(take)) : trayKey(have.length ? TRAY_COPIES[dupOf()][1] : "Import", () => importIt(take), "is-on");
     out.disabled = page.busy || atIt || goes.size > 0;
-    keys.append(take, out);
+    take.disabled = here ? out.disabled : page.waits || !album || atIt || goes.size + went.size > 0;
+    keys.append(take, ...(here ? [] : [out]));
     // Songs of one album that came one by one, put together by Doctor.
     let together = null;
     if (page.together) {
@@ -728,6 +744,7 @@ function drawReviewPage(place) {
     }
     trayWent(wrong, page.failed);
     const parts = [head];
+    parts.push(askPart());
     if (page.albums.length > 1) {
       const tabs = el("div", "line");
       tabs.append(...page.albums.map((each, n) => {

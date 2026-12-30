@@ -311,14 +311,17 @@ impl Tray {
             let info = with(json!({"id": id(nth), "album": best["album"].as_str().unwrap_or("Tape 4"), "artist": best["artist"].as_str().unwrap_or("Nobody"), "year": 2019, "label": "Harbour", "country": "GB", "media": "CD", "albumdisambig": null, "mediums": 1, "releasegroup_id": best["rg"], "source": "MusicBrainz"}), more);
             json!({"pct": pct, "missing": missing, "misplaced": u8::from(astray), "penalties": if pct < 90 { json!(["year", "label"]) } else { json!([]) }, "dups": dups, "info": info, "rows": rows, "extra": if pct < 80 { json!([extra]) } else { json!([]) }})
         };
-        let had = if one["state"] == "dupe" { json!([{"id": 460, "albumartist": best["artist"], "album": best["album"], "year": 2019, "tracks": 12, "format": "MP3", "bitrate": 320_000}]) } else { json!([]) };
+        // With PRETEND_BUNDLES: the album has "Low Tide" (k404) under a title in signs, and Doctor asks about "High Water" (k402).
+        let there = if one["single"] == "here" { json!([{"title": "L☰W T1DE", "disc": 1, "track": 8, "length": 179, "rel": "01 Song 1.flac"}]) } else { json!([]) };
+        let ask = if one["single"] == "merge" { json!([{"id": "t3", "rel": "01 Song 1.flac", "title": one["song"], "length": 179, "is": {"title": "Flood Season", "medium": 1, "medium_index": 3, "length": 180}, "here": false}]) } else { json!([]) };
+        let had = if one["state"] == "dupe" { json!([{"id": 460, "albumartist": best["artist"], "album": best["album"], "year": 2019, "tracks": 12, "format": "MP3", "bitrate": 320_000, "there": there}]) } else { json!([]) };
         let candidates = if one["state"] == "nomatch" { json!([]) } else {
             json!([release(300, best["pct"].as_u64().unwrap_or(98), best["missing"].as_u64().unwrap_or(0) as usize, false, json!({}), had.clone()), release(301, 86, 2, true, json!({"albumdisambig": "Deluxe", "year": 2020}), had.clone()),
                 release(302, 71, 0, false, json!({"id": "2noRn2Aes5aoNVsU6iWThc", "source": "Spotify", "releasegroup_id": null, "label": null, "country": null}), json!([]))])
         };
         let all: Vec<Json> = (1..=files).map(|nth| json!({"rel": format!("{nth:02} Song {nth}.flac"), "size": 34_000_000, "audio": true})).chain([json!({"rel": "cover.jpg", "size": 400_000, "audio": false}), json!({"rel": "notes.txt", "size": 1200, "audio": false})]).collect();
         let lookup = if one["state"] == "waiting" { Json::Null } else { json!({"albums": [{"n": 0, "dir": ".", "tags": {"artist": best["artist"], "album": best["album"]}, "files": (1..=files).map(on_disk).collect::<Vec<_>>(), "asisDups": had, "candidates": candidates}]}) };
-        Some(json!({"key": key, "name": one["name"], "files": files, "size": one["size"], "changed": one["changed"], "error": one["error"], "stale": one["until"].as_i64().is_some_and(|until| now() < until), "searched": one["searched"], "job": one["job"], "looking": false, "bundle": one["bundle"], "all": all, "lookup": lookup}))
+        Some(json!({"key": key, "name": one["name"], "files": files, "size": one["size"], "changed": one["changed"], "error": one["error"], "stale": one["until"].as_i64().is_some_and(|until| now() < until), "searched": one["searched"], "job": one["job"], "looking": false, "bundle": one["bundle"], "ask": ask, "all": all, "lookup": lookup}))
     }
 
     fn soulseek(&mut self, sent: &Json) -> Reply {

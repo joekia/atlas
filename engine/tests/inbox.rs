@@ -456,7 +456,8 @@ fn a_folder_is_looked_at_track_by_track() {
     ]));
     assert_eq!(first["others"], json!([{"file": "99 Bonus.flac", "id": "CD/99 Bonus.flac", "time": "3:21", "gone": false}]));
     // The one that is here has more songs than the folder, which is a part of it.
-    assert_eq!([&first["have"], &first["dup"]], [&json!([{"id": 460, "title": "Weezer", "artist": "Weezer", "facts": "1994 · 10 songs · MP3 320", "more": true, "album": "al-1"}]), &json!("merge")]);
+    assert_eq!([&first["have"], &first["dup"]], [&json!([{"id": 460, "title": "Weezer", "artist": "Weezer", "facts": "1994 · 10 songs · MP3 320", "more": true, "has": "", "whole": false, "album": "al-1"}]), &json!("merge")]);
+    assert_eq!(page["ask"], json!([]));
     assert_eq!(album["options"][1]["dup"], "skip");
     let second = &album["options"][1];
     assert_eq!([&second["spotify"], &second["sleeve"], &second["facts"], &second["tracks"][0]["at"]], [&json!(true), &Value::Null, &json!("1994 · Geffen · US · CD · Deluxe"), &json!("2-1")]);
@@ -470,6 +471,36 @@ fn a_folder_is_looked_at_track_by_track() {
     let before = is.calls().len();
     assert_eq!([inbox::review(&server, "../state", not_asked).unwrap(), inbox::review(&server, "", not_asked).unwrap()], [json!({"gone": true}), json!({"gone": true})]);
     assert_eq!(is.calls().len(), before);
+}
+
+#[test]
+fn what_doctor_cannot_tell_is_asked() {
+    let is = FakeNavidrome::start(|call: &Call| match call.path.as_str() {
+        "/doctor/api/state" => Reply::json(r#"{"token":"t"}"#),
+        "/doctor/api/action" => Reply::json(r#"{"ok":true,"msg":"Importing…"}"#),
+        _ => {
+            let mut one = item();
+            one["ask"] = json!([
+                {"id": "t3", "rel": "03.flac", "title": "The Water Bearer", "length": 180.4, "is": {"title": "Aquarius", "index": 3, "medium": 1, "medium_index": 3, "length": 181.0}, "here": false},
+                {"id": "t9", "rel": "09.flac", "title": "The Globe", "length": 114.0, "is": {"title": "W0RLD VISI0N", "index": 9, "medium": null, "medium_index": null, "length": 114.0}, "here": true},
+            ]);
+            Reply::json(&one.to_string())
+        }
+    });
+    let server = Server::new(&is.base, "joey-test", "zebra-7").unwrap();
+    assert_eq!(
+        inbox::review(&server, "abc123", || Value::Null).unwrap()["ask"],
+        json!([
+            {"id": "03.flac", "says": "“The Water Bearer” (3:00) is as long as track 3, “Aquarius” (3:01)."},
+            {"id": "09.flac", "says": "“The Globe” (1:54) is as long as track 9, “W0RLD VISI0N” (1:54). Your album has that one, so this file would go to the trash."},
+        ])
+    );
+    let inbox = Inbox::default();
+    let import = |dup: &str, same: Value| inbox.tell(&server, &json!({"act": "import", "key": "abc123", "picks": {"0": "asis"}, "dup": dup, "same": same})).unwrap();
+    import("merge", json!(["03.flac"]));
+    import("merge", json!([]));
+    import("keep", json!(["03.flac"]));
+    assert_eq!(sent(&is).iter().map(|one| one["same"].clone()).collect::<Vec<_>>(), [json!(["03.flac"]), Value::Null, Value::Null]);
 }
 
 #[test]

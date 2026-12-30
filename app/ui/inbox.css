@@ -166,6 +166,7 @@ button.tray-load-title[aria-expanded="true"]::after { transform: rotate(-135deg)
 .tray-notes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 34cqw; }
 .tray-note { font: 11px/15px var(--font-mono); color: var(--ink-muted); border: 1px solid var(--line-strong); padding: 1px 6px; white-space: nowrap; }
 .tray-have { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.tray-has { flex: 1 0 100%; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
 .tray-ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; }
 .tray-tracks { border-top: 1px solid var(--line); }
 .tray-track { display: grid; grid-template-columns: 34px minmax(0, 1.1fr) 44px minmax(0, 1fr) 30px; align-items: center; gap: var(--space-3); min-height: 38px; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 19px; }
