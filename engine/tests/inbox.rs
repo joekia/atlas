@@ -240,7 +240,7 @@ fn what_waits_in_the_inbox() {
     assert_eq!(each(waiting, "key"), ["new", "going", "have", "short", "astray", "two", "what", "wait", "bare", "old"]);
     assert_eq!(each(waiting, "words"), ["Ready", "Ready", "You have this already", "2 songs missing", "1 file is on the wrong track", "Needs a look", "Nobody knows this release", "Being looked up", "There is no music in it", "Ready"]);
     assert_eq!(waiting[0], json!({
-        "key": "new", "title": "Album 2", "artist": "Mira Vale", "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · 3 downloads in one · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "",
+        "key": "new", "title": "Album 2", "artist": "Mira Vale", "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · 3 downloads in one · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "", "bundle": null,
     }));
     // An import that Doctor calls done and yet did not do says why.
     assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", ""]);
@@ -569,4 +569,84 @@ fn one_two_three_while_the_page_is_asking_what_is_in_the_trash() {
     assert_eq!(asked(), 2);
     inbox.ask(&server).unwrap();
     assert_eq!(asked(), 2);
+}
+
+/// Two playlists that asked for songs, on a pretend Atlas and Doctor of their own. `more` changes the bundles and Doctor's items.
+fn asked_for(more: impl Fn(&mut Value, &mut Value) + Send + Sync + 'static) -> (FakeNavidrome, Server) {
+    let song = |key: &str, state: &str, changed: i64, single: Value, more: Value| {
+        let mut one = folder(key, state, NOW.time - changed, more);
+        (one["files"], one["best"], one["single"]) = (1.into(), json!([best(1, 32, json!({"missing": 11}))]), single);
+        one
+    };
+    let mut items = json!([
+        song("b-ready", "look", 100, json!("ready"), json!({})), song("b-merge", "dupe", 200, json!("merge"), json!({})), song("b-look", "look", 300, json!("look"), json!({})), song("b-here", "dupe", 400, json!("here"), json!({})),
+        song("b-new", "waiting", 500, json!(null), json!({"best": null})), song("both", "ready", 600, json!("ready"), json!({})), song("second", "ready", 700, json!("ready"), json!({"job": {"op": "import", "state": "queued"}})),
+        song("alone", "ready", 800, json!("ready"), json!({})), song("alone-look", "look", 900, json!("look"), json!({})),
+    ]);
+    let mut bundles = json!([
+        {"id": "pl-1", "name": "Night drive", "nd": "p-1", "of": 12, "came": 1, "coming": 4, "failed": 1, "keys": ["b-ready", "b-merge", "b-look", "b-here", "b-new", "both", "gone-since"]},
+        {"id": "pl-2", "name": "Gone since", "nd": null, "of": 2, "came": 0, "coming": 0, "failed": 0, "keys": ["both", "second"]},
+        {"id": "pl-3", "name": "Only on its way", "nd": "p-3", "of": 1, "came": 0, "coming": 1, "failed": 0, "keys": []},
+        {"id": "pl-4", "name": "All in the first", "nd": "p-4", "of": 1, "came": 0, "coming": 0, "failed": 0, "keys": ["both"]},
+    ]);
+    more(&mut bundles, &mut items);
+    let is = FakeNavidrome::start(move |call: &Call| match (call.request_line.split(' ').next().unwrap(), call.path.as_str()) {
+        ("GET", "/doctor/api/inbox") if items.is_null() => Reply::page(502, "application/json", br#"{"msg":"It is starting."}"#),
+        ("GET", "/doctor/api/inbox") => Reply::json(&json!({"trashDays": 14, "items": items}).to_string()),
+        ("GET", "/doctor/api/state") => Reply::json(r#"{"token":"t"}"#),
+        ("GET", "/atlas/api/wants") if bundles == "gone" => Reply::page(502, "application/json", b"{}"),
+        ("GET", "/atlas/api/wants") => Reply::json(&json!({"items": [], "bundles": bundles}).to_string()),
+        ("GET", "/atlas/api/slskd") => Reply::json(&soulseek().to_string()),
+        ("POST", "/doctor/api/action") => Reply::json(r#"{"ok":true,"msg":"Importing 2 songs.","started":["b-ready","b-merge"],"left":[{"key":"a","why":"look"},{"key":"b","why":"here"},{"key":"c","why":"here"},{"key":"d","why":"waits"},{"key":"e","why":"gone"}]}"#),
+        _ => Reply::page(404, "application/json", b"{}"),
+    });
+    let server = Server::new(&is.base, "joey-test", "zebra-7").unwrap();
+    (is, server)
+}
+
+/// Joey, Dec 29, 2026: "the songs/searches will hold a trigger that will bundle them all under one import button."
+#[test]
+fn what_a_playlist_asked_for_is_one_bundle() {
+    let (_is, server) = asked_for(|_, _| ());
+    let page = told(&server);
+    assert_eq!(page["bundles"], json!([
+        {"id": "pl-1", "name": "Night drive", "list": "p-1", "words": "7 of 12 here · 4 on their way · 2 need a look · 1 not found", "keys": ["b-ready", "b-merge", "both"], "folders": ["b-ready", "b-merge", "b-look", "b-here", "b-new", "both"], "doing": ""},
+        {"id": "pl-2", "name": "Gone since", "list": null, "words": "2 of 2 here", "keys": [], "folders": ["second"], "doing": "Importing 1"},
+        {"id": "pl-3", "name": "Only on its way", "list": "p-3", "words": "0 of 1 here · 1 on its way", "keys": [], "folders": [], "doing": ""},
+    ]));
+    // A song alone is no album with eleven missing, and how alike it is to that album says nothing.
+    let waiting = &page["waiting"];
+    assert_eq!(each(waiting, "words"), ["Ready", "Joins the album you have", "Needs a look", "In your library already", "Being looked up", "Ready", "Ready", "Ready", "11 songs missing"]);
+    assert_eq!(each(waiting, "bundle"), [&json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-2"), &json!(null), &json!(null)]);
+    assert_eq!([&waiting[0]["percent"], &waiting[7]["percent"]], [&json!(null), &json!(32)]);
+    // What stands by itself, and the bundle that waits, as one. The second one is being imported, and the third only on its way.
+    assert_eq!([&page["ready"], &page["about"], &page["count"]], [&json!(["alone"]), &json!(["1 ready", "1 needs a look"]), &json!({"waiting": 3, "ready": 2})]);
+    assert_eq!(inbox::count(&server).unwrap(), page["count"]);
+}
+
+#[test]
+fn a_bundle_goes_in_with_one_press_and_says_what_it_left() {
+    let (is, server) = asked_for(|_, _| ());
+    let said = Inbox::default().tell(&server, &json!({"act": "bundle", "keys": ["b-ready", "b-merge"]})).unwrap();
+    assert_eq!(said, json!({"said": "Importing 2 songs. · Left: 1 needs a look, 2 are in your library already, 1 is not checked yet, 1 is not in the Inbox any more"}));
+    assert_eq!(sent(&is), [json!({"token": "t", "op": "inbox_import_bundle", "keys": ["b-ready", "b-merge"]})]);
+}
+
+#[test]
+fn without_one_of_the_two_there_is_no_bundle_to_import() {
+    let as_ever = |server: &Server, bundles: Value| {
+        let page = told(server);
+        assert_eq!([&page["bundles"], &page["ready"], &page["count"]["waiting"]], [&bundles, &json!(["both", "alone"]), &json!(7)]);
+        assert!(each(&page["waiting"], "bundle").iter().all(|one| one.is_null()) && page["waiting"][0]["words"] == "11 songs missing");
+        assert_eq!(inbox::count(server).unwrap(), page["count"]);
+    };
+    // An Atlas that does not tell of any, or does not answer.
+    as_ever(&asked_for(|bundles, _| *bundles = Value::Null).1, json!([]));
+    as_ever(&asked_for(|bundles, _| *bundles = "gone".into()).1, Value::Null);
+    // A Doctor that can't say which of them can go in.
+    as_ever(&asked_for(|_, items| items.as_array_mut().unwrap().iter_mut().for_each(|one| drop(one.as_object_mut().unwrap().remove("single")))).1, json!([]));
+    // No Doctor at all: only what is on its way is known.
+    let page = told(&asked_for(|_, items| *items = Value::Null).1);
+    assert_eq!(each(&page["bundles"], "id"), ["pl-1", "pl-3"]);
+    assert_eq!([&page["bundles"][0]["keys"], &page["bundles"][0]["folders"], &page["count"], &page["waiting"]], [&json!([]), &json!([]), &Value::Null, &json!([])]);
 }
