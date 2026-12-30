@@ -366,8 +366,7 @@ impl Home {
             }),
             "available" => Ok(with.get::<Vec<String>>("ids")?.into_iter().filter(|id| desk.song_on_disk(server, id)).collect()),
             "lyrics" => {
-                let id = with.text("id")?;
-                pages.page(server, &format!("lyrics/{id}"), || lyrics::page(server, &id)).map(|read| lyrics::shown(&read))
+                lyrics::kept(pages, server, &with.text("id")?).map(|read| lyrics::shown(&read))
             }
             "waveform" => Ok(self.waveforms.of(desk, server, &with.text("id")?)),
             "orbit_library" => audio_probe::orbits::answer(pages, server, have, with.get("saved")?),
