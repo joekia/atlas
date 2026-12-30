@@ -153,7 +153,25 @@ module.exports = async ({ part, open, is, shot }) => {
   await see(() => { window.FAKE_UNREACHED = "Living Room could not be had: it does not answer"; [...document.querySelectorAll("#devices .device-take")].find((key) => key.textContent.includes("Living Room")).click(); });
   is("one that does not answer is said so, and the one before stays in use", await until(() => byId("devices").innerText.includes("The device could not be chosen: Living Room could not be had: it does not answer.")) &&
     (await sounds()).includes("Kitchen / AirPlay / in use"));
-  await see(() => { delete window.FAKE_UNREACHED; delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
+  // An output with a very long name, in use, in both lists (Joey, Dec 29, 2026: "the device its playing out of is not sized properly
+  // and flows off screen").
+  await see(async () => {
+    delete window.FAKE_UNREACHED;
+    window.FAKE_SPEAKERS = ["Somebody's Extraordinarily Long Speaker Name In The Upstairs Hallway (AirPlay)", "Kitchen (AirPlay)"];
+    window.FAKE_CHOSEN = window.FAKE_SPEAKERS[0];
+    await openSound();
+  });
+  for (const [width, height] of [[1280, 720], [900, 600], [800, 700]]) {
+    await page.setViewportSize({ width, height });
+    await wait(300);
+    is(`at ${width} by ${height} the longest name of an output stays in the panel`, await see(() => {
+      const box = byId("devices-box").getBoundingClientRect(), rows = [...document.querySelectorAll("#devices .device-row")];
+      return rows.some((row) => row.innerText.includes("Upstairs Hallway")) && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth && rows.every((row) => [row, ...row.querySelectorAll("*")].every((one) => one.getBoundingClientRect().right <= box.right + 1));
+    }));
+  }
+  await shot(page, "devices-long-output");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await see(() => { delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
 
   await see(() => dispatchEvent(new Event("online")));
   is("the network comes back: what is asked of Atlas is asked anew", await until(() => window.FAKE_ASKED.some(([name]) => name === "connect_again")));
