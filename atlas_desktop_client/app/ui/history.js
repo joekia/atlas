@@ -564,10 +564,14 @@ function pastPage(place, first) {
 const pastMark = (place, answer) => JSON.stringify([answer.mark, place.words, new Date().toDateString()]);
 
 // Has Atlas look for what was listened to since, and draws it when there is something. What is on show is there already,
-// so nobody waits for it.
-let lookedAt = -Infinity, looks = 0;
-async function lookForListens() {
-  if (!lineUp || performance.now() - lookedAt < LOOK_EVERY) return;
+// so nobody waits for it. Whoever does all the same gets the last look: true when all there is is here.
+let lookedAt = -Infinity, looks = 0, looking = Promise.resolve(false);
+function lookForListens() {
+  if (lineUp && performance.now() - lookedAt >= LOOK_EVERY) looking = askForListens();
+  return looking;
+}
+
+async function askForListens() {
   lookedAt = performance.now();
   try {
     const { new: more, running, why } = await tauri.core.invoke("history_look");
@@ -575,16 +579,19 @@ async function lookForListens() {
     const page = byId("view").querySelector(".past");
     if (more && page) page.again();
     if (more) askYours();
+    if (more) thisDayAgain();
     // Atlas is still at it: once more in a moment, a few times at most.
     looks = running ? looks + 1 : 0;
     if (running && looks < 5) {
       setTimeout(() => {
         lookedAt = -Infinity;
-        if ((here && here.kind === "history") || yoursOnShow()) lookForListens();
+        if ((here && ["history", "explore"].includes(here.kind)) || yoursOnShow()) lookForListens();
       }, LOOK_AGAIN);
     }
+    return !running && !why;
   } catch (why) {
     note(`history: new listens could not be asked for. ${why}`);
+    return false;
   }
 }
 

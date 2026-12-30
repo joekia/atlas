@@ -229,6 +229,7 @@ function yoursRow(song) {
     if (performance.now() < yours.still) return;
     // Until it plays, a second press is the same one.
     yours.still = Infinity;
+    playsAsked += 1;
     farBack();
     try {
       if (await yoursAdd(song, true, say) && !(await change(tauri.core.invoke("queue_jump", { at: (queue.at ?? -1) + 1 })))) say(byId("queue-said").textContent, true);

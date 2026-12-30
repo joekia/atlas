@@ -14,6 +14,14 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 76, "version": "0.4.0", "date": "2026-12-29", "name": "On this day",
+    "new": [
+      "What you played on today's date in other years, a row for each. Press one to hear that day again, in the order you played it."
+    ],
+    "better": [],
+    "release": 2
+  },
+  {
     "update": 75, "version": "0.4.0", "date": "2026-12-28", "name": "Devices",
     "new": [
       "Devices, a new key on the player bar: see what ATLAS plays on your other devices, control it from here, and bring it here with Play here. Another device shows once its ATLAS has this too.",

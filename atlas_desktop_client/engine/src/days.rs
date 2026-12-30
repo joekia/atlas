@@ -82,11 +82,14 @@ impl Zone {
         (here.div_euclid(86_400), here.rem_euclid(86_400) / 60)
     }
 
-    /// When it is this many minutes into a day.
+    /// When it is this many minutes into a day. A time that comes twice is the first one. One that is left out, because the
+    /// clocks go forward over it, is when they do.
     pub fn at(&self, day: i64, minute: i64) -> i64 {
         let here = day * 86_400 + minute * 60;
-        let near = here - self.ahead(here - self.ahead(here));
-        here - self.ahead(near)
+        // By the clock of the day before and by that of the day after: no zone is a whole day from UTC.
+        let (before, after) = (here - self.ahead(here - 86_400), here - self.ahead(here + 86_400));
+        let is_it = |time: &i64| time + self.ahead(*time) == here;
+        [before, after].into_iter().find(is_it).unwrap_or_else(|| self.0[self.0.partition_point(|(from, _)| *from <= before).max(1) - 1].0)
     }
 
     /// When a day begins.
@@ -146,5 +149,30 @@ mod tests {
             assert_eq!(zone.of(zone.at(one, 1290)), (one, 1290));
         }
         assert_eq!(Zone::new(Vec::new()).of(90_061), (1, 61));
+    }
+
+    /// Where there is no midnight, because the clocks go from 24:00 to 1:00, the day begins at 1:00. East of Greenwich as
+    /// well as west of it. And where midnight comes twice, it begins at the first.
+    #[test]
+    fn a_day_without_a_midnight_begins_when_the_clocks_go_forward() {
+        let utc = |year, month, of_month, hour: i64| day(year, month, of_month) * 86_400 + hour * 3600;
+        let zones = [
+            ("Amman", Zone::new(vec![(0, 120), (utc(2015, 2, 26, 22), 180), (utc(2015, 9, 29, 22), 120)]), day(2015, 2, 27), utc(2015, 2, 26, 22)),
+            ("Beirut", Zone::new(vec![(0, 120), (utc(2026, 2, 28, 22), 180), (utc(2026, 9, 24, 21), 120)]), day(2026, 2, 29), utc(2026, 2, 28, 22)),
+            ("Tehran", Zone::new(vec![(0, 210), (utc(2022, 2, 21, 20) + 1800, 270), (utc(2022, 8, 21, 19) + 1800, 210)]), day(2022, 2, 22), utc(2022, 2, 21, 20) + 1800),
+            ("Sao Paulo", Zone::new(vec![(0, -120), (utc(2018, 1, 18, 2), -180), (utc(2018, 10, 4, 3), -120)]), day(2018, 10, 4), utc(2018, 10, 4, 3)),
+            ("Havana", Zone::new(vec![(0, -300), (utc(2025, 2, 9, 5), -240), (utc(2025, 10, 2, 5), -300)]), day(2025, 2, 9), utc(2025, 2, 9, 5)),
+        ];
+        for (name, zone, its, begins) in zones {
+            assert_eq!(zone.starts(its), begins, "{name}");
+            assert_eq!(zone.of(begins), (its, 60), "{name}: the first minute there is");
+            for one in its - 400..its + 400 {
+                assert_eq!((zone.of(zone.starts(one)).0, zone.of(zone.starts(one) - 1).0), (one, one - 1), "{name}, {:?}", date(one));
+            }
+        }
+        // Samoa went over a whole day. Nothing is on it, and the next one is whole.
+        let samoa = Zone::new(vec![(0, -600), (utc(2011, 11, 30, 10), 840)]);
+        let on = |of_month| (samoa.starts(day(2011, 11, of_month)) - utc(2011, 11, 30, 10)) / 3600;
+        assert_eq!((on(29), on(30), on(31), on(32)), (-24, 0, 0, 24));
     }
 }

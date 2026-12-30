@@ -2051,7 +2051,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("another mix is another mix", (await firstSong()) !== was);
   await page.click("#back");
   await page.waitForTimeout(300);
-  is("and Explore has the new one too", (await page.evaluate(() => here.marks[0])) === "m1");
+  is("and Explore has the new one too", (await page.evaluate(() => here.marks[0])).endsWith(" m1"));
   await page.locator("#view button.mix-covers").click();
   await page.waitForTimeout(300);
   is("a press on its covers opens it as well", await page.evaluate(() => here.kind === "mix"));
@@ -5252,6 +5252,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
   await require("./settings-steps.js")({ part, open, is, shot });
   await require("./yours-steps.js")({ part, open, whole, is, shot });
+  await require("./thisday-steps.js")({ part, open, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });
   await require("./connect-steps.js")({ part, open, whole, is, shot });
