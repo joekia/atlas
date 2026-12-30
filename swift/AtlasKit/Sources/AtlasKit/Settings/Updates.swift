@@ -137,9 +137,10 @@ public final class Updates {
     }
 
     /// Without a word, when ATLAS comes to the front and each minute that it stays there: the engine by itself looks each quarter of
-    /// an hour. A look that finds nothing costs GitHub nothing.
+    /// an hour. A look that finds nothing costs GitHub nothing. After trouble the engine takes its rest: it may be an update that
+    /// can't be put in place, and each try reads all of it.
     func look() async {
-        guard canCheck, ContinuousClock.now - looked > .seconds(10) else { return }
+        guard canCheck, stand.state != "trouble", ContinuousClock.now - looked > .seconds(10) else { return }
         looked = .now
         let _: Json? = await engine.tried("update_check", or: "update: it could not be looked for.")
     }

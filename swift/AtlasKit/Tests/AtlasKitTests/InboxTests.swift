@@ -317,6 +317,9 @@ import Testing
         #expect(night.words == "7 of 12 here · 4 on their way · 2 need a look · 1 not found" && night.keys == ["k401", "k402"])
         let stands = told.folders(of: night).map(\.stands)
         #expect(stands == ["Ready", "Joins the album you have", "Needs a look", "In your library already", "Being looked up"])
+        // Where Doctor puts a song, and where that is not settled, what fits best.
+        #expect(told.folders(of: night).map(\.into) == ["Into Night Harbour · 2019", "Into First Light · 2019", "Best match: The Long Way Round · 2019", "On Harbour · 2019", "Best match: First Light · 2019"])
+        #expect(told.alone.allSatisfy { $0.into == nil })
         // They do not stand by themselves as well, and the badge counts each bundle once.
         #expect(Set(told.alone.map(\.key)) == Set((1...7).map { "k\($0)" }) && told.ready == ["k1", "k2"])
         #expect(library.trays.waits == told.alone.count { $0.state != "waiting" && $0.state != "empty" } + 2)

@@ -255,6 +255,13 @@ final class LibraryModel {
 
     private func keeps(_ place: Place) -> OpenPage? {
         guard let was = kept[place], was.content != nil, place != .explore || was.day == today else { return nil }
+        if case .history(let past)? = was.content {
+            // Only all of it, and as a page of its own: what is typed or pressed there changes the page that is there for Back too.
+            guard let whole = past.whole() else { return nil }
+            let next = was.again()
+            next.content = .history(whole)
+            return next
+        }
         guard case .tray(let box)? = was.content else { return was.again() }
         // The Inbox keeps itself up to date. The one that is there for Back stays as it is.
         guard !trail.contains(where: { $0 === was }), was !== here else { return nil }
@@ -321,6 +328,7 @@ final class LibraryModel {
 
     /// What is kept for Back is asked for again once it is on show.
     func stale(_ places: (Place) -> Bool) {
+        changes += 1
         for was in trail where places(was.place) { was.isStale = true }
         kept = kept.filter { !places($0.key) }
         for place in [Place.library, .explore, .favorites, .playlists] where places(place) { copyIsOld.insert(place) }
@@ -345,7 +353,8 @@ final class LibraryModel {
         case .favorites: had = (try? await engine.ask("favorites", about, as: Marked<FavoritesPage>?.self)).flatMap { got in got?.page.map { made($0, got?.mark) } }
         case .playlists, .folder:
             let got = try? await engine.ask("playlists", about, as: Marked<ListsPage>?.self)
-            had = if let told = got?.page { try? await made(told, in: page.place, got?.mark) } else { nil }
+            // Without its mark: the playlists are asked for whole, with the songs of the month.
+            had = if let told = got?.page { try? await made(told, in: page.place, nil, saved: true) } else { nil }
         default: had = nil
         }
         // An empty copy says that nothing is there, which nobody knows yet.
@@ -353,6 +362,8 @@ final class LibraryModel {
     }
     /// Tabs whose copy on this device is from before a change that was made here.
     @ObservationIgnored private var copyIsOld: Set<Place> = []
+    /// How many changes were made here. An answer that was asked for before the last one may not know of it.
+    @ObservationIgnored private var changes = 0
 
     private func made(_ told: LibraryPage, _ mark: String?) -> Made {
         let isEmpty = told.albums.newest.isEmpty && told.artists.often.isEmpty && told.songs.most.isEmpty
@@ -364,13 +375,16 @@ final class LibraryModel {
     }
 
     /// The playlists, or what is in one folder of them.
-    private func made(_ told: ListsPage, in place: Place, _ mark: String?) async throws(Because) -> Made {
+    private func made(_ told: ListsPage, in place: Place, _ mark: String?, saved: Bool = false) async throws(Because) -> Made {
         var told = told, inside: String?
         if case .folder(let id) = place { inside = id }
         if let inside, !told.folders.contains(where: { $0.id == inside }) { throw Because(why: told.why ?? "That folder isn't there any more.") }
         if inside == nil {
             ownLists = told.lists.count
-            if showsMonths { told.monthSongs = if let list = told.thisMonth, list.songs > 0 { try await engine.ask("playlist", ["id": .text(list.id), "have": nil], as: Marked<ListPage>.self).page?.tracks ?? [] } else { [] } }
+            if saved, showsMonths, let list = told.thisMonth, list.songs > 0 {
+                // From this device too, or left out until Navidrome answers.
+                told.monthSongs = (try? await engine.ask("playlist", ["id": .text(list.id), "have": nil, "saved": true], as: Marked<ListPage>?.self))??.page?.tracks
+            } else if showsMonths { told.monthSongs = if let list = told.thisMonth, list.songs > 0 { try await engine.ask("playlist", ["id": .text(list.id), "have": nil], as: Marked<ListPage>.self).page?.tracks ?? [] } else { [] } }
         }
         let isEmpty = inside == nil ? told.lists.isEmpty && told.folders.isEmpty : !told.folders.contains { $0.parent == inside } && !told.lists.contains { $0.folder == inside }
         return Made(title: inside == nil ? "Playlists · \(told.lists.count)" : "Folder", content: .lists(told), empty: !isEmpty ? "" : inside == nil ? "There is no playlist yet." : "Nothing in this folder yet. Drag a playlist onto it, or make one here.", marks: [mark])
@@ -420,7 +434,7 @@ final class LibraryModel {
             asksMap(again)
             return Task {}
         }
-        let mine = page.asks
+        let mine = page.asks, before = changes
         var have = again ? page.marks : []
         if !quiet { asked += 1 }
         // Only on an empty page. Over one that is there the words would push all of it down, and let it jump back.
@@ -438,8 +452,14 @@ final class LibraryModel {
             }
             do throws(Because) {
                 let made = try await make(page, have: have)
-                copyIsOld.remove(page.place.tab?.place ?? page.place)
-                guard mine == page.asks, page === here else { return }
+                // Only the tab's own page is what the copy is of, not one playlist.
+                if page.place.isAtHand, before == changes { copyIsOld.remove(page.place.tab?.place ?? page.place) }
+                guard mine == page.asks else { return }
+                guard page === here else {
+                    // It is there for Back, as it was before this answer.
+                    if made != nil { page.isStale = true }
+                    return
+                }
                 page.isDrawn = true
                 if made == nil, page.place.stays { kept[page.place] = page }
                 guard let made else { return say(page.empty) }
@@ -451,7 +471,8 @@ final class LibraryModel {
                 markFiles()
             } catch {
                 if again { engine.note("page: asked again for \(page.place.kind), and it failed: \(error.why)") }
-                guard mine == page.asks, page === here else { return }
+                guard mine == page.asks else { return }
+                guard page === here else { return page.isStale = true }
                 // What was left on show is not what was asked for now.
                 if !again { (page.title, page.content) = ("", nil) }
                 say(error.why, wrong: true)

@@ -38,6 +38,8 @@ const CHANGES = [
       "Mac: While AirPlay plays, Settings says to which speaker, and an output picked there brings the sound back.",
       "Explore, the Library, Favorites and Playlists open at once, as they were the last time, and what is new comes a moment later.",
       "iPhone and iPad: The heading at the top of a page is not cut off any more while you scroll.",
+      "The key for what a list shows is round and has no box, as on Windows.",
+      "iPhone: Under a song stands its format with the sample rate too, next to the bitrate. The key for what a list shows switches it off.",
       "The three dots on Now playing are at the left of the brush.",
       "Lyrics: the words By a machine are gone.",
       "When Play here does not work, the player bar says why, also with Devices shut.",

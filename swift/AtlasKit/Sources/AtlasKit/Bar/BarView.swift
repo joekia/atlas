@@ -38,6 +38,9 @@ struct BarSizes: Equatable {
         #if os(macOS)
         share = wide <= 960 ? 0.23 : tight ? 0.26 : 0.27
         sideKey = wide <= 960 ? CGSize(width: 28, height: 28) : CGSize(width: 32, height: 32)
+        #else
+        // On an iPad held upright the song keeps its name.
+        if wide <= 900 { cover = min(cover, 56) }
         #endif
     }
 }
@@ -54,7 +57,7 @@ struct BarView: View {
         let sizes = BarSizes(window), player = app.barPlayer, wave = app.connect.other == nil ? app.wave : app.connect.wave
         let time = TimeBlock(player: player, wave: wave, gap: sizes.time), signal = SignalPath(player: player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 })
         // The wave stays wide enough to be pressed, and with the Devices key and the one for the video there, the song's name gets a share.
-        let least = !Refresh.isOn ? nil : window.width <= 1200 && app.connect.isThere && app.watch.has(app.barPlayer.song) ? 64.0 : 104
+        let least = !Refresh.isOn ? nil : (window.width <= 900).andTouch || window.width <= 1200 && app.connect.isThere && app.watch.has(app.barPlayer.song) ? 64.0 : 104
         Row(share: sizes.share, gap: sizes.gap, isFloating: Refresh.isOn) {
             SongBlock(app: app, sizes: sizes)
             Transport(player: player, sizes: sizes)

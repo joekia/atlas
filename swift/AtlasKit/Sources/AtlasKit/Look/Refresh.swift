@@ -163,7 +163,7 @@ struct Arrives: ViewModifier {
     }
 }
 
-/// A key that gives way under the press.
+/// A key that gives way under the press. With Reduce Motion nothing moves: a finger sees by the light that it pressed.
 struct KeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Given(pressed: configuration.isPressed) { configuration.label } }
 
@@ -172,7 +172,7 @@ struct KeyStyle: ButtonStyle {
         @ViewBuilder let label: Label
         @Environment(\.accessibilityReduceMotion) private var calm
         var body: some View {
-            if Refresh.isOn { label.scaleEffect(pressed && !calm ? Refresh.down : 1).animation(Refresh.press, value: pressed) } else {
+            if Refresh.isOn { label.scaleEffect(pressed && !calm ? Refresh.down : 1).opacity(pressed && calm.andTouch ? 0.72 : 1).animation(Refresh.press, value: pressed) } else {
                 #if os(iOS)
                 Plain.Given(isPressed: pressed) { label }
                 #else
@@ -193,8 +193,9 @@ struct CardStyle: ButtonStyle {
         let hovered: Bool, pressed: Bool
         @ViewBuilder let label: Label
         @Environment(\.coversGive) private var gives
+        @Environment(\.accessibilityReduceMotion) private var calm
         var body: some View {
-            if Refresh.isOn, gives { label.environment(\.coverScale, pressed ? Refresh.down : hovered ? Refresh.pointed : 1) } else {
+            if Refresh.isOn, gives { label.environment(\.coverScale, pressed ? Refresh.down : hovered ? Refresh.pointed : 1).opacity(pressed && calm.andTouch ? 0.72 : 1) } else {
                 #if os(iOS)
                 Plain.Given(isPressed: pressed) { label }
                 #else

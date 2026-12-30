@@ -115,7 +115,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## Dec 30: Astra's design, and what Joey found in Mac Canary 16
 
-- **The new look is Astra's design now,** on the Mac, the iPhone and the iPad (Joey: "Everything should have parity. Full stop."). It is built from `app/ui/refresh/look.css`, stays behind the switch "The new look" in Settings, and is off by default. With it off, the app looks as before.
+- **The new look is Astra's design now,** on the Mac, the iPhone and the iPad (Joey: "Everything should have parity. Full stop."). It is built from `app/ui/refresh/look.css`, stays behind the switch "The new look" in Settings, and is off by default. With it off, the app looks as before, but for two small things in both looks: the key for what a list shows is round without a box, as on Windows, and on the iPhone a song's format stands beside its bitrate.
 - **How it was checked:** each page as a picture beside the Windows page in the same look, 1280, 1100, 960 and 900 wide (`ATLAS_LOOK=new swift test --filter PictureTests` makes them), and every page in the simulators: iPhone upright, iPad mini upright and on its side.
 - **Choices:** on the iPhone the tabs stay at the foot and the lyrics keep their size, as Windows has no such small window; "Your artists" keeps its place at the right with its arrow (on Windows it slipped to the left); a song's lines are straight to the end.
 - **From Canary 16:** AirPlay keeps its speaker when the page changes (`AirPlayKeyTests`; not tried with a real speaker), the three dots stand left of the brush, "From a machine" is gone, and a song on On this day or in History that is not in the library has the bookmark for the wishlist (`wanted_songs`, the app session's).

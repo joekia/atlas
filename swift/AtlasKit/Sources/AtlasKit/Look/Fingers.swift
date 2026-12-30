@@ -11,6 +11,15 @@ extension Bool {
         self
         #endif
     }
+
+    /// For what is so only where there is a finger.
+    var andTouch: Bool {
+        #if os(iOS)
+        self
+        #else
+        false
+        #endif
+    }
 }
 
 #if os(iOS)

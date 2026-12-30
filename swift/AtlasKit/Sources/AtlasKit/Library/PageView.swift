@@ -89,7 +89,7 @@ private struct Opened: View {
 
     @ViewBuilder private var content: some View {
         switch page.content {
-        case .library(let told): Shelves(app: app, page: told)
+        case .library(let told): Shelves(app: app, page: told).arrives(page)
         case .albums(let albums, let next): AlbumsList(app: app, page: page, albums: albums, next: next)
         case .songs(let songs, let next): SongsList(app: app, page: page, songs: songs, next: next)
         case .artists(let letters): ArtistsList(app: app, page: page, letters: letters)
@@ -157,7 +157,7 @@ struct WhereKey: View {
         // Where songs are missing, those can be hidden too.
         let hasMissing = if case .list(let told)? = page.content { told.absent != nil } else { false }
         let kinds = page.place.lists + (hasMissing ? [.missing] : [])
-        Group { if !kinds.isEmpty { SignKey(sign: "sliders", words: "What this list shows", on: isOpen, icon: 14, ring: palette.ink, fill: .clear, rests: palette.ink) { isOpen.toggle() } } }
+        Group { if !kinds.isEmpty { SignKey(sign: "sliders", words: "What this list shows", on: isOpen, icon: 14, ring: palette.ink, fill: .clear, rests: palette.ink) { isOpen.toggle() }.accessibilityAddTraits(isOpen ? .isSelected : []) } }
         .overlay(alignment: .topTrailing) { if isOpen { ShowMenu(library: app.library, kinds: kinds).offset(y: 40).transition(.offset(y: -4).combined(with: .opacity).animation(.easeOut(duration: 0.16))) } }
         .pressedOutside(isOpen) { isOpen = false }
         #if os(macOS)
@@ -273,7 +273,6 @@ private struct Shelf<Things: View>: View {
             if Refresh.isOn { head } else { line }
             things($far)
         }
-        .arrives()
     }
 
     private var head: some View {

@@ -28,8 +28,8 @@ struct FavoritesView: View {
     @Environment(\.cards) private var cards
 
     var body: some View {
-        // The menu of its key hangs over what stands under it.
-        if !told.songs.isEmpty { LovedSongs(app: app, page: page, told: told).zIndex(6) }
+        // In the new look the key is in it, and its menu hangs over what stands under it.
+        if !told.songs.isEmpty { LovedSongs(app: app, page: page, told: told).zIndex(Refresh.now(0, 6)) }
         if !told.albums.isEmpty || !told.artists.isEmpty {
             // In a narrow place one under the other.
             let isNarrow = cards.room <= 680, sides = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24)) : AnyLayout(HStackLayout(alignment: .top, spacing: 36))
