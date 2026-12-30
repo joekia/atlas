@@ -19,7 +19,7 @@ stop() { say "$*"; exit 1; }
 ZIP="${1:-}"
 [ -n "$ZIP" ] || stop "name the file to pack it into"
 NATIVE="$(python3 "$HERE/tools/native-id.py" HEAD)"
-[ "$NATIVE" = "$(python3 "$HERE/tools/native-id.py")" ] && git -c safe.directory="$HERE" -C "$HERE" diff --quiet HEAD -- app engine tools/mingw ||
+[ "$NATIVE" = "$(python3 "$HERE/tools/native-id.py")" ] && git -c safe.directory="$HERE" -C "$HERE" diff --quiet HEAD -- app engine shared tools/mingw ||
   stop "something it is built from is not committed yet"
 VERSION="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$HERE/app/tauri.conf.json")"
 . "$HERE/tools/mingw/mingw.sh"

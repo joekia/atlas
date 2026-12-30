@@ -13,8 +13,10 @@ tauri-build = "2.8"
 # Mac, WebView2 on Windows.
 tauri = "2.13"
 serde = { version = "1", features = ["derive"] }
-# The Navidrome client, and later the audio engine. Everything in it that needs no window is tested there.
+# The Navidrome client and the audio engine. Everything in it that needs no window is tested there.
 audio-probe = { path = "../engine" }
+# What stands between the two, for every version of ATLAS: who is signed in, the queue, the settings, and what a page asks.
+atlas-shared = { path = "../shared" }
 # The system's keychain: Keychain Services on the Mac, the Credential Manager on Windows. Only the Navidrome
 # password and the key for GitHub go in it.
 keyring = "4.2"

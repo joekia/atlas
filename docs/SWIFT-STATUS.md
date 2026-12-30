@@ -13,7 +13,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
   - **On this day** (`Past/ThisDay.swift`, `Past/ThisDayCard.swift`), one to one with update 76: the card on Explore, its drawing on the release's screen and Show me. On the iPhone the keys of a row are in a menu.
 - **Dec 29, "Add to playlist" with covers** (Joey: "with the most recently added to playlist"): each row has the playlist's cover, and the one added to last is on top, on Mac, iPhone and iPad. By `turn`, Navidrome's time of the last change, asked for anew each time; a new name or a song taken out counts too, as Navidrome tells no other time. AudioMuse's come after the others. Windows does the same. A press on a real list was not tried.
 - **Dec 29, Joey's Inbox fault** ("I can only delete one item and it blocks me out of downloading other ones"): done on Mac, iPhone and iPad, packed as `d4e31ad` for the Mac Canary. On a folder's page one deleted file took all the other bins away until Doctor had looked the folder up again; now they stay. And one slow answer of Doctor's held up every press after it; not any more. Tried on the pretend server only.
-- **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
+- **Step 1, the bridge: done.** `shared/` answers what the pages ask, without a window. Since Dec 30 the Windows app runs on it too. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
 - **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too.
 - **Step 3, the rest of the Mac app: every screen is in,** built one by one from `docs/swift/screens.md`. Each was laid beside today's in pictures:
   - the top row with its tabs, Back, search and the Mac's own window buttons;
@@ -269,12 +269,12 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 - `subsonic.rs`: `Server::small` fetches a song as Opus at 320, whole; one without its last page is refused.
 - `media.rs`: a second folder for downloads, and `come_small`. As long as nobody calls it, every song is the file as it is: today's app plays as before. The whole file and the small one have names of their own, and a song goes the way it began until it is over.
-- `downloads.rs`: the list and the fetching. Commands `downloads`, `download_add`, `download_remove`, `download_way`, which today's app does not have (`FIRST_HERE`).
+- `downloads.rs`: the list and the fetching. Commands `downloads`, `download_add`, `download_remove`, `download_way`, which today's app does not ask for.
 - Seven tests in `engine/tests/downloads.rs`, among them that neither file is ever served for the other. All 1003 pass on this Mac. Not run here: the Windows build and its trial.
 
 **What a song's line says before it sounds, commit `c210d0b`** (`engine/` only). `Desk::comes_small`, `bar::signal_small`, and four lines in `playing.rs`. Where nobody chose a way, as in today's app, nothing changes. Goes with the downloads.
 
-**An artist's best known songs, commit `bab5696`** (`engine/` only; the command `artist_top` is in `shared/`, among `FIRST_HERE`). `wishes::top` and one test. Today's app does not ask for it.
+**An artist's best known songs, commit `bab5696`** (`engine/` only; the command `artist_top` is in `shared/`). `wishes::top` and one test. Today's app does not ask for it.
 
 **Plays without a connection, commit `1e07322`** (`engine/` only; `shared/` switches it on). `Listens::keep_in`, `may_send`, `send_kept`, `Server::last_played`, `days::moment`, and four tests. Today's app never calls `keep_in`, so it does as before: a listen that can't be told is tried again while its song plays, and is lost after that.
 
@@ -285,7 +285,7 @@ To know:
 - `engine/src/moving.rs`: when songs are skipped while Atlas is slow to say which covers move, an older question may be the last to set `newest`. The cover on show is then refused and comes 20 seconds later. Rare, and the same in today's app. A number taken at the start of `of()` and `anew()` would solve it.
 - Two small faults that today's app has too, repaired in this one: the heart on the mini player does not change during a music video, and closing the large window in full screen puts it away after 1.2 seconds even if it was asked back meanwhile (`windows_go`).
 
-- `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
+- **Since Dec 30 `app/src/main.rs` runs on `shared/`** (`Home::with_pages`), so a change in `shared/` changes Windows too. What only Windows has is there behind `cfg(target_os = "windows")`: exclusive mode and ATLAS's own AirPlay. A test (`shared/tests/same_commands.rs`) fails when a page asks for a name that neither answers, or both.
 
 ## Decided along the way
 
