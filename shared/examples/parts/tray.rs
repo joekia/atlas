@@ -21,6 +21,27 @@ pub struct Tray {
     looking: bool,
     nth: usize,
     fixes: Fixes,
+    /// What "Get all" of a playlist asked for (`bundles` of `api/wants`). None is there unless `PRETEND_BUNDLES` says how many
+    /// folders the second one has.
+    bundles: Vec<Json>,
+}
+
+/// Two bundles and their folders. The first has one of each kind, the second so many that are all ready.
+fn bundled(many: usize) -> (Vec<Json>, Vec<Json>) {
+    let song = |nth: usize, title: &str, artist: &str, state: &str, single: Json| {
+        folder(nth, artist, title, state, 5 + nth as i64, json!({"files": 1, "size": 34_000_000, "single": single, "best": [{"n": 0, "pct": 32, "id": id(300 + nth), "album": title, "artist": artist, "year": 2019, "missing": 9, "misplaced": 0, "rg": id(nth % 40), "dups": 0}]}))
+    };
+    let first = vec![
+        song(401, "Harbour Lines", "Juniper Static", "look", json!("ready")), song(402, "High Water", "Mira Vale", "dupe", json!("merge")), song(403, "A Night at the Old Observatory, Live", "Kite Season", "look", json!("look")),
+        song(404, "Low Tide", "Mira Vale", "dupe", json!("here")), song(405, "Two Rivers", "Rook", "waiting", Json::Null),
+    ];
+    let second: Vec<Json> = (0..many).map(|nth| song(500 + nth, ["Slow Harbour", "Lantern Year", "Field Notes", "Undertow"][nth % 4], ["Fathom", "Rook", "Dovetail"][nth % 3], "look", json!("ready"))).collect();
+    let keys = |all: &[Json]| all.iter().map(|one| one["key"].clone()).collect::<Vec<_>>();
+    let mut bundles = vec![json!({"id": "pl-1", "name": "Night drive", "nd": "p-1", "of": 12, "came": 2, "coming": 4, "failed": 1, "keys": keys(&first)})];
+    if many > 0 {
+        bundles.push(json!({"id": "pl-2", "name": "Songs from every place we ever lived", "nd": null, "of": many, "came": 0, "coming": 0, "failed": 0, "keys": keys(&second)}));
+    }
+    (bundles, first.into_iter().chain(second).collect())
 }
 
 pub fn now() -> i64 {
@@ -52,7 +73,7 @@ pub fn with(mut one: Json, more: Json) -> Json {
 
 fn folder(nth: usize, artist: &str, title: &str, state: &str, minutes: i64, more: Json) -> Json {
     let best = if matches!(state, "nomatch" | "waiting") { Json::Null } else { json!([{"n": 0, "pct": 98, "id": id(300 + nth), "album": title, "artist": artist, "year": 2019, "missing": 0, "misplaced": 0, "rg": id(nth), "dups": u8::from(state == "dupe")}]) };
-    with(json!({"key": format!("k{nth}"), "name": format!("{artist} - {title} [FLAC]"), "files": 10, "size": 412_000_000_u64, "changed": now() - minutes * 60, "state": state, "best": best, "quality": {"format": "FLAC", "bitdepth": 24, "samplerate": 96_000}, "error": null, "job": null, "looking": false}), more)
+    with(json!({"key": format!("k{nth}"), "name": format!("{artist} - {title} [FLAC]"), "files": 10, "single": null, "size": 412_000_000_u64, "changed": now() - minutes * 60, "state": state, "best": best, "quality": {"format": "FLAC", "bitdepth": 24, "samplerate": 96_000}, "error": null, "job": null, "looking": false}), more)
 }
 
 fn file(nth: usize, state: &str, more: Json) -> Json {
@@ -97,8 +118,8 @@ impl Tray {
         let queued = |many: usize, first: u64| (1..=many).map(|nth| file(nth, "queued", json!({"place": first + nth as u64}))).collect::<Vec<_>>();
         let moving = vec![file(1, "done", json!({})), file(2, "done", json!({})), file(3, "active", json!({"speed": 2_400_000})), file(4, "queued", json!({"place": 3}))];
         let some = vec![file(1, "done", json!({})), file(2, "failed", json!({"why": "timed out"})), file(3, "failed", json!({"why": "timed out"}))];
-        Tray {
-            items: vec![
+        let (bundles, more) = std::env::var("PRETEND_BUNDLES").ok().and_then(|many| many.parse().ok()).map(bundled).unwrap_or_default();
+        let mut items = vec![
                 folder(1, "Mira Vale", "High Water", "ready", 12, json!({})),
                 folder(2, "Cold Atlas", "Attic Tapes", "ready", 47, json!({"bundle": {"downloads": 3, "songs": 10, "from": ["a", "b", "c"]}})),
                 folder(3, "Fathom", "Crossings", "dupe", 130, json!({})),
@@ -106,7 +127,11 @@ impl Tray {
                 folder(5, "Nobody", "Tape 4", "nomatch", 1500, json!({"name": "unknown tape 4 (1994)", "quality": {"format": "MP3", "bitrate": 320_000}})),
                 folder(6, "Rook", "Belfry", "waiting", 1600, json!({})),
                 folder(7, "Lowlight", "Night Service", "look", 3000, json!({"job": {"op": "import", "state": "failed", "msg": "Error: beets stopped part way."}})),
-            ],
+        ];
+        items.extend(more);
+        Tray {
+            items,
+            bundles,
             past: vec![
                 past("h-1", 60, "Mira Vale", "Low Tide", 2021, json!({})),
                 past("h-2", 1700, "Northern Relay", "Signals from the Coast", 2018, json!({"replaced": "l:was", "dup": "replace"})),
@@ -192,6 +217,20 @@ impl Tray {
             "inbox_import_best" => {
                 keys.iter().for_each(|key| self.import(key, "skip"));
                 said(&if keys.len() == 1 { "Importing 1 album…".to_string() } else { format!("Importing {} albums…", keys.len()) })
+            }
+            // Each goes in if it still can: the others are left, with why.
+            "inbox_import_bundle" => {
+                let why = |key: &Json| match self.items.iter().find(|one| one["key"] == *key) {
+                    None => Some("gone"),
+                    Some(one) if one["single"] == "ready" || one["single"] == "merge" => None,
+                    Some(one) => Some(if one["single"].is_null() { "waits" } else if one["single"] == "here" { "here" } else { "look" }),
+                };
+                let (left, started): (Vec<_>, Vec<_>) = keys.iter().map(|key| (key.clone(), why(key))).partition(|(_, why)| why.is_some());
+                let (left, started): (Vec<Json>, Vec<Json>) = (left.into_iter().map(|(key, why)| json!({"key": key, "why": why})).collect(), started.into_iter().map(|(key, _)| key).collect());
+                started.iter().for_each(|key| self.import(key, "skip"));
+                self.bundles.iter_mut().for_each(|one| one["keys"].as_array_mut().unwrap().retain(|key| !started.contains(key)));
+                self.bundles.retain(|one| one["coming"] != 0 || one["keys"].as_array().is_some_and(|keys| !keys.is_empty()));
+                Reply::json(&json!({"ok": true, "msg": format!("Importing {}.", if started.len() == 1 { "1 song".to_string() } else { format!("{} songs", started.len()) }), "started": started, "left": left}).to_string())
             }
             "inbox_trash" => {
                 for key in keys {
@@ -393,7 +432,7 @@ impl Tray {
                 told(json!({"ok": true, "id": id, "q": one["q"], "done": one["done"], "people": one["people"], "results": results}))
             }
             (false, "/atlas/api/slskd") => Some(self.soulseek(&sent())),
-            (true, "/atlas/api/wants") => told(json!({"items": self.wants, "deepcrate": {"on": true, "paused": false}})),
+            (true, "/atlas/api/wants") => told(json!({"items": self.wants, "bundles": self.bundles, "deepcrate": {"on": true, "paused": false}})),
             (false, "/atlas/api/wants") if sent()["ref"].is_string() => {
                 self.fixes.unwant(sent()["ref"].as_str()?);
                 Some(Reply::json(r#"{"ok":true,"removed":1}"#))
