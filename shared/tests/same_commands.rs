@@ -3,7 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atlas_shared::{ELSEWHERE, FIRST_HERE, NAMES, WRITES};
+use atlas_shared::{ELSEWHERE, NAMES, UPDATES, WRITES};
+
+/// Answered here and not by the Tauri app, whose pages ask for none of them.
+const FIRST_HERE: [&str; 6] = ["artist_top", "connect_app", "download_add", "download_remove", "download_way", "downloads"];
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|why| panic!("{path}: {why}"))
@@ -38,11 +41,11 @@ fn with_them(main: &str) -> BTreeMap<String, Vec<String>> {
 fn every_command_of_the_other_app_is_answered_here_or_said_to_be_elsewhere() {
     let theirs = theirs(&read("../app/src/main.rs"));
     assert!(theirs.len() > 130, "the list was read: {}", theirs.len());
-    let ours: BTreeSet<String> = NAMES.iter().chain(ELSEWHERE.iter().map(|(name, _)| name)).map(ToString::to_string).collect();
+    let ours: BTreeSet<String> = NAMES.iter().chain(&UPDATES).chain(ELSEWHERE.iter().map(|(name, _)| name)).map(ToString::to_string).collect();
     assert_eq!(theirs.difference(&ours).collect::<Vec<_>>(), Vec::<&String>::new(), "asked there and not known here");
     let first: BTreeSet<String> = FIRST_HERE.iter().map(ToString::to_string).collect();
     assert_eq!(ours.difference(&theirs).cloned().collect::<BTreeSet<_>>(), first, "known here and not asked there");
-    assert_eq!(NAMES.len() + ELSEWHERE.len(), ours.len(), "none is in both lists, or twice");
+    assert_eq!(NAMES.len() + UPDATES.len() + ELSEWHERE.len(), ours.len(), "none is in both lists, or twice");
 }
 
 #[test]

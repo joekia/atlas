@@ -19,6 +19,9 @@ impl connect::House for Here {
     }
 
     fn brings(&self, to: &str) -> Result<(), String> {
+        if self.0.with_pages {
+            return Err("This ATLAS doesn't know that yet.".to_string());
+        }
         self.0.tell("bring", &json!({"to": to}));
         Ok(())
     }
@@ -31,10 +34,10 @@ impl connect::House for Here {
 }
 
 impl Home {
-    /// Has this device seen by the others from now on. `kind` is `mac`, `iphone` or `ipad`, `computer` the name it has until it is
+    /// Has this device seen by the others from now on. `kind` is `mac`, `windows`, `iphone` or `ipad`, `computer` the name it has until it is
     /// given another one. An app that does not call this stays by itself.
     pub fn connect(&self, kind: &str, computer: &str) -> Result<(), String> {
-        let kind = ["mac", "iphone", "ipad"].into_iter().find(|known| *known == kind).ok_or("Connect does not know this kind of device.")?;
+        let kind = ["mac", "windows", "iphone", "ipad"].into_iter().find(|known| *known == kind).ok_or("Connect does not know this kind of device.")?;
         let connect = Connect::new(self.playing.clone(), &self.parts.places.settings.join("connect.json"), kind, computer)?;
         if self.connect.set(connect.clone()).is_ok() {
             connect.start();
@@ -56,5 +59,9 @@ impl Home {
     /// Whether a music video is on show: it then takes what another device presses.
     pub fn video_on(&self, on: bool) {
         self.parts.watches.store(on, Ordering::SeqCst);
+    }
+
+    pub fn is_video_on(&self) -> bool {
+        self.parts.watches.load(Ordering::SeqCst)
     }
 }
