@@ -113,6 +113,16 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **Update 72 is released on the Mac** (Dec 27, `50c50f6`): Song Radio, with the light under the tabs. The one before is kept for `swift/release.sh --back`.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
 
+## Dec 30: Astra's design, and what Joey found in Mac Canary 16
+
+- **The new look is Astra's design now,** on the Mac, the iPhone and the iPad (Joey: "Everything should have parity. Full stop."). It is built from `app/ui/refresh/look.css`, stays behind the switch "The new look" in Settings, and is off by default. With it off, the app looks as before.
+- **How it was checked:** each page as a picture beside the Windows page in the same look, 1280, 1100, 960 and 900 wide (`ATLAS_LOOK=new swift test --filter PictureTests` makes them), and every page in the simulators: iPhone upright, iPad mini upright and on its side.
+- **Choices:** on the iPhone the tabs stay at the foot and the lyrics keep their size, as Windows has no such small window; "Your artists" keeps its place at the right with its arrow (on Windows it slipped to the left); a song's lines are straight to the end.
+- **From Canary 16:** AirPlay keeps its speaker when the page changes (`AirPlayKeyTests`; not tried with a real speaker), the three dots stand left of the brush, "From a machine" is gone, and a song on On this day or in History that is not in the library has the bookmark for the wishlist (`wanted_songs`, the app session's).
+- **iPhone and iPad only:** covers beside the songs of a playlist, and what is downloaded in a list of its own behind "Show all" in Settings.
+- **As Windows has it:** the card of "Get all" opens its playlist and says which album a song goes into; each device's changelog has only what came to it; the GitHub key can be taken away; Settings says when AirPlay plays; the tabs open from the kept copy; a search works while the map is alone; Play here says why it failed.
+- **What Windows has and this can't, or shouldn't:** Exclusive mode is a sound mode of Windows. AirPlay speakers come in Apple's own list, without a loudness of their own. The mini player, the volume by the wheel and Backup are for a computer, not for the iPhone or iPad. An artist's logo of your own can't be added from an SVG file on the iPhone and iPad: iOS doesn't draw one. PNG, JPG and WebP work.
+
 ## Dec 29: cards, the update screen, phones, the new look (Mac Canary 8, 9 and `c95e7c9`)
 
 - **Devices:** every device has the whole card, as This Mac has.
