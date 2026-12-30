@@ -107,7 +107,7 @@ class Song:
     def __init__(self, id_, seen, title, artist, album, lines, at):
         self.id, self.seen, self.title, self.artist, self.album, self.lines, self.at = id_, seen, title, artist, album, lines, at
         self.plain = not any(t is not None for t in at)
-        norm = [same(line) for line in lines]
+        norm = [same(atlas_readings.latin(line)) for line in lines]
         self.starts, self.norm = placed(norm, " ")
         self.tight = self.tight_starts = None
         if any(is_sign(c) for line in lines for c in line):
@@ -209,7 +209,8 @@ class Words:
             if self.songs is None:                    # the words can be searched while the first readings are made
                 self.songs = songs
             self.read_out([s for s in songs.values() if s is not old.get(s.id)], songs)
-            self.songs = songs
+            if songs != old:                          # (the same one says that nothing is new: atlas_english goes by it)
+                self.songs = songs
         except atlas_memory.Unsure as e:
             self.log("lyric search: %s" % e)
         finally:
@@ -228,7 +229,7 @@ class Words:
     def read_out(self, new, songs):
         """How the new songs sound: from the file, or worked out and kept there."""
         foreign = {s.id: hashlib.sha1("\n".join(s.lines).encode("utf-8")).hexdigest()[:20] for s in new
-                   if any(sum(atlas_readings.count(line).values()) for line in s.lines)}
+                   if any(sum(atlas_readings.count(atlas_readings.latin(line)).values()) for line in s.lines)}
         if not foreign:
             return
         try:

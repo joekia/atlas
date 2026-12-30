@@ -61,20 +61,11 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review \
 DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete \
 DOCTOR_PY=/venv/bin/python ND_USER= /venv/bin/python - "$T" <<'PY'
-import importlib.util, json, os, shutil, sys
+import json, os, shutil, sys
 import mutagen
 T = sys.argv[1]
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 inbox = ld.inbox
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 
 BLUE = ["My Name", "No One", "The World", "Buddy"]          # the 1994 album
 GREEN = ["Dont Let Go", "Photograph", "Hash Pipe", "Island"]     # the 2001 album, same artist, same name
@@ -253,5 +244,5 @@ e, albums, state = look(folder("two", "Two", BLUE, 1994, sub="web"))
 msg = run("two", ["%d=%s" % (a["n"], twice) for a in albums], "skip")
 check("the same album twice in a folder: one comes in, the other stays", len(albums) == 2 and mine("Two") == [(1994, 4)]
       and waiting("two") == 4, (len(albums), msg, mine("Two")))
-sys.exit(1 if bad else 0)
+done()
 PY

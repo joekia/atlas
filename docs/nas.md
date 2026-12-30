@@ -129,6 +129,10 @@ Songs of one album that came in one by one, each in a folder of its own, are put
 looks them up (`bundle_pass` in `doctor/doctor_inbox.py`). `library-doctor/inbox/bundles.json` says which file came from
 which folder: "Take apart" on the folder's page goes by it, and so does the wishlist.
 
+What one "Get all" of a playlist asked for is one import (`bundles` in `GET api/wants`). Atlas knows which Inbox folders are
+those songs', Doctor says which of them can go in without a look (`single` in `api/inbox`), and one press sends all of those
+(`inbox_import_bundle`). Another version than the one asked for (live, a remix, an edit) always waits for a look. The players show it as one card; Atlas's own Inbox page still has a card for each folder.
+
 slskd runs `to-beets.sh` (moving a folder from `/music/slskd/complete` to `/music/intake`) only when every file in it
 downloaded, and deepcrate counts refused or failed files as completed. So after deepcrate says completed, the wishlist
 also counts the songs in `slskd/complete` against deepcrate's file count ("Only 22 of 34 files came through"), and

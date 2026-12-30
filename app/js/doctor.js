@@ -718,7 +718,7 @@
       paint();
       main.onclick = (e) => {
         const cp = e.target.closest('[data-copy]');
-        if (cp) { A.copyText ? A.copyText(cp.dataset.copy) : navigator.clipboard?.writeText(cp.dataset.copy); A.toast('Copied the path'); return; }
+        if (cp) { A.copyText(cp.dataset.copy); A.toast('Copied the path'); return; }
         const el = e.target.closest('[data-act]');
         if (el && main.contains(el)) { A.doctorAct(el); return; }
         const c = e.target.closest('#cpick button');

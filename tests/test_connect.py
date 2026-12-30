@@ -121,11 +121,46 @@ check("there is an end to how many there can be", code == 409 and len(the.device
 the.post("bye", {"device": "device-0003"})
 check("  one that is away makes room", the.post("now", says("device-9999"))[0] == 200 and "device-0003" not in the.devices and len(the.devices) == connect.DEVICES)
 
+print("A song of an album with several discs (connect2)")
+# Navidrome's cover of a disc has a colon. Atlas refused such a report whole, and the others went on showing the song before.
+the = connect.Connect(clock)
+the.post("now", says(PC))
+rev = the.rev
+second = {"id": "s3", "title": "Third", "artist": "Somebody", "album": "Two Discs", "albumId": "a2", "cover": "dc-2Zn8mPq0:2_66f1a2b3", "length": 238.0}
+code, told = the.post("now", says(PC, song=second, at=0, queue={"stamp": "1", "index": 2, "of": 3}))
+check("is taken, and the others see it", code == 200 and the.rev > rev and the.listed()[0]["song"] == second, (code, told))
+for what, odd in (("an address", "https://a/b.jpg"), ("a way out of a folder", "../../etc"), ("a number", 7), ("very long", "a" * 200)):
+    code, told = the.post("now", says(PC, song=dict(second, title="Song with " + what, cover=odd, albumId=odd)))
+    song = the.listed()[0]["song"]
+    check("a cover that is %s is left out, and the song counts" % what, code == 200 and song["title"] == "Song with " + what and song["cover"] is None and song["albumId"] is None, (code, told, song))
+
+print("The app on a device (phones1)")
+the = connect.Connect(clock)
+old = {"commit": "a" * 40, "written": 1798000000, "until": 1798600000, "model": "iPhone19,2", "front": True}
+brings = {"brings": {"commit": "b" * 40, "written": 1798100000, "version": "0.2.0", "number": 9}, "phones": {PHONE: {"state": "waits", "why": ""}}}
+the.post("now", says(PHONE, kind="iphone", app=old))
+the.post("now", says(MAC, kind="mac", takes=["play", "bring"], app=brings))
+the.post("now", says(PC))
+of = lambda who: [one for one in the.listed() if one["device"] == who][0]
+check("the others get what a device says about its app", of(PHONE)["app"] == old and of(MAC)["app"] == brings and "app" not in of(PC), the.listed())
+code, told = the.post("do", {"from": PHONE, "to": MAC, "do": "bring", "path": "/etc"})
+check("a phone can ask a Mac for the new one, and only that goes along", code == 200 and the.listen(MAC, the.boot, 0, 0, 0)[1]["commands"] == [{"n": told["n"], "from": PHONE, "do": "bring"}], told)
+check("  not one that has no bring among what it takes", the.post("do", {"from": PHONE, "to": PC, "do": "bring"})[0] == 409)
+the.post("bye", {"device": PHONE})
+check("a phone that is closed still says which app it has, and nothing else", of(PHONE) == {"device": PHONE, "here": False, "name": "phone", "kind": "iphone", "away": of(PHONE)["away"], "app": old}, of(PHONE))
+deep = {}
+for _ in range(100000):
+    deep = {"a": deep}
+for what, odd in (("a word", "new"), ("a list", [old]), ("over 1 KB", {"a": "x" * 1100}), ("without an end", {"a": float("inf")}), ("a hundred thousand deep", deep), ("empty", {})):
+    code, told = the.post("now", says(PHONE, kind="iphone", at=77, app=odd))
+    check("an app that is %s is left out, and the rest counts" % what, code == 200 and "app" not in of(PHONE) and of(PHONE)["at"] == 77, told)
+del deep
+
 print("What is not as it should be")
 the = connect.Connect(clock)
 the.post("now", says(PC))
 for what, body in (("no id", says("")), ("an id with a path in it", says("../../etc")), ("a kind there isn't", says(PC, kind="toaster")), ("a time that is no number", says(PC, at="1")), ("a time without end", says(PC, at=float("inf"))),
-                   ("songs that aren't the whole queue", says(PC, songs=["s1"])), ("a song that is an address", says(PC, songs=["s1", "s2", "http://a/b"])), ("a cover that is an address", says(PC, song=dict(SONG, cover="https://a/b?u=x"))),
+                   ("songs that aren't the whole queue", says(PC, songs=["s1"])), ("a song that is an address", says(PC, songs=["s1", "s2", "http://a/b"])),
                    ("a place in the queue past its end", says(PC, queue={"stamp": "1", "index": 3, "of": 3})), ("a place with a list in it", says(PC, **{"from": {"kind": ["a"]}})), ("no words at all", None), ("a list", [])):
     check("%s is refused" % what, the.post("now", body)[0] == 400, the.post("now", body))
 for what, body in (("a command there isn't", {"do": "format"}), ("a jump to nowhere", {"do": "seek"}), ("a volume over 100", {"do": "volume", "percent": 101}), ("half a percent", {"do": "volume", "percent": 1.5}),

@@ -4,6 +4,7 @@
    worked with. Drawn only when something moves; people off screen are skipped. */
 (function () {
   const A = window.Atlas, db = A.db, esc = A.esc;
+  const { plural } = A;
   const TAU = Math.PI * 2;
   const layouts = {};   // computed once per visit to the app (per focus, in a big library)
   let layout = null;
@@ -363,7 +364,6 @@
   const GROUPS = [['performance', 'Members and guests', true], ['production', 'Producers', true], ['writing', 'Writers', false], ['engineering', 'Engineers and mixers', false]];
   const isId = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(s || ''));
   const lineageCache = {};
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
 
   // Who did what for an artist, from the album credits and the songs' own artists.
   function peopleOf(artistId) {

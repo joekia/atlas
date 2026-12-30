@@ -3,6 +3,7 @@
 The protocol is docs/connect.md; the players are built against that, so a change here is a change there. Everything is in memory: after a
 restart each device says anew what it is. Nothing in here goes to the log.
 """
+import json
 import math
 import re
 import secrets
@@ -18,12 +19,14 @@ DEVICES = 32
 OPEN = 4            # questions of one device at once: an app that asks more is broken
 WAITING = 50        # commands of one device
 SONGS = 5000
+APP = 1024          # bytes: what a device says about its app
 KINDS = ("mac", "windows", "iphone", "ipad")
 REPEATS = ("off", "all", "one")
-COMMANDS = ("play", "pause", "next", "previous", "seek", "volume", "repeat", "shuffle", "jump", "load")
+COMMANDS = ("play", "pause", "next", "previous", "seek", "volume", "repeat", "shuffle", "jump", "load", "bring")
 NEWEST_ONLY = ("seek", "volume")
 DEVICE = re.compile(r"[A-Za-z0-9-]{8,64}")
 SONG = re.compile(r"[A-Za-z0-9_-]{1,64}")
+COVER = re.compile(r"[A-Za-z0-9_:-]{1,100}")     # a disc's has a colon: dc-<album>:2_<when>
 
 
 class Wrong(Exception):
@@ -74,8 +77,9 @@ def read_song(song):
     told = {"id": matching(song.get("id"), SONG, "song.id")}
     for part in ("title", "artist", "album"):
         told[part] = words(song.get(part) or "", 300, "song." + part)
-    for part in ("albumId", "cover"):
-        told[part] = matching(song[part], SONG, "song." + part) if song.get(part) else None
+    # Only shown. One that can't be passed on is left out: the others are to know the song all the same.
+    for part, pattern in (("albumId", SONG), ("cover", COVER)):
+        told[part] = song[part] if isinstance(song.get(part), str) and pattern.fullmatch(song[part]) else None
     told["length"] = None if song.get("length") is None else number(song["length"], 0, 1e6, "song.length")
     return told
 
@@ -87,6 +91,16 @@ def read_from(place):
     if not isinstance(place, dict) or len(place) > 8:
         raise Wrong("from isn't a place.")
     return {words(name, 20, "from"): words(value, 300, "from") if isinstance(value, str) else whole(value, 0, 1e12, "from") for name, value in place.items() if value is not None}
+
+
+def read_app(app):
+    """What a device says about the ATLAS on it: passed on as it is, or left out. Nothing here goes by it."""
+    if not isinstance(app, dict) or not app:
+        return {}
+    try:
+        return {"app": app} if len(json.dumps(app, allow_nan=False)) <= APP else {}
+    except (ValueError, RecursionError):
+        return {}
 
 
 def read_now(body):
@@ -109,6 +123,7 @@ def read_now(body):
         "repeat": one_of(body.get("repeat") or "off", REPEATS, "repeat"), "shuffle": body.get("shuffle") is True, "song": song,
         "sound": words(body.get("sound") or "", 80, "sound"), "queue": queue, "from": read_from(body.get("from")),
         "did": whole(body.get("did") or 0, 0, 1e15, "did"), "said": words(body.get("said") or "", 300, "said"),
+        **read_app(body.get("app")),
     }
 
 
@@ -189,7 +204,8 @@ class Connect:
         now = self.clock()
         since = lambda then: max(0, int((now - then) * 1000))
         return [{"device": who, "here": True, **device.now, "age": since(device.said_at)} if device.here
-                else {"device": who, "here": False, "name": device.now["name"], "kind": device.now["kind"], "away": since(device.seen)}
+                else {"device": who, "here": False, "name": device.now["name"], "kind": device.now["kind"], "away": since(device.seen),
+                      **({"app": device.now["app"]} if "app" in device.now else {})}
                 for who, device in self.devices.items()]
 
     # what is asked

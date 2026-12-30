@@ -2,6 +2,7 @@
 /* Inner pages: Explore, the Wishlist, People and person pages (black), the Library and album pages (white). */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
+  const { plural } = A;
   const SVG = {
     search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
     chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
@@ -16,7 +17,6 @@
     orbit: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="8" r="2.2"/><circle cx="11" cy="18" r="2.2"/><path d="M8.2 7.3l7.6.6M16.7 9.9l-4.4 6.3M7 9.1l2.9 6.9"/></svg>',
   };
   const hm = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   A.copyText = async (text) => {
     try { await navigator.clipboard.writeText(text); return true; } catch (_) {
       const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select();
@@ -491,7 +491,7 @@
           <button class="btn btn--soft" type="button" id="wlCopy">${SVG.copy} Copy the list for slskd</button></header>
         <section class="wish wish--page" id="wlAdd"><label class="label" for="wlQ" style="display:block;margin-bottom:12px">Add an album</label>
           <div class="field field--xl pulse">${SVG.plus}<input id="wlQ" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Type an album or an artist" aria-label="Add to the wishlist: an album or an artist" role="combobox" aria-expanded="false" aria-controls="wlRes" aria-autocomplete="list"></div>
-          <div class="wish__res" id="wlRes" role="listbox" aria-label="Matches from MusicBrainz"></div><p class="wish__foot">Matches come from MusicBrainz. A MusicBrainz ID or link works too.</p></section>
+          <div class="wish__res" id="wlRes" role="listbox" aria-label="Matches from MusicBrainz"></div><p class="wish__foot">Matches come from MusicBrainz. A MusicBrainz ID or link works too.</p>${A.live ? '<p class="wish__foot"><button class="btn btn--soft btn--sm" type="button" id="wlList">Add a whole list</button></p>' : ''}</section>
         <section class="sec"><div class="sec__head"><h2>To get</h2><p id="wlN"></p></div><div id="wlOpen"></div></section>
         <section class="sec" id="wlIncSec"><div class="sec__head"><h2>Incomplete albums</h2><p>In the library with songs missing. Drag one onto the list above, or press Get the album.</p></div><div class="wl" id="wlInc"></div></section>
         <section class="sec" id="wlMissSec"><div class="sec__head"><h2>Top songs you’re missing</h2><p>Songs you play elsewhere that aren’t in the library.</p></div><div class="wl" id="wlMiss"></div></section>
@@ -628,6 +628,7 @@
         if (d.inc) getAlbum(d.inc, hold);
         else { const w = S.wants.find((x) => x.id === d.id); if (w && z && !!w.hold !== hold) A.want.hold(w.id, hold); }
       });
+      if (A.live) main.querySelector('#wlList').onclick = () => A.addList({ deepcrate: dcOn() && !paused() });
       main.querySelector('#wlCopy').onclick = async () => {
         const lines = A.want.open().map((w) => `${w.artist} - ${w.title}`);
         const ok = await A.copyText(lines.join('\n'));

@@ -3,7 +3,7 @@
    Wishlist page both use it) and the cover that flies from a result into the list. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
+  const { plural } = A;
   const SVG = {
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
@@ -189,6 +189,67 @@
       } else if (e.key === 'Escape') { input.value = ''; search(); }
     });
     res.addEventListener('click', (e) => choose(e.target.closest('.mbrow')));
+  };
+  /* A whole list at once (listin1): pasted or from a file, one "Artist - Album" to a line, or a table with those columns.
+     Atlas reads it and says what is in the library already. Nothing goes on the wishlist before Joey has looked through it. */
+  A.addList = function ({ deepcrate }) {
+    const said = (n, one, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+    const { root, close } = A.sheet('<div class="wlist"></div>', { label: 'Add a whole list' }), box = root.querySelector('.wlist');
+    let words = '';
+    function ask(wrong = '') {
+      box.innerHTML = `<h2>Add a whole list</h2><p class="muted">One album to a line, like “Radiohead - Kid A”. A year or a price behind it is fine. So is a table (CSV) with the columns Artist and Album or Title.</p>
+        <div class="field field--area"><textarea rows="12" spellcheck="false" aria-label="The list" placeholder="Artist - Album"></textarea></div>
+        <p class="wlist__say" role="status">${esc(wrong)}</p>
+        <div class="wlist__acts"><button class="btn" type="button" data-l="read">Look through it</button>
+          <label class="btn btn--soft">Choose a file<input type="file" accept=".txt,.csv,.tsv,text/plain,text/csv" hidden></label></div>`;
+      const area = box.querySelector('textarea');
+      area.value = words; area.focus();
+      area.addEventListener('input', () => { words = area.value; });
+      box.querySelector('input[type="file"]').addEventListener('change', async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        if (f.size > 200000) { box.querySelector('.wlist__say').textContent = 'That file is too large for a list of albums.'; return; }
+        words = area.value = await f.text(); look();
+      });
+    }
+    function look() {
+      if (!words.trim()) { box.querySelector('.wlist__say').textContent = 'There is nothing in it yet.'; return; }
+      box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      A.api.wants({ action: 'read', text: words }).then(review, (e) => ask(e.message));
+    }
+    function review(r) {
+      const free = r.rows.filter((x) => !x.owned && !x.wanted).length;
+      const row = (x, i) => {
+        const why = x.owned ? 'In your library' : x.wanted ? 'On the wishlist' : '';
+        return `<label class="wlist__row ${why ? 'is-here' : ''}"><input type="checkbox" data-i="${i}" ${why ? 'disabled' : 'checked'}><span><b>${esc(x.title)}</b><span class="muted">${esc(x.artist)}${x.year ? ' · ' + esc(x.year) : ''}</span></span>${why ? `<span class="pill">${why}</span>` : ''}</label>`;
+      };
+      const notes = [r.rows.length - free ? `${said(r.rows.length - free, 'album is', 'albums are')} here already.` : '', r.twice ? `${said(r.twice, 'line')} came twice.` : '', r.over ? `Only the first 500 are shown, ${r.over.toLocaleString('en-US')} more are in the list.` : ''].filter(Boolean).join(' ');
+      box.innerHTML = `<h2>${free ? said(free, 'album') + ' to get' : 'Nothing new in it'}</h2><p class="muted">${notes} ${free ? 'Untick what you don’t want. Nothing is searched for before you add it.' : ''}</p>
+        <div class="wlist__rows">${r.rows.map(row).join('')}</div>
+        ${r.unclear.length ? `<h3 class="label">Not read: no artist and album</h3><ul class="wlist__un">${r.unclear.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        <p class="wlist__say" role="status"></p>
+        <div class="wlist__acts">${free ? (deepcrate ? '<button class="btn" type="button" data-l="add"></button>' : '') + `<button class="btn ${deepcrate ? 'btn--soft' : ''}" type="button" data-l="mine"></button>` : ''}<button class="btn btn--ghost" type="button" data-l="back">Back to the list</button></div>`;
+      const picked = () => [...box.querySelectorAll('[data-i]:checked:not(:disabled)')].map((x) => r.rows[+x.dataset.i]);
+      const count = () => {
+        const n = picked().length, add = box.querySelector('[data-l="add"]'), mine = box.querySelector('[data-l="mine"]');
+        if (add) { add.textContent = `Add ${n}, deepcrate looks`; add.disabled = !n; }
+        if (mine) { mine.textContent = deepcrate ? 'Add, I look myself' : `Add ${said(n, 'album')}`; mine.disabled = !n; }
+      };
+      box.onchange = count; count();
+      box.querySelectorAll('[data-l="add"], [data-l="mine"]').forEach((b) => b.addEventListener('click', () => {
+        const items = picked().map(({ artist, title, year }) => ({ artist, title, year }));
+        box.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+        A.api.wants({ action: 'list', items, hold: deepcrate && b.dataset.l === 'mine' }).then((done) => {
+          close(); A.want.reload();
+          A.toast(`Added ${said(done.added.length, 'album')} to the wishlist`, done.added.length ? { label: 'Undo', run: () => A.api.wants({ action: 'remove', ids: done.added }).then(A.want.reload, (e) => A.fail(e, 'They couldn’t be taken off again')) } : undefined);
+        }, (e) => { box.querySelector('.wlist__say').textContent = e.message; box.querySelectorAll('button').forEach((x) => { x.disabled = false; }); count(); });
+      }));
+    }
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-l]'); if (!b) return;
+      if (b.dataset.l === 'read') look();
+      if (b.dataset.l === 'back') { box.onchange = null; ask(); }
+    });
+    ask();
   };
   /* Fly a cover from the results into a row of covers (FLIP). */
   A.flyCover = function (src, from, toEl, done) {

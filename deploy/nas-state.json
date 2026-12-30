@@ -1,20 +1,20 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "nddates1",
-  "installed": "2026-12-28",
+  "release": "getall1",
+  "installed": "2026-12-30",
   "versions": {
-    "atlas_server": "0.6.77",
-    "atlas_app": "0.6.70",
-    "doctor": "2.25.0",
-    "inbox": "2.17.0",
-    "intake": "2.7"
+    "atlas_server": "0.6.81",
+    "atlas_app": "0.6.72",
+    "doctor": "2.26.0",
+    "inbox": "2.18.0",
+    "intake": "2.8"
   },
   "files": {
-    "scripts/atlas.py": "1a72d2aa02dfd9ee6e31d61d139a5b9f6a48146c6c5bd2ec0a060341ef652e2b",
-    "scripts/library_doctor.py": "59c232c1631ebea9288edf0f41ea3d367b20094c0de39c24b17ba8064c737b06",
-    "scripts/doctor_inbox.py": "8152fe99616f43bad10da4819752369a755c4329728d87a7dd1aed1598333515",
-    "scripts/doctor_intake.py": "bac1d573356a4021f9743f95f1f4c7b4d728634f8333cf4ecc03c52a6809924e",
-    "scripts/atlas_beets.py": "af903b631c90dba17e80bb08accf78913eb6ac075fc9cb8c44b44e40bdc93139",
+    "scripts/atlas.py": "941a3858a607cd9fcb461f7456e58fc90f450c6e7ccfb4a31d237d7ef8291253",
+    "scripts/library_doctor.py": "dee6813cba530697245147c9afb6264f4c2038e6836c367fc386bd69db414841",
+    "scripts/doctor_inbox.py": "cb1fb8342c173c669e4a16c6aa6fc1c3d581d084f29795ffe1a5345d7f97d0fb",
+    "scripts/doctor_intake.py": "f8c433b07be983f77e33268ae47b078aa8d876be00be7a418912fe8276c38ee1",
+    "scripts/atlas_beets.py": "9126cfa461aa944a9f7fac1e93109893b93ec9ef99162706380ee6e338a424fc",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
     "scripts/animated_cover.py": "9241517a883f5e03d71626110f6b37bff05ead1644adb9f70171b5de8313767b",
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
@@ -32,16 +32,16 @@
     "scripts/atlas_moments.py": "fb636d694c65718ea4f70757a755d7a7ca228446c02b9f0525644c052237ddbd",
     "scripts/atlas_vibe.py": "82c47241a7b4e6ac4ddd017a5fd6f8837b80331ef3e5f63a17abc86b73d37377",
     "scripts/atlas_way.py": "680e9f829e4ae5020ea34e8693c6bfb5a7c3e18218fb2cb4bb8cdd8ee05d7a2e",
-    "scripts/atlas_readings.py": "2bbe62638741047606925d13aa341ca90495bddf2e5fb529470eb90eddf60164",
+    "scripts/atlas_readings.py": "53a864bdaa4432ac29b2a6fa8fff866ef32d6693dd3d21976cfa1dabb9119688",
     "scripts/atlas_readings.dat": "dc5f2971ab8c22247384ebc709e904a3bcb9c369c9f1cb800f7489d7fcd83969",
-    "scripts/atlas_words.py": "767cba0b442144a11f49777fa61190c875c4b8639bf04a8177e82acbf902ed31",
+    "scripts/atlas_words.py": "22d5a53999ce20a98cb469af1744032b8b2e70b7560a4530e615686a50c8e9ef",
     "scripts/atlas_repair.py": "17d28175d898d7372302cda1e10818ebed0fb5c930c725083f7cdf0dad4e8a55",
-    "scripts/doctor_repair.py": "89e57b1094d19301ae37a8cfa9dcc199725489b4ff596fbc095222486e86826b",
-    "scripts/atlas_english.py": "107ac61eba7c7f768242fd0743f715974b24b87f26d203152610921afacc18ac",
+    "scripts/doctor_repair.py": "2b679a262ecff7cab00d1b04d095a2c043bd8aaa8f89d8601614b095f112e3cf",
+    "scripts/atlas_english.py": "5189b14be679935e11bd256d0760ec41242ccf777cd6a5bd6a3e30da58ae6e95",
     "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff",
-    "scripts/atlas_connect.py": "2d37efc72e11953cd58e334573df260b2722f3e6017f82d32a5ed607ae932ea7"
+    "scripts/atlas_connect.py": "cca0540fada9386c9c77dfb7796241e7a8c8767bb94656d6e7e5d3b0ac2ab822"
   },
-  "app": "cdab68b152ac2d7d2c69c20cc173c2d03e5ca803b925789199fff829e96a1755",
+  "app": "68c1c63caef56ccca9afc195871b64a911b58c561176524d2018c8e67d9fbfef",
   "history": [
     {
       "release": "doctor-2.0",
@@ -1056,6 +1056,38 @@
       "commit": "f880e8da42685d8fea3829a2a3e69a9931b05129",
       "sha256": "550278d08e113b08ddafe447ac0e6562eaf1b62145f58a9db8317ab16a13fb5e",
       "note": "Atlas reads Navidrome 0.66's dates: old listens go in again"
+    },
+    {
+      "release": "listin1",
+      "action": "installed",
+      "date": "2026-12-28",
+      "commit": "a5ba129588f6194f9a68977b40184251d6e3092f",
+      "sha256": "c161a7ab5bc73d41dae6a7e7c910787dd12e15c91e2e1ddb759ba8fe396435b8",
+      "note": "The Wishlist page takes a whole list of albums at once"
+    },
+    {
+      "release": "connect2",
+      "action": "installed",
+      "date": "2026-12-28",
+      "commit": "7f44f3a1a4908669307bda1a435f4ba7a5bb3823",
+      "sha256": "a8b03ae2a3195bfd9ceeee382d5625686e307ef0dae8708c4b2a171971b503d1",
+      "note": "Connect: a song of an album with several discs reaches the other devices"
+    },
+    {
+      "release": "phones1",
+      "action": "installed",
+      "date": "2026-12-29",
+      "commit": "5f4384ce4d2078882a58bc53d440ccf9e200652c",
+      "sha256": "170c8482f45def3cb18f824b447e375d7dd978f4528b6b80ba93d984ff5de8c1",
+      "note": "Connect: a device can say which ATLAS it has, so that a phone can show that a new version is there"
+    },
+    {
+      "release": "getall1",
+      "action": "installed",
+      "date": "2026-12-30",
+      "commit": "49950c4def6f1961cf4b31a49693f7de4db0b873",
+      "sha256": "6d99b1e5b6f45fb00e1618ecbc782fb391d51498571c3b977c75e7ba723f2bcd",
+      "note": "Get all of a playlist as one import, English lyrics that waited, Atlas and Doctor cleaned up"
     }
   ]
 }

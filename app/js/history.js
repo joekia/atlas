@@ -3,6 +3,7 @@
    well as names. All of it is worked out in the browser from the listens the app already has (real.js). */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc, L = S.listens;
+  const { plural } = A;
 
   /* ---------------------------------------------------------------- reading a search (tests/history_search.js) */
   const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -172,7 +173,6 @@
   /* ---------------------------------------------------------------- end of reading a search */
 
   const SVG_FIND = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   const lenOf = (i) => (L.ti[i] >= 0 && db.tracks[L.ti[i]].len) || 220;      // a song that isn't in the library: about the usual length
   const timeOf = (d) => `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
   const lasted = (secs) => { const m = Math.max(1, Math.round(secs / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };

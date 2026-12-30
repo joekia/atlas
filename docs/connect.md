@@ -40,7 +40,7 @@ most; give the request 40). Then ask again at once. After an error wait 2 second
 `DEVICE` is what that device last said (below), without its songs, with `"here": true` and `age`: how many milliseconds ago it said so.
 Where the song is by now is `at + age / 1000` while `playing`, and it goes on from there by the clock of whoever shows it. No clock of one
 device is ever held against another's. One that is away is only `{"device", "here": false, "name", "kind", "away"}`, with the milliseconds since
-it was last heard from ("2 h ago").
+it was last heard from ("2 h ago"), and its `app` when it said one (below).
 
 ## Saying what plays: `POST /api/connect/now`
 
@@ -53,13 +53,29 @@ it was last heard from ("2 h ago").
 Send it at the start, and whenever one of these changes: another song, play, pause, a jump, the volume, the queue. **Not** as the song goes
 on, and not more than four times a second (a slider). One at a time: wait for the answer before the next.
 
-- `song` is `null` when nothing is loaded. `cover` is Navidrome's id for the cover. Every field but `id` may be left out.
+- `song` is `null` when nothing is loaded. `cover` is Navidrome's id for the cover (`al-…`, `mf-…`, or `dc-<album>:<disc>_…` for a disc of
+  several). Every field but `id` may be left out. A `cover` or `albumId` that is no id is left out by Atlas, and the rest counts.
 - `sound` is what the player bar says about the file. `from` is where the queue comes from, as the queue has it (`Queue::told`): up to
   eight words or whole numbers, no lists.
 - `queue.stamp` is any word that changes when the songs in the queue or their order change. `songs` are the ids of the whole queue in the
   order they play, 5,000 at most, sent when the stamp is new. `index` is the one that plays.
 - `did` is the number of the last command it did or refused, 0 before the first. `said` belongs to that one command: a sentence for the screen
   when it could not be done, and empty when it was. The next command that works empties it.
+
+- `app` (Atlas 0.6.80 on, may be left out) is what the device says about the ATLAS on it, for the Mac that keeps the phones up to date.
+  Atlas passes it on and never reads it: an object of 1 KB at most. Anything else is left out, and the rest counts.
+  - An iPhone or iPad: `{"commit", "written", "until", "model", "front", "busy"}`: the commit it was built from, when that was written and when the
+    signature ends (seconds since 1970), Apple's name for the model, whether ATLAS is on its screen, and `busy`: true while it plays
+    or has ATLAS on its screen. For a phone that is away `busy` is the last that is known, and a Mac installs nothing by itself while
+    it is true.
+  - A Mac that can install on them: `{"brings": {"commit", "written", "version", "number"}, "phones": {"<device>": {"state": "waits" |
+    "installs" | "failed", "why": "…"}}}`.
+  - Never a serial number, an address or a name of the network: everybody who can open Atlas can read it.
+
+  Atlas forgets a device after a week away, and all of them when it is started again. A Mac that has to know when a signature ends
+  keeps that itself.
+
+A 400 means that nothing of it was taken: the others still see what was said before. Never count it as said.
 
 The answer is `{"ok": true, "boot": …, "wants": []}`. With `songs` in `wants`, Atlas does not have the songs of this stamp: send the same
 again with them.
@@ -80,6 +96,7 @@ again with them.
 | `shuffle` | `on`, true or false | |
 | `jump` | `index`, `stamp` | Plays that song of the queue. Refuse it when the stamp is not the queue's any more |
 | `load` | `songs`, `index`, `at`, `playing`, `repeat`, `place` | Takes this queue in place of its own. `place` is the queue's `from` |
+| `bring` | | From a phone to a Mac: install the version you have on me. `did` says that it was heard; how it goes is in the Mac's `app` |
 
 Refusals have an `error`, a sentence for the screen: 404, the device is not here any more; 409, it does not take this command; 400, the
 command is not written as above. A command that waited 15 seconds is dropped, so nothing starts to play long after a press. Of

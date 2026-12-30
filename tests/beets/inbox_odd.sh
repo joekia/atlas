@@ -70,19 +70,10 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review \
 DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete \
 DOCTOR_PY=/venv/bin/python ND_USER= /venv/bin/python - "$T" <<'PY'
-import copy, importlib.util, os, sys
+import copy, os, sys
 T = sys.argv[1]
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 inbox = ld.inbox
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 
 def look(name):
     e = inbox.entry(inbox.key_of(name))
@@ -159,5 +150,5 @@ f = copy.deepcopy(base); f[5] = F("Opening", gone=True)
 check("rule: a file already in the trash isn't counted", odd_of(f) == (0, []), odd_of(f))
 f = copy.deepcopy(base); f[5] = F("Opening"); f[0] = F("Opening", gone=True)
 check("rule: its twin in the trash: marked, not a copy", odd_of(f) == (1, [(6, 1, False)]), odd_of(f))
-sys.exit(1 if bad else 0)
+done()
 PY

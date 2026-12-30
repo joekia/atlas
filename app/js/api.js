@@ -51,20 +51,20 @@
     throw new Error('Doctor restarted twice; reload the page');
   }
 
-  /* The wishlist lives in Atlas (wants.json). */
-  async function wants(body) {
-    if (!live) return { ok: true, item: null };
-    const r = await fetch('api/wants', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  /* Asks Atlas (with a body: a POST). Gives its answer, or throws its own words. `fine`: an answer that counts whatever it says. */
+  async function ask(path, body, fine = () => false) {
+    const r = await fetch('api/' + path, body ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'same-origin' });
     const j = await json(r);
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    if ((!r.ok || j.error) && !fine(j, r)) throw new Error(j.error || `Atlas answered ${r.status}`);
     return j;
   }
 
+  /* The wishlist lives in Atlas (wants.json). */
+  const wants = async (body) => (live ? ask('wants', body) : { ok: true, item: null });
+
   /* MusicBrainz search through Atlas (cached there for a week): albums, songs or artists, by name or by MusicBrainz ID. */
   async function search(q, kind = 'album') {
-    const r = await fetch('api/mb/search?q=' + encodeURIComponent(q) + (kind !== 'album' ? '&kind=' + kind : ''), { credentials: 'same-origin' });
-    const j = await json(r);
-    if (!r.ok) throw new Error(j.error || `Atlas answered ${r.status}`);
+    const j = await ask('mb/search?q=' + encodeURIComponent(q) + (kind !== 'album' ? '&kind=' + kind : ''), null, (_, r) => r.ok);
     const rows = kind !== 'album' ? j.results || [] : (j.results || []).map((x) => ({ mbid: x.mbid, artist: x.artist, title: x.title, year: x.year, owned: x.owned, wanted: x.wanted,
       type: x.type ? x.type[0].toUpperCase() + x.type.slice(1) + (x.secondary && x.secondary.length ? ' · ' + x.secondary.join(', ') : '') : 'Release' }));
     if (j.is) rows.is = j.is;   // a typed MusicBrainz ID that is another kind of thing (a song's ID under Albums): the quick add switches tabs
@@ -72,62 +72,23 @@
   }
 
   /* An artist's albums, EPs and singles from MusicBrainz, oldest first, each marked owned / wanted. */
-  async function discography(mbid) {
-    const r = await fetch('api/mb/artist/' + encodeURIComponent(mbid) + '/albums', { credentials: 'same-origin' });
-    const j = await json(r);
-    if (!r.ok) throw new Error(j.error || `Atlas answered ${r.status}`);
-    return j;
-  }
+  const discography = (mbid) => ask('mb/artist/' + encodeURIComponent(mbid) + '/albums', null, (_, r) => r.ok);
 
   /* Imported playlists (atlas/playlists/), each song in the library, on the wishlist or missing: all of them, or one by id. */
-  async function playlists(id) {
-    const r = await fetch('api/playlists' + (id ? '/' + encodeURIComponent(id) : ''), { credentials: 'same-origin' });
-    const j = await json(r);
-    if (r.status === 404) throw new Error('That playlist isn’t there any more.');
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
-    return j;
-  }
+  const playlists = (id) => ask('playlists' + (id ? '/' + encodeURIComponent(id) : ''), null, (_, r) => { if (r.status === 404) throw new Error('That playlist isn’t there any more.'); });
   /* {action: 'wish', id}: a playlist's missing songs onto the wishlist; {action: 'unwish', ids}: its Undo. */
-  async function playlistAction(body) {
-    const r = await fetch('api/playlists', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await json(r);
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
-    return j;
-  }
+  const playlistAction = (body) => ask('playlists', body);
 
   /* New releases (releases1): Atlas's daily MusicBrainz pass over the library's artists, each marked owned / wanted;
      releasesCheck asks for a pass now. */
-  async function releases() {
-    const r = await fetch('api/releases', { credentials: 'same-origin' });
-    const j = await json(r);
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
-    return j;
-  }
-  async function releasesCheck() {
-    const r = await fetch('api/releases', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{"action":"check"}' });
-    const j = await json(r);
-    if (r.status === 409) return j;
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
-    return j;
-  }
+  const releases = () => ask('releases');
+  const releasesCheck = () => ask('releases', { action: 'check' }, (_, r) => r.status === 409);      // 409: it is looking already
 
   // Ignore on the home page (slskmerge1): keeps a release off it, on every device; on=false brings it back
-  async function releasesIgnore(g, on) {
-    const r = await fetch('api/releases', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: on ? 'ignore' : 'unignore', mbid: g.mbid || '', artist: g.artist, title: g.title }) });
-    const j = await json(r);
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
-    return j;
-  }
+  const releasesIgnore = (g, on) => ask('releases', { action: on ? 'ignore' : 'unignore', mbid: g.mbid || '', artist: g.artist, title: g.title });
 
   /* Old listens into Navidrome (ndhistory1): how it stands, or with on = true / false the switch. */
-  async function plays(on) {
-    const r = await fetch('api/plays', on === undefined ? { credentials: 'same-origin' }
-      : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) });
-    const j = await json(r);
-    if (!r.ok || j.error && j.on === undefined) throw new Error(j.error || `Atlas answered ${r.status}`);
-    return j;
-  }
+  const plays = (on) => ask('plays', on === undefined ? null : { on }, (j, r) => r.ok && j.on !== undefined);
 
-  A.api = { live, plays, doctor, wants, search, discography, playlists, playlistAction, releases, releasesCheck, releasesIgnore, refreshDoctor, errText };
+  A.api = { live, ask, plays, doctor, wants, search, discography, playlists, playlistAction, releases, releasesCheck, releasesIgnore, refreshDoctor, errText };
 })();
