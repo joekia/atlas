@@ -39,6 +39,23 @@ The first plain rounding has three sizes: 6 px for keys, fields and rows, 10 px 
 done yet: the map of Orbits and its keys, Now playing's words and film, Across the room, the news screen, the tabs, an artist without a
 photo, the small squares and marks.
 
+## Sliding across a group of keys
+
+Joey, Dec 30, 2026: "Similar to Apple's Liquid Glass design, add an ability to drag across the new unified UI buttons." `app/ui/slide.js` does it,
+in the new look only, for the groups at its top: the six tabs, the keys of the player, the tabs of the Inbox, of Playlists and of the
+Settings, a setting with several keys, and the tools of Playlists. The Swift apps do the same, by the same rules:
+
+- Hold a key and slide, with the mouse or a finger. After 5 px sideways, or 220 ms held, a piece of glass goes with the pointer. The nearest key
+  has the light and grows by up to 14%, and the group's own light is away meanwhile.
+- Letting go presses the key under it, once. The key it began on is not pressed as well.
+- Nothing is pressed when it is let go more than 24 px beside the group, on a key that can do nothing now, on the one that is on already, or
+  after Escape.
+- A plain click or tap is what it was. A finger that goes up or down scrolls the page.
+- With less movement the glass steps from key to key, and nothing grows or bends.
+
+How the glass looks is at the end of `look.css`. A new group goes in `SLIDE_GROUPS`, with its own light named beside the others there.
+The checks are `tools/pages/slide-steps.js`.
+
 ## Seeing it
 
     python3 tools/show-refresh.py

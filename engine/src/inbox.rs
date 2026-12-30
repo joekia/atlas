@@ -152,7 +152,8 @@ impl Inbox {
     /// Has Doctor do something. `what` says what under `act`:
     ///
     /// - `import`: `key`, `picks` (`{number of the album in the folder: id of the release, "asis" or "skip"}`), `dup` ("replace",
-    ///   "keep", "merge" or "skip") and `replace`, the numbers of the albums that the page said would go
+    ///   "keep", "merge" or "skip"), `replace`, the numbers of the albums that the page said would go, and with "merge" `same`, the
+    ///   files that are the song that was asked about (`ask` of `review`)
     /// - `ready`: `keys`, folders that need no look
     /// - `bundle`: `keys`, folders of one bundle (`told`). Doctor takes those that can go in without a look, and says why it
     ///   left the others
@@ -170,6 +171,9 @@ impl Inbox {
                 let mut body = json!({"op": "inbox_import", "key": what["key"], "choice": choice, "dup": what["dup"].as_str().unwrap_or("skip"), "set": []});
                 if body["dup"] == "replace" {
                     body["replace"] = what["replace"].as_array().cloned().unwrap_or_default().into();
+                }
+                if let Some(same) = what["same"].as_array().filter(|same| body["dup"] == "merge" && !same.is_empty()) {
+                    body["same"] = same.clone().into();
                 }
                 body
             }
@@ -822,14 +826,17 @@ fn said(answer: Value) -> Result<Json, String> {
 }
 
 /// A folder of the Inbox to look at closely:
-/// `{key, folder, facts, doing, failed, why, searched, waits, albums, files}`.
+/// `{key, folder, facts, doing, failed, ask, why, searched, waits, albums, files}`.
 ///
 /// `albums` has one for each album in the folder: `{n, name, options, first, songs}`. An option is a release it may be:
 /// `{id, title, artist, sleeve, percent, facts, notes, spotify, tracks, others, have, dup}`, and the last one, "asis", is the files
 /// as they are. `tracks` are `{at, title, time, file, id, off, astray, gone}`: the song of the release, and the file that
 /// stands for it, if there is one. `others` are the files that are on none. `have` is what the library has of it:
-/// `{id, title, artist, facts, more, album}`, where `more` is true for one with more songs than come in, `album` is Navidrome's id
-/// for it, to open it (null while it has none), and `dup` what is best done with that (`in_the_library`). `library` gives Navidrome's
+/// `{id, title, artist, facts, more, has, whole, album}`, where `more` is true for one with more songs than come in, `has` says what of
+/// the folder is on it already ("" for nothing), `whole` is true when that is all of it, so that nothing is missing to add, `album` is
+/// Navidrome's id for it, to open it (null while it has none), and `dup` what is best done with that (`in_the_library`): "here" when
+/// it has it all, and the folder can go to the trash. `ask` is what Doctor wants to know since songs could not be added to the
+/// album: `{id, says}` for each file that is as long as a track of it, under another name; the import is sent again with a yes (`same` in `tell`). `library` gives Navidrome's
 /// albums, as `Fixes::albums` has them, and is only asked when something of it is here. While Doctor is still at it,
 /// `waits` is true and nothing can be imported. `busy` is true while Doctor has the folder in hand or in line: only then can no file
 /// of it, nor the folder, be thrown out. `together` is how many downloads Doctor put together in it, 0 when it came as it
@@ -860,15 +867,23 @@ pub fn review(server: &Server, key: &str, library: impl FnOnce() -> Json) -> Res
     Ok(json!({
         "key": one["key"], "folder": one["name"], "facts": in_a_line(facts), "together": Some(put_together(&one)).filter(|many| *many > 1).unwrap_or(0),
         "doing": if doing.is_empty() && looking { "Being looked up".to_string() } else { doing }, "failed": failed, "why": one["error"], "searched": words,
-        "waits": looking || is_busy(&one["job"]), "busy": is_busy(&one["job"]), "albums": albums, "files": files,
+        "ask": one["ask"].as_array().into_iter().flatten().map(a_question).collect::<Vec<_>>(), "waits": looking || is_busy(&one["job"]), "busy": is_busy(&one["job"]), "albums": albums, "files": files,
     }))
+}
+
+/// What Doctor could not tell when it was to add the folder's songs to the album: `{id, says}`. A yes sends the `id`s back.
+fn a_question(one: &Value) -> Json {
+    let like = &one["is"];
+    let place = number(&like["medium_index"]).max(if like["medium_index"].is_null() { number(&like["index"]) } else { 0 });
+    let there = if one["here"] == true { " Your album has that one, so this file would go to the trash." } else { "" };
+    json!({"id": one["rel"], "says": format!("“{}” ({}) is as long as track {place}, “{}” ({}).{there}", text(&one["title"]), time(number(&one["length"])), text(&like["title"]), time(number(&like["length"])))})
 }
 
 fn an_album(album: &Value, library: &Json) -> Json {
     let tags = &album["tags"];
     let files: Vec<&Value> = album["files"].as_array().into_iter().flatten().collect();
-    let mut options: Vec<Json> = album["candidates"].as_array().into_iter().flatten().map(|one| a_release(one, files.len() as u64, library)).collect();
-    let (have, dup) = in_the_library(&album["asisDups"], files.len() as u64, library);
+    let mut options: Vec<Json> = album["candidates"].as_array().into_iter().flatten().map(|one| a_release(one, &files, library)).collect();
+    let (have, dup) = in_the_library(&album["asisDups"], &files, library);
     let tracks: Vec<Json> = (files.iter())
         .map(|file| json!({"at": file["track"].as_u64().filter(|at| *at > 0).map(|at| at.to_string()), "title": file["title"], "time": time(number(&file["length"])), "file": file["file"], "id": file["rel"], "off": "", "astray": "", "gone": file["gone"] == true}))
         .collect();
@@ -880,7 +895,7 @@ fn an_album(album: &Value, library: &Json) -> Json {
 }
 
 /// A release the files may be, track by track.
-fn a_release(one: &Value, files: u64, library: &Json) -> Json {
+fn a_release(one: &Value, files: &[&Value], library: &Json) -> Json {
     let info = &one["info"];
     let discs = number(&info["mediums"]) > 1;
     let at = |track: &Value| {
@@ -927,19 +942,35 @@ fn a_release(one: &Value, files: u64, library: &Json) -> Json {
 
 /// The copies that are in the library already, and what is best done with them when this many files come in. A part of an
 /// album is to join it. Doctor can't have it join one of two copies, so then all of them stay.
-fn in_the_library(all: &Value, files: u64, library: &Json) -> (Vec<Json>, &'static str) {
+fn in_the_library(all: &Value, files: &[&Value], library: &Json) -> (Vec<Json>, &'static str) {
     let all: Vec<&Value> = all.as_array().into_iter().flatten().collect();
+    // Doctor says which of the files a copy has already, also where its titles are written in signs ("D ☰ ☰ P $ P Λ C E").
+    let left = files.iter().filter(|file| file["gone"] != true).count();
+    let of_them = |one: &Value| one["there"].as_array().map_or(0, Vec::len);
+    let has_all = |one: &Value| left > 0 && of_them(one) >= left;
+    let has = |one: &Value| match of_them(one) {
+        0 => String::new(),
+        _ if !has_all(one) => format!("It has {} of these {left} songs already", of_them(one)),
+        1 => {
+            let there = &one["there"][0];
+            let (disc, place) = (number(&there["disc"]), number(&there["track"]));
+            format!("It has this song already: {}", in_a_line([Some(if disc > 1 { format!("{disc}-{place}") } else { place.to_string() }), there["title"].as_str().map(str::to_string), Some(time(number(&there["length"])))]))
+        }
+        _ => "It has all of these songs already".to_string(),
+    };
+    let files = files.len() as u64;
     // With two of one name, the year says which is which.
     let is_one_of_two = |this: &Value| all.iter().filter(|one| one["album"] == this["album"] && one["albumartist"] == this["albumartist"]).count() > 1;
     let one = |one: &Value| {
         let year = Some(number(&one["year"])).filter(|year| *year > 0).map(|year| year.to_string());
         let facts = in_a_line([year, Some(songs(number(&one["tracks"]))), quality(one)]);
-        json!({"id": one["id"], "title": one["album"], "artist": one["albumartist"], "facts": facts, "more": number(&one["tracks"]) > files, "album": in_navidrome(library, one, is_one_of_two(one))})
+        json!({"id": one["id"], "title": one["album"], "artist": one["albumartist"], "facts": facts, "more": number(&one["tracks"]) > files, "has": has(one), "whole": has_all(one), "album": in_navidrome(library, one, is_one_of_two(one))})
     };
     let is_a_part = all.iter().any(|one| number(&one["tracks"]) > files);
     let dup = match all.len() {
         0 => "skip",
         _ if !is_a_part => "replace",
+        _ if all.iter().any(|one| has_all(one)) => "here",
         1 => "merge",
         _ => "keep",
     };
@@ -1076,10 +1107,29 @@ mod tests {
 
     #[test]
     fn what_is_best_done_with_a_copy() {
-        let best = |had: &[u64], files: u64| in_the_library(&had.iter().map(|tracks| json!({"id": 1, "tracks": tracks})).collect(), files, &Json::Null).1;
+        let best = |had: &[u64], files: usize| in_the_library(&had.iter().map(|tracks| json!({"id": 1, "tracks": tracks})).collect(), &vec![&Json::Null; files], &Json::Null).1;
         assert_eq!([best(&[], 10), best(&[10], 10), best(&[8], 10), best(&[12], 10)], ["skip", "replace", "replace", "merge"]);
         // It could be a part of either.
         assert_eq!([best(&[12, 12], 10), best(&[12, 3], 10), best(&[10, 9], 10)], ["keep", "keep", "replace"]);
+    }
+
+    #[test]
+    fn nothing_is_added_to_a_copy_that_has_it_all() {
+        let there = |many: usize| vec![json!({"title": "D ☰ ☰ P $ P Λ C E", "disc": 1, "track": 8, "length": 137.2, "rel": "a.flac"}); many];
+        let says = |tracks: u64, many: usize, files: &[Json]| {
+            let (have, dup) = in_the_library(&json!([{"id": 1, "tracks": tracks, "there": there(many)}]), &files.iter().collect::<Vec<_>>(), &Json::Null);
+            (dup, have[0]["whole"] == true, have[0]["has"].as_str().unwrap().to_string())
+        };
+        let (file, gone) = (json!({"rel": "a.flac"}), json!({"rel": "b.flac", "gone": true}));
+        assert_eq!(says(15, 1, &[file.clone()]), ("here", true, "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17".to_string()));
+        assert_eq!(says(15, 1, &[file.clone(), gone]), ("here", true, "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17".to_string()));
+        assert_eq!(says(15, 1, &[file.clone(), file.clone()]), ("merge", false, "It has 1 of these 2 songs already".to_string()));
+        assert_eq!(says(15, 2, &[file.clone(), file.clone()]), ("here", true, "It has all of these songs already".to_string()));
+        assert_eq!(says(15, 0, &[file.clone()]), ("merge", false, String::new()));
+        // One that is no part of anything takes the other's place, as ever.
+        assert_eq!(says(1, 1, &[file]).0, "replace");
+        // A Doctor that says nothing of it yet.
+        assert_eq!(in_the_library(&json!([{"id": 1, "tracks": 15}]), &[&json!({})], &Json::Null).1, "merge");
     }
 
     #[test]
@@ -1100,7 +1150,7 @@ mod tests {
             album("signs", "( )", "Sigur Rós", 2002, 8), album("other", "Low Tide", "Somebody Else", 2021, 9), album("deluxe", "Low Tide (Deluxe)", "Mira Vale", 2021, 14), album("plain", "Low Tide", "Mira Vale", 2020, 9),
         ]);
         let had = |title: &str, artist: &str, year: u64, songs: u64| json!({"id": 1, "album": title, "albumartist": artist, "year": year, "tracks": songs});
-        let opens = |all: &[Json]| in_the_library(&all.into(), 1, &library).0.iter().map(|one| one["album"].as_str().unwrap_or("none").to_string()).collect::<Vec<_>>();
+        let opens = |all: &[Json]| in_the_library(&all.into(), &[&Json::Null], &library).0.iter().map(|one| one["album"].as_str().unwrap_or("none").to_string()).collect::<Vec<_>>();
         // Two of one name and one year are told apart by how many songs they have, and two of one name by the year.
         assert_eq!(opens(&[had("Isola", "Kent", 1997, 11), had("Isola", "Kent", 1997, 12)]), ["k-11", "k-12"]);
         assert_eq!(opens(&[had("Weezer", "Weezer", 2001, 10), had("Weezer", "Weezer", 1994, 10), had("Weezer", "Weezer", 2016, 10)]), ["w-01", "w-94", "none"]);
