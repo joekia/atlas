@@ -63,6 +63,9 @@ put(os.path.join(DOCTOR, "ignore.json"), "{}")
 put(os.path.join(DOCTOR, "library-doctor.json"), SECRET)
 put(os.path.join(TMP, "beets", "config.yaml"), SECRET)
 put(os.path.join(TMP, "navidrome", "artwork", "playlist", "p1.jpg"), b"jpg")
+put(os.path.join(TMP, "navidrome", "artwork", "artist", "r1.png"), b"png")
+put(os.path.join(TMP, "navidrome", "artwork", "hashed", "74", "98", "7498.png"), b"fetched")
+os.utime(os.path.join(HOME, "moments.json"), (0, 0))     # 1970: a zip knows no year before 1980
 with sqlite3.connect(BEETS) as con:
     con.execute("create table items (id integer primary key, title text)")
     con.execute("insert into items values (1, 'Lanterns')")
@@ -127,8 +130,10 @@ with open(path, "rb") as f:
 os.unlink(path)
 check("it has Navidrome's, beets', Atlas's and Doctor's", names == {
     "README.txt", "navidrome/playlists/Night_ drive_.m3u8", "navidrome/playlists/night_ drive_ (2).m3u8", "navidrome/playlists.json", "navidrome/marks.json", "navidrome/plays.json",
-    "navidrome/artwork/playlist/p1.jpg", "beets/library.db", "atlas/playlist-memory.db", "atlas/listens.json", "atlas/moments.json", "atlas/playlists/apple.json",
+    "navidrome/artwork/playlist/p1.jpg", "navidrome/artwork/artist/r1.png", "beets/library.db", "atlas/playlist-memory.db", "atlas/listens.json", "atlas/moments.json", "atlas/playlists/apple.json",
     "atlas/playlists/covers/a.jpg", "atlas/stories/one.json", "atlas/english/made/k.json", "doctor/ignore.json"}, sorted(names))
+check("  without the pictures Navidrome fetched for itself, thousands of megabytes of them", not [n for n in names if "hashed" in n])
+check("  and with a file from before 1980", json.loads(box.read("atlas/moments.json")) == {"is": "moments.json"})
 check("no secret is in it, in no file", box.testzip() is None and not [n for n in names if SECRET.encode() in box.read(n)])
 lists = json.loads(box.read("navidrome/playlists.json"))
 check("the playlists with their songs in order, and the rules of a smart one", [s["title"] for s in lists[0]["songs"]] == ["醜奴兒", "Lanterns"] and lists[0]["owner"] == "somebody" and lists[1]["rules"]["all"], lists)

@@ -29,13 +29,15 @@ from contextlib import closing
 from atlas_memory import Unsure, navidrome, reading
 from atlas_plays import opened, when
 
-# Of Atlas's folder and of Doctor's: files, and folders with everything of these kinds in them. What can be worked out or fetched
-# again stays out: covers, artists' looks, the moving covers, the sound map's numbers.
+# Of Atlas's folder, of Doctor's and of Navidrome's: files, and folders with everything of these kinds in them. What can be worked out
+# or fetched again stays out: covers, artists' looks, the moving covers, the sound map's numbers, and the photos Navidrome fetches for
+# itself (artwork/hashed, 3.7 GB of them on Dec 30, 2026: too much for a file that is made anew each month).
 ATLAS = ("listens.json", "moments.json", "wants.json", "playlist-folders.json", "playlists-removed.json", "releases-ignored.json", "nd-playlists.json",
          "songkeys.json", "credits.json", "apple-credits.json", "videos-wrong.json", "videos-at.json", "lyric-sounds.json", "stories.json")
 ATLAS_FOLDERS = {"playlists": (".json", ".jpg"), "stories": (".json",), "english/made": (".json",)}
 ATLAS_BASES = ("playlist-memory.db",)
 DOCTOR = ("backfill-keys.jsonl", "ignore.json", "english.json", "intake.json", "moodlists.json", "nd-playlists.json", "inbox/history.json", "inbox/bundles.json")
+UPLOADS = ("playlist", "artist", "album", "radio")
 PICTURES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
 README = """ATLAS Backup, %s
@@ -46,7 +48,7 @@ navidrome/playlists/*.m3u8   each playlist, for any player. The songs' places ar
 navidrome/playlists.json     the same with everything Navidrome knows of them, the rules of smart playlists too
 navidrome/marks.json         hearts, ratings and how often each song, album and artist was played
 navidrome/plays.json         every play Navidrome has: when, and which song
-navidrome/artwork/           the covers you gave your playlists
+navidrome/artwork/           the pictures you gave your playlists and artists
 beets/library.db             beets' database of the library
 atlas/                       your listens, wishlist, moments, playlist folders, earlier versions of playlists, and what
                              Atlas found out about your music
@@ -104,7 +106,7 @@ class Backup:
             handle, path = tempfile.mkstemp(suffix=".zip", dir=folder)
             os.close(handle)
             try:
-                with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as box:
+                with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as box:
                     self.fill(box, folder)
             except BaseException:
                 os.unlink(path)
@@ -115,9 +117,9 @@ class Backup:
         box.writestr("README.txt", README % time.strftime("%B %-d, %Y"))
         for name, words in navidrome_told(self.nd_db):
             box.writestr("navidrome/" + name, words)
-        art = os.path.join(os.path.dirname(self.nd_db), "artwork")
-        for path, name in within(art, PICTURES):
-            box.write(path, "navidrome/artwork/" + name)
+        for kind in UPLOADS:
+            for path, name in within(os.path.join(os.path.dirname(self.nd_db), "artwork", kind), PICTURES):
+                box.write(path, "navidrome/artwork/%s/%s" % (kind, name))
         base(box, self.beets_db, "beets/library.db", folder)
         for name in ATLAS_BASES:
             base(box, os.path.join(self.home, name), "atlas/" + name, folder)
