@@ -36,7 +36,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(60))
     }
 
-    @Test func whereItIsLetGoIsPressed() async throws {
+    @Test(.mouse) func whereItIsLetGoIsPressed() async throws {
         let pressed = Pressed(), stage = Stage(NSHostingView(rootView: Keys(pressed: pressed)), size: CGSize(width: 400, height: 200), front: true)
         try await Task.sleep(for: .milliseconds(100))
         // A press as anywhere.
@@ -55,7 +55,7 @@ import Testing
     }
 
     /// The player's keys and the tools of Playlists in the whole window, held halfway: to be looked at, and let go.
-    @Test(.enabled(if: Bench.isNewLook)) func inTheApp() async throws {
+    @Test(.mouse, .enabled(if: Bench.isNewLook)) func inTheApp() async throws {
         let server = try Server(), bench = Bench()
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app, front: true)
