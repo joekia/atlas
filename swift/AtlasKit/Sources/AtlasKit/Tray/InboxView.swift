@@ -66,10 +66,10 @@ struct InboxView: View {
     /// under the search, and with little room each has its number under it.
     @ViewBuilder private var rail: some View {
         let room = cards.room, tabs = TrayPage.Tab.allCases, size = clamp(20, 0.03 * room, 26), wide = clamp(180, 0.24 * room, 280)
-        let names = Rail(many: tabs.count, at: tabs.firstIndex(of: page.tab)) {
+        let names = Rail(at: tabs.firstIndex(of: page.tab)) {
             ForEach(tabs, id: \.self) { tab in
                 let count = page.count(tab), isNews = tab == .arrived && page.model.newsWaits > 0
-                if room <= 620 { TallTab(words: tab.name, count: count, size: min(size, room / Double(tabs.count) / 3.5), on: page.tab == tab, isNews: isNews) { open(tab) } } else {
+                if room <= 620 { TallTab(words: tab.name, count: count, size: min(size, room / Double(tabs.count) / 3.5), on: page.tab == tab, isNews: isNews) { open(tab) }.slidTo { open(tab) } } else {
                     TabName(words: tab.name, count: count, size: size, on: page.tab == tab, isNews: isNews) { open(tab) }
                 }
             }
@@ -98,15 +98,17 @@ private struct TallTab: View {
     let on: Bool, isNews: Bool
     let press: () -> Void
     @State private var hovered = false
+    @Environment(\.isSlidOver) private var slidOver
     @Environment(\.palette) private var palette
 
     var body: some View {
+        let isUnder = slidOver ?? on
         Button(action: press) {
             VStack(spacing: 4) {
-                Text(words).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(on || hovered ? Color(0xf6f6f4) : palette.inkMuted)
+                Text(words).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(isUnder || hovered && slidOver == nil ? Color(0xf6f6f4) : palette.inkMuted)
                     // Its size fits the key. To let the text shrink by itself cut the last letter off.
                     .fixedSize()
-                if count > 0 { Text("\(count)").data().foregroundStyle(on ? palette.inkMuted : palette.inkFaint) }
+                if count > 0 { Text("\(count)").data().foregroundStyle(isUnder ? palette.inkMuted : palette.inkFaint) }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity).frame(height: 48)

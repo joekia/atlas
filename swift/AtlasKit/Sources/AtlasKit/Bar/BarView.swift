@@ -317,7 +317,7 @@ private struct SideKeys: View {
     private var rail: some View {
         let sides = app.sides
         return HStack(spacing: sizes.launcher) {
-            Rail(many: sides.count, at: sides.firstIndex(where: app.isOn), wide: sizes.sideKey.width, gap: sizes.side, ground: palette.ground, lit: palette.ink, turns: true) { ForEach(sides, id: \.self, content: key) }
+            Rail(at: sides.firstIndex(where: app.isOn), wide: sizes.sideKey.width, gap: sizes.side, ground: palette.ground, lit: palette.ink, turns: true) { ForEach(sides, id: \.self) { side in key(side).slidTo { app.press(side) } } }
                 .environment(\.keyRound, .field).environment(\.keyGlow, .clear)
                 .overlay(alignment: .bottomLeading) { if let at = sides.firstIndex(of: .devices) { place.frame(width: sizes.sideKey.width).offset(x: 4 + Double(at) * (sizes.sideKey.width + sizes.side), y: 0) } }
             #if os(macOS)

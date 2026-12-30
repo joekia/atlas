@@ -92,11 +92,9 @@ struct ListsView: View {
 /// A row of keys. In the new look they lie on one ground.
 private struct Makers<Keys: View>: View {
     @ViewBuilder let keys: Keys
-    @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: Refresh.now(8, 4)) { keys }
-            .refreshed { $0.padding(4).background(palette.surface1).rounded(.box).environment(\.keyRound, .field) }
+        if Refresh.isOn { Rail(at: nil, isEven: false, gap: 4) { keys }.environment(\.keyRound, .field) } else { HStack(spacing: 8) { keys } }
     }
 }
 
@@ -109,9 +107,12 @@ private struct MakerKey: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
+        Group {
         if !Refresh.isOn { HeadKey(sign: sign, words: words, isRed: isRed, press: press) } else if isRed { RedKey(sign: sign, words: words, can: true, size: Self.side, hasRing: false, press: press) } else {
             BoxKey(sign: sign, words: words, size: CGSize(width: Self.side, height: Self.side), ink: palette.ink, edge: .clear, hoverEdge: .clear, hoverGround: palette.line, press: press)
         }
+        }
+        .slidTo { press() }
     }
 }
 

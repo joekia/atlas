@@ -171,7 +171,7 @@ struct ListTabs: View {
         let library = app.library
         if library.line.up, Refresh.isOn {
             let size = clamp(20, 0.03 * cards.room, 26)
-            Rail(many: 2, at: isApple ? 1 : 0) {
+            Rail(at: isApple ? 1 : 0) {
                 TabName(words: "Playlists", count: own ?? 0, size: size, on: !isApple) { if isApple { library.go(.playlists, keep: false) } }
                 TabName(words: "Apple Music", count: imports, size: size, on: isApple) { if !isApple { library.go(.imports, keep: false) } }
             }

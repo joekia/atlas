@@ -43,14 +43,22 @@ struct SmallFoot: View {
             .overlay(alignment: .bottom) { HowFar(player: player, ink: palette.ink).frame(height: 2).clipShape(.capsule).padding(.horizontal, 20).accessibilityHidden(true) }
             .floats(round: Refresh.now(18, Refresh.round(.player)))
             .pullsNow(app)
-            HStack(spacing: 0) {
-                ForEach(Tab.allCases, id: \.self) { tab in
-                    TabKey(app: app, tab: tab).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background { if tab == open { RoundedRectangle(cornerRadius: Refresh.now(Self.tabs / 2 - 5, Refresh.round(.player) - 5), style: .continuous).fill(Color(0xffffff, 0x1f / 255.0)).matchedGeometryEffect(id: "tab", in: lit) } }
+            Group {
+                if Refresh.isOn {
+                    Rail(at: open.flatMap { Tab.allCases.firstIndex(of: $0) }, inset: 5, round: Refresh.round(.player), ground: .clear, lit: Color(0xffffff, 0x1f / 255.0)) {
+                        ForEach(Tab.allCases, id: \.self) { tab in TabKey(app: app, tab: tab).frame(maxWidth: .infinity, maxHeight: .infinity).slidTo { app.library.go(tab.place) } }
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        ForEach(Tab.allCases, id: \.self) { tab in
+                            TabKey(app: app, tab: tab).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background { if tab == open { RoundedRectangle(cornerRadius: Self.tabs / 2 - 5, style: .continuous).fill(Color(0xffffff, 0x1f / 255.0)).matchedGeometryEffect(id: "tab", in: lit) } }
+                        }
+                    }
+                    .animation(calm ? nil : .spring(duration: 0.34, bounce: 0.18), value: open)
+                    .padding(5)
                 }
             }
-            .animation(calm ? nil : Refresh.now(.spring(duration: 0.34, bounce: 0.18), Refresh.settle), value: open)
-            .padding(5)
             .frame(height: Self.tabs)
             .floats(round: Refresh.now(Self.tabs / 2, Refresh.round(.player)))
         }
@@ -136,7 +144,7 @@ struct SmallNow: View {
                     Spacer(minLength: 8)
                     if app.connect.isThere { SignKey(sign: "devices", words: app.barPlace.map { "Devices. The sound is on \($0)" } ?? "Devices", on: app.barPlace != nil, size: Self.key, icon: 18) { app.devicesAreUp = true } }
                     if Refresh.isOn {
-                        Rail(many: Self.sides.count, at: other == nil ? Self.sides.firstIndex { $0.0 == app.smallSide } : nil, wide: Self.key.width, inset: 2, ground: Color(0x050505, 0x7a / 255.0), lit: palette.ink, turns: true) { sides(other == nil) }
+                        Rail(at: other == nil ? Self.sides.firstIndex { $0.0 == app.smallSide } : nil, wide: Self.key.width, inset: 2, ground: Color(0x050505, 0x7a / 255.0), lit: palette.ink, turns: true) { sides(other == nil) }
                             .environment(\.keyRound, .field).environment(\.keyGlow, .clear).padding(.leading, 8)
                     } else { sides(other == nil) }
                 }
@@ -158,7 +166,7 @@ struct SmallNow: View {
     private func sides(_ isHere: Bool) -> some View {
         ForEach(Self.sides, id: \.0) { side, words in
             let ring = Refresh.now(Color(0xffffff, 0x36 / 255.0), .clear), fill = Refresh.now(Color(0xffffff, 0x0b / 255.0), .clear)
-            SignKey(sign: side.sign, words: words, can: isHere, on: isHere && app.smallSide == side, size: Self.key, icon: 18, ring: ring, fill: fill) { app.pressSmall(side) }.opacity(isHere ? 1 : 0.35)
+            SignKey(sign: side.sign, words: words, can: isHere, on: isHere && app.smallSide == side, size: Self.key, icon: 18, ring: ring, fill: fill) { app.pressSmall(side) }.opacity(isHere ? 1 : 0.35).slidTo(isHere) { app.pressSmall(side) }
         }
     }
 

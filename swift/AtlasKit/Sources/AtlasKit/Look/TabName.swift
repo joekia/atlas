@@ -11,23 +11,7 @@ struct TabName: View {
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
-    var body: some View { if Refresh.isOn { onRail } else { lined } }
-
-    /// Over the light of a `Rail`, which says which one is on.
-    private var onRail: some View {
-        Button(action: press) {
-            HStack(spacing: 8) {
-                Text(words).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(on || hovered ? Color(0xf6f6f4) : palette.inkMuted)
-                if count > 0 { Text("\(count)").data().foregroundStyle(on ? palette.inkMuted : palette.inkFaint) }
-                if isNews { Circle().fill(palette.ink).frame(width: 7, height: 7) }
-            }
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity).frame(height: 36)
-            // Over the whole height of the rail.
-            .contentShape(Rectangle().inset(by: -4))
-        }
-        .buttonStyle(KeyStyle()).onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
-    }
+    var body: some View { if Refresh.isOn { OnRail(words: words, count: count, size: size, on: on, isNews: isNews, press: press).slidTo { press() } } else { lined } }
 
     private var lined: some View {
         Button(action: press) {
@@ -42,5 +26,31 @@ struct TabName: View {
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Over the light of a `Rail`, which says which one is on.
+private struct OnRail: View {
+    let words: String, count: Int, size: Double
+    let on: Bool, isNews: Bool
+    let press: () -> Void
+    @State private var hovered = false
+    @Environment(\.isSlidOver) private var slidOver
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let isUnder = slidOver ?? on
+        return Button(action: press) {
+            HStack(spacing: 8) {
+                Text(words).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(isUnder || hovered && slidOver == nil ? Color(0xf6f6f4) : palette.inkMuted)
+                if count > 0 { Text("\(count)").data().foregroundStyle(isUnder ? palette.inkMuted : palette.inkFaint) }
+                if isNews { Circle().fill(palette.ink).frame(width: 7, height: 7) }
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity).frame(height: 36)
+            // Over the whole height of the rail.
+            .contentShape(Rectangle().inset(by: -4))
+        }
+        .buttonStyle(KeyStyle()).onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
     }
 }

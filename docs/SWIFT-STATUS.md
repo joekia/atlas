@@ -113,6 +113,12 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 - **Update 72 is released on the Mac** (Dec 27, `50c50f6`): Song Radio, with the light under the tabs. The one before is kept for `swift/release.sh --back`.
 - **Next:** what Joey finds on the Mac, now that it is the one in use, and on the two devices.
 
+## Dec 30, evening: your own album from a download, and sliding along the keys
+
+- **A download of an album that is here** names it, in the head and under "You have this already", and the name opens it. Back comes back with the release that was picked. The engine says which album it is (`have[].album`, the app session's).
+- **Sliding along keys that stand together** (`Look/Rail.swift`), in the new look only: the player bar's, the tabs of the Inbox, Settings and Playlists, the tools of Playlists, and on the iPhone the tab bar and the keys on Now playing. Not on it: the tabs at the top of the Mac and the iPad, which stand on no ground of their own, and the row of play, next and shuffle.
+- **Choices:** the glass lies under the keys, as over them it bent their names until nobody could read them. Let go on the key that is on already, nothing happens. With Reduce Motion the light steps from key to key.
+
 ## Dec 30: Astra's design, and what Joey found in Mac Canary 16
 
 - **The new look is Astra's design now,** on the Mac, the iPhone and the iPad (Joey: "Everything should have parity. Full stop."). It is built from `app/ui/refresh/look.css`, stays behind the switch "The new look" in Settings, and is off by default. With it off, the app looks as before, but for two small things in both looks: the key for what a list shows is round without a box, as on Windows, and on the iPhone a song's format stands beside its bitrate.

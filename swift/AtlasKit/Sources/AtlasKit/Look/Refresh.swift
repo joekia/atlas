@@ -218,44 +218,6 @@ struct Dots: View {
     private struct Line: Shape { func path(in room: CGRect) -> Path { Path { $0.move(to: .init(x: room.minX, y: room.midY)); $0.addLine(to: .init(x: room.maxX, y: room.midY)) } } }
 }
 
-/// Keys beside each other on one ground, all as wide as each other, and one light behind them that travels to the key that is on.
-struct Rail<Keys: View>: View {
-    let many: Int
-    /// The one that is on, counted from 0. None: the light goes out where it is.
-    let at: Int?
-    /// How wide a key is. None: they share the room there is.
-    var wide: Double?
-    var gap = 0.0, inset = 4.0, round = Refresh.round(.box)
-    var ground: Color?, lit: Color?
-    /// What is drawn over the light turns to its opposite, also while the light goes by.
-    var turns = false
-    @ViewBuilder let keys: Keys
-    @State private var last = 0
-    @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var calm
-
-    var body: some View {
-        Evenly(wide: wide, gap: gap) { keys }
-            .blendMode(turns ? .difference : .normal)
-            .padding(inset)
-            .background {
-                GeometryReader { room in
-                    let step = (room.size.width - 2 * inset + gap) / Double(max(1, many))
-                    RoundedRectangle(cornerRadius: round - inset, style: .continuous).fill(lit ?? palette.line)
-                        .frame(width: max(0, step - gap), height: max(0, room.size.height - 2 * inset))
-                        .offset(x: inset + Double(at ?? last) * step, y: inset)
-                        .animation(calm || at == nil ? nil : Refresh.settle, value: at)
-                        .opacity(at == nil ? 0 : 1)
-                        .animation(calm ? nil : Refresh.press, value: at == nil)
-                }
-                .background(ground ?? palette.surface1)
-                .clipShape(.rect(cornerRadius: round, style: .continuous))
-            }
-            .refreshed { if turns { $0.compositingGroup() } else { $0 } }
-            .onChange(of: at, initial: true) { if let at { last = at } }
-    }
-}
-
 /// Views in a row, each as wide as the others.
 struct Evenly: Layout {
     var wide: Double?

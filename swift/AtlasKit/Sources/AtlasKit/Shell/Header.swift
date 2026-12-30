@@ -181,12 +181,13 @@ struct TabKey: View {
     /// In the new look all of them have this width.
     var wide: Double?
     @State private var hovered = false
+    @Environment(\.isSlidOver) private var slidOver
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
 
     var body: some View {
-        let look = app.tabLook, on = app.isOpen(tab)
+        let look = app.tabLook, on = app.isOpen(tab), isUnder = slidOver ?? on
         Button { app.library.go(tab.place) } label: {
             // Its sign, its name, or both: the sign over the name, or beside it in a very wide window.
             let across = self.wide, wide = window.width, isBeside = look == .both && wide > 2100, dotIsLeft = !window.isSmall && (look == .names || isBeside)
@@ -200,7 +201,7 @@ struct TabKey: View {
                 case .both: if isBeside { HStack(spacing: 8) { sign(16); name } } else { VStack(spacing: 6) { sign(window.isSmall ? 20 : 16); name } }
                 }
             }
-            .foregroundStyle(on || hovered ? .white : app.pageIsLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
+            .foregroundStyle(isUnder || hovered ? .white : app.pageIsLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
             .padding(.vertical, look == .both && !isBeside ? 6 : 12)
             .frame(width: across.map { CGFloat($0) })
             .overlay(alignment: look == .names || isBeside ? .topTrailing : .top) { waiting(isAtEnd: look == .names || isBeside, by: look == .names ? 6 : 4) }

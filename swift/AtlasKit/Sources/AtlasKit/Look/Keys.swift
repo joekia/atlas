@@ -25,6 +25,7 @@ struct SignKey: View {
     @Environment(\.keyRound) private var round
     @Environment(\.keyGlow) private var glow
     @State private var hovered = false
+    @Environment(\.isSlidOver) private var slidOver
     @FocusState private var focused: Bool
 
     private var glows: Color? { Refresh.isOn && hovered && can && !main ? glow : nil }
@@ -33,7 +34,7 @@ struct SignKey: View {
     private var colour: Color {
         if main { return palette.inkInverse }
         if !can { return palette.inkFaint }
-        return on || glows != nil ? palette.ink : rests ?? palette.barSign
+        return slidOver ?? on || slidOver == nil && glows != nil ? palette.ink : rests ?? palette.barSign
     }
     private var body_: Color { main ? (can ? (hovered ? hoverGround : nil) ?? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : glows ?? floor }
     private var edge: Color { if let rim { return hovered && can ? palette.ink : rim }

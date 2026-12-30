@@ -84,7 +84,7 @@ private struct SettingsHead: View {
     @ViewBuilder private var names: some View {
         let all = SettingsModel.Tab.allCases
         let keys = ForEach(all, id: \.self) { tab in TabName(words: tab.rawValue, size: Refresh.now(30, 26), on: app.settings.tab == tab) { app.settings.turn(to: tab) } }
-        if Refresh.isOn { Rail(many: all.count, at: app.settings.tab.flatMap { all.firstIndex(of: $0) }, wide: wide <= 560 && !false.orTouch ? 88 : 104) { keys } } else { keys }
+        if Refresh.isOn { Rail(at: app.settings.tab.flatMap { all.firstIndex(of: $0) }, wide: wide <= 560 && !false.orTouch ? 88 : 104) { keys } } else { keys }
     }
 
     private var field: some View {
