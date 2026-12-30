@@ -21,10 +21,12 @@ const CHANGES = [
       "A line in the Inbox when the last backup is a month old. It can be switched off.",
       "Headphone correction, in the Settings under Sound: for the AirPods Max and the DT 770 Pro X. It is off until you choose, each output has its own, and the player bar says Corrected while it is on. That is not bit-perfect.",
       "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again.",
-      "Get all on a playlist is one import: the songs that come for it stand in the Inbox as one card, and one press takes in every song that needs no look. It starts with the next Atlas on the NAS."
+      "Get all on a playlist is one import: the songs that come for it stand in the Inbox as one card, and one press takes in every song that needs no look. Each song says which album it goes into.",
+      "Songs in the History that are not in your library have a bookmark. It puts them on the wishlist, and takes them off again."
     ],
     "better": [
       "Without a connection the Settings keep their tabs and their search.",
+      "A play that Navidrome could not be told of is kept and told once there is a connection, also when ATLAS was closed in between.",
       "Add to a playlist shows each playlist's cover, and the one you last added to stands on top. A new name or cover counts as a change too.",
       "In Canary only: a new look, with rounded corners, a player bar and tabs of its own, and covers that lead each page. The switch is in the Settings, under Canary, and is off until you turn it on.",
       "Next has a clearer icon: the play sign stands at the top of the list, and for Add to queue at its end, as before.",
@@ -32,8 +34,8 @@ const CHANGES = [
       "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept.",
       "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music.",
       "The Inbox: files can be thrown out of a folder one after another, also while Doctor looks it up again. One thing that takes long does not hold up what you press after it.",
-      "Add to playlist is in the menu with the three dots on Now playing.",
-      "English under foreign lyrics comes by itself when it is made while the song plays, and stays when Atlas does not answer once.",
+      "Add to playlist is in the menu with the three dots on Now playing, and the dots stand left of the brush.",
+      "English under foreign lyrics comes by itself when it is made while the song plays, and stays when Atlas does not answer once. It no longer says that a machine made it.",
       "Play here waits for a song that takes long to arrive, and begins where the other device is by then. It used to say that the song didn't start."
     ]
   },
