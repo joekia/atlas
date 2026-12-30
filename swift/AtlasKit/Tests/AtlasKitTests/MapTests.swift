@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -41,7 +40,7 @@ struct MapTests {
     }
 
     @Test func itsFilesAreTheOnesOfTodaysApp() throws {
-        let today = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../app/ui").standardized
+        let today = SameTests.pages
         for name in ["colours.js", "orbit-map.js", "orbit-grain.js", "orbit-ground.js", "orbit-look.js", "orbits.js", "orbits.css", "tokens.css", "components.css", "fonts.css"] {
             #expect(MapFiles.file("/\(name)")?.bytes == (try Data(contentsOf: today.appending(path: name))), "Copy app/ui/\(name) into Resources/Map.")
         }
@@ -130,7 +129,7 @@ struct MapTests {
 
     @Test(.mouse) func aSongIsCarriedToTheBar() async throws {
         let (app, stage) = try await open(), one = try await dot(app)
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         try await mouse(stage, .leftMouseDown, one.at)
         try await until("the hold") { try await self.js(app, "mapOf().frame.hand.held", as: Int.self) == one.i }
         for step in 1...8 {
@@ -195,7 +194,6 @@ struct MapTests {
     }
 
     @Test func itsOpeningBringsTheHeaderAndTheBarInOnceAStart() async throws {
-        LibraryModel.home = .orbits
         let (app, stage) = try await open(opens: true)
         defer { stage.settle() }
         #expect(app.mapIsOn && app.map.chrome < 0.1 && !app.sideIsOpen)
@@ -227,4 +225,3 @@ struct MapTests {
         other.settle()
     }
 }
-#endif

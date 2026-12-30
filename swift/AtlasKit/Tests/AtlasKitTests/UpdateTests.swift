@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Testing
 @testable import AtlasKit
@@ -7,14 +6,6 @@ import Testing
 @MainActor @Suite(.serialized)
 struct UpdateTests {
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     /// The Mac's own changelog is whole, stands above today's, and says the day once it is out.
     @Test func theMacsOwnChangelogStandsOnTop() throws {
@@ -101,4 +92,3 @@ struct UpdateTests {
         #expect(updates.opensAgain && asks.now == nil)
     }
 }
-#endif

@@ -69,18 +69,34 @@ final class Stage {
     }
 }
 
+/// The app beside today's pages: the same moment of both is kept, to be laid side by side.
+@MainActor private struct Pair {
+    let app: AppModel, stage: Stage, today: Today, beside: Stage
+    var waits = 1200.0
+
+    func keep(_ name: String, _ after: Double? = nil) async throws {
+        try await Task.sleep(for: .milliseconds(after ?? waits))
+        try stage.keep(name)
+        try beside.keep("\(name)-today")
+    }
+    func open(_ name: String, _ place: Place, _ there: String) async throws {
+        app.library.go(place)
+        try await today.does("go(\(there))")
+        try await until(name) { app.library.here?.place == place && app.library.here?.isDrawn == true }
+        #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
+        try await keep(name)
+    }
+    func down(_ name: String, _ far: Double) async throws {
+        app.library.here?.scroll.scrollTo(y: far)
+        try await today.does("scroller().scrollTop = \(far)")
+        try await keep(name)
+    }
+}
+
 @MainActor @Suite(.serialized)
 struct PictureTests {
     let server = try! Server()
     let bench = Bench()
-
-    func until(_ what: String, within: Double = 15, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     @Test func thePlayerAndNowPlaying() async throws {
         let app = AppModel(engine: bench.engine)
@@ -97,8 +113,7 @@ struct PictureTests {
         try stage.keep("sign-in")
         #expect(await app.signIn(address: server.address, user: "wrong", password: "x") != nil)
         #expect(await app.signIn(address: server.address, user: "joey", password: "sesame-7") == nil)
-        var songs: [Song] = []
-        for id in ["s-1", "s-5", "s-3", "s-2"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(["s-1", "s-5", "s-3", "s-2"])
         #expect(await app.player.play(songs, at: 0))
         try await until("the sound") { app.player.shown.moves }
         app.player.jump(to: 21)
@@ -147,7 +162,7 @@ struct PictureTests {
         app.library.showsPhotos = true
         app.buttonsTake = 0
         await app.start()
-        let song: Song = try await bench.engine.ask("song", ["id": "s-1"])
+        let song = try await bench.song("s-1")
         #expect(await app.player.play([song], at: 0))
         app.player.press("play")
         try await today.open()
@@ -194,34 +209,23 @@ struct PictureTests {
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         app.library.shows = Shows.atFirst
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         app.player.press("play")
         try await today.open()
-        func keep(_ name: String, _ after: Double = 900) async throws {
-            try await Task.sleep(for: .milliseconds(after))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
-        func open(_ name: String, _ place: Place, _ there: String) async throws {
-            app.library.go(place)
-            try await today.does("go(\(there))")
-            try await until(name) { app.library.here?.place == place && app.library.here?.isDrawn == true }
-            #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
-            try await keep(name)
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside, waits: 900)
         // The editor of smart playlists, and Talk a vibe.
-        try await open("smart-new", .smart(nil), "{ kind: 'smart' }")
+        try await pair.open("smart-new", .smart(nil), "{ kind: 'smart' }")
         guard case .smart(let editor)? = app.library.here?.content else { throw Because(why: "no editor") }
         let field = { (id: String) in editor.offered.groups.flatMap(\.fields).first { $0.id == id }! }
         editor.menu = .fields
         try await today.does("document.querySelector('.smart-add > .ma-btn').click()")
-        try await keep("smart-fields", 600)
+        try await pair.keep("smart-fields", 600)
         editor.menu = nil
         let genre = editor.add(field("genre"))
         app.library.changed(editor)
         app.library.openOffers(genre.id, in: editor)
         try await today.does("[...document.querySelectorAll('.smart-fields .chain-name')].find((one) => one.textContent === 'Genre').click()")
-        try await keep("smart-offers", 1500)
+        try await pair.keep("smart-offers", 1500)
         editor.menu = nil
         for name in ["Dream Pop", "Trip Hop"] { editor.take(genre.id, name, name) }
         editor.go(editor.add(field("year")).id, by: "gt")
@@ -236,51 +240,51 @@ struct PictureTests {
         draft.rules = [rule('genre', 'is', ['Dream Pop', 'Trip Hop'], ['Dream Pop', 'Trip Hop']), rule('year', 'gt', ['1990']), rule('lastplayed', 'inthelast', ['6', 'months']), rule('bpm', 'intherange', ['nine'])];
         go({ kind: 'lists' }).then(() => go({ kind: 'smart', draft, offered, name: '', was: null }))
         """)
-        try await keep("smart-rules", 1800)
+        try await pair.keep("smart-rules", 1800)
         app.library.here?.scroll.scrollTo(y: 520)
         try await today.does("document.querySelector('#view .vibe-body').scrollIntoView()")
-        try await keep("smart-songs")
-        try await open("smart-old", .smart("p-8"), "{ kind: 'smart', id: 'p-8' }")
-        try await open("vibe-new", .vibe(""), "{ kind: 'vibe', words: '' }")
-        try await open("vibe", .vibe("Sad, slow, like Panchiko, no rap"), "{ kind: 'vibe', words: 'Sad, slow, like Panchiko, no rap' }")
+        try await pair.keep("smart-songs")
+        try await pair.open("smart-old", .smart("p-8"), "{ kind: 'smart', id: 'p-8' }")
+        try await pair.open("vibe-new", .vibe(""), "{ kind: 'vibe', words: '' }")
+        try await pair.open("vibe", .vibe("Sad, slow, like Panchiko, no rap"), "{ kind: 'vibe', words: 'Sad, slow, like Panchiko, no rap' }")
         guard case .vibe(let vibe)? = app.library.here?.content else { throw Because(why: "no vibe") }
         await app.library.turn(vibe.parts[1], in: vibe)
         vibe.pointed = 0
         try await today.does("document.querySelectorAll('.vibe-part')[1].click(); setTimeout(() => document.querySelector('.vibe-body .track').dispatchEvent(new PointerEvent('pointerover', { bubbles: true })), 600)")
-        try await keep("vibe-out", 1500)
-        try await open("explore-vibe", .explore, "{ kind: 'explore' }")
+        try await pair.keep("vibe-out", 1500)
+        try await pair.open("explore-vibe", .explore, "{ kind: 'explore' }")
         // First without a playlist for this month.
-        try await open("month-none", .playlists, "{ kind: 'playlists' }")
+        try await pair.open("month-none", .playlists, "{ kind: 'playlists' }")
         let played: Marked<[Song]> = try await bench.engine.ask("month_played", ["month": .text(Month.now()), "since": .number(Month.began().timeIntervalSince1970)])
         let month: Made = try await bench.engine.ask("month_make", ["month": .text(Month.now()), "songs": .list(try #require(played.page).prefix(9).map { .text($0.id) })])
         app.library.refresh(anew: true)
         try await today.does("refresh(true)")
-        try await keep("lists")
+        try await pair.keep("lists")
         app.library.here?.scroll.scrollTo(y: 480)
         try await today.does("document.querySelector('.grid').scrollIntoView()")
-        try await keep("lists-down")
-        try await open("month", .playlist(month.id), "{ kind: 'playlist', id: '\(month.id)' }")
+        try await pair.keep("lists-down")
+        try await pair.open("month", .playlist(month.id), "{ kind: 'playlist', id: '\(month.id)' }")
         app.library.here?.scroll.scrollTo(y: 560)
         try await today.does("document.querySelector('.month-end').scrollIntoView()")
-        try await keep("month-end")
-        try await open("list-missing", .playlist("p-2"), "{ kind: 'playlist', id: 'p-2' }")
-        try await open("imports", .imports, "{ kind: 'playlists', tab: 'apple' }")
-        try await open("import", .imported("am1"), "{ kind: 'import', id: 'am1' }")
-        try await open("list-folder", .folder("f-1"), "{ kind: 'playlists', id: 'f-1' }")
-        try await open("list-empty", .playlist("p-9"), "{ kind: 'playlist', id: 'p-9' }")
-        try await open("list-rules", .playlist("p-8"), "{ kind: 'playlist', id: 'p-8' }")
-        try await open("list", .playlist("p-1"), "{ kind: 'playlist', id: 'p-1' }")
+        try await pair.keep("month-end")
+        try await pair.open("list-missing", .playlist("p-2"), "{ kind: 'playlist', id: 'p-2' }")
+        try await pair.open("imports", .imports, "{ kind: 'playlists', tab: 'apple' }")
+        try await pair.open("import", .imported("am1"), "{ kind: 'import', id: 'am1' }")
+        try await pair.open("list-folder", .folder("f-1"), "{ kind: 'playlists', id: 'f-1' }")
+        try await pair.open("list-empty", .playlist("p-9"), "{ kind: 'playlist', id: 'p-9' }")
+        try await pair.open("list-rules", .playlist("p-8"), "{ kind: 'playlist', id: 'p-8' }")
+        try await pair.open("list", .playlist("p-1"), "{ kind: 'playlist', id: 'p-1' }")
         guard case .list(let told)? = app.library.here?.content else { throw Because(why: "no playlist") }
         app.menu.open(at: "edit", for: "it", app.library.edits(told.card))
         try await today.does("document.querySelector('.release-actions [data-sign=edit]').click()")
-        try await keep("list-menu", 500)
+        try await pair.keep("list-menu", 500)
         app.menu.close()
         try await today.does("closeEdit()")
         func ask(_ name: String, _ mine: @escaping () async -> Void, _ theirs: String) async throws {
             let asked = Task { await mine() }
             try await today.does(theirs)
             try await until(name) { app.library.asks.now != nil }
-            try await keep(name, 600)
+            try await pair.keep(name, 600)
             app.library.asks.answer(nil)
             try await today.does("answerWith(null)")
             await asked.value
@@ -294,7 +298,6 @@ struct PictureTests {
         }, "tauri.core.invoke('playlists', { audiomuse: true, have: null }).then((got) => askFolder('Move Night drive to', got.page.folders, null))")
     }
 
-    /// The queue's panel in all its parts, and its place in a narrow window.
     /// A playlist and a song in the hand, the folders at the foot, and the cog.
     @Test func whatIsPickedUp() async throws {
         #expect(try await bench.signIn(server).signed_in)
@@ -339,51 +342,40 @@ struct PictureTests {
         app.isDressed = true
         app.library.shows = Shows.atFirst
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         app.player.press("play")
         try await today.open()
-        func keep(_ name: String, _ after: Double = 1200) async throws {
-            try await Task.sleep(for: .milliseconds(after))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
-        func open(_ name: String, _ place: Place, _ there: String) async throws {
-            app.library.go(place)
-            try await today.does("go(\(there))")
-            try await until(name) { app.library.here?.place == place && app.library.here?.isDrawn == true }
-            #expect(!app.library.said.wrong, "\(name): \(app.library.said.words)")
-            try await keep(name)
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside)
         app.press(.credits)
         try await today.does("byId('toggle-people').click()")
-        try await open("person", .person("kit"), "{ kind: 'person', id: 'kit' }")
-        try await open("person-plain", .person("jo"), "{ kind: 'person', id: 'jo' }")
-        try await open("person-artist", .person("mb-hoshi-trio"), "{ kind: 'person', id: 'mb-hoshi-trio' }")
+        try await pair.open("person", .person("kit"), "{ kind: 'person', id: 'kit' }")
+        try await pair.open("person-plain", .person("jo"), "{ kind: 'person', id: 'jo' }")
+        try await pair.open("person-artist", .person("mb-hoshi-trio"), "{ kind: 'person', id: 'mb-hoshi-trio' }")
         app.library.here?.scroll.scrollTo(edge: .bottom)
         try await today.does("scroller().scrollTop = 99999")
-        try await keep("person-end")
-        try await open("chain", .chain("ar-2 ar-13"), "{ kind: 'chain', id: 'ar-2 ar-13' }")
+        try await pair.keep("person-end")
+        try await pair.open("chain", .chain("ar-2 ar-13"), "{ kind: 'chain', id: 'ar-2 ar-13' }")
         guard case .chain(let chain)? = app.library.here?.content else { throw Because(why: "no chain") }
         app.library.openEnds(.to, of: chain)
         try await today.does("document.querySelector('.chain-end.is-to .chain-pick').click()")
-        try await keep("chain-pick")
+        try await pair.keep("chain-pick")
         chain.shut()
         try await today.does("shutEnds()")
         app.library.here?.scroll.scrollTo(edge: .bottom)
         try await today.does("scroller().scrollTop = 99999")
-        try await keep("chain-steps")
-        try await open("chain-none", .chain("ar-1 ar-25"), "{ kind: 'chain', id: 'ar-1 ar-25' }")
-        try await open("explore-chain-top", .explore, "{ kind: 'explore' }")
+        try await pair.keep("chain-steps")
+        try await pair.open("chain-none", .chain("ar-1 ar-25"), "{ kind: 'chain', id: 'ar-1 ar-25' }")
+        try await pair.open("explore-chain-top", .explore, "{ kind: 'explore' }")
         app.library.here?.scroll.scrollTo(y: 300)
         try await today.does("scroller().scrollTop = 300")
-        try await keep("explore-chain")
-        try await open("connected-top", .artist("ar-1"), "{ kind: 'artist', id: 'ar-1' }")
+        try await pair.keep("explore-chain")
+        try await pair.open("connected-top", .artist("ar-1"), "{ kind: 'artist', id: 'ar-1' }")
         app.library.here?.scroll.scrollTo(edge: .bottom)
         try await today.does("scroller().scrollTop = 99999")
-        try await keep("connected")
+        try await pair.keep("connected")
         app.openNow()
         try await today.does("byId('open-now').click()")
-        try await keep("people-now", 1800)
+        try await pair.keep("people-now", 1800)
         // To somebody's page from there: Now playing makes room.
         app.library.go(.person("sam"))
         try await until("the page") { app.library.here?.place == .person("sam") && app.library.here?.isDrawn == true }
@@ -397,29 +389,24 @@ struct PictureTests {
         app.isDressed = true
         app.library.shows = Shows.atFirst
         await app.start()
-        var songs: [Song] = []
-        for id in ["s-1", "s-5", "s-6"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(["s-1", "s-5", "s-6"])
         #expect(await app.player.play(songs, at: 0))
         try await today.open()
-        func keep(_ name: String, _ after: Double = 1200) async throws {
-            try await Task.sleep(for: .milliseconds(after))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside)
         app.library.go(.library)
         try await today.does("go({ kind: 'library' })")
         app.press(.yours)
         try await today.does("byId('toggle-yours').click()")
         try await until("the numbers") { app.yours.shown.past != nil }
-        try await keep("yours", 1800)
+        try await pair.keep("yours", 1800)
         #expect(await app.player.ask("queue_jump", ["at": 1]))
         try await until("the answer") { app.yours.shown.song?.id == "s-5" && app.yours.shown.past != nil }
-        try await keep("yours-never", 1800)
+        try await pair.keep("yours-never", 1800)
         app.openNow()
         try await today.does("byId('open-now').click()")
         #expect(await app.player.ask("queue_jump", ["at": 2]))
         try await until("the next") { app.yours.shown.song?.id == "s-6" && app.yours.shown.past != nil }
-        try await keep("yours-now", 1800)
+        try await pair.keep("yours-now", 1800)
     }
 
     @Test func theHistory() async throws {
@@ -428,31 +415,22 @@ struct PictureTests {
         app.library.shows = Shows.atFirst
         UserDefaults.standard.removeObject(forKey: "past-view")
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         try await today.open()
-        func keep(_ name: String, _ after: Double = 1200) async throws {
-            try await Task.sleep(for: .milliseconds(after))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside)
         func open(_ name: String, _ words: String) async throws {
             app.library.go(.history(words))
             try await today.does("go({ kind: 'history', words: '\(words)' })")
             try await until(name) { app.library.here?.place == .history(words) && app.library.here?.isDrawn == true }
-            try await keep(name, 1600)
-        }
-        func down(_ name: String, _ far: Double) async throws {
-            app.library.here?.scroll.scrollTo(y: far)
-            try await today.does("scroller().scrollTop = \(far)")
-            try await keep(name)
+            try await pair.keep(name, 1600)
         }
         try await open("history", "")
-        try await down("history-2", 1500)
-        try await down("history-3", 2300)
-        try await down("history-4", 3680)
+        try await pair.down("history-2", 1500)
+        try await pair.down("history-3", 2300)
+        try await pair.down("history-4", 3680)
         UserDefaults.standard.set("days", forKey: "past-view")
         try await today.does("document.querySelectorAll('.past-view')[1].click()")
-        try await down("history-days", 520)
+        try await pair.down("history-days", 520)
         UserDefaults.standard.removeObject(forKey: "past-view")
         try await today.does("pastView = ''")
         try await open("history-asked", "mira last year at night")
@@ -464,24 +442,15 @@ struct PictureTests {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         try await today.open()
-        func keep(_ name: String, _ after: Double = 1200) async throws {
-            try await Task.sleep(for: .milliseconds(after))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
-        func down(_ name: String, _ far: Double) async throws {
-            app.library.here?.scroll.scrollTo(y: far)
-            try await today.does("scroller().scrollTop = \(far)")
-            try await keep(name)
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside)
         for tab in ["waiting", "arrived", "wanted", "releases"] {
             app.library.openInbox(.init(rawValue: tab)!)
             try await today.does("go({ kind: 'inbox', tab: '\(tab)' })")
             try await until(tab) { app.library.trayPage?.tab.rawValue == tab && app.library.here?.isDrawn == true }
-            try await keep("inbox-\(tab)", 2500)
-            try await down("inbox-\(tab)-2", 600)
+            try await pair.keep("inbox-\(tab)", 2500)
+            try await pair.down("inbox-\(tab)-2", 600)
         }
     }
 
@@ -489,7 +458,7 @@ struct PictureTests {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         app.player.press("play")
         try await today.open()
         app.map.view.drawsCovered()
@@ -521,7 +490,7 @@ struct PictureTests {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"]), try await bench.engine.ask("song", ["id": "s-3"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1", "s-3"]), at: 0))
         try await today.open()
         for (name, does, script) in [("moves-grid", { app.library.go(.albums("newest")) }, "go({ kind: 'albums', order: 'newest' })"), ("moves-album", { app.library.go(.album("al-1")) }, "go({ kind: 'album', id: 'al-1' })"), ("moves-now", { app.openNow() }, "openNow()")] as [(String, () -> Void, String)] {
             does()
@@ -540,8 +509,7 @@ struct PictureTests {
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         app.isDressed = true
         await app.start()
-        var songs: [Song] = []
-        for id in ["s-1", "s-2", "s-3", "s-5"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(["s-1", "s-2", "s-3", "s-5"])
         #expect(await app.player.play(songs, at: 0))
         try await today.open()
         func keep(_ name: String) throws {
@@ -593,7 +561,7 @@ struct PictureTests {
         (app.isDressed, app.withLogo) = (true, false)
         await app.start()
         _ = try await bench.engine.ask("artist_pick", ["id": "ar-13", "pick": ["font": ["face": "Didot"]]], as: Json.self)
-        let song: Song = try await bench.engine.ask("song", ["id": "s-14-3"])
+        let song = try await bench.song("s-14-3")
         #expect(await app.player.play([song], at: 0))
         try await today.open()
         app.openNow()
@@ -624,8 +592,7 @@ struct PictureTests {
         app.screen.window = nil
         app.room.times.asks = 3600
         await app.start()
-        var songs: [Song] = []
-        for id in ["s-1", "s-5", "s-4", "s-14-3", "s-14-0"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(["s-1", "s-5", "s-4", "s-14-3", "s-14-0"])
         #expect(await app.player.play(songs, at: 0))
         try await today.open()
         app.openRoom()
@@ -654,43 +621,39 @@ struct PictureTests {
         app.news.keeps = { _ in }
         (app.tabLook, app.tabsLeave) = (.both, true)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         app.player.press("play")
         app.library.go(.explore)
         try await today.open()
-        func keep(_ name: String) async throws {
-            try await Task.sleep(for: .milliseconds(1100))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside, waits: 1100)
         app.openSettings()
         try await today.does("byId('go-settings').click()")
         try await until("the sound") { !app.settings.sound.said.isEmpty }
-        try await keep("settings")
+        try await pair.keep("settings")
         app.settings.openDrops(true)
         try await today.does("openDrops(true)")
-        try await keep("settings-changelog")
+        try await pair.keep("settings-changelog")
         app.settings.openDrops(false)
         try await today.does("openDrops(false)")
         for (at, far) in [560, 1180, 1800].enumerated() {
             app.settings.scroll.scrollTo(y: Double(far))
             try await today.does("byId('settings').scrollTop = \(far)")
-            try await keep("settings-\(at + 1)")
+            try await pair.keep("settings-\(at + 1)")
         }
         app.settings.type("mix")
         try await today.does("byId('settings-search').value = 'mix'; byId('settings-search').dispatchEvent(new Event('input', { bubbles: true }))")
-        try await keep("settings-search")
+        try await pair.keep("settings-search")
         app.settings.type("")
         app.settings.turn(to: .log)
         try await today.does("[...document.querySelectorAll('#settings-tabs button')].find((key) => key.textContent === 'Log').click()")
-        try await keep("settings-log")
+        try await pair.keep("settings-log")
         app.settings.turn(to: .roadmap)
         try await today.does("[...document.querySelectorAll('#settings-tabs button')].find((key) => key.textContent === 'Roadmap').click()")
-        try await keep("roadmap")
+        try await pair.keep("roadmap")
         for (at, far) in [900, 1700, 2600].enumerated() {
             app.settings.scroll.scrollTo(y: Double(far))
             try await today.does("byId('settings').scrollTop = \(far)")
-            try await keep("roadmap-\(at + 1)")
+            try await pair.keep("roadmap-\(at + 1)")
         }
         app.settings.shut()
         try await today.does("byId('go-settings').click()")
@@ -699,13 +662,13 @@ struct PictureTests {
             app.tabLook = look
             app.settings.shut()
             try await today.does("setTabLook('\(look.rawValue)')")
-            try await keep("tabs-\(look.rawValue)")
+            try await pair.keep("tabs-\(look.rawValue)")
         }
         app.news.open(release: 1)
         try await today.does("openNews(NEWS)")
         try await until("the release") { app.news.isOpen }
         try await Task.sleep(for: .seconds(2))
-        try await keep("news")
+        try await pair.keep("news")
         app.news.shut()
         stage.settle()
     }
@@ -756,7 +719,7 @@ struct PictureTests {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         await app.start()
-        let song: Song = try await bench.engine.ask("song", ["id": .text("s-1")])
+        let song = try await bench.song("s-1")
         #expect(await app.player.play([song], at: 0))
         app.player.press("play")
         app.library.go(.library)
@@ -782,8 +745,7 @@ struct PictureTests {
         app.screen.window = stage.window
         (app.mini.level, app.mini.keeps) = (stage.window.level, { _ in })
         await app.start()
-        var songs: [Song] = []
-        for id in ["s-1", "s-3", "s-14-3"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(["s-1", "s-3", "s-14-3"])
         #expect(await app.player.play(songs, at: 0))
         try await until("the sound") { app.player.shown.moves }
         app.player.jump(to: 71)
@@ -831,7 +793,7 @@ struct PictureTests {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         try await today.open()
         app.library.openInbox(.fixes)
         try await today.does("go({ kind: 'inbox', tab: 'fixes' })")
@@ -845,22 +807,31 @@ struct PictureTests {
         }
     }
 
+    /// What "Get all" of a playlist asked for: shut, open, and in a narrow window.
+    @Test func theBundles() async throws {
+        let server = try Server(bundles: 200)
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app)
+        await app.start()
+        app.library.openInbox(.waiting)
+        try await until("the bundles") { app.library.trayPage?.tray?.bundles?.count == 2 }
+        try await Task.sleep(for: .milliseconds(1500))
+        try stage.keep("bundles")
+        app.library.trayPage?.opened = ["pl-1", "pl-2"]
+        try await Task.sleep(for: .milliseconds(1200))
+        try stage.keep("bundles-open")
+        stage.window.setContentSize(CGSize(width: 720, height: 800))
+        try await Task.sleep(for: .milliseconds(1200))
+        try stage.keep("bundles-narrow")
+    }
+
     @Test func theSearchAndTheFolder() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         try await today.open()
-        func keep(_ name: String, _ after: Double = 1200) async throws {
-            try await Task.sleep(for: .milliseconds(after))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
-        func down(_ name: String, _ far: Double) async throws {
-            app.library.here?.scroll.scrollTo(y: far)
-            try await today.does("scroller().scrollTop = \(far)")
-            try await keep(name)
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside)
         let id = "00000046-1111-4111-8111-000000000046"
         app.library.go(.soulseek(id))
         try await today.does("go({ kind: 'soulseek', id: '\(id)', words: 'mira vale high water' })")
@@ -868,30 +839,29 @@ struct PictureTests {
         if case .seek(let page)? = app.library.here?.content { page.opened.insert(page.told.lossless[1].key) }
         try await Task.sleep(for: .milliseconds(1000))
         try await today.does("document.querySelectorAll('.seek-row .tray-load-title')[1].click()")
-        try await keep("seek")
+        try await pair.keep("seek")
         for key in ["k3", "k4", "k2"] {
             app.library.go(.review(key))
             try await today.does("go({ kind: 'review', id: '\(key)' })")
             try await until(key) { app.library.here?.place == .review(key) && app.library.here?.isDrawn == true }
-            try await keep("review-\(key)", 1600)
-            try await down("review-\(key)-2", 640)
+            try await pair.keep("review-\(key)", 1600)
+            try await pair.down("review-\(key)-2", 640)
         }
         let artists: Marked<[Letter]> = try await bench.engine.ask("artists"), fathom = try #require(artists.page?.flatMap(\.artists).first { $0.name == "Fathom" })
         app.library.go(.artist(fathom.id))
         try await today.does("go({ kind: 'artist', id: '\(fathom.id)' })")
         try await until("the artist") { app.library.here?.place == .artist(fathom.id) && app.library.here?.isDrawn == true }
         try await Task.sleep(for: .seconds(1))
-        try await down("missing", 1500)
-        try await down("missing", 1600)
-        try await down("missing-2", 2350)
+        try await pair.down("missing", 1500)
+        try await pair.down("missing", 1600)
+        try await pair.down("missing-2", 2350)
     }
 
-    /// The Devices sheet, as in the drawing of Dec 28: at rest, with another device controlled, and in a narrow window.
     @Test func theUpdateNote() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         app.library.go(.library)
         (app.updates.keeps, app.updates.putAway, app.updates.closes) = ({ _ in }, nil, {})
         app.updates.took(.init(state: "app", newest: .init(number: 9), ready: .init(number: 9, version: "0.2.0"), running: 8, commit: "2f5ffdfed357"))
@@ -913,7 +883,7 @@ struct PictureTests {
         let app = AppModel(engine: bench.engine), stage = Stage(app)
         app.nowComesUp = true
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         app.library.go(.library)
         try await Task.sleep(for: .milliseconds(1200))
         app.openNow()
@@ -948,7 +918,7 @@ struct PictureTests {
         defer { app.turnRefresh(false, keeps: false) }
         let stage = Stage(app)
         await app.start()
-        #expect(await app.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await app.player.play(try await bench.songs(["s-1"]), at: 0))
         app.library.go(.library)
         try await Task.sleep(for: .milliseconds(1800))
         try stage.keep("round-library")
@@ -957,11 +927,12 @@ struct PictureTests {
         try stage.keep("round-settings")
     }
 
+    /// The Devices sheet, as in the drawing of Dec 28: at rest, with another device controlled, and in a narrow window.
     @Test func theDevices() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app)
         await app.start()
-        let songs: [Song] = [try await bench.engine.ask("song", ["id": "s-1"]), try await bench.engine.ask("song", ["id": "s-2"]), try await bench.engine.ask("song", ["id": "s-3"])]
+        let songs = try await bench.songs(["s-1", "s-2", "s-3"])
         #expect(await app.player.play([songs[0]], at: 0))
         app.library.go(.library)
         app.connect.took(ConnectTests.list(pc: songs[1], phone: songs[2]))
@@ -983,29 +954,26 @@ struct PictureTests {
         try stage.keep("devices-narrow")
     }
 
+    /// The queue's panel in all its parts, and its place in a narrow window.
     @Test func theQueue() async throws {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app), today = Today(bench.engine), beside = Stage(today.view)
         await app.start()
         _ = try? await bench.engine.ask("autoplay_set", ["on": false, "strength": 70]) as Json
-        let album: Marked<AlbumPage> = try await bench.engine.ask("album", ["id": "al-11"]), songs = try #require(album.page?.songs), extra: Song = try await bench.engine.ask("song", ["id": "s-3"])
+        let album: Marked<AlbumPage> = try await bench.engine.ask("album", ["id": "al-11"]), songs = try #require(album.page?.songs), extra = try await bench.song("s-3")
         #expect(await app.player.play(songs, at: 2, from: .init(kind: "album", id: "al-11", name: "Orchard Letters", cover: songs[0].cover)))
         app.player.press("play")
         #expect(await app.player.ask("queue_add", ["songs": .of([extra, songs[0]]), "next": true]))
         try await today.open()
-        func keep(_ name: String) async throws {
-            try await Task.sleep(for: .milliseconds(1200))
-            try stage.keep(name)
-            try beside.keep("\(name)-today")
-        }
+        let pair = Pair(app: app, stage: stage, today: today, beside: beside)
         try await today.does("go({ kind: 'library' })")
         app.queue.askAutoplay()
-        try await keep("queue")
+        try await pair.keep("queue")
         app.queue.turnFit()
         app.queue.turnBefore()
         app.queue.turnMix()
         try await today.does("byId('queue-fit').click(); byId('queue-before').click()")
-        try await keep("queue-open")
+        try await pair.keep("queue-open")
         app.queue.turnFit()
         app.queue.turnBefore()
         try await today.does("byId('queue-fit').click(); byId('queue-before').click()")
@@ -1014,7 +982,7 @@ struct PictureTests {
         let row = try #require(app.queue.plan.rowsToCome.dropFirst().first)
         app.openSongMenu(try #require(row.nth), at: row.id)
         try await today.does("[...document.querySelectorAll('.queue-row:not(.queue-now) .queue-more')][1].click()")
-        try await keep("queue-menu")
+        try await pair.keep("queue-menu")
         app.menu.close()
         try await today.does("closeEdit()")
         app.queue.clear()
@@ -1025,8 +993,8 @@ struct PictureTests {
             }
         }
         try await today.does("byId('queue-clear').click()")
-        try await keep("queue-cleared")
+        try await pair.keep("queue-cleared")
         for one in [stage, beside] { one.window.setContentSize(CGSize(width: 900, height: 700)) }
-        try await keep("queue-narrow")
+        try await pair.keep("queue-narrow")
     }
 }

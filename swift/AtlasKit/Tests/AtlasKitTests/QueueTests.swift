@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -91,14 +90,6 @@ struct QueueTests {
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func app() async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine)
@@ -190,7 +181,7 @@ struct QueueTests {
         try await until("the move") { titles(app).first == were[4] }
         app.queue.takeOut(1)
         try await until("the song to go") { app.queue.lineup.songs.count == 9 }
-        #expect(!titles(app).contains(were[4]) || titles(app).count == 8)
+        #expect(!titles(app).contains(were[4]))
     }
 
     @Test func theSleepTimerIsSet() async throws {
@@ -201,4 +192,3 @@ struct QueueTests {
         try await until("no timer") { app.queue.lineup.sleep == nil }
     }
 }
-#endif

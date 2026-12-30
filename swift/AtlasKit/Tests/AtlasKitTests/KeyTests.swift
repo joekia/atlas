@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -22,4 +21,3 @@ struct KeyTests {
         #expect(KeyWatch.shortcut(code, letter, KeyWatch.held(flags)) == nil)
     }
 }
-#endif

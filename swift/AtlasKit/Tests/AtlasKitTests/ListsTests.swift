@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -134,14 +133,6 @@ struct ListsTests {
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     /// The pretend server's playlists may be changed. Joey's never are, by a test.
     private func open(_ place: Place, changes: Bool = true) async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
@@ -153,13 +144,7 @@ struct ListsTests {
         return app
     }
 
-    private func show(_ place: Place, _ app: AppModel) async throws {
-        app.library.go(place)
-        try await until("the page") { app.library.here?.place == place && app.library.here?.isDrawn == true }
-    }
-
     private func list(_ app: AppModel) -> ListPage? { if case .list(let told)? = app.library.here?.content { told } else { nil } }
-    private func lists(_ app: AppModel) -> ListsPage? { if case .lists(let told)? = app.library.here?.content { told } else { nil } }
 
     /// Does something that asks, and gives this answer.
     private func does(_ app: AppModel, _ answer: Asks.Answer?, _ what: @escaping @MainActor () async -> Void) async throws {
@@ -200,7 +185,7 @@ struct ListsTests {
         let app = try await open(.folder("f-1")), library = app.library
         try await does(app, .name("Rainy days")) { await library.newList(in: "f-1") }
         try await until("its page") { list(app)?.card.name == "Rainy days" }
-        let id = try #require(list(app)?.card.id), songs: [Song] = [try await bench.engine.ask("song", ["id": "s-1"]), try await bench.engine.ask("song", ["id": "s-2"])]
+        let id = try #require(list(app)?.card.id), songs: [Song] = try await bench.songs(["s-1", "s-2"])
         #expect(library.here?.empty == "Nothing in it yet. Songs and albums have a key that adds them here.")
         try await does(app, .list(id: id, name: "Rainy days")) { await library.add(songs) }
         #expect(library.said.words == "2 songs added to Rainy days.")
@@ -395,4 +380,3 @@ struct ListsTests {
         #expect(await asked.value == nil && app.library.asks.now == nil)
     }
 }
-#endif

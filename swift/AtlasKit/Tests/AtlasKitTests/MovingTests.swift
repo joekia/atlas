@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import AVFoundation
 import SwiftUI
@@ -33,7 +32,6 @@ struct MovingTests {
         stage.settle()
     }
 
-    private func song(_ id: String) async throws -> Song { try await bench.engine.ask("song", ["id": .text(id)]) }
     /// The one large video that moves, all of it to be seen.
     private func only(_ app: AppModel, _ place: MovingFilm.Place) -> MovingFilm? {
         guard app.moving.films.count == 1, let film = app.moving.films.first, film.place == place, film.isIn, film.isPlaying, film === app.moving.picture else { return nil }
@@ -91,7 +89,7 @@ struct MovingTests {
         let server = try Server(moves: "al-1 al-3"), (app, stage) = try await open(server)
         app.library.go(.album("al-1"))
         try await until("the cover to move") { only(app, .page) != nil }
-        #expect(await app.player.play([try await song("s-3"), try await song("s-1"), try await song("s-2"), try await song("s-5")], at: 0))
+        #expect(await app.player.play([try await bench.song("s-3"), try await bench.song("s-1"), try await bench.song("s-2"), try await bench.song("s-5")], at: 0))
         app.player.press("play")
         try await until("the pause") { !app.player.shown.goes }
         // Nothing begins while the music is paused, and the page under it rests too.
@@ -199,7 +197,7 @@ struct MovingTests {
         app.library.here?.scroll.scrollTo(edge: .bottom)
         try await until("the one further down, and it alone") { smalls(stage).map(\.of) == ["al-60"] && smalls(stage)[0].isPlaying }
         // On the bar too. Under Now playing the page's rest.
-        #expect(await app.player.play([try await song("s-3")], at: 0))
+        #expect(await app.player.play([try await bench.song("s-3")], at: 0))
         // (and in the queue, whose songs autoplay adds)
         try await until("the bar's") { smalls(stage).contains { $0.of == "al-2" && $0.isPlaying && (45..<56).contains($0.layer.bounds.width) } }
         func inSight(_ view: NSView) -> Bool { (view as? MovingHost).map { stage.window.contentView!.bounds.intersects($0.convert($0.bounds, to: nil)) } ?? view.subviews.allSatisfy(inSight) }
@@ -208,4 +206,3 @@ struct MovingTests {
         try await until("only the ones that can be seen") { !smalls(stage).contains { $0.of == "al-60" && $0.isPlaying } && smalls(stage).contains(where: \.isPlaying) }
     }
 }
-#endif

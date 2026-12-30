@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -21,7 +20,7 @@ struct FilmTests {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app)
         await app.start()
-        let song: Song = try await bench.engine.ask("song", ["id": "s-1"])
+        let song = try await bench.song("s-1")
         #expect(await app.player.play([song], at: 0))
         while !app.player.shown.moves { try await Task.sleep(for: .milliseconds(20)) }
         app.openNow()
@@ -58,4 +57,3 @@ struct FilmTests {
         }
     }
 }
-#endif

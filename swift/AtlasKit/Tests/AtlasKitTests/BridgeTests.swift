@@ -8,14 +8,6 @@ struct BridgeTests {
     let server = try! Server()
     let bench = Bench()
 
-    func until(_ what: String, within: Double = 15, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     /// Signs in, listens, and puts songs of one album in the queue.
     func player(playing ids: [String]) async throws -> Player {
         #expect(try await bench.signIn(server).signed_in)
@@ -23,8 +15,7 @@ struct BridgeTests {
         let told = bench.engine.told
         Task { [weak player] in for await news in told { if case .player(let news) = news { player?.took(news) } } }
         await player.open()
-        var songs: [Song] = []
-        for id in ids { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(ids)
         #expect(await player.play(songs, at: 0))
         return player
     }

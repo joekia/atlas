@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 import Testing
 @testable import AtlasKit
@@ -32,4 +31,3 @@ struct TypeTests {
         return (0..<high).first { row in (0..<wide).contains { dots[(row * wide + $0) * 4] < 128 } }.map(Double.init)
     }
 }
-#endif

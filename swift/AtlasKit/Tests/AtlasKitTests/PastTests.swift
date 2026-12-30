@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -8,20 +7,11 @@ import Testing
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func signedIn(playing ids: [String] = ["s-1", "s-2", "s-5"]) async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine)
         await app.start()
-        var songs: [Song] = []
-        for id in ids { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(ids)
         if !songs.isEmpty { #expect(await app.player.play(songs, at: 0)) }
         return app
     }
@@ -226,4 +216,3 @@ import Testing
         #expect(app.yours.shown.past?.first == "Today")
     }
 }
-#endif

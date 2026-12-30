@@ -6,7 +6,7 @@ import Testing
 /// The sums behind the words and the waveform, next to those of today's app.
 struct WordsTests {
     static func ui(_ name: String) throws -> String {
-        try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../app/ui/\(name)").standardized, encoding: .utf8)
+        try String(contentsOf: SameTests.pages.appending(path: name), encoding: .utf8)
     }
     static func part(_ text: String, _ from: String, _ to: String) -> String { String(text[text.range(of: from)!.lowerBound..<text.range(of: to)!.lowerBound]) }
 

@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -9,14 +8,6 @@ import Testing
 struct LibraryTests {
     let server = try! Server()
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     private func library() async throws -> LibraryModel {
         #expect(try await bench.signIn(server).signed_in)
@@ -87,7 +78,7 @@ struct LibraryTests {
     @Test func theEnglishComesLater() async throws {
         let slow = try Server(englishWaits: 2)
         #expect(try await bench.signIn(slow).signed_in)
-        let app = AppModel(engine: bench.engine), song: Song = try await bench.engine.ask("song", ["id": "s-5"])
+        let app = AppModel(engine: bench.engine), song = try await bench.song("s-5")
         await app.start()
         app.lyrics.asksAgainAfter = [.milliseconds(300), .milliseconds(300), .milliseconds(300)]
         app.openNow()
@@ -286,4 +277,3 @@ struct LibraryTests {
         #expect(!library.said.wrong)
     }
 }
-#endif

@@ -8,7 +8,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 KIT="$HERE/AtlasKit"
 OUT="$HERE/bridge/target"
-say() { echo "build-engine: $*"; }
 
 export MACOSX_DEPLOYMENT_TARGET=15.0 IPHONEOS_DEPLOYMENT_TARGET=18.0
 TARGETS=(aarch64-apple-darwin)
@@ -30,11 +29,10 @@ for target in "${TARGETS[@]}"; do
   [ "$target" = aarch64-apple-darwin ] || cargo build --release --lib --target "$target"
   PARTS+=(-library "$OUT/$target/release/libatlas_bridge.a" -headers "$WORK/headers")
 done
-rm -rf "$WORK/AtlasEngine.xcframework"
 xcodebuild -create-xcframework "${PARTS[@]}" -output "$WORK/AtlasEngine.xcframework" >/dev/null
 
 mkdir -p "$KIT/Engine" "$KIT/Sources/AtlasBridge"
 rm -rf "$KIT/Engine/AtlasEngine.xcframework"
 mv "$WORK/AtlasEngine.xcframework" "$KIT/Engine/"
 cmp -s "$WORK/swift/atlas_bridge.swift" "$KIT/Sources/AtlasBridge/atlas_bridge.swift" || cp "$WORK/swift/atlas_bridge.swift" "$KIT/Sources/AtlasBridge/"
-say "done: ${TARGETS[*]}"
+echo "build-engine: done: ${TARGETS[*]}"

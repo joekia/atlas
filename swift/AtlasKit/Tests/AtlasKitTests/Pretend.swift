@@ -1,5 +1,5 @@
 import AtlasBridge
-import Foundation
+import AppKit
 import Testing
 import os
 @testable import AtlasKit
@@ -13,12 +13,13 @@ final class Server: @unchecked Sendable {
     /// `moves`: the albums whose covers move, and how they come (`shared/examples/parts/moves.rs`).
     /// `videos`: the songs with a music video, and how it is (`shared/examples/parts/videos.rs`).
     /// `waits`: milliseconds before each answer. `englishWaits`: how often the English is still to be made.
-    init(moves: String = "", videos: String = "", waits: Int = 0, englishWaits: Int = 0) throws {
+    /// `bundles`: two playlists asked for songs, the second for so many (`shared/examples/parts/tray.rs`).
+    init(moves: String = "", videos: String = "", waits: Int = 0, englishWaits: Int = 0, bundles: Int? = nil) throws {
         let swift = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let output = Pipe()
         process.executableURL = swift.deletingLastPathComponent().appending(path: "shared/target/release/examples/pretend")
         process.arguments = [swift.appending(path: "build/songs").path()]
-        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos, "PRETEND_ENGLISH_WAITS": "\(englishWaits)", "PRETEND_WAIT": "\(waits)"]) { $1 }
+        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos, "PRETEND_ENGLISH_WAITS": "\(englishWaits)", "PRETEND_WAIT": "\(waits)", "PRETEND_BUNDLES": bundles.map(String.init) ?? ""]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         try process.run()
@@ -68,6 +69,13 @@ final class Bench: Sendable {
         await MainActor.run { LibraryModel.home = .library }
         return try await engine.ask("sign_in", ["address": .text(server.address), "user": "joey", "password": "sesame-7"])
     }
+
+    func song(_ id: String) async throws -> Song { try await engine.ask("song", ["id": .text(id)]) }
+    func songs(_ ids: [String]) async throws -> [Song] {
+        var songs: [Song] = []
+        for id in ids { songs.append(try await song(id)) }
+        return songs
+    }
 }
 
 /// Tests that use the mouse go one after the other: a program has one, and the windows of two tests would mix up their presses.
@@ -89,3 +97,26 @@ struct Mouse: TestTrait, TestScoping {
     }
 }
 extension Trait where Self == Mouse { static var mouse: Mouse { Mouse() } }
+
+/// Waits until something is so, and fails when it takes too long.
+@MainActor func until(_ what: String, within: Double = 15, _ isSo: () -> Bool) async throws {
+    let began = Date.now
+    while !isSo() {
+        try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+/// Goes to a page and waits for it.
+@MainActor func show(_ place: Place, _ app: AppModel) async throws {
+    app.library.go(place)
+    try await until("the page") { app.library.here?.place == place && app.library.here?.isDrawn == true }
+}
+
+/// The playlists, when they are on show.
+@MainActor func lists(_ app: AppModel) -> ListsPage? { if case .lists(let told)? = app.library.here?.content { told } else { nil } }
+
+/// Presses a key of the keyboard, and tells whether the app took it.
+@MainActor func pressKey(_ app: AppModel, _ code: UInt16, _ letters: String = "", _ flags: NSEvent.ModifierFlags = [], again: Bool = false) -> Bool {
+    KeyWatch.took(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: letters, charactersIgnoringModifiers: letters, isARepeat: again, keyCode: code)!, app)
+}

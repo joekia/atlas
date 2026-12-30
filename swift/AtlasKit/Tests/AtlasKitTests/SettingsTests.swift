@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -13,14 +12,6 @@ struct SettingsTests {
     private static let two = [NewRelease(release: 3, date: "2027-01-08", name: "Playlists with a memory", line: "Kept.", where: "There.", go: "playlists", drawing: "yours", fixed: ["One thing"]),
                               NewRelease(release: 2, date: "2027-01-01", name: "On this day", line: "Again.", where: "On Explore.", go: "explore", drawing: "yours", fixed: [])]
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            guard Date.now.timeIntervalSince(began) < within else { throw Because(why: "\(what) did not come") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func open(plays: Bool = false) async throws -> (AppModel, Stage) {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), stage = Stage(app)
@@ -28,7 +19,7 @@ struct SettingsTests {
         app.news.keeps = { _ in }
         app.news.times.looks = 0.05
         await app.start()
-        let song: Song = try await bench.engine.ask("song", ["id": "s-1"])
+        let song = try await bench.song("s-1")
         #expect(await app.player.play([song], at: 0))
         if !plays {
             app.player.press("play")
@@ -38,9 +29,6 @@ struct SettingsTests {
         try await until("the page") { app.library.here?.content != nil }
         return (app, stage)
     }
-    private func press(_ app: AppModel, _ code: UInt16, _ letters: String = "", _ flags: NSEvent.ModifierFlags = []) -> Bool {
-        KeyWatch.took(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: letters, charactersIgnoringModifiers: letters, isARepeat: false, keyCode: code)!, app)
-    }
 
     /// Today's file as the Mac reads it: where it says one thing on Windows and another here, only what it says here.
     private static func onTheMac(_ file: String) -> String {
@@ -49,7 +37,6 @@ struct SettingsTests {
     }
 
     @Test func aPhoneHasOnlyWhatItCanDo() async throws {
-    let bench = Bench()
         let app = AppModel(engine: bench.engine), all = app.everySetting, phone = all.fold(onPhone: true), pad = all.fold(onPhone: false)
         func ids(_ parts: [SettingsPart]) -> Set<String> { Set(parts.flatMap(\.rows).map(\.id)) }
         #expect(ids(all).subtracting(ids(phone)) == ["inbox-badge", "update-change", "phones-update", "tabs-look", "tabs-now"])
@@ -130,7 +117,7 @@ struct SettingsTests {
         }
         #expect(found("undertow").isEmpty && found("(*[").isEmpty && found("logo") == ["The artist's logo"] && found("translation") == ["In English"])
         // Esc empties the words first, then leaves the Settings.
-        #expect(press(app, 53) && settings.isOpen && settings.typed.isEmpty)
+        #expect(pressKey(app, 53) && settings.isOpen && settings.typed.isEmpty)
         let keep = try #require(app.allSettings[0].rows.first), was = app.queue.autoplay.on
         guard case .on(_, let set) = keep.kind else { return #expect(Bool(false)) }
         set(!was)
@@ -141,7 +128,7 @@ struct SettingsTests {
         #expect(app.record.words.contains("sound out"))
         settings.type("logo")
         #expect(settings.tab == .settings, "A search from the Log leads to the settings.")
-        #expect(press(app, 53) && press(app, 53) && !settings.isOpen && app.library.here?.place == .explore)
+        #expect(pressKey(app, 53) && pressKey(app, 53) && !settings.isOpen && app.library.here?.place == .explore)
         // Now playing and the Settings make way for each other, and so do the tabs.
         app.openNow()
         app.openSettings()
@@ -205,9 +192,8 @@ struct SettingsTests {
         defer { library.showsMonths = was }
         library.showsMonths = false
         library.go(.playlists)
-        func lists() -> ListsPage? { if case .lists(let told)? = library.here?.content { told } else { nil } }
-        try await until("the playlists") { lists() != nil }
-        #expect(lists()?.monthSongs == nil)
+        try await until("the playlists") { lists(app) != nil }
+        #expect(lists(app)?.monthSongs == nil)
         library.go(.albums("newest"))
         try await until("the albums") { library.here?.place == .albums("newest") && library.here?.isDrawn == true }
         let page = try #require(library.here), marks = page.marks
@@ -215,7 +201,7 @@ struct SettingsTests {
         library.showsMonths = true
         #expect(page.marks == marks, "It is not asked for from its start.")
         library.back()
-        try await until("the months") { lists()?.monthSongs != nil }
+        try await until("the months") { lists(app)?.monthSongs != nil }
         stage.settle()
     }
 
@@ -233,17 +219,17 @@ struct SettingsTests {
         try await until("the release") { news.isOpen }
         #expect(news.leaves.map(\.release.release) == [3, 2] && news.at == 0 && kept == [3] && !news.isWaiting)
         // Its keys: on, not past the end, back, and none reach what is under it.
-        #expect(press(app, 124) && news.at == 1)
-        #expect(press(app, 124) && news.at == 1 && news.isOpen)
-        #expect(press(app, 123) && news.at == 0)
-        #expect(press(app, 3, "f") && !app.room.wanted && news.isOpen)
-        #expect(press(app, 49, " ") && news.isOpen)
+        #expect(pressKey(app, 124) && news.at == 1)
+        #expect(pressKey(app, 124) && news.at == 1 && news.isOpen)
+        #expect(pressKey(app, 123) && news.at == 0)
+        #expect(pressKey(app, 3, "f") && !app.room.wanted && news.isOpen)
+        #expect(pressKey(app, 49, " ") && news.isOpen)
         try await until("the music") { app.player.shown.goes }
-        #expect(press(app, 36, "\r") && news.at == 1 && press(app, 36, "\r") && !news.isOpen)
+        #expect(pressKey(app, 36, "\r") && news.at == 1 && pressKey(app, 36, "\r") && !news.isOpen)
         // Again from the list, over a song too. Seen by now, it comes alone.
         news.open(release: 3)
         try await until("it again") { news.isOpen }
-        #expect(news.leaves.count == 1 && press(app, 53) && !news.isOpen && app.library.here?.place == .explore)
+        #expect(news.leaves.count == 1 && pressKey(app, 53) && !news.isOpen && app.library.here?.place == .explore)
         news.open(release: 3)
         try await until("it once more") { news.isOpen }
         news.show(news.leaves[0].release)
@@ -282,4 +268,3 @@ struct SettingsTests {
         stage.settle()
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -7,14 +6,6 @@ import Testing
 @MainActor @Suite(.serialized) struct InboxTests {
     let server = try! Server()
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     /// Signed in with the Inbox open on a tab. The test may change things: it is the pretend server.
     private func inbox(_ tab: TrayPage.Tab, reports: Bool = true, at other: Server? = nil) async throws -> (LibraryModel, TrayPage) {
@@ -318,6 +309,41 @@ import Testing
         #expect(library.here?.place == .inbox)
     }
 
+    /// Joey, Dec 29, 2026: "the songs/searches will hold a trigger that will bundle them all under one import button."
+    @Test func whatAPlaylistAskedForGoesInWithOnePress() async throws {
+        let server = try Server(bundles: 3), (library, page) = try await inbox(.waiting, at: server)
+        let told = try #require(page.tray), night = try #require(told.bundles?.first)
+        #expect(told.bundles?.map(\.id) == ["pl-1", "pl-2"] && night.name == "Night drive" && night.list == "p-1")
+        #expect(night.words == "7 of 12 here · 4 on their way · 2 need a look · 1 not found" && night.keys == ["k401", "k402"])
+        let stands = told.folders(of: night).map(\.stands)
+        #expect(stands == ["Ready", "Joins the album you have", "Needs a look", "In your library already", "Being looked up"])
+        // They do not stand by themselves as well, and the badge counts each bundle once.
+        #expect(Set(told.alone.map(\.key)) == Set((1...7).map { "k\($0)" }) && told.ready == ["k1", "k2"])
+        #expect(library.trays.waits == told.alone.count { $0.state != "waiting" && $0.state != "empty" } + 2)
+        // One of them was thrown out meanwhile, on another device: the others go in, and it is said why that one did not.
+        await library.importBundle(page, ["k401", "k402", "k403", "k499"], row: "bundle pl-1")
+        #expect(page.notes["bundle pl-1"]?.words == "Importing 2 songs. · Left: 1 needs a look, 1 is not in the Inbox any more")
+        try await until("the rest") { page.tray?.bundles?.first?.folders == ["k403", "k404", "k405"] }
+        #expect(page.tray?.bundles?.first?.keys == [])
+        // The second one is there until all of it is in.
+        await library.importBundle(page, ["k500"], row: "waiting k500")
+        try await until("the first song") { page.tray?.bundles?.last?.keys.count == 2 }
+        await library.importBundle(page, ["k501", "k502"], row: "bundle pl-2")
+        try await until("it to go") { page.tray?.bundles?.map(\.id) == ["pl-1"] }
+    }
+
+    /// When one of the two does not answer, the bundles stay as they were, and none falls apart into its folders.
+    @Test func aBundleStaysWhenAtlasDoesNotAnswerOnce() async throws {
+        let server = try Server(bundles: 1), (_, page) = try await inbox(.waiting, at: server), told = try #require(page.tray), alone = told.alone.count
+        var gone = told
+        gone.bundles = nil
+        page.take(gone)
+        #expect(page.tray?.bundles == told.bundles && page.tray?.alone.count == alone)
+        gone.bundles = []
+        page.take(gone)
+        #expect(page.tray?.bundles == [] && page.tray?.alone.count == alone + 6)
+    }
+
     /// Joey, December 29: "I can only delete one item and it blocks me out".
     @Test func filesAreThrownOutOneAfterAnother() async throws {
         let (library, inbox) = try await inbox(.waiting), page = try await review(library, "k1")
@@ -341,8 +367,11 @@ import Testing
         let other = inbox.tray!.waiting.first { $0.key == "k2" }!
         await library.importReady(inbox, [other.key], row: "waiting \(other.id)")
         #expect(inbox.notes["waiting \(other.id)"]?.isWrong != true)
-        try await Task.sleep(for: .seconds(7))
-        await library.ask(page)
+        let began = Date.now
+        while page.waits, Date.now.timeIntervalSince(began) < 15 {
+            try await Task.sleep(for: .milliseconds(200))
+            await library.ask(page)
+        }
         #expect(!page.waits)
     }
 
@@ -434,7 +463,7 @@ import Testing
 
     @Test func aSongIsHeardFromALittleBeforeThePlace() async throws {
         let (library, page) = try await inbox(.fixes), coast = try one("Signals from the Coast", page), songs = try #require(coast.wrongs?.first?.songs)
-        #expect(await library.player.play([try await bench.engine.ask("song", ["id": "s-1"])], at: 0))
+        #expect(await library.player.play(try await bench.songs(["s-1"]), at: 0))
         await library.hear(page, coast, songs[0], from: try #require(songs[0].from))
         #expect(library.player.song?.id == "s-3" && page.ill.wrongs[coast.key] == nil)
         try await until("the place") { library.player.at >= 217 }
@@ -445,7 +474,7 @@ import Testing
         // One that Navidrome does not have says so on its album.
         let low = try one("Low Tide", page)
         await library.hear(page, low, try #require(low.wrongs?[0].songs?[1]), from: 0)
-        #expect(page.ill.wrongs[low.key]?.isEmpty == false || library.player.song?.id != nil)
+        #expect(page.ill.wrongs[low.key]?.isEmpty == false)
         library.player.press("stop")
     }
 
@@ -489,4 +518,3 @@ import Testing
         #expect(page.ill.wrongs[low.key]?.contains("changes nothing in your library yet") == true && page.ill.albums.allSatisfy { !$0.isGone })
     }
 }
-#endif
