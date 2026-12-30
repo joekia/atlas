@@ -157,7 +157,13 @@
     days: 14, searches: [{ id: "sr-1", words: "tall houses paper lanterns", line: "Searching · 12 people so far", running: true }, { id: "sr-2", words: "mira vale", line: "48 people · yesterday", running: false }],
     came: many(7, (n) => ({ id: `h-${n}`, title: NAMES[n], artist: ARTISTS[n % 5], album: n === 1 ? null : `al-${n}`, words: n === 2 ? "In place of the copy you had" : "", day: n ? "Yesterday" : "4 minutes ago", undo: n !== 3, doing: "", failed: "" })),
     out: [{ id: "i:1", title: "Oskar Lind - Slow Signal (MP3)", words: "Thrown out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
-    soulseek: { on: true, words: "Signed in to Soulseek", gone: false }, inbox_why: null, busy: true,
+    soulseek: { on: true, words: "Signed in to Soulseek", gone: false }, inbox_why: null, busy: true, bundles: [],
+  };
+  // "Get all" of a playlist: `many` songs that are ready, one that needs a look and one that is here already.
+  window.fakeBundle = (many, id = "pl-1", more = {}) => {
+    const song = (n, words) => waits(n % NAMES.length, "look", words, { key: `${id}-${n}`, title: `Song ${n + 1}`, facts: "Low Orbit · 2019 · 1 song · FLAC · 34 MB · 5 minutes ago", percent: null, bundle: id });
+    const songs = [...Array.from({ length: many }, (_, n) => song(n, n === 1 ? "Joins the album you have" : "Ready")), song(many, "Needs a look"), song(many + 1, "In your library already")];
+    return { songs, bundle: { id, name: "Night drive", list: "p-1", words: `${many + 2} of ${many + 6} here · 4 on their way · 2 need a look`, keys: songs.slice(0, many).map((one) => one.key), folders: songs.map((one) => one.key), doing: "", failed: "", ...more } };
   };
   // What Doctor found wrong. A press changes it as it would, and `FAKE_FIXES` for a step.
   const fixKey = (words, act, more = {}) => ({ words, ...more, what: { act, ...more.what } });
@@ -198,11 +204,13 @@
   const mended = {};
   const trayPage = () => {
     const page = { ...tray, ...(window.FAKE_TRAY || {}) };
-    const ready = page.waiting.filter((one) => one.state === "ready" && !one.doing);
+    // What is in a bundle stands under it, and the bundle counts as one.
+    const alone = page.waiting.filter((one) => !one.bundle), bundles = page.bundles || [];
+    const ready = alone.filter((one) => one.state === "ready" && !one.doing);
     if (page.inbox_why) return { ...page, waiting: [], came: [], out: [], ready: [], count: null, days: null };
-    const those = page.waiting.filter((one) => !one.doing), of = (...states) => those.filter((one) => states.includes(one.state)).length;
-    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"], [page.waiting.filter((one) => one.state === "coming" && one.doing).length, "being checked"]];
-    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty", "coming"].includes(one.state)).length, ready: ready.length } };
+    const those = alone.filter((one) => !one.doing), of = (...states) => those.filter((one) => states.includes(one.state)).length;
+    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"], [alone.filter((one) => one.state === "coming" && one.doing).length, "being checked"]];
+    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: alone.filter((one) => !one.doing && !["waiting", "empty", "coming"].includes(one.state)).length + bundles.filter((one) => one.folders.length && !one.doing).length, ready: ready.length + bundles.filter((one) => one.keys.length).length } };
   };
   const copy = (n, quality, more = {}) => ({ user: `peer${n}`, dir: `share\\Tall Houses\\${n}`, title: `Paper Lanterns${n % 3 ? "" : " (Deluxe Edition) [24-96]"}`, parent: "Tall Houses", quality, fine: quality.includes("24/"), facts: "11 songs · 42:10 · 412 MB", line: n % 4 ? "Free now · 2.1 MB/s" : "12 people in line · 640 KB/s",
     free: n % 4 > 0, state: null, songs: 11, files: 12, order: { quality: 40 - n, size: n, speed: (n * 7) % 40 }, list: many(11, (at) => ({ name: `${String(at + 1).padStart(2, "0")} Song ${at + 1}.flac`, size: "38 MB", time: "3:41" })), ...more });
@@ -498,6 +506,12 @@
       if (window.FAKE_NO_TELL) throw window.FAKE_NO_TELL;
       if (window.FAKE_HOLD) await window.FAKE_HOLD;
       if (what.act === "out-file") thrown.add(what.file);
+      if (what.act === "bundle") {
+        const page = trayPage();
+        for (const one of page.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
+        for (const one of page.bundles) if (one.keys.some((key) => what.keys.includes(key))) [one.keys, one.doing, one.failed] = [[], `Importing ${what.keys.length}`, ""];
+        return { said: `Importing ${what.keys.length}… · Left: 1 needs a look, 1 is in your library already` };
+      }
       if (what.act === "ready") for (const one of tray.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
       if (what.act === "out") tray.waiting = tray.waiting.filter((one) => !what.keys.includes(one.key));
       if (what.act === "undo") Object.assign(tray.came.find((one) => one.id === what.id), { undo: false, doing: "Putting it back in the Inbox" });

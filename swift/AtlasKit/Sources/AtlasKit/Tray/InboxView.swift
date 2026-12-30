@@ -272,8 +272,7 @@ private struct BundleCard: View {
         let library = app.library, title = name(one.name), row = "bundle \(one.id)", isOpen = page.opened.contains(one.id) && !folders.isEmpty, isNarrow = cards.room <= 620, cover = isNarrow ? 64.0 : 96
         // What was imported or thrown out since it was asked for is not counted.
         let keys = one.keys.filter { key in folders.contains { $0.key == key && !$0.isBusy } }
-        // Why, stands at the song itself.
-        let failed = folders.count { !$0.isBusy && !($0.failed ?? "").isEmpty }, wrong = failed == 0 ? "" : "\(plural(failed, "song", "songs")) didn't go in"
+        let wrong = one.failed ?? ""
         VStack(alignment: .leading, spacing: 0) {
             (isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))) {
                 Button { if isOpen { page.opened.remove(one.id) } else { page.opened.insert(one.id) } } label: {
@@ -291,7 +290,7 @@ private struct BundleCard: View {
                             if one.isBusy { StandsLine(words: one.doing!, isAt: true) }
                             // A line ends between two of them, not within one.
                             Text((one.words ?? "").components(separatedBy: " · ").map { $0.replacing(" ", with: "\u{a0}") }.joined(separator: " · ")).type(.mono, 12, line: 17).foregroundStyle(Palette.boxed.inkMuted).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                            if failed > 0 { Text(wrong).type(.mono, 12, line: 17).foregroundStyle(Palette.boxed.signal) }
+                            if !wrong.isEmpty { Text(wrong).type(.mono, 12, line: 17).foregroundStyle(Palette.boxed.signal) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

@@ -145,7 +145,7 @@ function seekField(words) {
 
 // ---- What stands on the Inbox
 
-// An album that waits: lit by its cover, with how it stands and what can be done.
+// An album that waits: lit by its cover, with how it stands and what can be done. In a bundle it is a row, without a light.
 function trayCard(first) {
   const card = el("article", "tray-card"), words = el("div", "tray-words"), state = el("p", "tray-state ma-label"), title = press("tray-title", () => look());
   const artist = el("p", "tray-artist"), facts = el("p", "ma-data"), line = el("p", "small"), keys = el("div", "tray-keys");
@@ -169,10 +169,10 @@ function trayCard(first) {
       lit = one.sleeve;
       cover.replaceChildren(sleeveImage({ id: one.sleeve, title: one.title }, 500));
       card.querySelector(".box-light")?.remove();
-      if (lit) boxLight(card, [`sleeve:${lit}`]);
+      if (lit && !one.bundle) boxLight(card, [`sleeve:${lit}`]);
     }
     state.textContent = one.doing || [one.words, one.percent !== null && `${one.percent}%`].filter(Boolean).join(" · ");
-    card.classList.toggle("is-ready", one.state === "ready");
+    card.classList.toggle("is-ready", one.bundle ? one.goes : one.state === "ready");
     card.classList.toggle("is-doing", Boolean(one.doing) || one.state === "waiting");
     title.textContent = one.title;
     title.title = one.folder;
@@ -184,7 +184,7 @@ function trayCard(first) {
     nameKey(take, "Import", one.title);
     nameKey(see, "Look at it", one.title);
     nameKey(out, "Throw it out", one.title);
-    take.hidden = one.state !== "ready" || Boolean(one.doing);
+    take.hidden = one.state !== "ready" || Boolean(one.doing || one.bundle);
     // One that Doctor has not checked yet can't be opened, imported or thrown out.
     const early = one.state === "coming";
     see.hidden = Boolean(one.doing) || early || one.state === "empty";
@@ -192,6 +192,58 @@ function trayCard(first) {
     title.disabled = cover.disabled = early;
   };
   tellText(line, "");
+  return card;
+}
+
+// What "Get all" of a playlist asked for: one key takes in every song of it that needs no look. The folders are under it.
+function trayBundle(first) {
+  const card = el("article", "tray-bundle"), head = el("div", "tray-card"), words = el("div", "tray-words"), state = el("p", "tray-state ma-label"), facts = el("p", "ma-data");
+  const line = el("p", "small"), wrong = el("p", "small"), keys = el("div", "tray-keys"), songs = el("div", "tray-bundle-songs");
+  let one = first, lit;
+  const look = () => go({ kind: "playlist", id: one.list, name: one.name, cover: one.list });
+  const title = press("tray-title", look), cover = press("tray-cover", look);
+  cover.tabIndex = -1;
+  cover.setAttribute("aria-hidden", "true");
+  const take = trayKey("Import", () => trayDoes(take, line, () => trayTell({ act: "bundle", keys: one.keys })), "is-on");
+  const unfold = press("ma-btn", () => {
+    songs.hidden = !songs.hidden;
+    draw();
+  });
+  songs.hidden = true;
+  keys.append(take, unfold);
+  words.append(state, title, facts, line, wrong);
+  head.append(cover, words, keys);
+  card.append(head, songs);
+  const draw = () => {
+    unfold.textContent = songs.hidden ? "Show the songs" : "Hide the songs";
+    unfold.setAttribute("aria-expanded", String(!songs.hidden));
+    nameKey(unfold, unfold.textContent, one.name);
+    if (!songs.hidden) keepRows(songs, one.songs, (song) => song.key, trayCard, true);
+  };
+  card.tell = (now) => {
+    one = now;
+    const sleeve = (one.songs.find((song) => song.sleeve) || {}).sleeve, light = one.list || (sleeve ? `sleeve:${sleeve}` : "");
+    if (lit !== light) {
+      lit = light;
+      cover.replaceChildren(one.list ? coverImage(one.list) : sleeveImage({ id: sleeve, title: one.name }, 500));
+      head.querySelector(".box-light")?.remove();
+      if (lit) boxLight(head, [lit]);
+    }
+    state.textContent = one.doing || "Playlist";
+    head.classList.toggle("is-ready", one.keys.length > 0);
+    head.classList.toggle("is-doing", Boolean(one.doing));
+    title.textContent = one.name;
+    title.disabled = cover.disabled = !one.list;
+    facts.textContent = one.words.split(" · ").map((fact) => fact.replaceAll(" ", "\u00a0")).join(" · ");
+    trayWent(wrong, one.failed);
+    take.textContent = `Import ${one.keys.length}`;
+    take.hidden = !one.keys.length;
+    nameKey(take, take.textContent, one.name);
+    unfold.hidden = !one.songs.length;
+    songs.hidden ||= !one.songs.length;
+    draw();
+  };
+  for (const said of [line, wrong]) tellText(said, "");
   return card;
 }
 

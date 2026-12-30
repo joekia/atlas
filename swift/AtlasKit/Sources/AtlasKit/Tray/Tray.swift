@@ -24,7 +24,8 @@ struct TrayTold: Decodable, Sendable {
         var id: String
         /// The playlist's name, and Navidrome's id of it while it is there.
         var name: String?, list: String?
-        var words: String?, doing: String?
+        /// `failed`: how many of its songs did not go in. Why, stands at the song itself.
+        var words: String?, doing: String?, failed: String?
         /// The folders of it that wait, and those of them that can go in now.
         var folders: [String], keys: [String]
         var isBusy: Bool { !(doing ?? "").isEmpty }
