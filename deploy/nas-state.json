@@ -1,18 +1,18 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "backup1",
+  "release": "into1",
   "installed": "2026-12-30",
   "versions": {
     "atlas_server": "0.6.82",
     "atlas_app": "0.6.72",
     "doctor": "2.26.0",
-    "inbox": "2.18.0",
+    "inbox": "2.19.0",
     "intake": "2.8"
   },
   "files": {
     "scripts/atlas.py": "cf0a47932581008e6a8522c57781ff2f73dd32e530a77d148c246e231861873c",
     "scripts/library_doctor.py": "dee6813cba530697245147c9afb6264f4c2038e6836c367fc386bd69db414841",
-    "scripts/doctor_inbox.py": "cb1fb8342c173c669e4a16c6aa6fc1c3d581d084f29795ffe1a5345d7f97d0fb",
+    "scripts/doctor_inbox.py": "29471c35180b61a70acfb90853f250458f1ef31d97ff3a03d8c31095fe46f2aa",
     "scripts/doctor_intake.py": "f8c433b07be983f77e33268ae47b078aa8d876be00be7a418912fe8276c38ee1",
     "scripts/atlas_beets.py": "9126cfa461aa944a9f7fac1e93109893b93ec9ef99162706380ee6e338a424fc",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
@@ -1097,6 +1097,14 @@
       "commit": "26b6bc256843a052ae99eb326e3b89df46272d52",
       "sha256": "262c7d0fd145bd71eca3a81c8ae094863a38d943d3cf7fc98255dfbcf971bdbc",
       "note": "Atlas's half of ATLAS Backup: the desktop app can copy the music, the playlists, hearts and plays"
+    },
+    {
+      "release": "into1",
+      "action": "installed",
+      "date": "2026-12-30",
+      "commit": "a31b2a703769b952ced19bab6e70c2f194573d7c",
+      "sha256": "20f6527dd6862e49b90b3c2153395ff824fa364df376d02876fa6a8eb8c92528",
+      "note": "Doctor says which album each song of a Get all goes into (Inbox 2.19.0)"
     }
   ]
 }
