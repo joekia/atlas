@@ -139,26 +139,33 @@ async function newPlaylist(folder) {
   }
 }
 
+// The playlist last added to stands on top (Joey, Dec 29, 2026). Navidrome only says when a playlist was last changed, which
+// is what `turn` is made of: a new name or cover counts too. AudioMuse's are made anew by themselves, so they come after all
+// the others. The Mac, iPhone and iPad go by the same.
+const lastAddedTo = (lists) => [...lists].sort((a, b) => Boolean(a.audiomuse) - Boolean(b.audiomuse) || (a.turn < b.turn) - (a.turn > b.turn));
+
 // Asks which playlist these songs go to, and puts them in.
 async function addToPlaylist(songs) {
   let lists;
   try {
-    lists = (await askPlaylists()).page.lists.filter((list) => !list.fixed);
+    lists = lastAddedTo((await askPlaylists()).page.lists.filter((list) => !list.fixed));
   } catch (why) {
     said("library-said", String(why), true);
     return;
   }
   const ids = songs.map((song) => song.id);
   const part = el("div", "ask-part");
-  const rows = el("div", "ask-list");
+  const rows = el("div", "ask-list has-covers");
+  // Each row is made once, so that no cover is loaded again while something is typed.
+  const rowOf = new Map(lists.map((list) => {
+    const row = press("name", () => answerWith({ id: list.id, name: list.name }));
+    row.append(coverImage(list.cover, list.turn), el("span", "name-text", list.name || "No name"), el("span", "ma-data", list.songs));
+    return [list, row];
+  }));
   const draw = (words) => {
     const wanted = words.trim().toLowerCase();
     const found = lists.filter((list) => list.name.toLowerCase().includes(wanted));
-    rows.replaceChildren(...found.map((list) => {
-      const row = press("name", () => answerWith({ id: list.id, name: list.name }));
-      row.append(el("span", "name-text", list.name || "No name"), el("span", "ma-data", list.songs));
-      return row;
-    }));
+    rows.replaceChildren(...found.map((list) => rowOf.get(list)));
     make.textContent = words.trim() ? `New: ${words.trim()}` : "New playlist";
     make.disabled = !words.trim();
   };

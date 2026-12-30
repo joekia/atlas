@@ -2,6 +2,7 @@
 """Puts one idea out every Friday, by itself (docs/IDEAS-PLAN.md, "The releasing"). Runs on the NAS.
 
     tools/release.py                    one pass: does what is due now, which is mostly nothing
+    tools/release.py --now              sends the next idea now, whatever day it is: when Joey wants one sooner
     tools/release.py --dry              takes the next idea through the merge and every check. Moves and sends nothing
     tools/release.py --state            the switch, what is ready, what went out, and what the last pass said
     tools/release.py --on / --off       the switch. It is off until somebody turns it on
@@ -15,6 +16,10 @@ app/ui/changes.js, as the newest update (tools/publish.py: nothing goes out with
 into the same drop, under the release's name. An idea's branch leaves changes.js alone: two that both write on top of it would not fit. Then it runs every check there. Only after that
 does main move on in the live checkout, and tools/publish.py sends it out, for Windows. It does not wait for a GO as everything
 else does (hub/WORKFLOW.md), and what main holds beside it goes along.
+
+--now is the same pass, with the same checks and the same switch, only that it does not wait for a Friday. An idea that went
+out on another day takes the place of that week's: a Friday less than 4 days after it has none (Joey, Dec 28, 2026: "Implement
+On This Day during the refresh"). When it fails, the Friday after is the next try, or --now once more.
 
 From Jan 29, 2027 the last Friday of a month has no idea: that day is for cleaning up the code (Joey, Dec 24, 2026). A
 release that is in main already and not out yet still goes on, on any day.
@@ -54,6 +59,7 @@ HOME = os.path.expanduser("~")
 WHO = ["-c", "user.name=ATLAS releases", "-c", "user.email=releases@atlas.invalid"]
 FRIDAY, FROM, UNTIL = 4, 10, 20
 CLEANING_FROM = datetime.date(2027, 1, 29)      # from here on the last Friday of a month has no idea
+REST = 4        # days after an idea went out in which no Friday sends the next one
 # The quick ones first. Through bash, because not every one of them is marked as a program.
 CHECKS = [[sys.executable, "-B", "tools/check-pages.py"], [sys.executable, "-B", "tools/check-mirror.py"], [sys.executable, "-B", "tools/check-release.py"],
           ["bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh", "--patient"]]
@@ -92,6 +98,12 @@ def has_an_idea(day):
     """Whether an idea may go out on this day: a Friday, but not one that is for cleaning up."""
     last_of_month = (day + datetime.timedelta(days=7)).month != day.month
     return day.weekday() == FRIDAY and not (last_of_month and day >= CLEANING_FROM)
+
+
+def rests(state, day):
+    """Whether an idea went out only just before this day, or on it."""
+    last = state["released"]["day"]
+    return bool(last) and 0 <= (day - datetime.date.fromisoformat(last)).days < REST
 
 
 def git(where, *what, fails=False):
@@ -455,15 +467,15 @@ class Releases:
 
     def later(self, only_fridays=False):
         """Ten o'clock tomorrow, or on the next Friday that has an idea."""
-        day = self.clock().replace(hour=FROM, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1)
-        while only_fridays and not has_an_idea(day.date()):
+        day, state = self.clock().replace(hour=FROM, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1), self.read()
+        while only_fridays and (not has_an_idea(day.date()) or rests(state, day.date())):
             day += datetime.timedelta(days=1)
         return day
 
     def next_day(self, state):
         """The day the next idea is due: today as well, as long as today is not over or used up."""
         now = self.clock()
-        today = has_an_idea(now.date()) and now.hour < UNTIL and now.date().isoformat() not in (state["tried"], state["released"]["day"])
+        today = has_an_idea(now.date()) and now.hour < UNTIL and now.date().isoformat() != state["tried"] and not rests(state, now.date())
         return now if today else self.later(only_fridays=True)
 
     def check_on_top(self, under_way, newest):
@@ -496,12 +508,14 @@ class Releases:
             state["under_way"]["checked"] = newest
         return newest
 
-    def one_pass(self, dry=False):
-        """Does what is due. Says what it did, or None when there was nothing to do."""
+    def one_pass(self, dry=False, at_once=False):
+        """Does what is due, or with `at_once` the next idea on any day. Says what it did, or None when there was nothing to do."""
         now, state = self.clock(), self.read()
         day = now.date().isoformat()
         if not dry:
             if not state["on"]:
+                if at_once:
+                    raise NextHour("The switch is off.")
                 return None
             under_way = state["under_way"]
             if under_way and (under_way["moved"] or self.in_main(under_way["commit"])):
@@ -510,11 +524,12 @@ class Releases:
                 self.cut_off(under_way)
                 with self.change() as state:
                     state["under_way"] = None
-            if not has_an_idea(now.date()) or not FROM <= now.hour < UNTIL or day in (state["tried"], state["released"]["day"]):
+            due = has_an_idea(now.date()) and FROM <= now.hour < UNTIL and day != state["tried"] and not rests(state, now.date())
+            if not due and not at_once:
                 return None
         number = self.next_ready(state)
         if number is None:
-            return "Nothing is ready." if dry else None
+            return "Nothing is ready." if dry or at_once else None
         idea = state["ready"][str(number)]
         base = git(ROOT, "rev-parse", "refs/heads/main")
         if not dry:
@@ -540,16 +555,16 @@ class Releases:
                 return True
         return False
 
-    def run(self, dry=False):
+    def run(self, dry=False, at_once=False):
         """A pass, one at a time. (went well, what to say or None)."""
         with open(self.path("pass.lock"), "w") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                return not dry, "Another pass is at it." if dry else None
+                return (False, "Another pass is at it.") if dry or at_once else (True, None)
             good, tried = False, None
             try:
-                good, said = True, self.one_pass(dry)
+                good, said = True, self.one_pass(dry, at_once)
             except NextFriday as why:
                 said, tried = f"{why} Nothing went out. It is tried again on Friday, {self.later(only_fridays=True):%b %d}.", self.clock().date().isoformat()
             except NextHour as why:
@@ -607,7 +622,7 @@ WantedBy=timers.target
 def main():
     asked = argparse.ArgumentParser()
     one = asked.add_mutually_exclusive_group()
-    for name in ("install", "remove", "state", "on", "off", "dry"):
+    for name in ("install", "remove", "state", "on", "off", "now", "dry"):
         one.add_argument(f"--{name}", action="store_true")
     one.add_argument("--ready", nargs=2, metavar=("N", "BRANCH"))
     asked = asked.parse_args()
@@ -635,7 +650,7 @@ def main():
         print(f"release: {asked.ready[0]}, {name}, is ready, at {commit[:7]}")
         return
     signal.signal(signal.SIGTERM, stopped)
-    good, said = releases.run(asked.dry)
+    good, said = releases.run(asked.dry, asked.now)
     if not good:
         sys.exit(f"release: {said}")
     if said:

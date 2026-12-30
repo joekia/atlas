@@ -12,9 +12,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("Library has its three parts under each other, each with how many there are and the way to all", await until(() => document.querySelectorAll(".shelf").length === 3) && await page.evaluate(() =>
     [...document.querySelectorAll(".shelf-head")].map((one) => [...one.children].map((part) => part.textContent).join(" ")).join() === "Albums 385 All albums,Artists 120 All artists,Songs 4,819 All songs" && byId("go-library").classList.contains("is-on") && byId("go-library").getAttribute("aria-current") === "page"));
   is("there is no other name over it, and no Show", await page.evaluate(() => byId("where-line").hidden && byId("shows").hidden));
-  // One row, whatever the window: what does not fit is not there, and the last card isn't cut.
+  // One row, whatever the window: what does not fit is not there, and the last card isn't cut. In the new look the rest of the
+  // row is there too, and scrolls sideways.
   const oneRow = () => page.evaluate(() => [...document.querySelectorAll(".shelf .one-row")].map((row) => {
     const box = row.getBoundingClientRect(), seen = [...row.children].filter((card) => card.getBoundingClientRect().top < box.bottom - 4).map((card) => card.getBoundingClientRect());
+    if (document.documentElement.classList.contains("is-refresh")) {
+      return seen.length === row.children.length && seen.every((card) => Math.abs(card.top - seen[0].top) < 1 && card.bottom <= box.bottom + 1) && (row.scrollWidth > row.clientWidth || seen.at(-1).right <= box.right + 1) ? "" : `${seen.length} of ${row.children.length} beside each other`;
+    }
     return seen.length > 2 && seen.every((card) => card.top === seen[0].top && card.right <= box.right + 1 && card.bottom <= box.bottom + 1) && box.right - seen.at(-1).right < seen[0].width ? "" : `${seen.length} of ${row.children.length} in ${Math.round(box.width)}`;
   }).filter(Boolean).join("; "));
   const wrong = [];

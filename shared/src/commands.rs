@@ -28,7 +28,7 @@ pub const NAMES: &[&str] = &[
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_put", "playlist_remove", "playlist_rename", "playlists", "queue", "queue_add", "queue_clear",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
     "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs",
-    "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "update", "update_check", "update_key", "vibe", "vibe_ready", "video_of", "video_songs",
+    "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "this_day", "this_day_songs", "update", "update_check", "update_key", "vibe", "vibe_ready", "video_of", "video_songs",
     "video_trouble", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
 ];
 
@@ -504,6 +504,11 @@ impl Home {
                 let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);
                 let before = self.listens.before(&id);
                 self.history.song(server, &history::Song { id, title, artist, album }, with.get("now")?, &days::Zone::new(with.get("zone")?), before)
+            }
+            "this_day" => self.history.this_day(server, with.get("now")?, &days::Zone::new(with.get("zone")?)),
+            "this_day_songs" => {
+                let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), &album)
             }
             "wishes" => {
                 let day = day()?;

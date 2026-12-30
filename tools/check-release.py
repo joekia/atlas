@@ -283,6 +283,37 @@ try:
 except the.release.Refused:
     check("refused: a release that went out", True)
 
+print("-- sent on another day")
+TUE = "2026-12-29"
+def now(the, day=TUE, hour=23, checks=()):
+    return the.releases(day, hour, checks).run(at_once=True)
+the = Place("now")
+the.releases().ready(1, "ideas/01")
+start = the.main()
+good, said = now(the)
+check("switched off, nothing goes at once either, and it says so", not good and said == "The switch is off." and the.main() == start and not the.sent, said)
+the.releases().switch(True)
+good, said = now(the, checks=["false"])
+check("a check that fails: nothing goes out, and the Friday after is the next try", not good and "again on Friday, Jan 01" in said and the.main() == start and not the.sent and the.tidy(), said)
+good, said = now(the)
+check("once it is right it goes on the same Tuesday, at any hour", good and the.sent == [["--release", "1"]] and "Release 1, Idea 1, is out" in said, said)
+check("  with that day in its entry and in the changelog", the.publish.read_news(read(the.live, "app/ui/news.js"))[0]["date"] == TUE and next(iter(the.publish.read_changes(read(the.live, "app/ui/changes.js"))))["date"] == TUE)
+good, said = now(the)
+check("with nothing more that is ready it says that", said == "Nothing is ready.", said)
+the.releases().ready(2, "ideas/02")
+start = the.main()
+check("the Friday of that week has none, at any hour", all(the.one("2027-01-01", hour=hour) == (True, None) for hour in range(24)) and the.main() == start and len(the.sent) == 1)
+check("  and the state says so, on the day itself too", all("The next one is due on Friday, Jan 08." in the.releases(day, hour).told() for day, hour in ((TUE, 23), ("2027-01-01", 9), ("2027-01-01", 12))))
+good, said = the.one("2027-01-08")
+check("the next goes out the Friday after", good and the.sent[1:] == [["--release", "2"]], said)
+the = Place("late").set_out(1, 2)
+the.answers = [(1, "no app")] * 2
+check("a Friday's release that got out on the Monday takes nothing from the next Friday", not the.one()[0] and the.one("2027-01-04")[0] is False and the.one("2027-01-04", hour=11)[0] and the.one(NEXT)[0] and the.sent[-1] == ["--release", "2"], the.sent)
+the = Place("now-busy").set_out(1)
+with open(the.releases().path("pass.lock"), "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    check("while another pass is at it, it says so and does nothing", now(the) == (False, "Another pass is at it.") and not the.sent)
+
 print("-- the last Friday of a month")
 the = Place("cleaning")
 day, fridays = datetime.date(2026, 12, 25), []

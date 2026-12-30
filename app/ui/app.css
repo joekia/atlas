@@ -125,6 +125,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 
 /* What the library shows. */
 .view { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.view:focus { outline: none; }
 .ma-btn.is-on { background: var(--ink); color: var(--ink-inverse); }
 .ma-btn.is-on::before, .ma-btn.is-on::after { color: var(--ink-inverse); }
 
@@ -223,6 +224,10 @@ button.mix-covers { cursor: pointer; }
 .ask-part > .field { flex: none; }
 .ask-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; overscroll-behavior: none; border-top: 1px solid var(--line); }
 .ask-list .name { padding: var(--space-2); flex: none; box-sizing: border-box; }
+.ask-list.has-covers { max-height: min(400px, calc(100vh - 208px)); }
+.has-covers .name { align-items: center; }
+.has-covers .cover { width: 40px; flex: none; }
+.has-covers .name-text { flex: 1; }
 .ask-make { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Small keys at the end of a song's row: add it to the queue. */

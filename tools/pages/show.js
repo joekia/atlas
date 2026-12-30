@@ -115,6 +115,8 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
     return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body, headers: strict ? { "Content-Security-Policy": RULES } : {} });
   });
   if (before) await page.addInitScript(before);
+  // With --new-look every page opens in it, as if the switch in the Settings were on.
+  if (process.env.ATLAS_NEW_LOOK) await page.addInitScript(() => { try { if (localStorage.getItem("design-refresh") === null) localStorage.setItem("design-refresh", "on"); } catch {} });
   await page.addInitScript({ path: "/work/tools/pages/fake.js" });
   await page.goto(`http://atlas.test/${hash || ""}`);
   await page.waitForTimeout(500);
@@ -216,7 +218,8 @@ async function runParts(asked, patient) {
   const all = await allParts(), unknown = asked.filter((name) => !all.includes(name));
   if (unknown.length) throw new Error(`there is no part "${unknown.join('", "')}". There are: ${all.join(", ")}`);
   // The last ones take the longest, so they go first.
-  const left = (asked.length ? all.filter((name) => asked.includes(name)) : all).reverse(), ended = [];
+  // The part "refresh" looks at the switch itself, which starts off.
+  const left = (asked.length ? all.filter((name) => asked.includes(name)) : all.filter((name) => name !== "refresh" || !process.env.ATLAS_NEW_LOOK)).reverse(), ended = [];
   const began = Date.now(), count = left.length;
   await Promise.all(Array.from({ length: BESIDE }, async () => {
     while (left.length) ended.push(await startPart(left.shift()));

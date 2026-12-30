@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 76, "version": "0.4.0", "date": null, "name": "Backup, headphones and AirPlay",
+    "update": 77, "version": "0.4.0", "date": null, "name": "Backup, headphones and AirPlay",
     "new": [
       "Backup, in the Settings: choose a folder on this PC or on a drive, and ATLAS copies everything there. The music, your playlists, hearts and play history, and what Atlas keeps. Every copy is read again to check it, and the next backup copies only what is new.",
       "A backup only adds and updates. A song you delete from your library stays in the backup.",
@@ -23,12 +23,23 @@ const CHANGES = [
       "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again."
     ],
     "better": [
-      "In Canary only: the start of a new look with rounded corners. The switch is in the Settings, under Canary, and is off until you turn it on.",
+      "Without a connection the Settings keep their tabs and their search.",
+      "Add to a playlist shows each playlist's cover, and the one you last added to stands on top. A new name or cover counts as a change too.",
+      "In Canary only: a new look, with rounded corners, a player bar and tabs of its own, and covers that lead each page. The switch is in the Settings, under Canary, and is off until you turn it on.",
       "Next has a clearer icon: the play sign stands at the top of the list, and for Add to queue at its end, as before.",
       "A note at the bottom left says when a new version is ready. A press on it shows the new version and this one, and Update closes ATLAS and opens the new one.",
       "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept.",
-      "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music."
+      "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music.",
+      "The Inbox: files can be thrown out of a folder one after another, also while Doctor looks it up again. One thing that takes long does not hold up what you press after it."
     ]
+  },
+  {
+    "update": 76, "version": "0.4.0", "date": "2026-12-29", "name": "On this day",
+    "new": [
+      "What you played on today's date in other years, a row for each. Press one to hear that day again, in the order you played it."
+    ],
+    "better": [],
+    "release": 2
   },
   {
     "update": 75, "version": "0.4.0", "date": "2026-12-28", "name": "Devices",

@@ -104,5 +104,13 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, `settings-${width}`);
     await page.click("#go-settings");
   }
+  await page.click("#go-settings");
+  is("without a connection the tabs and the search are still there", await see(() => {
+    const had = document.body.classList.contains("offline");
+    document.body.classList.add("offline");
+    const there = byId("settings-tabs").checkVisibility() && byId("settings-search").checkVisibility() && byId("settings-tabs").querySelectorAll(".past-view").length === 3;
+    document.body.classList.toggle("offline", had);
+    return there;
+  }));
   await page.close();
 };

@@ -208,15 +208,17 @@
     free: n % 4 > 0, state: null, songs: 11, files: 12, order: { quality: 40 - n, size: n, speed: (n * 7) % 40 }, list: many(11, (at) => ({ name: `${String(at + 1).padStart(2, "0")} Song ${at + 1}.flac`, size: "38 MB", time: "3:41" })), ...more });
   const foundPage = (id) => ({ id, words: "tall houses paper lanterns", line: "38 people answered", running: false, lossless: many(23, (n) => copy(n, n % 3 ? "FLAC 16/44.1" : "FLAC 24/96", n === 2 ? { state: "active" } : {})), lossy: many(6, (n) => copy(n + 30, n ? "MP3 320" : "M4A ~256")), ...(window.FAKE_FOUND || {}) });
   const reviewPage = (key) => {
-    const track = (at, more = {}) => ({ at: String(at), title: `Song ${at}`, time: "3:41", file: `0${at} Song ${at}.flac`, id: `CD/0${at}.flac`, off: "", astray: "", gone: false, ...more });
+    const track = (at, more = {}) => ({ at: String(at), title: `Song ${at}`, time: "3:41", file: `0${at} Song ${at}.flac`, id: `CD/0${at}.flac`, off: "", astray: "", ...more, gone: thrown.has(more.id || `CD/0${at}.flac`) });
     const option = (n, more = {}) => ({ id: `rel-${n}`, title: "Glass Harbour", artist: "The Quiet Hours", sleeve: `rg-${n + 2}`, percent: 91 - n * 9, facts: `20${n + 10} · Harbour Records · US · CD`, notes: [], spotify: false, tracks: many(6, (at) => track(at + 1)), others: [], have: [], dup: "skip", ...more });
     const had = { id: 460, title: "Glass Harbour", artist: "The Quiet Hours", facts: "2011 · 10 songs · MP3 320", more: false };
-    return { key, folder: "The Quiet Hours - Glass Harbour [FLAC]", facts: "7 songs · FLAC 16/44.1 · 288 MB", doing: "", failed: "", why: null, searched: null, waits: false,
+    return { key, folder: "The Quiet Hours - Glass Harbour [FLAC]", facts: "7 songs · FLAC 16/44.1 · 288 MB", doing: "", failed: "", why: null, searched: null, waits: false, busy: false,
       albums: [{ n: 0, name: "Glass Harbour", songs: 7, first: "rel-1", options: [
-        option(1, { notes: ["1 song missing", "1 file not on it"], tracks: [track(1), track(2, { off: "11 s off" }), track(3, { astray: "A second copy of 1", file: "01 Song 1 (1).flac" }), track(4, { file: null, id: null }), track(5), track(6)], others: [{ file: "99 Bonus.flac", id: "CD/99.flac", time: "2:02", gone: false }], have: [had], dup: "replace" }),
+        option(1, { notes: ["1 song missing", "1 file not on it"], tracks: [track(1), track(2, { off: "11 s off" }), track(3, { astray: "A second copy of 1", file: "01 Song 1 (1).flac" }), track(4, { file: null, id: null }), track(5), track(6)], others: [{ file: "99 Bonus.flac", id: "CD/99.flac", time: "2:02", gone: thrown.has("CD/99.flac") }], have: [had], dup: "replace" }),
         option(2, { have: [had, { ...had, id: 461, title: "Glass Harbour (Live)", more: true }], dup: "keep" }), option(3, { spotify: true, sleeve: null }), { ...option(4), id: "asis", percent: null, sleeve: null, facts: "Keep what the files say of themselves", title: "Glass Harbour", tracks: many(7, (at) => track(at + 1)) },
-      ] }], files: many(9, (n) => ({ name: n < 7 ? `CD/0${n + 1} Song ${n + 1}.flac` : `scan${n}.jpg`, size: n < 7 ? "38 MB" : "2 MB", song: n < 7 })), ...(window.FAKE_REVIEW || {}) };
+      ] }], files: many(9, (n) => ({ name: n < 7 ? `CD/0${n + 1} Song ${n + 1}.flac` : `scan${n}.jpg`, size: n < 7 ? "38 MB" : "2 MB", song: n < 7 })), ...thrownOut(), ...(window.FAKE_REVIEW || {}) };
   };
+  // Files thrown out of the folder one by one: Doctor looks it up again after each, for as long as a step likes.
+  const thrown = new Set(), thrownOut = () => (thrown.size ? { waits: true, doing: "Being looked up" } : {});
   const unlessHad = (page, have) => (have === JSON.stringify(page) ? { same: true } : { mark: JSON.stringify(page), page: JSON.parse(JSON.stringify(page)) });
   // The wishlist, and what came out: `FAKE_WISHES` changes it for a step. What is put on it or left out stays that way.
   const release = (n, more = {}) => ({ id: `rg-${n}`, title: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: n % 5 === 4 ? null : `ar-${n % 5}`, kind: "Album", type: "album", year: "2026", day: `December ${20 - (n % 19)}`, far: "", album: null, wanted: null, ...more });
@@ -299,10 +301,23 @@
       next: [n + 1, n + 2, n + 3].map((at, nth) => ({ ...heard(at * 3), times: 40 - nth * 13 })), lately: null, until: "Yesterday", ...(typeof change === "function" ? change(id) : change || {}),
     };
   };
+  // Today's date in other years: four of them, each with another number of covers and of songs that are here. `FAKE_YEARS`
+  // is another list, each `[year, listens, here, who, covers, more]`.
+  const thisDay = (now) => {
+    const date = new Date(now * 1000), today = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const [month, its] = [SHORT[date.getMonth()], date.getDate()], year = date.getFullYear();
+    const years = window.FAKE_YEARS || [[year - 1, 41, 41, ["Tall Houses", "Mira Vale", "Oskar Lind"], 4, { others: 6 }], [year - 2, 182, 140, ["The Quiet Hours"], 4, { mostly: true, others: 12 }], [year - 4, 9, 9, ["Ines Duarte"], 1], [year - 7, 23, 0, ["Outsider", "Stranger 4"], 0]];
+    return {
+      today, behind: Boolean(window.FAKE_BEHIND),
+      years: years.map(([its_year, listens, here, who, covers, more = {}], nth) => ({ day: its_year * 1000 + nth, year: its_year, date: `${month} ${its} ${its_year}`, name: `${month[0].toUpperCase()}${month.slice(1)} ${its}, ${its_year}`, listens, here, who, mostly: false, others: 0, covers: many(covers, (n) => `al-${nth * 3 + n}`), ...more })),
+    };
+  };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
-  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
-  const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
+  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, changed: 20261200 + [4, 20, 11, 28, 11, 2, 29][n], tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
+  // `changed` is the day it was changed last: `turn` begins with it, as it does in Navidrome's.
+  let day = 20261230;
+  const told = (list) => ({ audiomuse: lists.indexOf(list) < (window.FAKE_AUDIOMUSE || 0), id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${list.changed}T${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
   // `FAKE_ABSENT`: what the first playlist still misses, as `absent::told` has it.
   const absentIn = (id) => (window.FAKE_ABSENT && id === "pl-0" ? { absent: JSON.parse(JSON.stringify(window.FAKE_ABSENT)) } : {});
@@ -479,8 +494,10 @@
     },
     inbox_count: () => trayPage().count,
     inbox_review: ({ key, have }) => unlessHad(window.FAKE_REVIEW === null ? { gone: true } : reviewPage(key), have),
-    inbox_tell: ({ what }) => {
+    inbox_tell: async ({ what }) => {
       if (window.FAKE_NO_TELL) throw window.FAKE_NO_TELL;
+      if (window.FAKE_HOLD) await window.FAKE_HOLD;
+      if (what.act === "out-file") thrown.add(what.file);
       if (what.act === "ready") for (const one of tray.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
       if (what.act === "out") tray.waiting = tray.waiting.filter((one) => !what.keys.includes(one.key));
       if (what.act === "undo") Object.assign(tray.came.find((one) => one.id === what.id), { undo: false, doing: "Putting it back in the Inbox" });
@@ -643,10 +660,13 @@
       return { ...marked(songs), mark: saved ? "saved" : "m", ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
-    explore: ({ day, again, have }) => {
+    // Navidrome is asked three times for it, so it takes a little longer than what is on this computer (`saved`).
+    explore: async ({ day, again, have, saved }) => {
+      if (!saved && !window.FAKE_FAST_EXPLORE) await new Promise((done) => setTimeout(done, 15));
+      if (window.FAKE_NO_EXPLORE) throw window.FAKE_NO_EXPLORE;
       mixes += again ? 1 : 0;
       const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
-      return have === `m${mixes}` ? { same: true } : { mark: `m${mixes}`, page };
+      return have === `${day} m${mixes}` ? { same: true } : { mark: `${day} m${mixes}`, page };
     },
     // `FAKE_AUDIOMUSE`: how many of the first playlists AudioMuse made.
     playlists: ({ audiomuse }) => {
@@ -714,11 +734,32 @@
       return past(what);
     },
     history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
-    history_look: () => ({ new: Boolean(window.FAKE_NEW_LISTENS), running: false, why: null }),
+    // `FAKE_SLOW_LOOK`: how long Atlas takes over it, `FAKE_LOOKS_ON`: that it is not done then. What it brings is what the
+    // other answers say from there on: `FAKE_BROUGHT` is set as it ends.
+    history_look: async () => {
+      if (window.FAKE_SLOW_LOOK) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_LOOK));
+      Object.assign(window, window.FAKE_BROUGHT);
+      return { new: Boolean(window.FAKE_NEW_LISTENS), running: Boolean(window.FAKE_LOOKS_ON), why: null };
+    },
     song_past: async ({ id }) => {
       const told = songPast(id);
       if (window.FAKE_SLOW_PAST) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_PAST));
       return told;
+    },
+    // `FAKE_SLOW_DAY` and `FAKE_SLOW_SONGS` are how long they take, and `FAKE_NO_DAY` is why there is none.
+    this_day: async ({ now }) => {
+      const told = thisDay(now);
+      if (window.FAKE_SLOW_DAY) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_DAY));
+      // Held back until a step lets it go, however busy the machine is.
+      while (window.FAKE_DAY_HELD) await new Promise((done) => setTimeout(done, 20));
+      if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
+      return told;
+    },
+    this_day_songs: async ({ day }) => {
+      if (window.FAKE_SLOW_SONGS) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_SONGS(day)));
+      if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
+      const { here } = thisDay(Date.now() / 1000).years.find((one) => one.day === day);
+      return many(window.FAKE_SOME_SONGS ?? here, (n) => ({ ...song(n % 40), nth: n }));
     },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
     // Smart playlists. How many songs fit goes by how many rules there are, not by what they say. `FAKE_TRIED` changes
@@ -767,7 +808,7 @@
     },
     playlist: ({ id }) => ({ mark: JSON.stringify([inList(id), absentIn(id)]) + turn + pinned, page: { ...told(inList(id)), ...absentIn(id), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
     playlist_make: ({ name, songs }) => {
-      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
+      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, changed: (day += 1), tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
       return { id: lists[lists.length - 1].id, name };
     },
     playlist_rename: ({ id, name }) => ((inList(id).name = name), null),
@@ -777,6 +818,7 @@
       const fresh = songs.filter((one) => !list.tracks.some((had) => had.id === one));
       list.tracks.push(...fresh.map((one) => song(Number(one.slice(2)))));
       count(list);
+      if (fresh.length) list.changed = day += 1;
       return { added: fresh.length, had: songs.length - fresh.length };
     },
     playlist_remove: ({ id, at }) => (inList(id).tracks.splice(at - 1, 1), count(inList(id)), null),
