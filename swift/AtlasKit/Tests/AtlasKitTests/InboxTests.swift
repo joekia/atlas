@@ -31,7 +31,7 @@ import Testing
 
     @Test func whatWaitsIsCountedOnTheTab() async throws {
         let (library, page) = try await inbox(.waiting), told = page.tray!
-        #expect(told.waiting.count == 7 && told.ready.count == 2 && page.count(.waiting) == library.trays.waits)
+        #expect(told.waiting.count == 8 && told.ready.count == 2 && page.count(.waiting) == library.trays.waits)
         #expect(library.trays.waits == told.count?.waiting && library.trays.says.hasPrefix("Inbox. \(library.trays.waits) albums wait"))
         #expect(page.why.isEmpty && told.waiting.contains { $0.state == "waiting" })
     }
@@ -284,7 +284,7 @@ import Testing
         page.pick(other, for: release)
         page.pick(.keep)
         library.go(.album(album))
-        try await until("the album") { if case .album(let there)? = library.here?.content { there.album.name == page.have.first?.title } else { false } }
+        try await until("the album") { if case .album(let there)? = library.here?.content { there.name == page.have.first?.title } else { false } }
         library.back()
         #expect(library.here === folder && page.option(release)?.id == other.id && page.chosen == .keep)
     }
@@ -339,7 +339,7 @@ import Testing
         #expect(told.folders(of: night).map(\.into) == ["Into Night Harbour · 2019", "Into First Light · 2019", "Best match: The Long Way Round · 2019", "On Harbour · 2019", "Best match: First Light · 2019"])
         #expect(told.alone.allSatisfy { $0.into == nil })
         // They do not stand by themselves as well, and the badge counts each bundle once.
-        #expect(Set(told.alone.map(\.key)) == Set((1...7).map { "k\($0)" }) && told.ready == ["k1", "k2"])
+        #expect(Set(told.alone.map(\.key)) == Set((1...8).map { "k\($0)" }) && told.ready == ["k1", "k2"])
         #expect(library.trays.waits == told.alone.count { $0.state != "waiting" && $0.state != "empty" } + 2)
         // One of them was thrown out meanwhile, on another device: the others go in, and it is said why that one did not.
         await library.importBundle(page, ["k401", "k402", "k403", "k499"], row: "bundle pl-1")

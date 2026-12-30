@@ -319,10 +319,13 @@ private struct ReviewHead: View {
                 Text(told.facts ?? "").type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted)
                 Text("Folder: \(told.folder ?? "")").type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true)
                 ForEach(page.have, id: \.key) { one in
-                    Wrap(gap: 0, down: 2) {
-                        Text("In your library: ").fixedSize()
-                        CopyName(app: app, one: one, words: one.title ?? "", ink: palette.ink)
-                        if let facts = one.facts, !facts.isEmpty { Text(" · \(facts)").fixedSize() }
+                    let isNarrow = room < 700, facts = one.facts ?? ""
+                    (isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 0))) {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text("In your library: ").fixedSize()
+                            CopyName(app: app, one: one, words: one.title ?? "", ink: palette.ink)
+                        }
+                        if !facts.isEmpty { Text(isNarrow ? facts : " · \(facts)").fixedSize(horizontal: !isNarrow, vertical: true) }
                     }
                     .type(.mono, 12, line: 17).foregroundStyle(palette.inkMuted)
                 }
