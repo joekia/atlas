@@ -2023,6 +2023,22 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
   is("and a song in English has no key for it", !(await shown(page, "now-english")) && !(await shown(page, "now-machine")));
+  // It can still be in the making when the song begins, and comes while it plays.
+  await page.evaluate(() => {
+    const lines = (english) => [{ from: 0, at: 0, end: 3800, text: "夜の海", sound: "yoru no umi", ...(english && { english: "The sea at night" }) }, { from: 4000, at: 4000, end: 7800, text: "Paper boats" }];
+    wordsOf.set("s-72", { timing: "lines", lang: "", says: "", sound: true, english_waits: true, lines: lines(false) });
+    nowSong({ id: "s-72", title: "A Song", artist: "Ines Duarte" });
+    window.ROW = document.querySelector("#words .word-line");
+    const { core } = window.__TAURI__, real = core.invoke;
+    core.invoke = async (name, ...given) => (name === "lyrics" ? { timing: "lines", lang: "", says: "", sound: true, english: true, english_by: "machine", lines: lines(true) } : real(name, ...given));
+    return askEnglish().finally(() => { core.invoke = real; });
+  });
+  is("English that is made while the song plays comes under its line, and the line stays where it is", await until(() => {
+    const under = ROW.querySelector(".word-english");
+    return ROW.isConnected && under && under.previousElementSibling.className === "word-sound" && under.textContent === "The sea at night" && UNDER.english.on && !byId("now-english").hidden && !byId("now-machine").hidden && !byId("words").classList.contains("no-english");
+  }));
+  await page.evaluate(() => { nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }); });
+  await now300(page);
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
   await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
   await now300(page);
@@ -2336,8 +2352,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // On Now playing the credits are in the menu with the three dots, and not on the bar.
     const menu = () => page.locator(".edit-menu .edit-row").allInnerTexts().then((rows) => rows.join(" | "));
     await page.click("#now-more");
-    is("the three dots there lead to the artist, the album and the credits", (await menu()) === "Go to the artist | Go to the album | Song credits" && !(await page.locator("#toggle-people").isVisible()));
+    is("the three dots there lead to the artist, the album, a playlist and the credits", (await menu()) === "Go to the artist | Go to the album | Add to playlist | Song credits" && !(await page.locator("#toggle-people").isVisible()));
     await shot(page, "now-more");
+    await page.locator(".edit-row", { hasText: "Add to playlist" }).click();
+    is("Add to playlist opens the list of them with their covers, over Now playing", await until(() => document.querySelector(".ask-list.has-covers .cover") && nowIsOpen()));
+    await page.keyboard.press("Escape");
+    is("Esc closes the list and leaves Now playing", await until(() => !byId("ask").open && nowIsOpen()));
+    await page.click("#now-more");
     await page.locator(".edit-row", { hasText: "Song credits" }).click();
     await page.waitForTimeout(500);
     is("Song credits puts them beside the lyrics", (await shown(page, "people-box")) && (await shown(page, "words")));

@@ -435,13 +435,14 @@ async function nowLook(song) {
   return { artist, look: await artistLook(artist) };
 }
 
-// Where the song leads, and who made it (Joey, Dec 28, 2026: "where there's a meatball menu icon for album/artist/song
-// credits"). The credits' own key on the bar is not there meanwhile (side.js).
+// Where the song leads, a playlist for it (Joey, Dec 29, 2026: "Add to playlist should be in this submenu"), and who made it
+// (Dec 28, 2026: "where there's a meatball menu icon for album/artist/song credits"). The credits' own key on the bar is not there meanwhile (side.js).
 function nowMenu() {
   const song = nowFor, rows = [];
   if (!song) return;
   if (song.artist_id) rows.push(["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]);
   if (song.album_id) rows.push(["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]);
+  if (lineUp) rows.push(["listAdd", "Add to playlist", () => addToPlaylist([song])]);
   rows.push(["credits", peopleOnShow() ? "Close Song credits" : "Song credits", () => byId("toggle-people").click()]);
   openEdit(byId("now-more"), `"${song.title || "No title"}"`, rows);
 }
