@@ -250,7 +250,7 @@ fn what_waits_in_the_inbox() {
     // What Doctor is at already needs no press, and is not counted.
     assert_eq!([&page["ready"], &page["count"]], [&json!(["new", "old"]), &json!({"waiting": 7, "ready": 2})]);
     assert_eq!(page["about"], json!(["2 ready", "1 you have already", "4 need a look", "1 being looked up"]));
-    assert_eq!(inbox::count(&server).unwrap(), page["count"]);
+    assert_eq!(Inbox::default().count(&server).unwrap(), page["count"]);
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn one_of_the_two_may_be_out_of_reach() {
     assert_eq!(page["moving"].as_array().unwrap().len(), 6);
     let (_is, server) = nas(&["/doctor/", "/atlas/"]);
     assert_eq!(Inbox::default().ask(&server).unwrap_err(), "Library Doctor says: It is starting.");
-    assert_eq!(inbox::count(&server).unwrap_err(), "Library Doctor says: It is starting.");
+    assert_eq!(Inbox::default().count(&server).unwrap_err(), "Library Doctor says: It is starting.");
 }
 
 #[test]
@@ -580,7 +580,7 @@ fn asked_for(more: impl Fn(&mut Value, &mut Value) + Send + Sync + 'static) -> (
     };
     let mut items = json!([
         song("b-ready", "look", 100, json!("ready"), json!({})), song("b-merge", "dupe", 200, json!("merge"), json!({})), song("b-look", "look", 300, json!("look"), json!({})), song("b-here", "dupe", 400, json!("here"), json!({})),
-        song("b-new", "waiting", 500, json!(null), json!({"best": null})), song("both", "ready", 600, json!("ready"), json!({})), song("second", "ready", 700, json!("ready"), json!({"job": {"op": "import", "state": "queued"}})),
+        song("b-new", "waiting", 500, json!(null), json!({})), song("both", "ready", 600, json!("ready"), json!({})), song("second", "ready", 700, json!("ready"), json!({"job": {"op": "import", "state": "queued"}})),
         song("alone", "ready", 800, json!("ready"), json!({})), song("alone-look", "look", 900, json!("look"), json!({})),
     ]);
     let mut bundles = json!([
@@ -618,10 +618,10 @@ fn what_a_playlist_asked_for_is_one_bundle() {
     let waiting = &page["waiting"];
     assert_eq!(each(waiting, "words"), ["Ready", "Joins the album you have", "Needs a look", "In your library already", "Being looked up", "Ready", "Ready", "Ready", "11 songs missing"]);
     assert_eq!(each(waiting, "bundle"), [&json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-2"), &json!(null), &json!(null)]);
-    assert_eq!([&waiting[0]["percent"], &waiting[7]["percent"]], [&json!(null), &json!(32)]);
+    assert_eq!([&waiting[0]["percent"], &waiting[4]["percent"], &waiting[7]["percent"]], [&json!(null), &json!(null), &json!(32)]);
     // What stands by itself, and the bundle that waits, as one. The second one is being imported, and the third only on its way.
     assert_eq!([&page["ready"], &page["about"], &page["count"]], [&json!(["alone"]), &json!(["1 ready", "1 needs a look"]), &json!({"waiting": 3, "ready": 2})]);
-    assert_eq!(inbox::count(&server).unwrap(), page["count"]);
+    assert_eq!(Inbox::default().count(&server).unwrap(), page["count"]);
 }
 
 #[test]
@@ -638,7 +638,7 @@ fn without_one_of_the_two_there_is_no_bundle_to_import() {
         let page = told(server);
         assert_eq!([&page["bundles"], &page["ready"], &page["count"]["waiting"]], [&bundles, &json!(["both", "alone"]), &json!(7)]);
         assert!(each(&page["waiting"], "bundle").iter().all(|one| one.is_null()) && page["waiting"][0]["words"] == "11 songs missing");
-        assert_eq!(inbox::count(server).unwrap(), page["count"]);
+        assert_eq!(Inbox::default().count(server).unwrap(), page["count"]);
     };
     // An Atlas that does not tell of any, or does not answer.
     as_ever(&asked_for(|bundles, _| *bundles = Value::Null).1, json!([]));
@@ -649,4 +649,17 @@ fn without_one_of_the_two_there_is_no_bundle_to_import() {
     let page = told(&asked_for(|_, items| *items = Value::Null).1);
     assert_eq!(each(&page["bundles"], "id"), ["pl-1", "pl-3"]);
     assert_eq!([&page["bundles"][0]["keys"], &page["bundles"][0]["folders"], &page["count"], &page["waiting"]], [&json!([]), &json!([]), &Value::Null, &json!([])]);
+}
+
+/// Atlas starts anew now and then. The badge is not to jump from 1 to 12 meanwhile.
+#[test]
+fn while_atlas_does_not_answer_the_bundles_are_as_it_told_them_last() {
+    let ((_is, there), (_gone, away)) = (asked_for(|_, _| ()), asked_for(|bundles, _| *bundles = "gone".into()));
+    let inbox = Inbox::default();
+    let page = |server: &Server| inbox::told(&inbox.ask(server).unwrap(), NOW);
+    let (before, after) = (page(&there), page(&away));
+    for part in ["bundles", "count", "ready", "about", "waiting"] {
+        assert_eq!(after[part], before[part], "{part}");
+    }
+    assert_eq!(inbox.count(&away).unwrap(), before["count"]);
 }
