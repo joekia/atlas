@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::atlas;
-use crate::browse::{a_song, in_words, marked, unless_had};
+use crate::browse::{a_song, at_once, in_words, marked, unless_had};
 use crate::offline::Snapshots;
 use crate::subsonic::{Server, Song, SongOrder, Songs};
 
@@ -67,10 +67,7 @@ fn library(server: &Server) -> Result<(Vec<Song>, usize), String> {
             }
             let rest: Vec<usize> = (from..total).step_by(BATCH).collect();
             for some in rest.chunks(AT_ONCE) {
-                parts.extend(thread::scope(|asks| {
-                    let asked: Vec<_> = some.iter().map(|&from| asks.spawn(move || ask(from))).collect();
-                    asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(CHANGED.into()))).collect::<Result<Vec<_>, _>>()
-                })?);
+                parts.extend(at_once(some, |from| ask(*from), || Err(CHANGED.into())).into_iter().collect::<Result<Vec<_>, _>>()?);
             }
         }
         Some(_) => {}

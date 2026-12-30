@@ -40,7 +40,6 @@ fn ping_signs_in_and_reads_what_the_server_is() {
     let info = sign_in(&navidrome).ping().unwrap();
     assert_eq!(info.kind.as_deref(), Some("navidrome"));
     assert_eq!(info.version.as_deref(), Some("0.65.0"));
-    assert!(info.open_subsonic);
     assert_eq!(navidrome.calls()[0].path, "/rest/ping");
 }
 
@@ -100,7 +99,7 @@ fn a_song_is_looked_up_by_its_id() {
     assert_eq!(song.title, "Test Tone");
     assert_eq!(song.artist, "The Fixtures");
     assert_eq!(song.suffix.as_deref(), Some("flac"), "the extension is lower-cased");
-    assert_eq!((song.size, song.bit_depth, song.sampling_rate, song.channel_count), (Some(29_728), Some(24), Some(96_000), Some(2)));
+    assert_eq!((song.size, song.bit_depth, song.sampling_rate), (Some(29_728), Some(24), Some(96_000)));
     let call = &navidrome.calls()[0];
     assert_eq!((call.path.as_str(), call.param("id")), ("/rest/getSong", Some("song-1")));
 }

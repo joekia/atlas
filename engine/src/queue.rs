@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value as Json, json};
 
-use crate::smart::{self, Facts, Key};
+use crate::smart::{self, Facts, key_of, roll};
 
 mod file;
 pub use file::SavedQueue;
@@ -62,6 +62,10 @@ impl Repeat {
             Repeat::All => "all",
             Repeat::One => "one",
         }
+    }
+
+    fn named(word: &str) -> Option<Repeat> {
+        [Repeat::Off, Repeat::All, Repeat::One].into_iter().find(|one| one.word() == word)
     }
 }
 
@@ -229,12 +233,7 @@ fn restore(text: &str, who: &str) -> Option<Queue> {
         Json::Null => None,
         at => Some(usize::try_from(at.as_u64()?).ok().filter(|at| *at < songs.len())?),
     };
-    let repeat = match held["repeat"].as_str()? {
-        "off" => Repeat::Off,
-        "all" => Repeat::All,
-        "one" => Repeat::One,
-        _ => return None,
-    };
+    let repeat = Repeat::named(held["repeat"].as_str()?)?;
     let numbers = |list: &Json| -> Option<Vec<u64>> { list.as_array()?.iter().map(Json::as_u64).collect() };
     let serials = numbers(&held["serials"])?;
     let mut sorted = serials.clone();
@@ -386,11 +385,6 @@ impl Queue {
             song["loved"] = json!(loved);
         }
         Then::Stay
-    }
-
-    /// Forgets which songs are favourites: on signing out. They are each user's own.
-    pub fn forget_loved(&mut self) {
-        self.known.clear();
     }
 
     /// Songs that come in, each marked as a favourite or not by what is known of it.
@@ -722,12 +716,7 @@ impl Queue {
 
     /// Sets what happens after the last song: "off", "all" or "one".
     pub fn repeat(&mut self, mode: &str) -> Result<Then, String> {
-        self.repeat = match mode {
-            "off" => Repeat::Off,
-            "all" => Repeat::All,
-            "one" => Repeat::One,
-            _ => return Err("That is not a way to repeat.".to_string()),
-        };
+        self.repeat = Repeat::named(mode).ok_or("That is not a way to repeat.")?;
         Ok(Then::Stay)
     }
 
@@ -796,8 +785,7 @@ impl Queue {
         Facts {
             bpm: song["bpm"].as_f64(),
             genres: song["genres"].as_array().map(|genres| genres.iter().filter_map(Json::as_str).map(str::to_string).collect()).unwrap_or_default(),
-            // "F#m 11A": the name comes first.
-            key: song["id"].as_str().and_then(|id| self.keys.get(id)).and_then(|key| Key::read(key.split(' ').next()?)),
+            key: key_of(song["id"].as_str().and_then(|id| self.keys.get(id))),
         }
     }
 
@@ -841,12 +829,9 @@ impl Queue {
         (first..self.serial).collect()
     }
 
-    /// The next number in the run that the shuffling goes by (xorshift).
+    /// The next number in the run that the shuffling goes by.
     fn chance(&mut self) -> u64 {
-        self.luck ^= self.luck << 13;
-        self.luck ^= self.luck >> 7;
-        self.luck ^= self.luck << 17;
-        self.luck
+        roll(&mut self.luck)
     }
 
     /// Shuffles the songs as they stand now, and keeps the order they were in to go back to. The current

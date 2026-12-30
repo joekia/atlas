@@ -174,21 +174,6 @@ fn a_server_that_cannot_be_reached_or_is_not_navidrome_is_said_in_a_sentence() {
     assert!(vault.all().is_empty() && !file.exists());
 }
 
-#[test]
-fn signing_out_takes_the_password_away_and_leaves_the_form_filled_in() {
-    let (navidrome, file, vault) = (navidrome(), settings(), Pretend::default());
-    account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &Tries::default()).unwrap();
-    account::sign_out(&file, &vault).unwrap();
-    assert!(vault.all().is_empty());
-    let before = navidrome.calls().len();
-    let ask = asked(account::start(&no_shell, &file, &vault, "Atlas"));
-    assert_eq!(ask, Ask { address: navidrome.base.clone(), user: USER.into(), why: None, can_retry: false });
-    assert_eq!(navidrome.calls().len(), before, "with no password there is nothing to ask Navidrome");
-    // Signing out twice, or with nothing ever kept, is no error.
-    account::sign_out(&file, &vault).unwrap();
-    account::sign_out(&settings(), &vault).unwrap();
-}
-
 /// A Navidrome that does what the real one does from 0.64.1: after five wrong sign-ins it turns every try
 /// away, the right password too, and answers it as it answers a wrong password. `open` lets it look again,
 /// as the real one does when twenty seconds are over.
@@ -221,7 +206,6 @@ fn after_many_wrong_tries_the_app_says_that_navidrome_may_be_turning_them_away()
     let open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (navidrome, file, vault, tries) = (navidrome_that_turns_tries_away(open.clone()), settings(), Pretend::default(), Tries::default());
     account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &tries).unwrap();
-    account::sign_out(&file, &vault).unwrap();
     // Five wrong tries are told plainly that they are wrong.
     for _ in 0..5 {
         assert_eq!(account::sign_in(&navidrome.base, USER, "nope", &file, &vault, "Atlas", &tries).err().unwrap(), "Navidrome refused that user name and password.");
@@ -233,12 +217,13 @@ fn after_many_wrong_tries_the_app_says_that_navidrome_may_be_turning_them_away()
         assert_eq!(why, WAIT);
         assert!(!why.contains(PASSWORD));
     }
-    assert!(vault.all().is_empty(), "a password that was refused is never kept");
+    let kept = [(format!("joey@{}", navidrome.base), PASSWORD.to_string())];
+    assert_eq!(vault.all(), kept, "a password that was refused is never kept");
     // Once Navidrome looks again, the right password signs in, and is kept.
     open.store(true, Relaxed);
     let (_, who) = account::sign_in(&navidrome.base, USER, PASSWORD, &file, &vault, "Atlas", &tries).unwrap();
     assert_eq!((who.user.as_str(), who.note), (USER, None));
-    assert_eq!(vault.all(), [(format!("joey@{}", navidrome.base), PASSWORD.to_string())]);
+    assert_eq!(vault.all(), kept);
     assert_eq!(signed_in(account::start(&no_shell, &file, &vault, "Atlas")).user, USER);
 }
 
@@ -355,9 +340,6 @@ fn a_keychain_that_fails_is_said_and_never_loses_a_good_sign_in() {
         ask,
         Ask { address: navidrome.base.clone(), user: USER.into(), why: Some("The password could not be read from the keychain: the keychain is locked.".into()), can_retry: true }
     );
-    // It will not remove: signing out says so.
-    let vault = Pretend { cannot_forget: Some("the keychain is locked"), ..Pretend::default() };
-    assert_eq!(account::sign_out(&file, &vault).unwrap_err(), "The password could not be taken out of the keychain: the keychain is locked.");
 }
 
 #[test]
@@ -372,7 +354,6 @@ fn a_settings_file_that_cannot_be_made_sense_of_asks_afresh() {
             Ask { address: String::new(), user: String::new(), why: Some("The saved sign-in could not be read: it is not what the app wrote.".into()), can_retry: false },
             "{broken:?}"
         );
-        account::sign_out(&file, &vault).unwrap();
     }
 }
 

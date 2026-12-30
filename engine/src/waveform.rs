@@ -25,7 +25,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,7 +35,7 @@ use crate::decode::{DecodeError, Decoder};
 use crate::media::Desk;
 use crate::offline::Snapshots;
 use crate::reader::Follower;
-use crate::source::{self, Song};
+use crate::source::{self, Song, lock};
 use crate::subsonic::Server;
 
 /// The most slices a song is cut in. A song whose length is known only at its end is cut finely at first,
@@ -249,8 +249,4 @@ impl Waveforms {
         let same = total.is_none_or(|total| kept["total"].as_u64() == Some(total));
         (same && kept["state"] == "here").then_some(kept)
     }
-}
-
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }

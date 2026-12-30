@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use crate::atlas::{self, Got};
+use crate::atlas;
 use crate::browse::Json;
 use crate::media::{Answer, Desk, PART};
 use crate::photos;
@@ -75,7 +75,7 @@ impl Looks {
         }
         self.shelf.once(name, |path| match name.strip_suffix(".jpg") {
             Some(stem) => self.shrink(server, desk, &format!("{stem}.webp"), path),
-            None => fetch(server, desk, name, path),
+            None => atlas::bring_whole(server, desk, &format!("/looks/{name}"), path, MOST, "file"),
         })
     }
 
@@ -111,14 +111,6 @@ fn named(list: &Value, name: &str) -> bool {
     let large = name.strip_suffix(".jpg").map(|stem| format!("{stem}.webp"));
     let name = large.as_deref().unwrap_or(name);
     list["artists"].as_array().is_some_and(|looks| looks.iter().any(|look| ["video", "still", "photo", "logo"].iter().any(|which| look[which]["f"] == name)))
-}
-
-fn fetch(server: &Server, desk: &Desk, name: &str, path: &std::path::Path) -> Result<(), String> {
-    let part = path.with_extension("part");
-    match atlas::bring(server, desk, &format!("/looks/{name}"), &part, MOST)? {
-        Got::New(_) => fs::rename(&part, path).map_err(|why| format!("The file could not be kept: {why}.")),
-        _ => Err("Atlas does not have that file.".to_string()),
-    }
 }
 
 /// The first and the last byte a Range header asks for of a file this long, `PART` of them at the most. None when it has no

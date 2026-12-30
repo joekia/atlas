@@ -176,7 +176,7 @@ fn a_download_plays_without_a_line_and_survives_the_app() {
     let first = desk(&folder);
     first.download(&server, "s-1", || true).unwrap();
     assert!(first.downloaded(&server, "s-1") && first.downloads_take() > SMALL.len() as u64);
-    first.forget_songs();
+    drop(first);
     let desk = desk(&folder);
     desk.come_small(Some(&server), false);
     line.down.store(true, Ordering::SeqCst);

@@ -7,19 +7,19 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::atlas::{self, Got};
-use crate::browse::{Json, a_song, an_album, in_words};
+use crate::atlas;
+use crate::browse::{Json, a_song, an_album, at_once, broke_off, in_words};
 use crate::looks::{piece, refused};
 use crate::media::{Answer, Desk};
-use crate::shelf::{self, Shelf, held};
+use crate::shelf::{self, Shelf, held, letters};
 use crate::subsonic::{Album, Server, Song, SubsonicError};
+use crate::when::capital;
 
 mod chain;
 pub use chain::Ask;
@@ -281,13 +281,7 @@ impl Credits {
     pub fn answer(&self, server: &Server, desk: &Desk, path: &str) -> Answer {
         let name = path.strip_prefix("/face/").unwrap_or_default();
         let Some(dir) = self.shelf.dir().ok().filter(|_| self.shelf.is_a_file(name)) else { return refused(404, "There is nothing at that address.") };
-        let came = self.shelf.once(name, |path| {
-            let part = path.with_extension("part");
-            match atlas::bring(server, desk, &format!("/covers/{name}"), &part, MOST)? {
-                Got::New(_) => fs::rename(&part, path).map_err(|why| format!("The photo could not be kept: {why}.")),
-                _ => Err("Atlas does not have that photo.".to_string()),
-            }
-        });
+        let came = self.shelf.once(name, |path| atlas::bring_whole(server, desk, &format!("/covers/{name}"), path, MOST, "photo"));
         match came {
             Ok(()) => piece(&dir.join(name), None).unwrap_or_else(|_| refused(404, "That photo is not here.")),
             Err(why) => refused(502, &why),
@@ -316,10 +310,6 @@ fn is_nobody(name: &str) -> bool {
     name.starts_with('[')
 }
 
-fn letters(name: &str) -> String {
-    shelf::letters(name)
-}
-
 /// The artists Navidrome has pages for: their ids by name.
 fn pages(server: &Server) -> Result<HashMap<String, String>, String> {
     Ok(server.artists().map_err(in_words)?.into_iter().flat_map(|letter| letter.artists).map(|artist| (letters(&artist.name), artist.id)).collect())
@@ -329,11 +319,7 @@ fn pages(server: &Server) -> Result<HashMap<String, String>, String> {
 fn albums(server: &Server, ids: &[&str]) -> Result<Vec<(Album, Vec<Song>)>, String> {
     let mut all = Vec::new();
     for some in ids.chunks(AT_ONCE) {
-        let came: Vec<_> = std::thread::scope(|scope| {
-            let asked: Vec<_> = some.iter().map(|id| scope.spawn(|| server.album(id))).collect();
-            asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(SubsonicError::BadAnswer("asking for it broke off".into())))).collect()
-        });
-        for album in came {
+        for album in at_once(some, |id| server.album(id), broke_off) {
             match album {
                 Ok(album) => all.push(album),
                 Err(SubsonicError::Refused { code: 70, .. }) => {}
@@ -468,9 +454,4 @@ fn words<'a>(did: impl Iterator<Item = &'a Did>) -> Vec<(u8, u8, String)> {
 /// "Lead vocals, guitar, writer".
 fn sentence(words: &[(u8, u8, String)]) -> String {
     capital(&words.iter().map(|(_, _, word)| word.as_str()).collect::<Vec<_>>().join(", "))
-}
-
-fn capital(words: &str) -> String {
-    let mut letters = words.chars();
-    letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
 }

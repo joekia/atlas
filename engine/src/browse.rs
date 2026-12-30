@@ -169,17 +169,28 @@ pub fn song(server: &Server, id: &str) -> Result<Json, String> {
 /// How many albums are asked for at once (`songs_in`).
 const AT_ONCE: usize = 4;
 
+/// Asks for each of these at the same time, and hands back the answers in their order. `broke_off` is what stands for one whose
+/// thread did not come back.
+pub(crate) fn at_once<A: Sync, R: Send>(what: &[A], ask: impl Fn(&A) -> R + Sync, broke_off: impl Fn() -> R) -> Vec<R> {
+    let ask = &ask;
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = what.iter().map(|one| scope.spawn(move || ask(one))).collect();
+        asked.into_iter().map(|one| one.join().unwrap_or_else(|_| broke_off())).collect()
+    })
+}
+
+/// What Navidrome's answer counts as when asking for it broke off.
+pub(crate) fn broke_off<T>() -> Result<T, SubsonicError> {
+    Err(SubsonicError::BadAnswer("asking for it broke off".into()))
+}
+
 /// Every song of these albums by its id, whole, as a queue takes them. `album` hands over an album's page. One that
 /// could not be had is left out, and why the last of them could not be is handed back beside the songs.
 pub(crate) fn songs_in(ids: &[&str], album: &(dyn Fn(&str) -> Result<Json, String> + Sync)) -> (HashMap<String, Json>, Option<String>) {
     let mut songs: HashMap<String, Json> = HashMap::new();
     let mut why = None;
     for some in ids.chunks(AT_ONCE) {
-        let came: Vec<Result<Json, String>> = std::thread::scope(|scope| {
-            let asked: Vec<_> = some.iter().map(|id| scope.spawn(move || album(id))).collect();
-            asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err("Asking for an album broke off.".to_string()))).collect()
-        });
-        for one in came {
+        for one in at_once(some, |id| album(id), || Err("Asking for an album broke off.".to_string())) {
             match one {
                 Ok(album) => {
                     for song in album["tracks"].as_array().into_iter().flatten() {

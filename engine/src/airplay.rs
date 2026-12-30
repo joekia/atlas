@@ -20,11 +20,12 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::play::{Feed, Listed, Offer, Output, Plan, Wire};
+use crate::source::lock;
 
 /// What stands behind a speaker's name in the list of outputs.
 pub const MARK: &str = " (AirPlay)";
@@ -43,9 +44,6 @@ const PATIENCE: Duration = Duration::from_secs(6);
 /// How loud a speaker is when ATLAS plays to it the first time, out of 100. A room should not be frightened.
 pub const FIRST_VOLUME: u32 = 35;
 
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 // ---- Which speakers there are
 

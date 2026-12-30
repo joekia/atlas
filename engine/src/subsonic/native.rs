@@ -181,7 +181,6 @@ fn a_native_song(song: &Value) -> Option<Song> {
         size: number("size"),
         bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
         sampling_rate: number("sampleRate").and_then(|n| u32::try_from(n).ok()),
-        channel_count: number("channels").and_then(|n| u32::try_from(n).ok()),
         track: above_zero(song, "trackNumber"),
         disc: above_zero(song, "discNumber"),
         starred: song.get("starred").and_then(Value::as_bool).unwrap_or(false),
@@ -238,10 +237,13 @@ impl Server {
         Ok(list.get("rules").filter(|rules| rules.is_object()).map(|rules| Ruled { name: text(&list, "name").unwrap_or_default(), rules: rules.clone(), from_file }))
     }
 
+    fn send_json(&self, method: &str, path: &str, what: &Value) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+        self.native(method, path, &[], Some(("application/json", what.to_string().as_bytes())))
+    }
+
     /// Makes a smart playlist, and hands back its id. Navidrome fills it when its songs are asked for.
     pub fn new_ruled(&self, name: &str, rules: &Value) -> Result<String, SubsonicError> {
-        let what = serde_json::json!({"name": name, "rules": rules}).to_string();
-        let made = native_json(&mut self.native("POST", "/api/playlist", &[], Some(("application/json", what.as_bytes())))?)?;
+        let made = native_json(&mut self.send_json("POST", "/api/playlist", &serde_json::json!({"name": name, "rules": rules}))?)?;
         text(&made, "id").filter(|id| !id.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("it does not say which playlist it made".into()))
     }
 
@@ -251,7 +253,7 @@ impl Server {
         if from_file {
             what["sync"] = Value::Bool(false);
         }
-        self.native("PUT", &format!("/api/playlist/{}", written_out(id)), &[], Some(("application/json", what.to_string().as_bytes()))).map(|_| ())
+        self.send_json("PUT", &format!("/api/playlist/{}", written_out(id)), &what).map(|_| ())
     }
 
     /// Every playlist the user can see, by name.
@@ -294,8 +296,7 @@ impl Server {
 
     /// Adds songs at the end.
     pub fn playlist_add(&self, id: &str, songs: &[String]) -> Result<(), SubsonicError> {
-        let what = serde_json::json!({"ids": songs}).to_string();
-        self.native("POST", &format!("/api/playlist/{}/tracks", written_out(id)), &[], Some(("application/json", what.as_bytes()))).map(|_| ())
+        self.send_json("POST", &format!("/api/playlist/{}/tracks", written_out(id)), &serde_json::json!({"ids": songs})).map(|_| ())
     }
 
     /// Takes the song at a place out.
@@ -305,8 +306,7 @@ impl Server {
 
     /// Moves the song at a place to another place. The ones between shift by one.
     pub fn playlist_move(&self, id: &str, from: usize, to: usize) -> Result<(), SubsonicError> {
-        let what = serde_json::json!({"insert_before": to.to_string()}).to_string();
-        self.native("PUT", &format!("/api/playlist/{}/tracks/{from}", written_out(id)), &[], Some(("application/json", what.as_bytes()))).map(|_| ())
+        self.send_json("PUT", &format!("/api/playlist/{}/tracks/{from}", written_out(id)), &serde_json::json!({"insert_before": to.to_string()})).map(|_| ())
     }
 
     /// Gives a playlist a cover of its own. `kind` is what the picture is: "image/jpeg".

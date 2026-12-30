@@ -217,13 +217,6 @@ impl Disk {
         }
     }
 
-    /// Deletes every kept song.
-    pub fn clear(&mut self) {
-        for (_, stored) in self.songs.drain() {
-            let _ = fs::remove_file(&stored.path);
-        }
-    }
-
     /// Deletes songs until what is left fits in the room: the one asked for longest ago first.
     fn make_room(&mut self) {
         while self.used().1 > self.room {

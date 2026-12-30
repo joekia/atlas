@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::account::sentence;
 use crate::deck::Played;
+use crate::shelf::put;
 use crate::subsonic::{Server, SubsonicError};
 
 /// A song counts as listened to once this many seconds of it have been heard, however long it is.
@@ -80,12 +81,9 @@ struct Kept {
 }
 
 impl Kept {
-    /// Under another name first, so that the list is never half a list.
     fn write(&self) -> Result<(), String> {
         let Some(file) = &self.file else { return Ok(()) };
-        let part = file.with_extension("part");
-        let done = file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&part, serde_json::to_vec(&self.listens)?)).and_then(|()| fs::rename(&part, file));
-        done.map_err(|why| format!("The kept listens could not be written down: {why}."))
+        serde_json::to_vec(&self.listens).map_err(Into::into).and_then(|bytes| put(file, &bytes)).map_err(|why| format!("The kept listens could not be written down: {why}."))
     }
 }
 

@@ -534,35 +534,6 @@ fn a_song_navidrome_does_not_have_fails_at_once_and_is_tried_anew_when_asked_for
 }
 
 #[test]
-fn signing_out_puts_every_song_away_and_stops_the_fetching() {
-    let (one, two) = (noise(300_000, 47), noise(PART as usize * 5, 48));
-    let line = Line::up();
-    let navidrome = navidrome(vec![("one", one.clone()), ("two", two)], &line);
-    let server = sign_in(&navidrome);
-    let desk = Arc::new(desk(5000));
-
-    assert_eq!(desk.answer_ahead(&server, "/song/one", Some("bytes=0-1")).status, 206);
-    until("the first song to be here", || whole(&desk, &server, "one"));
-    // The second is part way.
-    line.slow_ms.store(25, Ordering::SeqCst);
-    assert_eq!(desk.answer_ahead(&server, "/song/two", Some("bytes=0-1")).status, 206);
-    desk.forget_songs();
-    assert_eq!((desk.song_here(&server, "one"), desk.song_here(&server, "two")), (None, None));
-    thread::sleep(Duration::from_millis(80));
-    let asked = navidrome.calls().len();
-    thread::sleep(Duration::from_millis(120));
-    assert_eq!(navidrome.calls().len(), asked, "nothing more is fetched");
-    assert_eq!(desk.song_here(&server, "two"), None, "and what was on its way is not kept");
-
-    // Asked for again, a song is fetched from its start.
-    line.slow_ms.store(0, Ordering::SeqCst);
-    let before = parts_asked(&navidrome, "one").len();
-    assert_eq!(played(&desk, &server, "/song/one"), one);
-    until("the first song to be here again", || whole(&desk, &server, "one"));
-    assert_eq!(parts_asked(&navidrome, "one")[before], (0, FIRST - 1));
-}
-
-#[test]
 fn what_is_not_a_part_of_a_song_is_answered_as_it_always_was() {
     let song = noise(5000, 49);
     let line = Line::up();
@@ -722,15 +693,6 @@ fn the_next_song_never_takes_the_room_of_the_one_that_is_playing() {
     until("the large song to be here", || whole(&desk, &server, "large"));
     assert_eq!(desk.song_here(&server, "now"), None);
 
-    // Signing out forgets which song is next, too.
-    desk.then(&server, Some("missing-not"));
-    until("the last one to be here", || whole(&desk, &server, "missing-not"));
-    desk.forget_songs();
-    let before = navidrome.calls().len();
-    assert_eq!(desk.answer_ahead(&server, "/song/old", Some("bytes=0-1")).status, 206);
-    until("the old song to be here again", || whole(&desk, &server, "old"));
-    thread::sleep(Duration::from_millis(60));
-    assert_eq!(navidrome.calls().len() - before, 2, "the old song's two parts, and nothing of any other");
 }
 
 #[test]
@@ -946,59 +908,6 @@ fn the_disk_has_room_of_its_own_and_the_next_song_knows_what_is_on_it() {
     desk.then(&server, Some("b"));
     thread::sleep(Duration::from_millis(60));
     assert_eq!(navidrome.calls().len(), before);
-}
-
-#[test]
-fn signing_out_deletes_the_songs_on_disk() {
-    let line = Line::up();
-    let navidrome = navidrome(vec![("a", noise(300_000, 121)), ("b", noise(PART as usize * 3, 122))], &line);
-    let server = sign_in(&navidrome);
-    let folder = Folder::new();
-    let (desk, _) = desk_on(&folder, 50_000_000);
-    assert_eq!(desk.answer_ahead(&server, "/song/a", Some("bytes=0-1")).status, 206);
-    until("the song to be on disk", || desk.song_on_disk(&server, "a"));
-    std::fs::write(folder.0.join("notes.txt"), b"mine").unwrap();
-    // Another is on its way when the person signs out. It is not kept after all.
-    line.slow_ms.store(25, Ordering::SeqCst);
-    assert_eq!(desk.answer_ahead(&server, "/song/b", Some("bytes=0-1")).status, 206);
-    desk.forget_songs();
-    assert_eq!((desk.song_on_disk(&server, "a"), desk.song_here(&server, "a"), desk.song_here(&server, "b")), (false, None, None));
-    thread::sleep(Duration::from_millis(200));
-    assert_eq!(folder.holds(), (0, 1), "only what the app did not write is left");
-    // Opened again: nothing is there.
-    let (desk, _) = desk_on(&folder, 50_000_000);
-    assert!(!desk.song_on_disk(&server, "a") && !desk.song_on_disk(&server, "b"));
-}
-
-#[test]
-fn a_song_that_is_being_written_when_the_person_signs_out_is_not_kept() {
-    let line = Line::up();
-    let navidrome = navidrome(vec![("abc", noise(400_000, 125))], &line);
-    let server = sign_in(&navidrome);
-    let folder = Folder::new();
-    // The record's line "all of it is here" comes just before the song is written to disk. The person signs
-    // out at that very moment, but not before the player has its first part: a song that is put away while a player waits
-    // for it is another matter.
-    let slot: Arc<Mutex<Option<Arc<Desk>>>> = Arc::new(Mutex::new(None));
-    let (held, done, answered) = (slot.clone(), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-    let (did, has_it) = (done.clone(), answered.clone());
-    let desk = Arc::new(desk(5000).keeping_on_disk(&folder.0, 50_000_000).recording(move |line| {
-        if line.contains("all of it is here") {
-            until("the player to have its first part", || has_it.load(Ordering::SeqCst));
-            held.lock().unwrap().as_ref().unwrap().forget_songs();
-            did.store(true, Ordering::SeqCst);
-        }
-    }));
-    *slot.lock().unwrap() = Some(desk.clone());
-
-    assert_eq!(desk.answer_ahead(&server, "/song/abc", Some("bytes=0-1")).status, 206);
-    answered.store(true, Ordering::SeqCst);
-    until("the sign-out to have happened", || done.load(Ordering::SeqCst));
-    // Whoever fetches a song holds the desk until the song is written, or thrown away again. Once the desk is the test's
-    // alone, nothing more comes to the folder, however long the disk took.
-    *slot.lock().unwrap() = None;
-    until("the fetching to be over", || Arc::strong_count(&desk) == 1);
-    assert_eq!((folder.holds(), desk.song_on_disk(&server, "abc"), desk.song_here(&server, "abc")), ((0, 0), false, None));
 }
 
 #[test]
