@@ -67,9 +67,24 @@ SCRIPTS = (("kana", is_kana), ("han", is_han), ("hangul", is_hangul), ("cyrillic
 CANTONESE = set("嘅咗唔喺嗰冇佢咁嘢啲乜嚟")
 
 
+# Cyrillic letters that look like Latin ones. Lyric pages hide them in English words ("thе"), to know their text again.
+ALIKE = str.maketrans("АВЕЅІЈКМНОРСТХҮаеѕіјорсухԁһ", "ABESIJKMHOPCTXYaesijopcyxdh")
+MIXED = re.compile(r"(?=[^\W\d_]*[A-Za-z])(?=[^\W\d_]*[\u0400-\u052f])[^\W\d_]+")
+
+
+def latin(line):
+    """English words with such letters in them, spelled right again. A Russian word stays as it is."""
+    def right(word):
+        word = word.group()
+        theirs = [c for c in word if is_cyrillic(c)]
+        return word.translate(ALIKE) if len(theirs) * 2 <= len(word) and all(ord(c) in ALIKE for c in theirs) else word
+    return MIXED.sub(right, line)
+
+
 def plain(line):
     """The same letters in their usual form, none more and none fewer: a mountain that was typed as the sign for a part of
     a sign, and letters as wide as a kanji."""
+    line = latin(line)
     return "".join(c if len(usual) != 1 else usual for c, usual in ((c, unicodedata.normalize("NFKC", c)) for c in line))
 
 

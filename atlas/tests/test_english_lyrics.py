@@ -43,6 +43,9 @@ check("a song in Japanese: the English line in it is none of them", E.sort_out(J
 check("a few foreign words don't make a foreign song", E.sort_out(EN)[0] == "", E.sort_out(EN))
 check("half and half: only the foreign lines", E.sort_out(MIX) == ("es", [False, False, True, False, True, False, True]), E.sort_out(MIX))
 check("Chinese, Russian, Ukrainian, Korean", [E.sort_out(x)[0] for x in (["我爱你", "在这里"], ["Я люблю тебя", "и ты это знаешь"], ["Я її люблю", "і ти це знаєш"], ["사랑해요", "밤이 와"])] == ["zh", "ru", "uk", "ko"])
+HIDDEN = ["I like th\u0435 moon", "You w\u0435nt numb", "Th\u0435 qu\u0435stion is \u0430ll mine"]      # e and a from the Russian keyboard
+check("English with Russian letters hidden in it is English", E.sort_out(HIDDEN) == ("", []) and E.sort_out(HIDDEN + ["Я люблю тебя", "и ты это знаешь"])
+      == ("ru", [False] * 3 + [True] * 2), E.sort_out(HIDDEN))
 check("a language that wasn't tried gets none", E.asked_for(["사랑해요", "밤이 와"])[2] is None and E.asked_for(["Ich bin nicht mit dir", "Und du bist für mich da", "Wir sind auf dem Weg", "Das ist ein Haus"])[2] is None)
 check("one text, one key: gaps and doubled lines don't change it", E.asked_for(SV)[2] == E.asked_for([" " + x for x in SV] + [SV[0]])[2] != E.asked_for(SV[1:])[2])
 check("more than the model can hold is left alone", E.asked_for(["夜が来る%d" % n for n in range(200)])[2] is None)
@@ -221,6 +224,18 @@ atlas.WORDS.look()
 A.look()
 A.write()
 check("changed lyrics are made again, the old ones are kept", A.left() == 1 and len(os.listdir(A.path("made"))) == 3)
+con.execute("insert into media_file values ('new','3','new','Somebody','Album',?,0)", (json.dumps([{"synced": False, "line": [{"value": x} for x in ["我爱你", "在这里"]]}]),))
+con.commit()
+A.look()
+A.write()
+check("a song that has just come waits for the next look", A.left() == 1)
+atlas.WORDS.looked -= 301
+A.look()
+A.write()
+check("  and five minutes later it has its turn, without anybody searching or playing it", A.left() == 2 and "new" in atlas.WORDS.songs, A.left())
+seen, atlas.WORDS.looked = A.seen, atlas.WORDS.looked - 301
+A.look()
+check("  with nothing new in Navidrome the songs are not gone through again", A.seen is seen and atlas.WORDS.looked > time.time() - 60)
 
 atlas.Handler.log_message = lambda *a: None
 httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas.Handler)

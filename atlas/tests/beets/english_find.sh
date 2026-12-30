@@ -102,17 +102,8 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 os.environ["ENGTITLES_MB_URL"] = "http://127.0.0.1:%d/ws/2" % srv.server_address[1]
 os.environ["ENGTITLES_APPLE_URL"] = "http://127.0.0.1:%d" % srv.server_address[1]
 
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 import mutagen
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 def album(name):
     return next(a for a in ld.LIB.albums() if a.album == name)
 def tracks(a):
@@ -202,5 +193,5 @@ check("and the next look starts over", stored()[str(c.id)]["tracks"][str(ci[0].i
 msg = ld.do_action({"op": "english_find"})
 check("Atlas can ask for a look now", msg.startswith("Looking for English names"), msg)
 srv.shutdown()
-sys.exit(1 if bad else 0)
+done()
 PY

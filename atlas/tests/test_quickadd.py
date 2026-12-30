@@ -149,9 +149,9 @@ check("  a mix MusicBrainz labels as one isn't picked, a label like \"explicit\"
 check("an album typed as is asks for release groups", atlas.typed_options(W("Sabrina Carpenter", "Short n' Sweet", "album"))[0]["mbid"] == G(50)
       and SEEN[-1][0] == "/ws/2/release-group")
 check("nothing that fits: no options", atlas.typed_options(W("Nobody", "Nothing Here")) == [])
-check("the page's own search reads \"Song - Artist\" both ways round too", atlas.mb_two_fields("Espresso - Sabrina Carpenter", "artist", "recording")
-      == "(recording:(sabrina carpenter) AND artist:(espresso)) OR (recording:(espresso) AND artist:(sabrina carpenter))", atlas.mb_two_fields("Espresso - Sabrina Carpenter", "artist", "recording"))
-check("  and an album's", atlas.mb_query("BRAT - Charli xcx") == "(releasegroup:(charli xcx) AND artist:(brat)) OR (releasegroup:(brat) AND artist:(charli xcx))", atlas.mb_query("BRAT - Charli xcx"))
+check("the page's own search reads \"Song - Artist\" both ways round too", atlas.mb_two_fields("Espresso - Sabrina Carpenter", "recording")
+      == "(recording:(sabrina carpenter) AND artist:(espresso)) OR (recording:(espresso) AND artist:(sabrina carpenter))", atlas.mb_two_fields("Espresso - Sabrina Carpenter", "recording"))
+check("  and an album's", atlas.mb_two_fields("BRAT - Charli xcx", "releasegroup") == "(releasegroup:(charli xcx) AND artist:(brat)) OR (releasegroup:(brat) AND artist:(charli xcx))", atlas.mb_two_fields("BRAT - Charli xcx", "releasegroup"))
 check("  a search kept from before it isn't used", '"2|" + (norm if kind == "album"' in open(os.path.join(ROOT, "server", "atlas.py"), encoding="utf-8").read())
 rel = lambda title, kind, date, sec=None: {"title": title, "status": "Official", "date": date, "release-group": {"primary-type": kind, "secondary-types": sec}}
 check("the album a song is from: its single before a compilation dated only by its year", atlas.pick_release([

@@ -114,6 +114,8 @@ if atlas:
         r = con.getresponse()
         return r.status, json.loads(r.read())
 
+    check("English with Russian letters hidden in it has no reading", ask("POST", {"lines": ["I like th\u0435 moon", "Hi"]}) == (200, {"of": "", "lines": [None, None]}))
+    check("  and a Russian word with one of ours in it keeps its own", ask("POST", {"lines": ["\u043f\u0440\u0438\u0432eт"]})[1]["of"] == "ru")
     check("it says what it can read", ask("GET") == (200, READ.view()) and {"ja", "zh", "ru"} <= set(READ.view()["can"]))
     check("a song is read", ask("POST", {"lines": ["海へ", "Hi"]}) == (200, {"of": "ja", "lines": [[[0, 1, "umi"], [1, 2, "e"]], None]}), ask("POST", {"lines": ["海へ", "Hi"]}))
     for what, body in (("no song", {}), ("no lines", {"lines": "海"}), ("something else in it", {"lines": [1]}), ("too long a line", {"lines": ["海" * 501]}), ("too many lines", {"lines": [""] * 2001}), ("no JSON", "{")):

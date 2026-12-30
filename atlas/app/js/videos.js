@@ -6,6 +6,7 @@
    its own sound. "Wrong video" keeps it away from that song on every album it is on, with Undo. */
 (function () {
   const A = window.Atlas, db = A.db, esc = A.esc;
+  const { plural } = A;
   let have = null, at = 0;
 
   /* The songs with a video, by Atlas's own keys. Asked again after a minute. */
@@ -28,11 +29,7 @@
   A.videoOf = (id) => (A.live && window.AtlasReal ? one(id).then((d) => d.file, () => null) : Promise.resolve(null));
 
   async function say(action, id, name) {
-    const r = await fetch('api/video', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, song: id, which: 'file', name }) });
-    let j = {};
-    try { j = await r.json(); } catch { /* the status says enough */ }
-    if (!r.ok || j.error) throw new Error(j.error || `Atlas answered ${r.status}`);
+    const j = await A.api.ask('video', { action, song: id, which: 'file', name });
     have = null;
     A.emit('videos');
     return j;
@@ -98,7 +95,6 @@
      without one. It asks again every POLL ms while it is on screen and only redraws what changed. */
   const POLL = 15000;
   const SEARCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   const size = (b) => (b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
   const clock = (ts) => new Date(ts * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const day = (ts) => { const d = new Date(ts * 1000); return `${A.MONTHS[d.getMonth()]} ${d.getDate()}`; };

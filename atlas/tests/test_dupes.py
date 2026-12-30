@@ -17,10 +17,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pyextract import lift  # noqa: E402
 
 ns = lift(os.path.join(ROOT, "doctor", "library_doctor.py"),
-          ["norm", "has_suffix", "fill_ins", "keep_score", "edition_score", "title_scripts", "song_keys", "has_song",
+          ["norm", "song_title", "has_suffix", "fill_ins", "keep_score", "edition_score", "title_scripts", "song_keys", "has_song",
            "songs_lacking",
            "pick_keep", "group_choice"],
-          {"re": re, "unicodedata": unicodedata, "defaultdict": defaultdict, "os": os})
+          {"re": re, "unicodedata": unicodedata, "defaultdict": defaultdict, "os": os,
+           "TAKE": re.compile(r"\b(live|remix|instrumental|acoustic|demo|karaoke)")})
 group_choice = ns["group_choice"]
 
 PASSED, FAILED = [], []

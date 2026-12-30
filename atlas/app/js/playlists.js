@@ -9,6 +9,7 @@
    one as it arrives. One that isn't imported is deleted by holding its card down (plhold1). In the claude.ai prototype a few made-up playlists stand in, built from the sample library. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
+  const { plural } = A;
   const SVG = {
     search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
     chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
@@ -21,7 +22,6 @@
   // a spotify.link short link included, and says what's wrong with a link to anything else.
   const SP_PLAYLIST = /open\.spotify\.com\/(?:intl-[\w-]+\/)?(?:embed\/)?(?:user\/[^/]+\/)?playlist\/|spotify:(?:user:[^:]+:)?playlist:/i;
   const sp = { pending: '', busy: false };
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   const ui = { q: '', sort: 'missing', show: 'todo', songs: 'all' };
   const imported = (p) => !!(p.nd && p.nd.on);
   const HOME = '#library-playlists';

@@ -57,7 +57,7 @@ import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in 
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
 
-VERSION = "0.6.80"
+VERSION = "0.6.81"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -344,7 +344,17 @@ def top_family(fams):
     return min(fams, key=lambda f: (-fams[f], f)) if fams else OTHER
 
 
+def packed(name, raw, gz, accept_gzip, inm):
+    """An answer that is kept in both sizes, with its tag: nothing (304) when the asker has it already (If-None-Match)."""
+    etag = '"%s%s"' % (name, "-gz" if accept_gzip else "")
+    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if inm and etag in [t.strip() for t in inm.split(",")]:
+        return 304, b"", extra
+    return (200, gz, {**extra, "Content-Encoding": "gzip"}) if accept_gzip else (200, raw, extra)
+
+
 def write_json_atomic(base, rel, obj):
+    """All of it or nothing. rel is a name in the folder base, or a whole path."""
     path = os.path.join(base, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
@@ -784,13 +794,7 @@ def api_credits(accept_gzip=False, inm=None):
             d = {"v": 1, "at": 0, "none": True, "people": [], "what": [], "albums": [], "artists": [], "songs": {}}
         raw = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         _credits.update(mt=mt, out=(raw, gzip.compress(raw, 6)))
-    etag = '"credits-%d%s"' % (int(mt * 1000), "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm == etag:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-    return 200, _credits["out"][1 if accept_gzip else 0], extra
+    return packed("credits-%d" % int(mt * 1000), *_credits["out"], accept_gzip, inm)
 
 
 # ---- folders of playlists (0.6.30, folders1; Joey, Dec 16: "I want to be able to actually create folders with a UI")
@@ -894,13 +898,7 @@ def api_songkeys(by_nd=False, accept_gzip=False, inm=None):
             out[name] = (raw, gzip.compress(raw, 6))
         _songkeys.update(mt=mt, out=out)
     name = "nd" if by_nd else "t"
-    etag = '"songkeys-%s-%d%s"' % (name, int(mt * 1000), "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm == etag:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-    return 200, _songkeys["out"][name][1 if accept_gzip else 0], extra
+    return packed("songkeys-%s-%d" % (name, int(mt * 1000)), *_songkeys["out"][name], accept_gzip, inm)
 
 
 MB_URL = ("https://musicbrainz.org/ws/2/release/%s?inc=recordings+artist-rels+work-rels+"
@@ -931,13 +929,11 @@ def mb_cached(url, path, budget):
         mb_gate()
         try:
             data = json.loads(http_get(url))
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(data, f)
+            write_json_atomic(MB_DIR, path, data)
             return data
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                with open(path, "w") as f:
-                    json.dump({"error": 404}, f)
+                write_json_atomic(MB_DIR, path, {"error": 404})
                 return None
             time.sleep(3 + attempt * 3)
         except (urllib.error.URLError, OSError, ValueError) as e:
@@ -960,16 +956,6 @@ _caa_slots = threading.BoundedSemaphore(4)
 def lucene(words):
     """Plain words, safe inside a MusicBrainz (Lucene) query."""
     return re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", " ".join(words.lower().split()))
-
-
-def mb_query(q):
-    """"Artist - Album" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist")."""
-    parts = re.split(r"\s+[-\u2013\u2014]\s+", q, maxsplit=1)
-    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        a, b = lucene(parts[0]), lucene(parts[1])
-        return "(releasegroup:(%s) AND artist:(%s)) OR (releasegroup:(%s) AND artist:(%s))" % (b, a, a, b)
-    w = lucene(q)
-    return "releasegroup:(%s) OR artist:(%s)" % (w, w)
 
 
 def mb_fetch(url):
@@ -1001,10 +987,7 @@ def mb_kept(key, fetch):
             _mbs_mem[key] = (os.path.getmtime(path), res)
             return res
     res = fetch()
-    os.makedirs(MBS_DIR, exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(res, f, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
+    write_json_atomic(MBS_DIR, path, res)
     if len(_mbs_mem) > 500:
         _mbs_mem.clear()
     _mbs_mem[key] = (time.time(), res)
@@ -1023,15 +1006,15 @@ def rg_row(g):
             "secondary": [text(x).lower() for x in g.get("secondary-types") or []], "score": int(g.get("score") or 0)}
 
 
-def mb_two_fields(q, a_field, b_field):
+def mb_two_fields(q, field):
     """"Artist - Title" searches both fields, either way round (quickadd1: TikTok writes "Song - Artist", and the quick
     add page is where those get typed); anything else searches either."""
     parts = re.split(r"\s+[-–—]\s+", q, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
         a, b = lucene(parts[0]), lucene(parts[1])
-        return "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (b_field, b, a, b_field, a, b)
+        return "(%s:(%s) AND artist:(%s)) OR (%s:(%s) AND artist:(%s))" % (field, b, a, field, a, b)
     w = lucene(q)
-    return "%s:(%s) OR artist:(%s)" % (b_field, w, w)
+    return "%s:(%s) OR artist:(%s)" % (field, w, w)
 
 
 def pick_release(rels):
@@ -1120,7 +1103,7 @@ def mb_search_raw(q, kind="album"):
         if ident:
             return mb_id_rows(ident, kind)
         if kind == "song":
-            url = MB_WS + "/recording?" + urllib.parse.urlencode({"query": mb_two_fields(q, "artist", "recording"), "limit": 25, "fmt": "json"})
+            url = MB_WS + "/recording?" + urllib.parse.urlencode({"query": mb_two_fields(q, "recording"), "limit": 25, "fmt": "json"})
             data, res, seen = mb_fetch(url), [], set()
             for r in data.get("recordings") or []:
                 if not is_uuid(text(r.get("id"))) or r.get("video"):
@@ -1138,7 +1121,7 @@ def mb_search_raw(q, kind="album"):
             w = lucene(q)
             url = MB_WS + "/artist?" + urllib.parse.urlencode({"query": "artist:(%s) OR alias:(%s)" % (w, w), "limit": 8, "fmt": "json"})
             return [artist_row(a) for a in mb_fetch(url).get("artists") or [] if is_uuid(text(a.get("id")))]
-        url = MB_WS + "/release-group?" + urllib.parse.urlencode({"query": mb_query(q), "limit": 8, "fmt": "json"})
+        url = MB_WS + "/release-group?" + urllib.parse.urlencode({"query": mb_two_fields(q, "releasegroup"), "limit": 8, "fmt": "json"})
         return [rg_row(g) for g in mb_fetch(url).get("release-groups") or [] if is_uuid(text(g.get("id")))]
 
     return mb_kept(key, fetch)
@@ -1320,10 +1303,7 @@ def api_top_songs(mbid):
                 found, wrong = top_songs_asked(mbid)
                 if not wrong:
                     kept = {"at": int(time.time()), "songs": top_songs_rows(found)}
-                    os.makedirs(MBS_DIR, exist_ok=True)
-                    with open(path + ".tmp", "w", encoding="utf-8") as f:
-                        json.dump(kept, f, ensure_ascii=False)
-                    os.replace(path + ".tmp", path)
+                    write_json_atomic(MBS_DIR, path, kept)
     if not kept:
         return wrong
     nd = match_now().get("nd") or {}
@@ -1724,14 +1704,8 @@ def api_lib(accept_gzip, part="lib", inm=None):
             _lib.update(key=key, raw=raw, gz=gzip.compress(raw, 6), lraw=lraw, lgz=gzip.compress(lraw, 6),
                         tag=hashlib.sha1(repr((LIB_V, key)).encode()).hexdigest()[:16])
         raw, gz = (_lib["lraw"], _lib["lgz"]) if part == "listens" else (_lib["raw"], _lib["gz"])
-        etag = '"%s-%s%s"' % (part, _lib["tag"], "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm and etag in [t.strip() for t in inm.split(",")]:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-        return 200, gz, extra
-    return 200, raw, extra
+        name = "%s-%s" % (part, _lib["tag"])
+    return packed(name, raw, gz, accept_gzip, inm)
 
 
 _past = {"key": None, "raw": None, "gz": None, "tag": ""}
@@ -1790,14 +1764,8 @@ def api_past(accept_gzip, inm=None):
             if raw is None:
                 return 503, b'{"error":"Atlas has no library yet. It appears after the first build."}', {}
             _past.update(key=key, raw=raw, gz=gzip.compress(raw, 6), tag=hashlib.sha1(raw).hexdigest()[:16])
-        raw, gz, etag = _past["raw"], _past["gz"], '"past-%s%s"' % (_past["tag"], "-gz" if accept_gzip else "")
-    extra = {"ETag": etag, "Vary": "Accept-Encoding"}
-    if inm and etag in [t.strip() for t in inm.split(",")]:
-        return 304, b"", extra
-    if accept_gzip:
-        extra["Content-Encoding"] = "gzip"
-        return 200, gz, extra
-    return 200, raw, extra
+        raw, gz, name = _past["raw"], _past["gz"], "past-" + _past["tag"]
+    return packed(name, raw, gz, accept_gzip, inm)
 
 
 def lib_warmer():
@@ -2155,21 +2123,6 @@ def settings():
     return s
 
 
-def save_settings(s):
-    with _settings_lock:
-        _, ok = settings_read()
-        if not ok:
-            log("settings: settings.json is there but can't be read; not saving over it")
-            raise SettingsUnreadable("Atlas couldn't read its settings file, so it changed nothing. Nothing was lost.")
-        os.makedirs(HOME, exist_ok=True)
-        if os.path.exists(SETTINGS_FILE):
-            shutil.copyfile(SETTINGS_FILE, SETTINGS_PREV)
-        with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(s, f)
-        os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
-    refresh_ua()
-
-
 def change_settings(fn):
     """Read, change and save the settings under the lock: fn(s) changes s in place."""
     with _settings_lock:
@@ -2181,7 +2134,11 @@ def change_settings(fn):
         if env and "listenbrainz" not in s:
             s["listenbrainz"] = env
         fn(s)
-        save_settings(s)
+        os.makedirs(HOME, exist_ok=True)
+        if os.path.exists(SETTINGS_FILE):
+            shutil.copyfile(SETTINGS_FILE, SETTINGS_PREV)
+        write_json_atomic(HOME, SETTINGS_FILE, s)
+        refresh_ua()
         return s
 
 
@@ -2251,8 +2208,7 @@ def have_index():
     except OSError:
         return None
     if _have_cache["mtime"] != mt:
-        m = load_json(MATCH_FILE, {})
-        alb = {}
+        m, alb = match_now(), {}
         for k, v in (m.get("albums") or {}).items():
             alb.setdefault(fold(v[1]) + "|" + norm_title(v[0]), k)
         _have_cache.update(mtime=mt, idx={"at": m.get("at") or {}, "rec": m.get("rec") or {}, "t": m.get("t") or {},
@@ -2289,12 +2245,43 @@ def clean_copy_at(w):
     return {}
 
 
+def wants_bundles(rows):
+    """What "Get all" of a playlist asked for, each as one thing to import (getall1; Joey, Dec 29: "the songs/searches will hold
+    a trigger that will bundle them all under one import button"): [{id, name, nd, of, came, coming, failed, keys}].
+    `of` are its songs, without those that are his to find by now; `keys` are Doctor's for its folders that wait in the Inbox. The rest of `of`,
+    neither coming nor failed nor in the library, is in those folders. One with no folder and nothing on its way isn't told.
+    None: not known yet, Atlas has only just started and asked deepcrate nothing."""
+    if not any(w.get("batch") for w, _ in rows):
+        return []
+    if not DC["states"] and not DC["ok"] and dc_conf():
+        return None
+    lists, on, done, out = {p["id"]: p for p in playlists_load()}, ndpl_on(), ndpl_done(), {}
+    for w, row in rows:
+        dl = (DC["states"].get(w["id"]) if row["have"] else row.get("dl")) or {}
+        state = "imported" if row["have"] else dl.get("state")
+        if state in (None, "dropped"):
+            continue
+        for pid, b in (w.get("batch") or {}).items():
+            if pid not in out:
+                nd = ndpl_view(pid, on, done)
+                out[pid] = {"id": "pl-" + pid, "name": text((lists.get(pid) or b).get("name")), "nd": None if nd.get("gone") else nd.get("id"),
+                            "of": 0, "came": 0, "coming": 0, "failed": 0, "keys": []}
+            to = out[pid]
+            to["of"] += 1
+            to["keys"] += [k for k in (inbox_key(n) for n in dl.get("folders") or []) if k not in to["keys"]]
+            if state != "inbox":
+                to["came" if state == "imported" else "coming" if state in DC_BUSY else "failed"] += 1
+    if DC["checked"] and any(mtime(p) > DC["checked"] for p in doctor_says() + [INBOX_TRASH_DIR]):
+        DC_KICK.set()       # Doctor did something since: which folder is whose is a look behind
+    return [b for b in out.values() if b["keys"] or b["coming"]]
+
+
 def wants_view():
     idx = have_index()
     paused = dc_paused()
-    out = []
-    for w in load_wants():
-        w = dict(w)
+    rows = []
+    for raw in load_wants():
+        w = dict(raw)
         w["key"] = want_key(w["kind"], w["artist"], w["title"])
         w["have"] = want_have(w, idx)
         w.update(clean_copy_at(w) if w["have"] and w.get("why") == "replace" else at_navidrome(w["have"]))
@@ -2309,12 +2296,14 @@ def wants_view():
                 s = {"state": "dropped", "finished": True, "label": DROPPED, "at": w["dropped"].get("at")}
             if s or not kept_back(w, paused):
                 w["dl"] = s or {"state": "sending", "label": "Waiting to go to deepcrate"}
-        w.pop("dc", None)
-        w.pop("dropped", None)
-        out.append(w)
+        rows.append((raw, want_told(w)))
+    bundles, out = wants_bundles(rows), [w for _, w in rows]
+    for w in out:
+        if w.get("dl"):
+            w["dl"] = {k: v for k, v in w["dl"].items() if k != "folders"}
     dc = {"on": DC["on"], "ok": DC["ok"], "error": DC["error"], "checked": DC["checked"], "link": DC["link"],
           "paused": paused}
-    return {"items": out, "count": sum(1 for w in out if not w["have"]), "deepcrate": dc}
+    return {"items": out, "count": sum(1 for w in out if not w["have"]), "deepcrate": dc, "bundles": bundles}
 
 
 def want_item(body):
@@ -2361,13 +2350,23 @@ def new_want(w, key):
     return w
 
 
-def wants_add_many(bodies):
+def want_told(w):
+    """A wish without what is only Atlas's: its place at deepcrate, the download he deleted, and the marks of "Get all"."""
+    return {k: v for k, v in w.items() if k not in ("dc", "dropped", "batch")}
+
+
+def wants_add_many(bodies, batch=None, others=()):
     """Add many songs or albums in one go (a playlist's missing songs). Anything already on the list is left as it
-    is. Returns (the new items, how many were there already, how many didn't fit under the 5,000 cap)."""
+    is. Returns (the new items, how many were there already, how many didn't fit under the 5,000 cap).
+    batch, (playlist's id, its name): "Get all" of a playlist (getall1). Its songs are marked as asked for together, the ones that
+    were on the list before (`others`, their keys) as well. "own" are those the press itself put there: Undo takes them back."""
     with WANTS_LOCK:
         items = load_wants(strict=True)
         have = {want_key(w["kind"], w["artist"], w["title"]) for w in items}
-        new, already, full = [], 0, 0
+        new, already, full, marked = [], 0, 0, False
+        for w in items if batch else ():
+            if w["kind"] == "song" and batch[0] not in (w.get("batch") or {}) and want_key("song", w["artist"], w["title"]) in others:
+                w["batch"], marked = dict(w.get("batch") or {}, **{batch[0]: {"name": batch[1]}}), True
         for body in bodies:
             try:
                 w = want_item(body)
@@ -2381,8 +2380,10 @@ def wants_add_many(bodies):
                 full += 1
                 continue
             have.add(key)
+            if batch:
+                w["batch"] = {batch[0]: {"name": batch[1], "own": True}}
             new.append(new_want(w, key))
-        if new:
+        if new or marked:
             save_wants(items + new)
     return new, already, full
 
@@ -2511,10 +2512,10 @@ def wants_add(body):
     return w, False
 
 
-def wants_remove(body):
+def wants_remove(body, undo=False):
     """Take items off the wishlist: by id, by kind + artist + title, or by ref (a123) for the clean copy of an album
     (Doctor's "It's fine"). deepcrate hears about it on the next pass: its entry goes, and a download still working on
-    the item stops."""
+    the item stops. undo: they were a playlist's "Get all". With the last song it put there, its marks go from the others too."""
     wid, key, ref = text(body.get("id")).strip(), None, text(body.get("ref")).strip()
     ids = {text(x) for x in (body.get("ids") or []) if x} if isinstance(body.get("ids"), list) else set()
     if not wid and body.get("kind"):
@@ -2526,15 +2527,21 @@ def wants_remove(body):
 
     with WANTS_LOCK:
         items = load_wants(strict=True)
-        gone = [w for w in items if hit(w)]
-        if gone:
-            save_wants([w for w in items if not hit(w)])
+        gone, left = [w for w in items if hit(w)], [w for w in items if not hit(w)]
+        if undo:
+            # A song another playlist asked for as well stays, for that one.
+            its = {pid for w in gone for pid, b in (w.get("batch") or {}).items() if b.get("own")}
+            for w in gone:
+                w["batch"] = {pid: b for pid, b in (w.get("batch") or {}).items() if pid not in its}
+            gone, left = [w for w in gone if not w["batch"]], [w for w in items if not hit(w) or w["batch"]]
+            for pid in its - {pid for w in left for pid, b in (w.get("batch") or {}).items() if b.get("own")}:
+                for w in left:
+                    if (w.get("batch") or {}).pop(pid, None) and not w["batch"]:
+                        del w["batch"]
+        if gone or undo:
+            save_wants(left)
     for w in gone:
-        if (w.get("dc") or {}).get("id"):
-            DC_DELETE.add(w["dc"]["id"])
-        s = DC["states"].pop(w.get("id"), None) or {}
-        if s.get("task") and not s.get("finished"):
-            DC_STOP.add(s["task"])
+        want_dc_reset(w)
     if gone:
         DC_KICK.set()
     return len(gone)
@@ -3098,7 +3105,8 @@ def playlist_wish(pid):
     note = "From your %s playlist “%s”" % (p["source"] or "imported", p["name"])
     todo = [{"kind": "song", "artist": r["artist"], "title": r["title"], "album": r["album"], "year": r["year"],
              "source": "playlists", "note": note} for r in p["items"] if r["state"] == "missing" and r["artist"] and r["title"]]
-    new, already, full = wants_add_many(todo)
+    wished = {want_key("song", r["artist"], r["title"]) for r in p["items"] if r["state"] == "wanted"}
+    new, already, full = wants_add_many(todo, (pid, p["name"]), wished)
     if new:
         DC_KICK.set()
     return {"ok": True, "added": len(new), "ids": [w["id"] for w in new], "already": already, "full": full}
@@ -3482,13 +3490,6 @@ def lin_fresh(path, days):
     return os.path.exists(path) and time.time() - os.path.getmtime(path) < days * 86400
 
 
-def lin_save(path, data):
-    os.makedirs(LINEAGE_DIR, exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
-
-
 def lin_mb(mbid):
     """One MusicBrainz artist with its artist and URL relationships, kept 30 days."""
     path = lin_path("mb-" + mbid)
@@ -3500,11 +3501,11 @@ def lin_mb(mbid):
         mb_gate()
         try:
             data = json.loads(http_get(url, timeout=15))
-            lin_save(path, data)
+            write_json_atomic(LINEAGE_DIR, path, data)
             return data
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                lin_save(path, {"error": 404})
+                write_json_atomic(LINEAGE_DIR, path, {"error": 404})
                 return None
             time.sleep(2 + 2 * attempt)
         except (urllib.error.URLError, OSError, ValueError) as e:
@@ -3606,10 +3607,10 @@ def lineage_job(mbid):
     try:
         with _lin_slots:
             res = lineage_build(mbid)
-        lin_save(lin_path(mbid), res)
+        write_json_atomic(LINEAGE_DIR, lin_path(mbid), res)
     except Exception as e:
         log("lineage failed", mbid, e)
-        lin_save(lin_path(mbid), {"v": 1, "mbid": mbid, "error": "Couldn't look this up right now", "fetched": int(time.time()), "retry": True})
+        write_json_atomic(LINEAGE_DIR, lin_path(mbid), {"v": 1, "mbid": mbid, "error": "Couldn't look this up right now", "fetched": int(time.time()), "retry": True})
     finally:
         with _lin_lock:
             _lin_jobs.pop(mbid, None)
@@ -3886,13 +3887,29 @@ def inbox_trash():
     return out
 
 
+def mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0
+
+
+def doctor_says():
+    return [os.path.join(DOCTOR_DIR, "intake.json"), os.path.join(DOCTOR_DIR, "inbox", "history.json"),
+            os.path.join(DOCTOR_DIR, "inbox", "bundles.json")]
+
+
+def inbox_key(name):
+    """What Doctor calls an Inbox folder (key_of in doctor/doctor_inbox.py)."""
+    return hashlib.sha1(name.encode("utf-8", "surrogateescape")).hexdigest()[:12]
+
+
 def doctor_trail():
     """What Doctor did with recent downloads: the folders its check passed or held (intake.json), the Inbox's
     imports (inbox/history.json) and the folders it put together from songs of one album (inbox/bundles.json). Read
     from Doctor's own files, cached until one of them changes. What was deleted in the Inbox is looked up every time."""
-    paths = [os.path.join(DOCTOR_DIR, "intake.json"), os.path.join(DOCTOR_DIR, "inbox", "history.json"),
-             os.path.join(DOCTOR_DIR, "inbox", "bundles.json")]
-    key = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in paths)
+    paths = doctor_says()
+    key = tuple(mtime(p) for p in paths)
     if _trail["key"] != key:
         intake, hist = load_json(paths[0], {}), load_json(paths[1], [])
         intake = intake if isinstance(intake, dict) else {}
@@ -3900,7 +3917,7 @@ def doctor_trail():
         recs = [{"name": text(r["name"]), "artist": text(r.get("artist")), "album": text(r.get("album")),
                  "when": num(r.get("when")), "held": held, "bad": int(num(r.get("bad"), int)),
                  "total": int(num(r.get("total"), int))} for r, held in checked if isinstance(r, dict) and r.get("name")]
-        imports = [{"name": text(h.get("name")), "at": num(h.get("at")),
+        imports = [{"name": text(h.get("name")), "at": num(h.get("at")), "stayed": {norm_title(t) for t in h.get("stayed") or []},
                     "albums": [(text(a.get("albumartist")), text(a.get("album")), int(num(a.get("albumId"), int)))
                                for a in h.get("albums") or [] if isinstance(a, dict)]}
                    for h in (hist if isinstance(hist, list) else []) if isinstance(h, dict) and not h.get("undone")]
@@ -3976,14 +3993,17 @@ def dc_follow(w, task, trail, now=None):
             and not any(song_file(f, w["title"]) for f in inbox_files(here)):
         return dict(s, state="dropped", sure=True, label=DROPPED)      # only this song went, out of a folder with others
     for h in trail["imports"]:
+        if w["kind"] == "song" and want[1] in h["stayed"]:      # a merge left this song behind: it isn't on the release he has
+            continue
         if h["at"] >= first - 60 and (h["name"] in names or any(same(a, b) for a, b, _ in h["albums"])):
             aid = next((i for a, b, i in h["albums"] if same(a, b)), None) or (h["albums"][0][2] if h["albums"] else 0)
             label = "Clean copy imported {when}" if w.get("why") == "replace" else \
                 "Imported {when}. The Library lists it a few minutes later"
             return {"task": task.get("id"), "finished": True, "state": "imported", "label": label, "at": h["at"],
                     "album": "a%d" % aid if aid else None}
-    if any(os.path.isdir(os.path.join(REVIEW_DIR, n)) for n in here):
-        return {"task": task.get("id"), "finished": True, "state": "inbox", "label": "In your Inbox. Import it there"}
+    here = sorted(n for n in here if os.path.isdir(os.path.join(REVIEW_DIR, n)))
+    if here:
+        return {"task": task.get("id"), "finished": True, "state": "inbox", "label": "In your Inbox. Import it there", "folders": here}
     return dict(s, state="dropped", sure=any(not b["file"] for b in gone), label="Downloaded, then taken out of the Inbox without importing")
 
 
@@ -4002,9 +4022,13 @@ def dc_tasks(conf):
     """deepcrate's download tasks by "Artist - Title": finished, failed and running."""
     tasks = {}
     for kind in ("completed", "failed", "active"):
-        for t in dc_call(conf, "GET", "/api/v1/downloads/%s?limit=500" % kind).get("items") or []:
-            if t.get("wishlistKey") and t.get("id"):
-                tasks[t["wishlistKey"]] = t
+        for page in range(40):      # deepcrate tells the newest first, and at most 500 at once
+            items = dc_call(conf, "GET", "/api/v1/downloads/%s?limit=500&offset=%d" % (kind, page * 500)).get("items") or []
+            for t in items:
+                if t.get("wishlistKey") and t.get("id"):
+                    tasks[t["wishlistKey"]] = t
+            if len(items) < 500:
+                break
     return tasks
 
 
@@ -4117,6 +4141,10 @@ def dc_sync():
     states, got, drop, back = {}, {}, {}, set()
     for w in load_wants():
         if want_have(w, idx):
+            t = tasks.get(dc_key(w)) if w.get("batch") else None
+            s = dc_follow(w, t, trail) if t and t.get("status") == "completed" and not task_is_old(t, w) else {}
+            if s.get("state") == "inbox":       # it came another way meanwhile, and the folder of "Get all" still waits
+                states[w["id"]] = s
             continue
         d = w.get("dc") or {}
         if not d.get("id"):
@@ -4345,9 +4373,7 @@ def refresh_listens():
         st = load_json(LISTENS_FILE, {})
         if st.get("user") == user:
             st["error"] = str(e)[:200]
-            with open(LISTENS_FILE + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
-            os.replace(LISTENS_FILE + ".tmp", LISTENS_FILE)
+            write_json_atomic(HOME, LISTENS_FILE, st)
 
 
 def listens_check():
@@ -4635,8 +4661,7 @@ def slsk_base(path):
 
 def slskd_time(s):
     """slskd's times are UTC, some written without the Z."""
-    m = re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)", text(s))
-    return calendar.timegm(tuple(int(x) for x in m.groups()) + (0, 0, 0)) if m else 0
+    return iso_time(s)
 
 
 def slskd_state(s):
@@ -4682,8 +4707,8 @@ def slskd_downloads(raw):
     return out
 
 
-def slskd_view():
-    """GET api/slskd: whether slskd is signed in, what it shares and uploads, and every download."""
+def slskd_state_now():
+    """Whether slskd is signed in, what it shares, and what it uploads."""
     a = slskd_call("GET", "/application") or {}
     srv, sh = a.get("server") or {}, a.get("shares") or {}
     up = Counter(slskd_state(f.get("state")) for u in slskd_call("GET", "/transfers/uploads") or []
@@ -4692,8 +4717,12 @@ def slskd_view():
                                    "state": text(srv.get("state")), "version": text((a.get("version") or {}).get("current")),
                                    "files": int(sh.get("files") or 0), "folders": int(sh.get("directories") or 0),
                                    "scanning": bool(sh.get("scanning"))},
-            "uploads": {"active": up["active"], "queued": up["queued"]},
-            "downloads": slskd_downloads(slskd_call("GET", "/transfers/downloads"))}
+            "uploads": {"active": up["active"], "queued": up["queued"]}}
+
+
+def slskd_view():
+    """GET api/slskd: slskd's state and every download."""
+    return dict(slskd_state_now(), downloads=slskd_downloads(slskd_call("GET", "/transfers/downloads")))
 
 
 LOSSLESS = {"flac", "wav", "aif", "aiff", "alac", "ape", "wv", "dsf"}
@@ -4967,24 +4996,15 @@ def slskd_stats(rng="30d", now=None):
         h = hist[k]
         rows.append({"t": slskd_time(k), "down": every(h, "Download", "totalBytes"), "up": every(h, "Upload", "totalBytes"),
                      "downN": every(h, "Download", "count"), "upN": every(h, "Upload", "count")})
-    a = slskd_call("GET", "/application") or {}
-    srv, sh = a.get("server") or {}, a.get("shares") or {}
-    upn = Counter(slskd_state(f.get("state")) for u in slskd_call("GET", "/transfers/uploads") or []
-                  for d in u.get("directories") or [] for f in d.get("files") or [])
     db_, ub = every(summ, "Download", "totalBytes"), every(summ, "Upload", "totalBytes")
     side = lambda way, s: {"bytes": every(summ, way, "totalBytes"), "files": every(summ, way, "count"),
                            "okBytes": int(s.get("totalBytes") or 0), "okFiles": int(s.get("count") or 0)}
-    return {"ok": True, "range": rng, "start": start, "end": now, "every": (now - start) // max(1, len(rows) or buckets),
+    return {**slskd_state_now(), "range": rng, "start": start, "end": now, "every": (now - start) // max(1, len(rows) or buckets),
             "down": side("Download", down), "up": side("Upload", up),
             "ratio": round(ub / db_, 2) if db_ else None,
             # slskd's own count: the people you uploaded to plus the people you downloaded from
             "peers": int(up.get("distinctUsers") or 0) + int(down.get("distinctUsers") or 0),
-            "buckets": rows,
-            "status": {"connected": bool(srv.get("isConnected")), "loggedIn": bool(srv.get("isLoggedIn")),
-                       "state": text(srv.get("state")), "version": text((a.get("version") or {}).get("current")),
-                       "files": int(sh.get("files") or 0), "folders": int(sh.get("directories") or 0),
-                       "scanning": bool(sh.get("scanning"))},
-            "uploads": {"active": upn["active"], "queued": upn["queued"]}}
+            "buckets": rows}
 
 
 def slskd_action(body):
@@ -5007,9 +5027,8 @@ def slskd_action(body):
         raise SlskdError("action must be search, get, browse, cancel, retry, forget, clear, clear-searches or forget-search", 400)
     if not user or not dirname or len(user) > 200 or len(dirname) > 2000:
         raise SlskdError("Say whose folder.", 400)
-    who, name = urllib.parse.quote(user, safe=""), slsk_base(dirname)
-    one = lambda f, remove: slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=%s" % (
-        who, urllib.parse.quote(text(f.get("id")), safe=""), "true" if remove else "false"))
+    name = slsk_base(dirname)
+    one = lambda f, remove: slskd_cancel(user, f, remove)
     if action == "browse":
         return slskd_browse(user, dirname)
     if action == "get":
@@ -5056,8 +5075,9 @@ def slskd_action(body):
     return {"ok": True, "msg": "Asked again for %d file%s of %s." % (n, "" if n == 1 else "s", name)}
 
 
-def slskd_cancel(user, f):
-    slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=false" % (urllib.parse.quote(user, safe=""), urllib.parse.quote(text(f.get("id")), safe="")))
+def slskd_cancel(user, f, remove=False):
+    slskd_call("DELETE", "/transfers/downloads/%s/%s?remove=%s" % (urllib.parse.quote(user, safe=""), urllib.parse.quote(text(f.get("id")), safe=""),
+                                                                 "true" if remove else "false"))
 
 
 REPAIR_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
@@ -5143,7 +5163,8 @@ def remote_thumb(url, cache, size=200):
         with Image.open(io.BytesIO(data)) as im:
             im = im.convert("RGB")
             im.thumbnail((size, size), Image.LANCZOS)
-            im.save(dst, "WEBP", quality=86)
+            im.save(dst + ".tmp", "WEBP", quality=86)       # half a picture would stay for good
+        os.replace(dst + ".tmp", dst)
         return name
     except Exception as e:
         log("image download failed", url[:80], e)
@@ -5730,9 +5751,7 @@ def _build():
     # ---- the library the app loads, and how to recognise a listen as one of its songs
     set_status(step="Writing the library")
     match = library_match(tracks, albums, artists)
-    with open(MATCH_FILE + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(match, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(MATCH_FILE + ".tmp", MATCH_FILE)
+    write_json_atomic(HOME, MATCH_FILE, match)
     try:
         ndpl_write()          # imported playlists: songs that arrived since go to Doctor for Navidrome
     except Exception as e:
@@ -5756,8 +5775,6 @@ def _build():
     rows = lib_rows(albums, tracks, artists, people, wish, points, len(vec_ids))
     rows["prints"] = prints
     write_json_atomic(HOME, os.path.basename(LIB_FILE), rows)
-    if os.path.exists(os.path.join(HOME, "layout.json")):      # where 0.6.24 and before kept the map
-        os.remove(os.path.join(HOME, "layout.json"))
     write_json_atomic(HOME, os.path.basename(LIVE_FILE), live)
     threading.Thread(target=make_live_small, daemon=True).start()
     threading.Thread(target=looks_run, daemon=True).start()
@@ -5824,6 +5841,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def tagged(self, code, body, extra):
+        """Sends what packed() gave."""
+        return self.not_modified(extra) if code == 304 else self.send(code, body, cache="no-cache", extra=extra)
 
     def not_modified(self, extra):
         self.send_response(304)
@@ -5936,6 +5957,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path, q = self.route()
+        gz, inm = "gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match")
         try:
             if urllib.parse.urlsplit(self.path).path == "/atlas":
                 self.send_response(301)
@@ -5955,14 +5977,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if path in ("/api/lib", "/api/listens"):
-                gz, inm = "gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match")
                 if path == "/api/listens" and (q.get("by") or [""])[0] == "nd":
-                    code, body, extra = api_past(gz, inm)
-                else:
-                    code, body, extra = api_lib(gz, "listens" if path == "/api/listens" else "lib", inm)
-                if code == 304:
-                    return self.not_modified(extra)
-                return self.send(code, body, cache="no-cache", extra=extra)
+                    return self.tagged(*api_past(gz, inm))
+                return self.tagged(*api_lib(gz, "listens" if path == "/api/listens" else "lib", inm))
             if path.startswith("/covers/"):
                 return self.file(COVER_DIR, path[8:], "public, max-age=604800")
             if path.startswith("/looks/"):
@@ -5975,7 +5992,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(VIDEOS.view((q.get("by") or ["nd"])[0] != "t"), ensure_ascii=False), cache="no-cache")
             if path == "/api/videos/progress":     # the Videos page
                 body, more = json.dumps(VIDEOS.progress(), ensure_ascii=False).encode("utf-8"), {"Vary": "Accept-Encoding"}
-                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                if gz:
                     body, more = gzip.compress(body, 5), {**more, "Content-Encoding": "gzip"}
                 return self.send(200, body, cache="no-cache", extra=more)
             if path.startswith("/api/video/"):
@@ -6008,8 +6025,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, '{"error":"no font"}')
             if path == "/api/status":
                 return self.send(200, json.dumps(STATUS))
-            if path == "/api/settings":
-                return self.send(200, json.dumps({"listenbrainz": settings().get("listenbrainz") or ""}))
             if path == "/api/plays":
                 return self.send(200, json.dumps(atlas_plays.view(PLAYS_DIR, plays_on())))
             if path == "/api/vibe":
@@ -6062,16 +6077,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/audiomuse/clustering":
                 return self.send(200, json.dumps(audiomuse_clustering()))
             if path == "/api/songkeys":
-                code, body, extra = api_songkeys((q.get("by") or [""])[0] == "nd", "gzip" in (self.headers.get("Accept-Encoding") or ""),
-                                                 self.headers.get("If-None-Match"))
-                if code == 304:
-                    return self.not_modified(extra)
-                return self.send(code, body, cache="no-cache", extra=extra)
+                return self.tagged(*api_songkeys((q.get("by") or [""])[0] == "nd", gz, inm))
             if path == "/api/credits":
-                code, body, extra = api_credits("gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match"))
-                if code == 304:
-                    return self.not_modified(extra)
-                return self.send(code, body, cache="no-cache", extra=extra)
+                return self.tagged(*api_credits(gz, inm))
             if path == "/api/lyrics/search" and (q.get("by") or [""])[0] == "nd":
                 code, body = WORDS.search((q.get("q") or [""])[0], (q.get("english") or [""])[0] == "1")
                 return self.send(code, json.dumps(body, ensure_ascii=False), cache="private, max-age=60" if code == 200 else "no-cache")
@@ -6111,12 +6119,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def slskd_post(self):
         """The Soulseek page's actions (slskd_action). Searching and asking for a folder are Joey's presses."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 16384)
-            body = json.loads(self.rfile.read(n) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, OSError):
+        body = self.sent(16384)
+        if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         try:
             return self.send(200, json.dumps(slskd_action(body), ensure_ascii=False))
@@ -6147,6 +6151,13 @@ class Handler(BaseHTTPRequestHandler):
         return not origin or urllib.parse.urlsplit(origin).netloc in (self.headers.get("Host", ""),
                                                                       self.headers.get("X-Forwarded-Host", ""))
 
+    def sent(self, most):
+        """What a POST says, or None when it can't be read. What is longer than `most` bytes can't."""
+        try:
+            return json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), most)) or b"{}")
+        except (ValueError, OSError):
+            return None
+
     def do_POST(self):
         path, _ = self.route()
         if not self.same_site():
@@ -6164,32 +6175,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/slskd":
             return self.slskd_post()
         if path in ("/api/connect/now", "/api/connect/do", "/api/connect/bye"):
-            try:                             # the songs of a queue of 5,000 are about 200 KB
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 512 * 1024)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = CONNECT.post(path.rsplit("/", 1)[1], body)
+            code, res = CONNECT.post(path.rsplit("/", 1)[1], self.sent(512 * 1024))      # the songs of a queue of 5,000 are about 200 KB
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
         if path == "/api/repair":            # search, get and stop are Joey's presses
-            try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = REPAIR.post(body)
+            code, res = REPAIR.post(self.sent(4096))
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path in ("/api/plays", "/api/playlist-memory", "/api/video"):
-            try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = plays_switch(body) if path == "/api/plays" else VIDEOS.post(body) if path == "/api/video" else MEMORY.post(body)
+            code, res = {"/api/plays": plays_switch, "/api/video": VIDEOS.post, "/api/playlist-memory": MEMORY.post}[path](self.sent(1024))
             return self.send(code, json.dumps(res))
         if path in ("/api/vibe", "/api/way", "/api/readings", "/api/english"):
-            try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 256 * 1024)) or b"{}")
-            except (ValueError, OSError):
-                body = None
-            code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS, "/api/english": ENGLISH}[path].post(body)
+            code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS, "/api/english": ENGLISH}[path].post(self.sent(256 * 1024))
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
         if path == "/api/listens":
             code, res = listens_check()
@@ -6197,11 +6192,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/releases":
             # {"action": "check"}: look again now (the Check now button); the daily pass does the same.
             # {"action": "ignore"|"unignore", ...}: Ignore on the home page (releases_ignore)
-            try:
-                n = min(int(self.headers.get("Content-Length") or 0), 8192)
-                body = json.loads(self.rfile.read(n) or b"{}")
-            except (ValueError, OSError):
-                body = None
+            body = self.sent(8192)
             if not isinstance(body, dict):
                 return self.send(400, '{"error":"bad request"}')
             if text(body.get("action")) in ("ignore", "unignore"):
@@ -6248,12 +6239,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def save_wants(self):
         """Add to or take from your own wishlist. Atlas pages and Library Doctor both call this."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 262144)
-            body = json.loads(self.rfile.read(n) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, OSError):
+        body = self.sent(262144)
+        if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         action = text(body.get("action")).strip().lower()
         try:
@@ -6261,9 +6248,7 @@ class Handler(BaseHTTPRequestHandler):
                 item, already = wants_add(body)
                 if not already:
                     DC_KICK.set()
-                item = dict(item)
-                item.pop("dc", None)
-                return self.send(200, json.dumps({"ok": True, "already": already, "item": item}, ensure_ascii=False))
+                return self.send(200, json.dumps({"ok": True, "already": already, "item": want_told(item)}, ensure_ascii=False))
             if action == "read":
                 return self.send(200, json.dumps(dict(list_read(body.get("text")), ok=True), ensure_ascii=False))
             if action == "list":
@@ -6273,9 +6258,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "retry":
                 return self.send(200, json.dumps({"ok": True, "msg": wants_retry(body)}, ensure_ascii=False))
             if action == "hold":
-                item = dict(wants_hold(body))
-                item.pop("dc", None)
-                return self.send(200, json.dumps({"ok": True, "item": item}, ensure_ascii=False))
+                return self.send(200, json.dumps({"ok": True, "item": want_told(wants_hold(body))}, ensure_ascii=False))
             if action == "deepcrate":
                 try:
                     wants_deepcrate(body)
@@ -6285,7 +6268,7 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("match", "unmatch", "nomatch"):
                 res = wants_match(body, action)
                 if res.get("item"):
-                    res["item"] = {k: v for k, v in res["item"].items() if k != "dc"}
+                    res["item"] = want_told(res["item"])
                 return self.send(200, json.dumps(dict(res, ok=True), ensure_ascii=False))
         except urllib.error.HTTPError as e:
             return self.send(502, json.dumps({"error": "deepcrate answered %d" % e.code}))
@@ -6305,12 +6288,8 @@ class Handler(BaseHTTPRequestHandler):
         remove: delete one that isn't imported from the page. restore: put it back (plhold1).
         import, remove and restore take several as "ids" too (amtab1, for the desktop app). Importing that way puts nothing on
         the wishlist: the app shows the missing songs in the playlist, each with a key that gets it."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 262144)
-            body = json.loads(self.rfile.read(n) or b"{}")
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, OSError):
+        body = self.sent(262144)
+        if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         action = text(body.get("action")).strip().lower()
         pid = text(body.get("id"))
@@ -6332,7 +6311,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(playlist_wish(pid), ensure_ascii=False))
             if action == "unwish":
                 ids = [text(x) for x in body.get("ids") or []][:5000] if isinstance(body.get("ids"), list) else []
-                return self.send(200, json.dumps({"ok": True, "removed": wants_remove({"ids": ids}) if ids else 0}))
+                return self.send(200, json.dumps({"ok": True, "removed": wants_remove({"ids": ids}, undo=True) if ids else 0}))
             if action == "spotify":
                 link = text(body.get("url")).strip()[:2000]
                 if not link:
@@ -6382,20 +6361,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def save_settings(self):
         """Set (or clear) the ListenBrainz username the Stats page reads."""
-        try:
-            n = min(int(self.headers.get("Content-Length") or 0), 4096)
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except (ValueError, OSError):
-            return self.send(400, '{"error":"bad request"}')
+        body = self.sent(4096)
         if not isinstance(body, dict):
             return self.send(400, '{"error":"bad request"}')
         user = text(body.get("listenbrainz")).strip()
-        if not user:
+
+        def keep():
+            """Why it could not be written down, or nothing."""
             try:
-                change_settings(lambda s: s.__setitem__("listenbrainz", ""))
-            except SettingsUnreadable as e:
-                return self.send(503, json.dumps({"error": str(e)}))
-            return self.send(200, '{"ok":true}')
+                change_settings(lambda s: s.__setitem__("listenbrainz", user))
+            except (SettingsUnreadable, OSError) as e:
+                return self.send(503, json.dumps({"error": str(e)})) or True
+        if not user:
+            return keep() or self.send(200, '{"ok":true}')
         if len(user) > 64 or re.search(r"[/?#\\\x00-\x1f]", user):
             return self.send(400, json.dumps({"error": "That doesn't look like a ListenBrainz username."}))
         try:
@@ -6405,10 +6383,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404 if e.code == 404 else 502, json.dumps({"error": msg}))
         except Exception:
             return self.send(502, json.dumps({"error": "Couldn't reach ListenBrainz. Try again in a minute."}))
-        try:
-            change_settings(lambda s: s.__setitem__("listenbrainz", user))
-        except SettingsUnreadable as e:
-            return self.send(503, json.dumps({"error": str(e)}))
+        if keep():
+            return
         STATUS["listens"] = {"state": "syncing", "user": user}
         threading.Thread(target=refresh_listens, daemon=True).start()
         return self.send(200, json.dumps({"ok": True, "count": count}))

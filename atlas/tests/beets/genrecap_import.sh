@@ -1,6 +1,6 @@
 #!/bin/sh
 # Real beets imports with genrecap, run by tools/nas-check.sh inside a throwaway copy of Doctor's container (no
-# network). /plugins holds plugins/genrecap.py plus the two test plugins next to this script: fakesource offers an
+# network). /plugins holds plugins/genrecap.py. The two test plugins are next to this script: fakesource offers an
 # album with MusicBrainz-style lowercase genres, otherstage is a do-nothing import stage like fetchart or autobpm.
 # The test files carry lowercase genre tags too, for the as-is import.
 # Prints one line per check and exits 1 if any failed.
@@ -10,7 +10,7 @@ printf 'electronic\nidm\nbreakbeat\nambient\njazz\nhip hop\n' > $T/genres.txt
 cat > $T/config.yaml <<CFG
 directory: $T/lib
 library: $T/lib.db
-pluginpath: /plugins
+pluginpath: [/plugins, /src/tests/beets]
 plugins: [fakesource, genrecap, otherstage]
 fakesource:
   data_source_mismatch_penalty: 0.0

@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="atlas-wishlist-test-")
@@ -90,7 +91,9 @@ class FakeDeepcrate:
             return {}
         if method == "GET" and path.startswith("/api/v1/downloads/"):
             kind = path.split("/")[4].split("?")[0]
-            return {"items": [t for t in self.tasks.values() if t["status"] in groups[kind]]}
+            ask = dict(urllib.parse.parse_qsl(path.split("?")[1]))
+            newest = [t for t in reversed(list(self.tasks.values())) if t["status"] in groups[kind]]
+            return {"items": newest[int(ask["offset"]):][:int(ask["limit"])]}
         if method == "DELETE" and path == "/api/v1/downloads":
             for tid in body["ids"]:
                 t = self.tasks.pop(tid, None)
@@ -521,6 +524,159 @@ os.makedirs(one)
 atlas.dc_sync()
 check("the whole of it deleted: they are all his, also when a later folder has the same name",
       all(item_of(x).get("hold") for x in (s1, s2, s3, s4)), [state(x) for x in (s1, s2, s3, s4)])
+
+print("Get all of a playlist: what it asked for stays together, up to one import (Joey, Dec 29)")
+LISTS = os.path.join(TMP, "atlas", "playlists")
+os.makedirs(LISTS)
+
+
+def lists(**named):
+    with open(os.path.join(LISTS, "apple.json"), "w") as f:
+        json.dump({"source": "Apple Music", "playlists": [{"id": pid, "name": name, "items": [{"artist": a, "title": t, "album": al} for a, t, al in songs]}
+                                                         for pid, (name, songs) in named.items()]}, f)
+    atlas._pl_cache["sig"] = None
+
+
+def told(pid):
+    return next((b for b in atlas.wants_view()["bundles"] if b["id"] == "pl-" + pid), None)
+
+
+def counts(pid):
+    b = told(pid) or {}
+    return [b.get(k) for k in ("of", "came", "coming", "failed")]
+
+
+def wished(title):
+    return next((w for w in atlas.load_wants() if w["title"] == title), {})
+
+
+def arrives(title, folder, files=("01 - Song.flac",)):
+    """The song is in the Inbox, under this folder."""
+    t, r = came(wished(title)["id"], folder, files)
+    ROADS.append(r)
+    write_doctor(passed=ROADS)
+    return t
+
+
+ROADS = []
+ROAD = [("Can", "Vitamin C", "Ege Bamyasi"), ("Can", "Spoon", "Ege Bamyasi"), ("Neu!", "Hallogallo", "Neu!"), ("Cluster", "Hollywood", "Zuckerzeit")]
+lists(road=("Road", ROAD), night=("Night", [("Neu!", "Hallogallo", "Neu!"), ("Harmonia", "Watussi", "Musik von Harmonia")]))
+check("nothing was asked for: no bundles", atlas.wants_view()["bundles"] == [])
+before = atlas.wants_add({"kind": "song", "artist": "Cluster", "title": "Hollywood"})[0]["id"]
+first = atlas.playlist_wish("road")
+check("Get all puts the missing ones there, and counts the one that was wished for before as part of it", first["added"] == 3 and counts("road") == [4, 0, 4, 0], (first, told("road")))
+check("  its name, no list in Navidrome, no folders yet", told("road")["name"] == "Road" and told("road")["nd"] is None and told("road")["keys"] == [], told("road"))
+check("  a wish by itself doesn't say so", all("batch" not in w for w in atlas.wants_view()["items"]) and len(wished("Spoon")["batch"]) == 1)
+again = atlas.playlist_wish("road")
+check("pressed twice: the same bundle, and no song a second time", again["added"] == 0 and counts("road") == [4, 0, 4, 0]
+      and len([w for w in atlas.load_wants() if w["title"] == "Spoon"]) == 1, again)
+other = atlas.playlist_wish("night")
+check("a song in two playlists is one wish, in both", other["added"] == 1 and counts("night") == [2, 0, 2, 0] and counts("road")[0] == 4 and set(wished("Hallogallo")["batch"]) == {"road", "night"}, wished("Hallogallo"))
+
+atlas.dc_sync()
+arrives("Vitamin C", "Ege Bamyasi (1972)")
+atlas.dc_sync()
+key = atlas.inbox_key("Ege Bamyasi (1972)")
+check("one came: its folder by Doctor's name for it", told("road")["keys"] == [key] and counts("road") == [4, 0, 3, 0], told("road"))
+check("  the wish itself doesn't name folders", all("folders" not in (w.get("dl") or {}) for w in atlas.wants_view()["items"]))
+arrives("Spoon", "Ege Bamyasi (1972)", ["02 - Spoon.flac"])
+arrives("Hallogallo", "Neu! - Neu!")
+atlas.dc_sync()
+check("two songs in one folder: one folder, two songs", told("road")["keys"] == [key, atlas.inbox_key("Neu! - Neu!")] and counts("road") == [4, 0, 1, 0], told("road"))
+check("the folder of the shared song is in both", told("night")["keys"] == [atlas.inbox_key("Neu! - Neu!")] and counts("night") == [2, 0, 1, 0], told("night"))
+
+atlas.DC_KICK.clear()
+atlas.wants_view()
+quiet = atlas.DC_KICK.is_set()
+later = time.time() + 5
+os.utime(os.path.join(TMP, "doctor", "intake.json"), (later, later))
+atlas.wants_view()
+check("Doctor did something since the last look: Atlas looks again at once, and only then", not quiet and atlas.DC_KICK.is_set())
+os.utime(os.path.join(TMP, "doctor", "intake.json"))
+atlas.DC_KICK.clear()
+
+was = {k: atlas.DC[k] for k in ("states", "ok", "checked")}
+atlas.DC.update(states={}, ok=None, checked=None)
+check("Atlas has just started: it doesn't know yet, and says that", atlas.wants_view()["bundles"] is None)
+atlas.DC.update(ok=False, checked=time.time())
+check("  also while deepcrate doesn't answer", atlas.wants_view()["bundles"] is None)
+atlas.dc_sync()
+check("  after a look it is all there again", told("road")["keys"] == [key, atlas.inbox_key("Neu! - Neu!")] and counts("road") == [4, 0, 1, 0], (was, told("road")))
+
+next(t for t in dc.tasks.values() if t["album"] == "Hollywood").update(status="failed", errorMessage="No results")
+atlas.dc_sync()
+check("one isn't found: it is counted as that, and the rest can go in", counts("road") == [4, 0, 0, 1] and len(told("road")["keys"]) == 2, told("road"))
+write_doctor(passed=ROADS, imports=[{"id": "h20", "at": time.time(), "name": "Neu! - Neu!", "replaced": None, "albums": [{"albumId": 7, "albumartist": "Neu!", "album": "Neu!"}]}])
+shutil.rmtree(os.path.join(TMP, "review", "Neu! - Neu!"))
+atlas.dc_sync()
+check("one of its folders was imported: it came, before the library lists it", counts("road") == [4, 1, 0, 1] and told("road")["keys"] == [key], told("road"))
+trash("Ege Bamyasi (1972)", "02 - Spoon.flac")
+atlas.dc_sync()
+check("one song thrown out of a folder: his to find, and no longer part of it", counts("road") == [3, 1, 0, 1] and told("road")["keys"] == [key], told("road"))
+atlas.wants_deepcrate({"on": False})
+check("deepcrate switched off: what is here stays, what it was looking for isn't on its way", counts("road") == [2, 1, 0, 0] and told("night") is None, (told("road"), told("night")))
+atlas.wants_deepcrate({"on": True})
+
+real = atlas.have_index
+atlas.have_index = lambda: {"at": {atlas.fold("Can") + "|" + atlas.norm_title("Vitamin C"): "t1"}, "rec": {}, "t": {}, "rg": {}, "alb": {}, "nd": {}}
+atlas.dc_sync()
+check("the song came another way meanwhile: it came, and its folder is still in the bundle", counts("road")[:2] == [3, 2] and told("road")["keys"] == [key], told("road"))
+trash("Ege Bamyasi (1972)")
+atlas.dc_sync()
+check("  with that folder gone nothing is left to import: no bundle", told("road") is None and not wished("Vitamin C").get("hold"), told("road"))
+atlas.have_index = real
+
+lists(night=("Late at night", [("Neu!", "Hallogallo", "Neu!"), ("Harmonia", "Watussi", "Musik von Harmonia")]))
+dc.hourly_run()
+atlas.dc_sync()
+check("the playlist has another name since", told("night")["name"] == "Late at night", told("night"))
+with open(os.path.join(TMP, "atlas", "nd-playlists.json"), "w") as f:
+    json.dump({"playlists": [{"key": "night", "since": "s", "songs": []}]}, f)
+with open(os.path.join(TMP, "doctor", "nd-playlists.json"), "w") as f:
+    json.dump({"playlists": {"night": {"since": "s", "id": "nd-9", "name": "Late at night"}}}, f)
+check("  imported: Navidrome's id of it, for its cover", told("night")["nd"] == "nd-9", told("night"))
+with open(os.path.join(TMP, "doctor", "nd-playlists.json"), "w") as f:
+    json.dump({"playlists": {"night": {"since": "s", "id": "nd-9", "gone": "x"}}}, f)
+check("  deleted in Navidrome: none", told("night")["nd"] is None, told("night"))
+lists()
+check("  gone altogether: it goes on under the last name it had", told("night") and told("night")["name"] == "Night", told("night"))
+
+lists(road=("Road", ROAD), day=("Day", [("Faust", "Krautrock", "Faust IV"), ("Cluster", "Hollywood", "Zuckerzeit")]))
+undone = atlas.playlist_wish("day")
+check("a third list, with a song that is in the first", undone["added"] == 1 and set(wished("Hollywood")["batch"]) == {"road", "day"}, wished("Hollywood"))
+atlas.wants_remove({"ids": undone["ids"]}, undo=True)
+check("undone: its own songs go, the song that was there stays without its mark, the first list is as it was", told("day") is None and not wished("Krautrock")
+      and wished("Hollywood")["id"] == before and set(wished("Hollywood")["batch"]) == {"road"}, wished("Hollywood"))
+atlas.wants_remove({"id": wished("Hallogallo")["id"]})
+check("a song taken off by hand leaves it, and the rest stays together", set(wished("Watussi")["batch"]) == {"night"} and counts("night")[0] == 1, told("night"))
+many = [("Tangerine Dream", "Part %d" % n, "Tapes") for n in range(200)]
+lists(big=("Big", many))
+check("200 songs at once", atlas.playlist_wish("big")["added"] == 200 and counts("big") == [200, 0, 200, 0], told("big"))
+atlas.wants_remove({"ids": [w["id"] for w in atlas.load_wants() if w["artist"] == "Tangerine Dream"]}, undo=True)
+check("  and undone again", told("big") is None and not any("big" in (w.get("batch") or {}) for w in atlas.load_wants()))
+
+ROADS = []
+write_doctor()
+lists(love=("Love", [("X", "Song 2", "Love"), ("X", "Bonus Two", "Love")]))
+atlas.playlist_wish("love")
+atlas.dc_sync()
+arrives("Song 2", "two", ["02.flac"])
+arrives("Bonus Two", "two", ["07.flac"])
+atlas.dc_sync()
+write_doctor(passed=ROADS, imports=[{"id": "h", "at": time.time() + 1, "name": "two", "replaced": None, "stayed": ["Bonus Two"],
+                                     "albums": [{"albumId": 7, "albumartist": "X", "album": "Love"}]}])
+atlas.dc_sync()
+check("a merge left one of two songs behind: that one still waits in the Inbox", counts("love") == [2, 1, 0, 0] and told("love")["keys"] == [atlas.inbox_key("two")], told("love"))
+lists(a=("A", [("Y", "Shared", "Z"), ("Y", "Only A", "Z")]), b=("B", [("Y", "Shared", "Z"), ("Y", "Only B", "Z")]))
+undone, _ = atlas.playlist_wish("a"), atlas.playlist_wish("b")
+atlas.wants_remove({"ids": undone["ids"]}, undo=True)
+check("Undo of one playlist leaves the song that another one asked for too", counts("b") == [2, 0, 2, 0] and told("a") is None and not wished("Only A"), (told("a"), told("b")))
+
+many = [dc.task("Somebody", "Old %d" % n, "completed", time.time() - 9e6) for n in range(1100)]
+known = atlas.dc_tasks(atlas.dc_conf())
+check("deepcrate has more than 500 finished downloads: all of them are known, the oldest too", all(t["wishlistKey"] in known for t in many), len(known))
+for t in many:
+    del dc.tasks[t["id"]]
 
 print("Nothing old about")
 fresh = {"status": "completed", "queuedAt": iso(NOW + 100), "startedAt": iso(NOW + 100), "completedAt": iso(NOW + 200)}

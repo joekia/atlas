@@ -35,7 +35,7 @@ HOLD = os.environ.get("DOCTOR_QUARANTINE", "/music/quarantine")
 SETTLE = int(os.environ.get("DOCTOR_INTAKE_SETTLE", "90"))
 SLSKD_DONE = os.environ.get("DOCTOR_SLSKD_DONE", "/music/slskd/complete")
 STUCK_AFTER = 30 * 60   # slskd moves each file in as it finishes, so a folder changed more recently may still be filling
-INTAKE_VERSION = "2.7"
+INTAKE_VERSION = "2.8"
 POLL = 20
 KEEP_PASSED = 150
 LOSSLESS_TYPES = {"FLAC", "WAVE", "AIFF", "WAVPACK", "MONKEYSAUDIO", "TRUEAUDIO", "DSF", "DSDIFF"}
@@ -181,14 +181,19 @@ def where_to(to):
     return "stayed in the Inbox" if to.startswith("stayed") else "Inbox" if to else ""
 
 
+def easy_tags(path):
+    """A file's tags under their plain names, or None when it has none or can't be read."""
+    try:
+        import mutagen
+        f = mutagen.File(path, easy=True)
+        return f.tags if f is not None else None
+    except Exception:
+        return None
+
+
 def tag_names(files):
     for path in files[:3]:
-        try:
-            import mutagen
-            f = mutagen.File(path, easy=True)
-            tags = f.tags if f is not None else None
-        except Exception:
-            tags = None
+        tags = easy_tags(path)
         if not tags:
             continue
         artist = (tags.get("albumartist") or tags.get("artist") or [""])[0]
@@ -201,12 +206,7 @@ def tag_names(files):
 def track_total(files):
     """How many songs the tags say the album (or disc) has: "3/12" in the track number, or a total tag. 0 if none."""
     for path in files[:3]:
-        try:
-            import mutagen
-            f = mutagen.File(path, easy=True)
-            tags = f.tags if f is not None else None
-        except Exception:
-            tags = None
+        tags = easy_tags(path)
         if not tags:
             continue
         for v in [(tags.get(k) or [""])[0] for k in ("tracktotal", "totaltracks")] + [

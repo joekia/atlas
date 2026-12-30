@@ -3,6 +3,7 @@
    (the calendar, its tips, a stretch of listens). */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc, L = S.listens;
+  const { plural } = A;
   const DAY = 86400;
   const PERIODS = [['28', '4 weeks', 28], ['182', '6 months', 182], ['365', 'This year', 365], ['all', 'All time', 0]];
   /* ---------------------------------------------------------------- listening helpers (the home page uses them too) */
@@ -82,7 +83,6 @@
 
   /* ---------------------------------------------------------------- the Stats page */
   let period = '365';
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
   const firstHeard = new Map();
   // Worked out once, the first time Stats opens: each listen's artist and local hour (a big history has 100,000+
   // listens). Not at load: on the NAS the listens come in after the library (real.js), and only Stats needs this.

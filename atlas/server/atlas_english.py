@@ -65,6 +65,7 @@ def hits(line):
 
 def sort_out(lines):
     """(the language of a song, whether each line is in it): "" when there is nothing to translate."""
+    lines = [atlas_readings.plain(line) for line in lines]
     counts = [atlas_readings.count(line) for line in lines]
     all_ = collections.Counter()
     for one in counts:
@@ -143,6 +144,8 @@ class English:
 
     def look(self):
         """Which of the library's songs need it. {key: (language, lines)}"""
+        if time.time() - self.words.looked > 300:      # nobody else looks for new songs until somebody searches
+            self.words.start()
         songs = self.words.songs
         if songs is None or songs is self.seen:
             return

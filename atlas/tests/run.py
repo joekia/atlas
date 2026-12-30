@@ -128,6 +128,7 @@ else:
 
 for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Which albums the Inbox calls copies, and what Replace may put in the trash", "test_inbox_copies.py"),
+                    ("Which songs of a playlist's Get all may go in with one press", "test_getall.py"),
                     ("Songs of one album that came one by one are one import, and can be taken apart", "test_bundles.py"),
                     ("Doctor's \"It's fine\" and its Undo", "test_fine.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),

@@ -73,21 +73,12 @@ for d in D G E W K H; do BEETSDIR=$T /venv/bin/beet -c $T/config.yaml import -A 
 BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake \
 DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete DOCTOR_PY=/venv/bin/python ND_USER= \
 DOCTOR_ATLAS_URL=http://127.0.0.1:9 /venv/bin/python - "$T" <<'PY'
-import importlib.util, os, subprocess, sys
+import os, subprocess, sys
 T = sys.argv[1]
 X = "11111111-1111-4111-8111-111111111111"
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 from mediafile import MediaFile
 import mutagen
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 def album(name):
     return next(a for a in ld.LIB.albums() if a.album == name)
 def items(name):
@@ -142,9 +133,9 @@ check("a Latin artist is untouched", [sorts(i) for i in items("Blue")] == weezer
 check("still: names, titles and folders stay", everything() == start)
 
 # ---- the action Atlas sends, refusals
-msg = ld.do_action({"op": "artist_english", "name": "досвидошь", "english": "dosvidosh"})
+msg = ld.artist_english("досвидошь", None, "dosvidosh")[0]
 check("action: saved", msg.startswith("English name saved.") and items("Ночь")[0].artist_sort == "dosvidosh", msg)
-msg = ld.do_action({"op": "artist_english", "name": "досвидошь"})
+msg = ld.artist_english("досвидошь", None, None)[0]
 check("action: no English name sent: refused, nothing taken off", msg.startswith(ld.API_REFUSED)
       and items("Ночь")[0].artist_sort == "dosvidosh", msg)
 msg, _ = ld.artist_english("Nobody At All", None, "x")
@@ -176,5 +167,5 @@ check("take off: Doctor says so", msg == "English name taken off." and after["be
 check("take off: gone from beets", sorts(d1) == ("", [], "", []) and sorts(d2) == ("", [], "", []), (sorts(d1), sorts(d2)))
 check("take off: and from the file", not mf(d1).artist_sort and not mf(d1).albumartist_sort, (mf(d1).artist_sort, mf(d1).albumartist_sort))
 check("take off: the other 上山 still untouched", [sorts(i) for i in items("Other")] == other)
-sys.exit(1 if bad else 0)
+done()
 PY

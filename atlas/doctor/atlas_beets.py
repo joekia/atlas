@@ -10,8 +10,8 @@ or a MusicBrainz hiccup can never take Doctor down:
       MusicBrainz release or a Spotify album, as an id or a link.
   atlas_beets.py import DIR [--choice N=ID|N=asis|N=skip ...] [--dup keep|remove|skip] [--set FIELD=VALUE ...]
                         [--same-titles]
-      Imports DIR the way beets would, but with the choices made in Atlas instead of at a prompt. Albums without a
-      --choice get beets' best match when beets would apply it on its own (strong recommendation), otherwise skip.
+      Imports DIR the way beets would, but with the choices made in Atlas instead of at a prompt. An album
+      without a --choice stays where it is.
   atlas_beets.py unimport ALBUM_ID DEST_DIR
       Undo for an import: moves the album's files (and its cover) into DEST_DIR and removes the album from the beets
       library, keeping the files.
@@ -51,12 +51,13 @@ import argparse
 import json
 import os
 import re
-import shutil
 import sqlite3
 import sys
 import time
 import traceback
 import unicodedata
+
+from doctor_intake import move_any, unique      # beside this file; it only needs the standard library
 
 OUT = sys.stdout
 sys.stdout = sys.stderr          # anything beets or a plugin prints goes to stderr; stdout carries only our JSON
@@ -561,6 +562,17 @@ def pct(dist):
         return 0
 
 
+def fit(dist):
+    """The same without the songs of the release that aren't there: how well one song by itself matches the album it is on."""
+    try:
+        gone = dist._penalties.get("missing_tracks") or []
+        each = dist._weights["missing_tracks"]
+        most = dist.max_distance - each * len(gone)
+        return max(0, min(100, round((1 - (dist.raw_distance - each * sum(gone)) / most) * 100))) if most > 0 else None
+    except Exception:
+        return None
+
+
 def penalties(dist):
     try:
         return sorted({k.replace("_", " ") for k in dist.keys()})
@@ -575,6 +587,7 @@ def album_summary(info, n_files):
         "id": g("album_id"), "source": g("data_source") or "MusicBrainz", "album": g("album"), "artist": g("artist"),
         "year": g("year"), "original_year": g("original_year"), "label": g("label"), "catalognum": g("catalognum"),
         "country": g("country"), "media": g("media"), "mediums": g("mediums"), "albumtype": g("albumtype"),
+        "albumtypes": list(g("albumtypes") or []),
         "albumdisambig": g("albumdisambig"), "releasegroup_id": g("releasegroup_id"), "barcode": g("barcode"),
         "va": bool(g("va")), "tracks": len(tracks), "files": n_files,
     }
@@ -592,7 +605,7 @@ def item_row(item):
 def track_row(t):
     return {"title": getattr(t, "title", None), "artist": getattr(t, "artist", None), "index": getattr(t, "index", None),
             "medium": getattr(t, "medium", None), "medium_index": getattr(t, "medium_index", None),
-            "length": round(getattr(t, "length", None) or 0, 1), "id": getattr(t, "track_id", None)}
+            "length": round(getattr(t, "length", None) or 0, 1), "id": getattr(t, "track_id", None), "disambig": getattr(t, "trackdisambig", None)}
 
 
 def compare(match, items):
@@ -621,21 +634,17 @@ def same_title(a, b):
     return bool(n(a)) and n(a) == n(b)
 
 
-class _Session:
-    """Built lazily so `import beets` happens after argument parsing."""
-
-
 def make_session_class():
+    """Made when it is needed, so that `import beets` comes after the arguments are read."""
     from beets import importer
 
     class AtlasSession(importer.ImportSession):
         """Answers every question beets would ask with what was chosen in Atlas."""
 
-        def __init__(self, lib, paths, choices=None, dup="skip", auto_best=False, same_titles=False):
+        def __init__(self, lib, paths, choices=None, dup="skip", same_titles=False):
             super().__init__(lib, None, paths, None)
             self.choices = choices or {}
             self.dup = dup
-            self.auto_best = auto_best
             self.same_titles = same_titles
             self.tasks = []
             self.n = 0
@@ -651,7 +660,6 @@ def make_session_class():
             return task._atlas_n
 
         def choose_match(self, task):
-            from beets import autotag
             n = self._index(task)
             want = self.choices.get(n)
             if want == "skip":
@@ -670,9 +678,7 @@ def make_session_class():
                 task._atlas_error = (f"MusicBrainz didn't return release {want}" if MBID.fullmatch(want)
                                      else f"Spotify didn't return album {want}")
                 return importer.Action.SKIP
-            if self.auto_best and task.candidates and task.rec == autotag.Recommendation.strong:
-                return task.candidates[0]
-            task._atlas_error = "no choice made and beets wasn't sure enough to pick on its own"
+            task._atlas_error = "no choice was made for it"
             return importer.Action.SKIP
 
         def checked(self, task, m):
@@ -751,7 +757,7 @@ def cmd_lookup(a):
         for m in cands:
             rows, extra = compare(m, items)
             out_c.append({
-                "pct": pct(m.distance), "distance": round(float(m.distance), 4), "penalties": penalties(m.distance),
+                "pct": pct(m.distance), "fit": fit(m.distance), "distance": round(float(m.distance), 4), "penalties": penalties(m.distance),
                 "info": album_summary(m.info, len(items)), "rows": rows, "extra": extra,
                 "missing": sum(1 for r in rows if r["file"] is None),
             })
@@ -818,7 +824,7 @@ def cmd_import(a):
     if sets:
         config["import"]["set_fields"] = sets
     S = make_session_class()
-    session = S(lib, [path], choices=choices, dup=a.dup, auto_best=a.auto_best, same_titles=a.same_titles)
+    session = S(lib, [path], choices=choices, dup=a.dup, same_titles=a.same_titles)
     try:
         session.run()
     except Exception as ex:
@@ -839,48 +845,14 @@ def cmd_import(a):
         else:
             why = err or ("you already have this album, so it was skipped" if getattr(task, "_atlas_dups", None) else "beets skipped it")
             problems.append({"n": n, "why": why})
-    if not result and problems:
-        fail("Nothing was imported: " + "; ".join(p["why"] for p in problems), skipped=problems)
+    if not result:
+        fail("Nothing was imported: " + ("; ".join(p["why"] for p in problems) or "beets found no music it can read in this folder"), skipped=problems)
     left = []
     if os.path.isdir(path):
         for root, dirs, files in os.walk(path):
             for f in files:
                 left.append(os.path.relpath(os.path.join(root, f), path))
     done({"ok": True, "imported": result, "skipped": problems, "left": left, "plugins": PLUGINS})
-
-
-def move_file(src, dst):
-    """Rename when on the same dataset; otherwise copy the contents only (the Music datasets refuse chmod) and
-    delete the source once the copy is complete."""
-    os.makedirs(os.path.dirname(dst), exist_ok=True)
-    try:
-        os.rename(src, dst)
-        return
-    except OSError as e:
-        if e.errno != 18:   # EXDEV
-            raise
-    tmp = dst + ".atlas-part"
-    shutil.copyfile(src, tmp)
-    if os.path.getsize(tmp) != os.path.getsize(src):
-        os.remove(tmp)
-        raise OSError(f"copy of {src} came out short")
-    try:
-        st = os.stat(src)
-        os.utime(tmp, (st.st_atime, st.st_mtime))
-    except OSError:
-        pass
-    os.rename(tmp, dst)
-    os.remove(src)
-
-
-def free_name(dst):
-    if not os.path.exists(dst):
-        return dst
-    base, ext = os.path.splitext(dst)
-    n = 2
-    while os.path.exists(f"{base} ({n}){ext}"):
-        n += 1
-    return f"{base} ({n}){ext}"
 
 
 def cmd_unimport(a):
@@ -901,16 +873,16 @@ def cmd_unimport(a):
         if not os.path.exists(src):
             continue
         sub = os.path.basename(os.path.dirname(src)) if multi else ""
-        dst = free_name(os.path.join(dest, sub, os.path.basename(src)))
-        move_file(src, dst)
+        dst = unique(os.path.join(dest, sub, os.path.basename(src)))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        move_any(src, dst)
         moved.append(dst)
     art = text(alb.artpath) if alb.artpath else None
     if art and os.path.exists(art):
-        dst = free_name(os.path.join(dest, os.path.basename(art)))
-        move_file(art, dst)
+        dst = unique(os.path.join(dest, os.path.basename(art)))
+        move_any(art, dst)
         moved.append(dst)
     alb.remove(delete=False, with_items=True)
-    removed_dirs = []
     for d in sorted(dirs, key=len, reverse=True):
         cur = d
         while cur and os.path.isdir(cur) and os.path.realpath(cur) != os.path.realpath(text(lib.directory)):
@@ -919,7 +891,6 @@ def cmd_unimport(a):
                 break
             try:
                 os.rmdir(cur)
-                removed_dirs.append(cur)
             except OSError:
                 break
             cur = os.path.dirname(cur)
@@ -1012,7 +983,7 @@ def cmd_rename(a):
             if busy or os.path.isdir(src) or os.path.exists(dst):
                 left.append(e)
                 continue
-            move_file(src, dst)
+            move_any(src, dst)
             carried.append(e)
         if not left:
             util.prune_dirs(os.fsencode(old), lib.directory, clutter=CLUTTER)
@@ -1222,7 +1193,6 @@ def main():
     i.add_argument("--dup", choices=sorted(DUP), default="skip")
     i.add_argument("--same-titles", action="store_true")
     i.add_argument("--set", action="append")
-    i.add_argument("--auto-best", action="store_true")
     u = sub.add_parser("unimport")
     u.add_argument("album_id")
     u.add_argument("dest")

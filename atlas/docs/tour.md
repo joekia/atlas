@@ -26,7 +26,7 @@ the wishlist; Atlas talks to deepcrate.
 
 | What | On the NAS | From the Mac |
 | --- | --- | --- |
-| This repo (the code, with its history) | `/mnt/Main/documents/code/atlas` | Finder, Cmd+K, `smb://100.100.152.72/documents`, then `code/atlas` |
+| This repo (the code, with its history) | `/mnt/Main/documents/code/atlas_app/atlas` | Finder, Cmd+K, `smb://100.100.152.72/documents`, then `code/atlas` |
 | The copies that actually run | `/mnt/Main/apps/beets/config/beets/scripts/` (`atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `atlas_beets.py`) | not shared |
 | The Atlas web app as deployed | `/mnt/Main/apps/beets/config/beets/atlas/app6/` | not shared |
 | Your wishlist | `.../beets/atlas/wants.json` | |
@@ -76,7 +76,7 @@ the wishlist; Atlas talks to deepcrate.
 Big files are split into sections with a ruler comment. To see a file's table of contents:
 
 ```bash
-grep -n "^# -----" /mnt/Main/documents/code/atlas/server/atlas.py
+grep -n "^# -----" /mnt/Main/documents/code/atlas_app/atlas/server/atlas.py
 ```
 
 ## Following one button through the code: "It's fine"
@@ -103,7 +103,7 @@ today.
 To find any of these yourself, search for the name:
 
 ```bash
-cd /mnt/Main/documents/code/atlas && grep -n "def album_fine\|def unignore\|def atlas_unwant" doctor/library_doctor.py
+cd /mnt/Main/documents/code/atlas_app/atlas && grep -n "def album_fine\|def unignore\|def atlas_unwant" doctor/library_doctor.py
 ```
 
 ## Another button, shorter: Rename (album page)
@@ -166,19 +166,19 @@ In the TrueNAS shell. These only read.
 What changed lately, newest first:
 
 ```bash
-cd /mnt/Main/documents/code/atlas && git log --oneline | head -20
+cd /mnt/Main/documents/code/atlas_app/atlas && git log --oneline | head -20
 ```
 
 What one change did (use any id from the list):
 
 ```bash
-cd /mnt/Main/documents/code/atlas && git show --stat fa0f3f5
+cd /mnt/Main/documents/code/atlas_app/atlas && git show --stat fa0f3f5
 ```
 
 The change itself, line by line (green added, red removed; space to page, q to quit):
 
 ```bash
-cd /mnt/Main/documents/code/atlas && git show fa0f3f5
+cd /mnt/Main/documents/code/atlas_app/atlas && git show fa0f3f5
 ```
 
 If git says "dubious ownership", put `-c safe.directory='*'` right after `git`.
@@ -186,13 +186,13 @@ If git says "dubious ownership", put `-c safe.directory='*'` right after `git`.
 Read a file, with search (type `/` and a word, `n` for the next match, `q` to quit):
 
 ```bash
-less /mnt/Main/documents/code/atlas/doctor/library_doctor.py
+less /mnt/Main/documents/code/atlas_app/atlas/doctor/library_doctor.py
 ```
 
 Find where a word or message appears:
 
 ```bash
-cd /mnt/Main/documents/code/atlas && grep -rn "Clean copy imported" server app doctor
+cd /mnt/Main/documents/code/atlas_app/atlas && grep -rn "Clean copy imported" server app doctor
 ```
 
 What Atlas and Doctor have been doing (their logs):
@@ -214,7 +214,7 @@ sudo python3 -c "import json; [print(e['artist'], '-', e['album'], e['kinds']) f
 Run every check (takes about a minute):
 
 ```bash
-cd /mnt/Main/documents/code/atlas && python3 tests/run.py && bash tools/nas-check.sh
+cd /mnt/Main/documents/code/atlas_app/atlas && python3 tests/run.py && bash tools/nas-check.sh
 ```
 
 On the Mac, open `/Volumes/documents/code/atlas` in any plain-text editor (CotEditor is free and open source) to
@@ -236,6 +236,7 @@ Each test makes up a small fake world and checks what the code does in it:
 - `tests/test_dupes.py`: made-up duplicate albums, checking which copy Doctor keeps.
 - `tests/test_fine.py`: a made-up report and wishlist, checking It's fine and Undo.
 - `tests/test_wishlist.py`: a fake deepcrate that behaves like the real one, checking each wishlist state.
+- `tests/test_getall.py`: single songs out of a playlist, checking which may be imported without a look.
 - `tests/test_deploy.py`: a fake NAS in a temp folder, running a whole release, install and rollback.
 - `tests/beets/*.sh` (run by `tools/nas-check.sh`): real beets in a throwaway copy of Doctor's container, for
   imports, delete and restore, Rename, English names (with a stand-in for MusicBrainz) and artists' English names.

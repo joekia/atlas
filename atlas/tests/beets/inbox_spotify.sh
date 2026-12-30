@@ -65,20 +65,11 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review \
 DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete \
 DOCTOR_PY=/venv/bin/python ND_USER= /venv/bin/python - "$T" <<'PY'
-import importlib.util, os, sys
+import os, sys
 T = sys.argv[1]
 MB, SP = "33333333-3333-4333-8333-333333333333", "4aawyAB9vmqN3uQ7FjRGTy"
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 inbox = ld.inbox
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 
 def entry(key):
     path = os.path.join(T, "review", key)
@@ -144,5 +135,5 @@ msg = inbox.run_import({"key": "Two", "choices": ["0=" + MB], "dup": "merge"})
 check("merge into the album that came from Spotify: the missing song goes in, as that album's",
       msg.startswith("Added 1 song to X – Wave") and al is not None and [s[0] for s in songs(al.id)] == [1, 2, 3]
       and {s[2] for s in songs(al.id)} == {SP} and len(list(ld.LIB.albums())) == 1, (msg, al and songs(al.id)))
-sys.exit(1 if bad else 0)
+done()
 PY
