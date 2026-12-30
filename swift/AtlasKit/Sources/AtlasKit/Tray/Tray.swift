@@ -19,6 +19,18 @@ struct TrayTold: Decodable, Sendable {
         var isEarly: Bool { state == "coming" }
         var stands: String { isBusy ? doing! : [words ?? "", percent.map { "\($0)%" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
+    /// What "Get all" of a playlist asked for, until all of it is in. Its folders stand under it, and not by themselves.
+    struct Bundle: Decodable, Hashable, Sendable, Identifiable {
+        var id: String
+        /// The playlist's name, and Navidrome's id of it while it is there.
+        var name: String?, list: String?
+        var words: String?, doing: String?
+        /// The folders of it that wait, and those of them that can go in now.
+        var folders: [String], keys: [String]
+        var isBusy: Bool { !(doing ?? "").isEmpty }
+        /// As Navidrome names the cover of a playlist.
+        var cover: String? { list.map { "pl-\($0)" } }
+    }
     /// A folder that comes from somebody on Soulseek.
     struct Load: Decodable, Hashable, Sendable, Identifiable {
         struct File: Decodable, Hashable, Sendable { var name: String?; var size: String?; var state: String?; var words: String? }
@@ -52,6 +64,8 @@ struct TrayTold: Decodable, Sendable {
     /// Those that need no look, and how many there are of each kind.
     var ready: [String]
     var about: [String]
+    /// None when Atlas did not tell of any.
+    var bundles: [Bundle]?
     var count: Count?
     var moving: [Load]
     var came: [Came]
@@ -63,6 +77,14 @@ struct TrayTold: Decodable, Sendable {
     /// Why Doctor did not answer. Then nothing is known of what waits, which is not the same as nothing.
     var inbox_why: String?
     var busy: Bool?
+
+    /// The folders of a bundle, as they stand in the list.
+    func folders(of one: Bundle) -> [Folder] { waiting.filter { one.folders.contains($0.key) } }
+    /// Those that are in none.
+    var alone: [Folder] {
+        let bundled = Set((bundles ?? []).flatMap(\.folders))
+        return waiting.filter { !bundled.contains($0.key) }
+    }
 }
 
 /// Something an artist put out, or is about to.

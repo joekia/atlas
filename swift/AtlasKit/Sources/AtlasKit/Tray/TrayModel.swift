@@ -246,13 +246,14 @@ final class TrayPage {
 
     func take(_ page: TrayTold) {
         var page = page
-        if pointed == "waiting", let was = tray { page.waiting = Self.steady(page.waiting, was.waiting) }
+        if pointed == "waiting", let was = tray { (page.waiting, page.bundles) = (Self.steady(page.waiting, was.waiting), page.bundles.map { Self.steady($0, was.bundles ?? []) }) }
         if pointed == "moving", let was = tray { page.moving = Self.steady(page.moving, was.moving) }
         if pointed == "came", let was = tray { page.came = Self.steady(page.came, was.came) }
         if pointed == "out", let was = tray { page.out = Self.steady(page.out, was.out) }
         // When one of the two does not answer, what it said last stays.
         if let was = tray {
-            if page.inbox_why != nil { (page.waiting, page.ready, page.about, page.came, page.out) = (was.waiting, was.ready, was.about, was.came, was.out) }
+            if page.inbox_why != nil { (page.waiting, page.ready, page.about, page.came, page.out, page.bundles) = (was.waiting, was.ready, was.about, was.came, was.out, was.bundles) }
+            if page.bundles == nil { page.bundles = was.bundles }
             if page.soulseek.gone { page.moving = was.moving }
             if page.searches == nil { page.searches = was.searches }
         }
@@ -263,6 +264,7 @@ final class TrayPage {
             went[row] = failed ?? ""
             said.says(row, failed, isWrong: true)
         }
+        for one in page.bundles ?? [] where one.isBusy { said.notes["bundle \(one.id)"] = nil }
         tray = page
         if page.inbox_why == nil {
             if let days = page.days { model.days = days }
@@ -368,6 +370,9 @@ extension LibraryModel {
     }
 
     func importReady(_ page: TrayPage, _ keys: [String], row: String) async { await tray(page, row, "inbox_tell", ["what": ["act": "ready", "keys": .list(keys.map(Json.text))]]) }
+
+    /// Has all of a bundle that needs no look go in, or one song of it. Doctor says what it left.
+    func importBundle(_ page: TrayPage, _ keys: [String], row: String) async { await tray(page, row, "inbox_tell", ["what": ["act": "bundle", "keys": .list(keys.map(Json.text))]]) }
 
     func sureToThrowOut(_ what: String?) async -> Bool {
         await asks.sure("\(name(what)) goes to the trash and stays there for \(trays.days) days. Until then it can be put back.", words: "Throw it out", warning: "Throw it out?")

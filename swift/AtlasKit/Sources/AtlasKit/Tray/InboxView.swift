@@ -219,12 +219,16 @@ private struct Waiting: View {
                 .padding(EdgeInsets(top: -8, leading: 0, bottom: cards.room <= 500 ? 0 : -14, trailing: 0))
             }
             NoteLine(page: page.said, row: "ready")
-            if told.waiting.isEmpty, isKnown {
+            if told.waiting.isEmpty, told.bundles?.isEmpty != false, isKnown {
                 Text(moves > 0 ? "Nothing waits." : "Nothing waits. What you get on Soulseek is checked by Doctor, and stands here until you import it.").bodyText().foregroundStyle(palette.inkMuted).frame(maxWidth: 460, alignment: .leading)
             }
-            if !told.waiting.isEmpty {
+            if let all = told.bundles, !all.isEmpty {
+                LazyVStack(spacing: 16) { ForEach(all) { BundleCard(app: app, page: page, one: $0, folders: told.folders(of: $0)) } }.holds(page, "waiting")
+            }
+            let alone = told.alone
+            if !alone.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: max(1, Int((cards.room + 16) / 396))), alignment: .leading, spacing: 16) {
-                    ForEach(told.waiting) { FolderCard(app: app, page: page, one: $0) }
+                    ForEach(alone) { FolderCard(app: app, page: page, one: $0) }
                 }
                 .holds(page, "waiting")
             }
@@ -251,6 +255,95 @@ private struct Waiting: View {
             words += link
         }
         return words
+    }
+}
+
+/// What "Get all" of a playlist asked for: one card with one key that brings in all that can go in. Opened, it shows its songs.
+private struct BundleCard: View {
+    let app: AppModel
+    let page: TrayPage
+    let one: TrayTold.Bundle
+    let folders: [TrayTold.Folder]
+    @State private var hovered = false
+    @Environment(\.cards) private var cards
+    @Environment(\.palette) private var outside
+
+    var body: some View {
+        let library = app.library, title = name(one.name), row = "bundle \(one.id)", isOpen = page.opened.contains(one.id) && !folders.isEmpty, isNarrow = cards.room <= 620, cover = isNarrow ? 64.0 : 96
+        // What was imported or thrown out since it was asked for is not counted.
+        let keys = one.keys.filter { key in folders.contains { $0.key == key && !$0.isBusy } }
+        VStack(alignment: .leading, spacing: 0) {
+            (isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))) {
+                Button { if isOpen { page.opened.remove(one.id) } else { page.opened.insert(one.id) } } label: {
+                    HStack(spacing: 16) {
+                        Group {
+                            // Without its playlist there is no cover any more.
+                            if one.list == nil { outside.surface2.overlay { SignView(name: "playlists", size: 24).foregroundStyle(outside.inkFaint) }.cutAsPicture() } else { Sleeve(app: app, cover: one.cover) }
+                        }
+                        .frame(width: cover, height: cover).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                                Text(title).underline(hovered && !folders.isEmpty).type(.sansSemi, 17, line: 21).foregroundStyle(Color(0xf6f6f4)).lineLimit(2).multilineTextAlignment(.leading)
+                                if !folders.isEmpty { OpenMark(isOpen: isOpen, ink: Palette.boxed.inkMuted) }
+                            }
+                            if one.isBusy { StandsLine(words: one.doing!, isAt: true) }
+                            // A line ends between two of them, not within one.
+                            Text((one.words ?? "").components(separatedBy: " · ").map { $0.replacing(" ", with: "\u{a0}") }.joined(separator: " · ")).type(.mono, 12, line: 17).foregroundStyle(Palette.boxed.inkMuted).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(Plain()).onHover { hovered = $0 }.hand(!folders.isEmpty).disabled(folders.isEmpty)
+                .accessibilityLabel("\(title), \(one.words ?? "")").accessibilityValue(folders.isEmpty ? "" : isOpen ? "open" : "shut")
+                if !keys.isEmpty, library.line.up {
+                    BracketKey(words: "Import \(keys.count)", can: !page.asks.contains(row), on: true) { Task { await library.importBundle(page, keys, row: row) } }.accessibilityLabel("Import \(plural(keys.count, "song", "songs")) · \(title)")
+                }
+            }
+            .environment(\.palette, .boxed)
+            .padding(15)
+            .background { BoxLight(covers: app.covers, of: Covers.path(one.cover).map { [$0] } ?? []).padding(1) }
+            NoteLine(page: page.said, row: row).padding(EdgeInsets(top: page.notes[row] == nil ? 0 : 8, leading: 15, bottom: page.notes[row] == nil ? 0 : 10, trailing: 15))
+            if isOpen { LazyVStack(spacing: 0) { ForEach(folders) { BundledRow(app: app, page: page, one: $0, can: keys.contains($0.key)) } }.padding(.horizontal, 15).overlay(alignment: .top) { Rectangle().fill(outside.line).frame(height: 1) } }
+        }
+        .edged(.card, outside.line)
+        .clipped()
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A song of a bundle: what Doctor takes it for, how it stands, and its keys.
+private struct BundledRow: View {
+    let app: AppModel
+    let page: TrayPage
+    let one: TrayTold.Folder
+    /// It needs no look.
+    let can: Bool
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let library = app.library, title = name(one.title), row = "waiting \(one.id)", rests = page.asks.contains(row)
+        VStack(alignment: .leading, spacing: 0) {
+            BoxRow {
+                WishSleeve(app: app, id: one.sleeve, album: nil, title: title, isSmall: true).accessibilityHidden(true)
+            } about: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Button { library.go(.review(one.key)) } label: { Text(title).underline(hovered).type(.sansMedium, 14, line: 20).lineLimit(1).contentShape(.rect) }.buttonStyle(Plain()).onHover { hovered = $0 }.hand().help(one.folder ?? "")
+                    Text(one.artist ?? one.facts ?? "").small().foregroundStyle(palette.inkMuted).lineLimit(1)
+                }
+            } stands: {
+                StandsLine(words: one.stands, square: can ? .full : .open, isAt: one.isBusy || one.state == "waiting", ink: palette.ink)
+            } keys: {
+                if library.line.up, !one.isBusy {
+                    if can { GlassKey(sign: "more", words: "Import · \(title)", size: 34, can: !rests, isInRow: true) { Task { await library.importBundle(page, [one.key], row: row) } } }
+                    RedKey(sign: "bin", words: "Throw it out · \(title)", can: !rests, size: 34) { Task { await library.throwOut(page, one) } }
+                }
+            }
+            NoteLine(page: page.said, row: row).padding(.bottom, page.notes[row] == nil ? 0 : 7)
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+        .accessibilityElement(children: .contain)
     }
 }
 
