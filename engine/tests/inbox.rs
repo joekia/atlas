@@ -579,9 +579,9 @@ fn asked_for(more: impl Fn(&mut Value, &mut Value) + Send + Sync + 'static) -> (
         one
     };
     let mut items = json!([
-        song("b-ready", "look", 100, json!("ready"), json!({})), song("b-merge", "dupe", 200, json!("merge"), json!({})), song("b-look", "look", 300, json!("look"), json!({})), song("b-here", "dupe", 400, json!("here"), json!({})),
+        song("b-ready", "look", 100, json!("ready"), json!({})), song("b-merge", "dupe", 200, json!("merge"), json!({})), song("b-look", "look", 300, json!("look"), json!({"song": "Rolling Stone", "job": {"op": "import", "state": "done", "msg": "Couldn't import it: it needs a look."}})), song("b-here", "dupe", 400, json!("here"), json!({})),
         song("b-new", "waiting", 500, json!(null), json!({})), song("both", "ready", 600, json!("ready"), json!({})), song("second", "ready", 700, json!("ready"), json!({"job": {"op": "import", "state": "queued"}})),
-        song("alone", "ready", 800, json!("ready"), json!({})), song("alone-look", "look", 900, json!("look"), json!({})),
+        song("alone", "ready", 800, json!("ready"), json!({"song": "By itself"})), song("alone-look", "look", 900, json!("look"), json!({})),
     ]);
     let mut bundles = json!([
         {"id": "pl-1", "name": "Night drive", "nd": "p-1", "of": 12, "came": 1, "coming": 4, "failed": 1, "keys": ["b-ready", "b-merge", "b-look", "b-here", "b-new", "both", "gone-since"]},
@@ -610,15 +610,20 @@ fn what_a_playlist_asked_for_is_one_bundle() {
     let (_is, server) = asked_for(|_, _| ());
     let page = told(&server);
     assert_eq!(page["bundles"], json!([
-        {"id": "pl-1", "name": "Night drive", "list": "p-1", "words": "7 of 12 here · 4 on their way · 2 need a look · 1 not found", "keys": ["b-ready", "b-merge", "both"], "folders": ["b-ready", "b-merge", "b-look", "b-here", "b-new", "both"], "doing": ""},
-        {"id": "pl-2", "name": "Gone since", "list": null, "words": "2 of 2 here", "keys": [], "folders": ["second"], "doing": "Importing 1"},
-        {"id": "pl-3", "name": "Only on its way", "list": "p-3", "words": "0 of 1 here · 1 on its way", "keys": [], "folders": [], "doing": ""},
+        {"id": "pl-1", "name": "Night drive", "list": "p-1", "words": "7 of 12 here · 4 on their way · 2 need a look · 1 not found", "keys": ["b-ready", "b-merge", "both"], "folders": ["b-ready", "b-merge", "b-look", "b-here", "b-new", "both"], "doing": "", "failed": "1 song didn't go in"},
+        {"id": "pl-2", "name": "Gone since", "list": null, "words": "2 of 2 here", "keys": [], "folders": ["second"], "doing": "Importing 1", "failed": ""},
+        {"id": "pl-3", "name": "Only on its way", "list": "p-3", "words": "0 of 1 here · 1 on its way", "keys": [], "folders": [], "doing": "", "failed": ""},
     ]));
     // A song alone is no album with eleven missing, and how alike it is to that album says nothing.
     let waiting = &page["waiting"];
     assert_eq!(each(waiting, "words"), ["Ready", "Joins the album you have", "Needs a look", "In your library already", "Being looked up", "Ready", "Ready", "Ready", "11 songs missing"]);
     assert_eq!(each(waiting, "bundle"), [&json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-2"), &json!(null), &json!(null)]);
     assert_eq!([&waiting[0]["percent"], &waiting[4]["percent"], &waiting[7]["percent"]], [&json!(null), &json!(null), &json!(32)]);
+    // In a bundle a folder goes by its song, with the album among the facts. By itself it goes by its album, as ever.
+    let album = &waiting[0]["title"];
+    assert_eq!([&waiting[2]["title"], &waiting[7]["title"]], [&json!("Rolling Stone"), album]);
+    let (album, facts) = (album.as_str().unwrap(), each(waiting, "facts"));
+    assert!(facts[2].as_str().unwrap().starts_with(&format!("{album} · ")) && !facts[7].as_str().unwrap().contains(album), "{facts:?}");
     // What stands by itself, and the bundle that waits, as one. The second one is being imported, and the third only on its way.
     assert_eq!([&page["ready"], &page["about"], &page["count"]], [&json!(["alone"]), &json!(["1 ready", "1 needs a look"]), &json!({"waiting": 3, "ready": 2})]);
     assert_eq!(Inbox::default().count(&server).unwrap(), page["count"]);
@@ -640,8 +645,9 @@ fn without_one_of_the_two_there_is_no_bundle_to_import() {
         assert!(each(&page["waiting"], "bundle").iter().all(|one| one.is_null()) && page["waiting"][0]["words"] == "11 songs missing");
         assert_eq!(Inbox::default().count(server).unwrap(), page["count"]);
     };
-    // An Atlas that does not tell of any, or does not answer.
-    as_ever(&asked_for(|bundles, _| *bundles = Value::Null).1, json!([]));
+    // An Atlas that knows of none, that does not know yet, or that does not answer.
+    as_ever(&asked_for(|bundles, _| *bundles = json!([])).1, json!([]));
+    as_ever(&asked_for(|bundles, _| *bundles = Value::Null).1, Value::Null);
     as_ever(&asked_for(|bundles, _| *bundles = "gone".into()).1, Value::Null);
     // A Doctor that can't say which of them can go in.
     as_ever(&asked_for(|_, items| items.as_array_mut().unwrap().iter_mut().for_each(|one| drop(one.as_object_mut().unwrap().remove("single")))).1, json!([]));
@@ -654,12 +660,15 @@ fn without_one_of_the_two_there_is_no_bundle_to_import() {
 /// Atlas starts anew now and then. The badge is not to jump from 1 to 12 meanwhile.
 #[test]
 fn while_atlas_does_not_answer_the_bundles_are_as_it_told_them_last() {
-    let ((_is, there), (_gone, away)) = (asked_for(|_, _| ()), asked_for(|bundles, _| *bundles = "gone".into()));
-    let inbox = Inbox::default();
-    let page = |server: &Server| inbox::told(&inbox.ask(server).unwrap(), NOW);
-    let (before, after) = (page(&there), page(&away));
-    for part in ["bundles", "count", "ready", "about", "waiting"] {
-        assert_eq!(after[part], before[part], "{part}");
+    let (_is, there) = asked_for(|_, _| ());
+    // Away, or just started: then it says null for as long as it does not know yet which folder is whose.
+    for (_is, away) in [asked_for(|bundles, _| *bundles = "gone".into()), asked_for(|bundles, _| *bundles = Value::Null)] {
+        let inbox = Inbox::default();
+        let page = |server: &Server| inbox::told(&inbox.ask(server).unwrap(), NOW);
+        let (before, after) = (page(&there), page(&away));
+        for part in ["bundles", "count", "ready", "about", "waiting"] {
+            assert_eq!(after[part], before[part], "{part}");
+        }
+        assert_eq!(inbox.count(&away).unwrap(), before["count"]);
     }
-    assert_eq!(inbox.count(&away).unwrap(), before["count"]);
 }

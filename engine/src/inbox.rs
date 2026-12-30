@@ -100,12 +100,15 @@ impl Inbox {
         Ok(all)
     }
 
-    /// The bundles in what Atlas answered, or the last it told when it did not. Null until it did.
+    /// The bundles in what Atlas answered, or the last it told when it did not or does not know yet. Null until it did.
     fn bundles(&self, wants: Option<&Value>) -> Json {
         let mut kept = self.kept();
         if let Some(wants) = wants {
-            // An Atlas that knows of no bundles is not one that did not answer.
-            kept.bundles = wants["bundles"].as_array().cloned().unwrap_or_default().into();
+            // An older Atlas says nothing of bundles: there are none then. One that has just started says null until it knows.
+            match wants.get("bundles") {
+                Some(Value::Null) => (),
+                told => kept.bundles = told.and_then(Value::as_array).cloned().unwrap_or_default().into(),
+            }
         }
         kept.bundles.clone()
     }
@@ -311,10 +314,11 @@ impl<'a> Bundle<'a> {
         let look = self.many(&["look", "here"]) as u64;
         let some = |many: u64, words: String| (many > 0).then_some(words);
         let words = in_a_line([Some(format!("{here} of {of} here")), some(coming, format!("{coming} on {} way", if coming == 1 { "its" } else { "their" })), some(look, format!("{look} {} a look", if look == 1 { "needs" } else { "need" })), some(failed, format!("{failed} not found"))]);
-        let busy = self.folders.iter().filter(|one| is_busy(&one["job"]) && one["job"]["op"] == "import").count();
+        let jobs = |state: fn(&Value) -> bool| self.folders.iter().filter(|one| state(&one["job"]) && one["job"]["op"] == "import").count();
+        let (busy, failed) = (jobs(is_busy), jobs(|job| !is_busy(job) && !a_job(job).1.is_empty()));
         json!({
             "id": self.told["id"], "name": self.told["name"], "list": self.told["nd"], "words": words, "keys": self.can_go_in(), "folders": self.folders.iter().map(|one| &one["key"]).collect::<Vec<_>>(),
-            "doing": if busy > 0 { format!("Importing {busy}") } else { String::new() },
+            "doing": if busy > 0 { format!("Importing {busy}") } else { String::new() }, "failed": if failed > 0 { format!("{} didn't go in", songs(failed as u64)) } else { String::new() },
         })
     }
 }
@@ -335,8 +339,8 @@ fn is_busy(job: &Value) -> bool {
 /// that Doctor has not checked yet, with the state "coming": nothing can be done with those. `ready` has the keys of those
 /// that need no look, `about` says how many there are of each kind, and `count` is the number for the tab.
 ///
-/// `bundles` is what "Get all" of a playlist asked for, until all of it is in: `{id, name, list, words, keys, folders, doing}`.
-/// `list` is Navidrome's id of the playlist, for its cover, or null. `folders` are the keys of its folders in `waiting`, and
+/// `bundles` is what "Get all" of a playlist asked for, until all of it is in: `{id, name, list, words, keys, folders, doing,
+/// failed}`. `list` is Navidrome's id of the playlist, for its cover, or null. `folders` are the keys of its folders in `waiting`, and
 /// `keys` those of them that can go in now, all with one press (`bundle` of `Inbox::tell`). Each of its folders has the
 /// bundle's id as `bundle`, and is neither in `ready` nor in `about`: its card says how it stands. It is missing while Atlas
 /// has not told of any since the start: then each folder stands by itself.
@@ -495,14 +499,18 @@ fn a_folder(one: &Value, bundle: Option<&Bundle>, now: Now) -> Json {
         _ if astray > 0 => format!("{astray} {} on the wrong track", if astray == 1 { "file is" } else { "files are" }),
         _ => "Needs a look".to_string(),
     };
+    // In a bundle a folder goes by the song that was asked for, and its album stands with the facts.
+    let song = bundle.and_then(|_| one["song"].as_str());
     let title = match first {
+        _ if song.is_some() => song.unwrap_or_default().to_string(),
         Some(first) if more > 0 => format!("{} and {more} more", text(&first["album"])),
         Some(first) => text(&first["album"]).to_string(),
         None => text(&one["name"]).to_string(),
     };
     let year = first.map(|first| number(&first["year"])).filter(|year| *year > 0).map(|year| year.to_string());
     let together = Some(put_together(one)).filter(|many| *many > 1).map(|many| format!("{many} downloads in one"));
-    let facts = [year, Some(songs(number(&one["files"]))), together, quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
+    let album = song.and(first).and_then(|first| first["album"].as_str()).map(str::to_string);
+    let facts = [album, year, Some(songs(number(&one["files"]))), together, quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
     let (doing, failed) = a_job(&one["job"]);
     json!({
         "key": one["key"], "title": title, "artist": first.map(|first| first["artist"].clone()), "folder": one["name"], "sleeve": first.and_then(|first| first["rg"].as_str()).filter(|id| is_an_id(id)),
