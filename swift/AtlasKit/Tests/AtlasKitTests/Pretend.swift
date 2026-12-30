@@ -12,13 +12,13 @@ final class Server: @unchecked Sendable {
 
     /// `moves`: the albums whose covers move, and how they come (`shared/examples/parts/moves.rs`).
     /// `videos`: the songs with a music video, and how it is (`shared/examples/parts/videos.rs`).
-    /// `waits`: milliseconds before each answer.
-    init(moves: String = "", videos: String = "", waits: Int = 0) throws {
+    /// `waits`: milliseconds before each answer. `englishWaits`: how often the English is still to be made.
+    init(moves: String = "", videos: String = "", waits: Int = 0, englishWaits: Int = 0) throws {
         let swift = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let output = Pipe()
         process.executableURL = swift.deletingLastPathComponent().appending(path: "shared/target/release/examples/pretend")
         process.arguments = [swift.appending(path: "build/songs").path()]
-        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos, "PRETEND_WAIT": "\(waits)"]) { $1 }
+        process.environment = ProcessInfo.processInfo.environment.merging(["PRETEND_MOVES": moves, "PRETEND_VIDEOS": videos, "PRETEND_ENGLISH_WAITS": "\(englishWaits)", "PRETEND_WAIT": "\(waits)"]) { $1 }
         process.standardInput = input
         process.standardOutput = output
         try process.run()

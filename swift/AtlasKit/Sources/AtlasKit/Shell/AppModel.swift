@@ -942,6 +942,7 @@ final class LyricsModel {
             guard let id = song?.id else { return state = .none }
             if kept[id] == nil { ask(id) }
             state = kept[id] ?? .asking
+            if let words, words.isUnfinished { Task { await askAgain(id, words, after: [.zero] + asksAgainAfter) } }
         }
         // The next song's are asked for while this one plays, so that they are there when it starts.
         guard case .here = state, Date.now.timeIntervalSince(lookedAhead) > 8, let at = lineup.at, lineup.songs.indices.contains(at + 1) else { return }
@@ -965,10 +966,26 @@ final class LyricsModel {
             default: break
             }
             if song == id { self.state = state }
+            if case .here(let words) = state, words.isUnfinished { return await askAgain(id, words, after: asksAgainAfter) }
             guard case .failed = state else { return }
             // A failure is not kept: the next look asks again.
             try? await Task.sleep(for: .seconds(5))
             if kept[id] == state { kept[id] = nil; order.removeAll { $0 == id } }
         }
     }
+
+    /// The English is made on the NAS, one song after the other, and it can be too busy to answer in time. A song that is still
+    /// on is asked for a few times more, and any other when its turn comes.
+    private func askAgain(_ id: String, _ words: Words, after: [Duration]) async {
+        var had = words
+        for waits in after {
+            try? await Task.sleep(for: waits)
+            guard song == id, kept[id] == .here(had) else { return }
+            guard isOnShow, let now: Words = try? await engine.ask("lyrics", ["id": .text(id)]), kept[id] == .here(had) else { continue }
+            (had, kept[id]) = (now, .here(now))
+            if song == id, state != .here(now) { state = .here(now) }
+            if !now.isUnfinished { return }
+        }
+    }
+    @ObservationIgnored var asksAgainAfter: [Duration] = [.seconds(15), .seconds(30), .seconds(60), .seconds(60), .seconds(60)]
 }

@@ -83,6 +83,23 @@ struct LibraryTests {
         try stage.keep("asked")
     }
 
+    /// Lyrics that were opened before their English was made get it while the song goes on, in the same place.
+    @Test func theEnglishComesLater() async throws {
+        let slow = try Server(englishWaits: 2)
+        #expect(try await bench.signIn(slow).signed_in)
+        let app = AppModel(engine: bench.engine), song: Song = try await bench.engine.ask("song", ["id": "s-5"])
+        await app.start()
+        app.lyrics.asksAgainAfter = [.milliseconds(300), .milliseconds(300), .milliseconds(300)]
+        app.openNow()
+        #expect(await app.player.play([song], at: 0))
+        try await until("the words") { app.lyrics.words?.lines.isEmpty == false }
+        let first = try #require(app.lyrics.words)
+        #expect(first.isUnfinished && first.english == nil && first.sound == true)
+        try await until("the English") { app.lyrics.words?.english == true }
+        let then = try #require(app.lyrics.words)
+        #expect(!then.isUnfinished && then.lines.map(\.text) == first.lines.map(\.text) && then.lines.map(\.at) == first.lines.map(\.at))
+    }
+
     /// The band of Favorites opens all of its songs as a list, which plays from where it is pressed.
     @Test func favoritesOpenAsAList() async throws {
         let library = try await library()

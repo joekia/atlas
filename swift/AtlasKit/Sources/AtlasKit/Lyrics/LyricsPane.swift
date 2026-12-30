@@ -150,7 +150,7 @@ private struct Untimed: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(lines[at].text ?? "").type(.sansMedium, size, line: 1.24 * size)
                         if sound, let sound = lines[at].sound { Text(sound).type(.sansMedium, 0.8 * size, line: 1.32 * 0.8 * size).opacity(0.72) }
-                        if english, let english = lines[at].english { Text(english).italic().type(.sans, 0.8 * size, line: 1.32 * 0.8 * size).opacity(0.72) }
+                        if english, let english = lines[at].english { Text(english).font(Face.sans.slanted(0.8 * size)).type(.sans, 0.8 * size, line: 1.32 * 0.8 * size).opacity(0.72) }
                     }
                     .padding(.vertical, 5)
                 }

@@ -74,8 +74,9 @@ final class WordsView: PlatformScroll {
 
     /// Other words, or the same ones in another look. `song` is how the clock knows them apart.
     func show(_ words: [Words.Line], style: WordStyle) {
-        let same = words == lines
-        guard !same || style != self.style else { return }
+        guard words != lines || style != self.style else { return }
+        // What stands under the lines can come later: the song goes on in the same words then.
+        let same = words.elementsEqual(lines) { ($0.at, $0.end, $0.text) == ($1.at, $1.end, $1.text) }
         let before = self.style
         (lines, self.style) = (words, style)
         fades.locations = style.isAcross ? [0.04, 0.24, 0.66, 0.94] : [0, 0.13, 0.76, 1]
