@@ -20,7 +20,8 @@ const CHANGES = [
       "A backup only adds and updates. A song you delete from your library stays in the backup.",
       "A line in the Inbox when the last backup is a month old. It can be switched off.",
       "Headphone correction, in the Settings under Sound: for the AirPods Max and the DT 770 Pro X. It is off until you choose, each output has its own, and the player bar says Corrected while it is on. That is not bit-perfect.",
-      "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again."
+      "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again.",
+      "Get all on a playlist is one import: the songs that come for it stand in the Inbox as one card, and one press takes in every song that needs no look. It starts with the next Atlas on the NAS."
     ],
     "better": [
       "Without a connection the Settings keep their tabs and their search.",

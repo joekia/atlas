@@ -34,7 +34,7 @@ function slimLine(...keys) {
 
 // What waits to be imported, with the last searches under it. `toWanted` opens the tab with what is on its way.
 function waitingTab(toWanted) {
-  const panel = el("div", "tray-panel is-waiting"), nothing = el("p", "body tray-nothing"), soulseek = el("p", "small"), line = el("p", "small"), box = el("div", "tray-waiting-box");
+  const panel = el("div", "tray-panel is-waiting"), nothing = el("p", "body tray-nothing"), soulseek = el("p", "small"), line = el("p", "small"), bundles = el("div", "tray-bundles-box"), box = el("div", "tray-waiting-box");
   const searches = trayPart("tray-searches", "Searches"), forgetting = el("p", "small");
   let ready = [];
   const all = trayKey("Import", () => trayDoes(all, line, () => trayTell({ act: "ready", keys: ready }))), slim = slimLine(all);
@@ -45,7 +45,7 @@ function waitingTab(toWanted) {
   searches.keys.append(forget);
   searches.head.after(forgetting);
   for (const said of [line, forgetting]) tellText(said, "");
-  panel.append(slim.line, line, nothing, box, searches.part, soulseek);
+  panel.append(slim.line, line, nothing, bundles, box, searches.part, soulseek);
   const tell = ({ inbox: { page } }) => {
     if (!page) return;
     // When one of the two does not answer, what it said last stays. That nothing is known is not that there is nothing.
@@ -55,8 +55,11 @@ function waitingTab(toWanted) {
       about = page.about.join("  //  ");
       all.hidden = ready.length < 2;
       all.textContent = `Import the ${ready.length} that are ready`;
-      keepRows(box, page.waiting, (one) => one.key, trayCard, true);
-      box.hidden = !page.waiting.length;
+      // What a playlist asked for stands together, and not once more by itself.
+      const alone = page.waiting.filter((one) => !one.bundle);
+      keepRows(bundles, (page.bundles || []).map((one) => ({ ...one, songs: page.waiting.filter((song) => song.bundle === one.id).map((song) => ({ ...song, goes: one.keys.includes(song.key) })) })), (one) => one.id, trayBundle, true);
+      keepRows(box, alone, (one) => one.key, trayCard, true);
+      [bundles.hidden, box.hidden] = [!bundles.children.length, !alone.length];
     }
     if (atlas) {
       on.hidden = !moves;
@@ -64,7 +67,7 @@ function waitingTab(toWanted) {
     }
     words.textContent = about && !on.hidden ? `${about}  //  ` : about;
     slim.line.hidden = !about && on.hidden;
-    tellText(nothing, page.waiting.length || !doctor || !atlas ? "" : moves ? "Nothing waits." : "Nothing waits. What you get on Soulseek is checked by Doctor, and stands here until you import it.");
+    tellText(nothing, box.children.length || bundles.children.length || !doctor || !atlas ? "" : moves ? "Nothing waits." : "Nothing waits. What you get on Soulseek is checked by Doctor, and stands here until you import it.");
     tellText(soulseek, page.soulseek.on && atlas ? "" : page.soulseek.words);
     if (!page.searches) return;
     forget.hidden = page.searches.length < 2;

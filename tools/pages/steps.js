@@ -5323,6 +5323,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./settings-steps.js")({ part, open, is, shot });
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./thisday-steps.js")({ part, open, is, shot });
+  await require("./getall-steps.js")({ part, open, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });
   await require("./connect-steps.js")({ part, open, whole, is, shot });
