@@ -164,6 +164,7 @@ public enum Start {
             case "person": app.library.goTo(.person(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
             case "review": app.library.goTo(.review(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
             case "soulseek": app.library.goTo(.soulseek(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
+            case "thisday": await app.library.showThisDay()
             case "tray": if let tab = TrayPage.Tab(rawValue: of) { app.library.openInbox(tab) }
             case "news": if let last = NewRelease.all.map(\.release).max() { app.news.open(release: last) }
             case "room": app.openRoom()

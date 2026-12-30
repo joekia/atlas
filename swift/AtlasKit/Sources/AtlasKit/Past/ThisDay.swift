@@ -253,16 +253,20 @@ extension LibraryModel {
             : "Not all you listened to is here yet. Once it is, what you played on \(date) in other years stands here."
         say(why.isEmpty ? noThisDay : why, wrong: !why.isEmpty)
         guard thisDay.isShown else { return }
-        // It has its place on the page a moment after it came.
-        try? await Task.sleep(for: .milliseconds(100))
+        // It has its place on the page a moment after it came. And a page that was on show glides to its top first.
+        var stood = -1.0, tries = 0
+        repeat {
+            stood = page.scrolled
+            try? await Task.sleep(for: .milliseconds(100))
+            tries += 1
+        } while page.scrolled != stood && tries < 12
         #if os(iOS)
         // The foot of an iPhone lies over the end of the page.
         let high = carry.room.height - 150
         #else
         let high = carry.room.height
         #endif
-        // Going to Explore goes to its top, and may still be on its way there: how far down it is now says nothing.
-        guard page === here, let at = page.thisDayAt, at.upperBound > high else { return }
+        guard page === here, let at = page.thisDayAt, at.upperBound > page.scrolled + high else { return }
         withAnimation(thisDay.isCalm ? nil : .smooth(duration: 0.5)) { page.scroll.scrollTo(y: max(0, min(at.lowerBound - 12, at.upperBound - high + 24))) }
     }
 }
