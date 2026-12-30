@@ -156,7 +156,7 @@ private struct TabRow: View {
 
     var body: some View {
         let wide = window.width, open = Tab.allCases.firstIndex { app.isOpen($0) }
-        let step = app.tabLook == .icons ? clamp(44, 0.04 * wide, 64) : app.tabLook == .both && wide > 2100 ? 144 : wide <= 820 ? 60 : wide <= 1080 ? 68 : clamp(72, 0.066 * wide, 116)
+        let step = app.tabLook == .icons ? clamp(44, 0.04 * wide, 64) : app.tabLook == .both && wide > 2100 ? 144 : wide <= 820 ? (false.orTouch ? 66 : 60) : wide <= 1080 ? 68 : clamp(72, 0.066 * wide, 116)
         HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0, wide: step - 8).padding(.horizontal, 4) } }
             .overlay(alignment: .bottomLeading) {
                 Circle().fill(Palette().ink).frame(width: 4, height: 4)
@@ -192,7 +192,7 @@ struct TabKey: View {
             let across = self.wide, wide = window.width, isBeside = look == .both && wide > 2100, dotIsLeft = !window.isSmall && (look == .names || isBeside)
             let size = window.isSmall ? look == .names ? 12 : 10 : look == .names ? wide <= 1080 ? 13 : clamp(14, 0.0108 * wide, 18) : isBeside ? clamp(14, 0.0115 * wide, 18) : 13
             let sign = { (size: Double) in SignView(name: tab.sign, size: size).offset(y: across != nil && hovered && !calm ? -2 : 0).animation(calm ? nil : Refresh.settle, value: hovered) }
-            let name = Text(tab.name).font(Face.sansSemi.font(size)).frame(height: size)
+            let name = Text(tab.name).font(Face.sansSemi.font(size)).fixedSize().frame(height: size)
             Group {
                 switch look {
                 case .icons: sign(window.isSmall ? 24 : 20)

@@ -69,7 +69,7 @@ struct InboxView: View {
         let names = Rail(many: tabs.count, at: tabs.firstIndex(of: page.tab)) {
             ForEach(tabs, id: \.self) { tab in
                 let count = page.count(tab), isNews = tab == .arrived && page.model.newsWaits > 0
-                if room <= 620 { TallTab(words: tab.name, count: count, size: size, on: page.tab == tab, isNews: isNews) { open(tab) } } else {
+                if room <= 620 { TallTab(words: tab.name, count: count, size: min(size, room / Double(tabs.count) / 3.5), on: page.tab == tab, isNews: isNews) { open(tab) } } else {
                     TabName(words: tab.name, count: count, size: size, on: page.tab == tab, isNews: isNews) { open(tab) }
                 }
             }
@@ -104,11 +104,13 @@ private struct TallTab: View {
         Button(action: press) {
             VStack(spacing: 4) {
                 Text(words).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(on || hovered ? Color(0xf6f6f4) : palette.inkMuted)
+                    // Its size fits the key. To let the text shrink by itself cut the last letter off.
+                    .fixedSize()
                 if count > 0 { Text("\(count)").data().foregroundStyle(on ? palette.inkMuted : palette.inkFaint) }
             }
-            .lineLimit(1).minimumScaleFactor(0.7)
+            .lineLimit(1)
             .frame(maxWidth: .infinity).frame(height: 48)
-            .overlay(alignment: .topTrailing) { if isNews { Circle().fill(palette.ink).frame(width: 7, height: 7).padding(4) } }
+            .overlay(alignment: .topTrailing) { if isNews { Circle().fill(palette.ink).frame(width: 7, height: 7).padding(1) } }
             .contentShape(.rect)
         }
         .buttonStyle(KeyStyle()).onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
