@@ -67,20 +67,11 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review \
 DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete \
 DOCTOR_PY=/venv/bin/python ND_USER= /venv/bin/python - "$T" <<'PY'
-import importlib.util, json, os, sys
+import json, os, sys
 T = sys.argv[1]
 LONG, SHORT = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 inbox = ld.inbox
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 
 def entry(key):
     path = os.path.join(T, "review", key)
@@ -159,5 +150,5 @@ saved("Late")
 msg = inbox.run_import({"key": "Late", "choices": ["0=" + SHORT], "dup": "merge"})
 check("two copies already: merge stops and nothing moves", "more than one copy" in msg and entry("Late") is not None
       and len(list(ld.LIB.albums())) == n, (msg, n))
-sys.exit(1 if bad else 0)
+done()
 PY

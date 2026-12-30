@@ -11,6 +11,7 @@
    In the claude.ai prototype it runs on a made-up inbox built from the sample library and changes nothing real. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
+  const { human } = A;
   const R = window.AtlasReal;
   const DAY = 86400;
   const ICON = {
@@ -20,7 +21,6 @@
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
     back: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
   };
-  const human = (n) => { n = Math.max(0, +n || 0); for (const u of ['B', 'KB', 'MB', 'GB', 'TB']) { if (n < 1024 || u === 'TB') return (u === 'B' || u === 'KB' ? Math.round(n) : n.toFixed(1)) + ' ' + u; n /= 1024; } return ''; };
   const ago = (t) => { if (!t) return ''; const s = Date.now() / 1000 - t; if (s < 90) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < DAY) return Math.round(s / 3600) + ' h ago'; return Math.round(s / DAY) + ' days ago'; };
   // where an album you already have lives: its Atlas page, or (if Atlas hasn't built since it arrived) its folder
   const libPath = (d) => { const p = String(d.path || ''); const i = p.indexOf('/library/'); return i >= 0 ? p.slice(i + 9) : p; };

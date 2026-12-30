@@ -309,7 +309,7 @@ check("the album's own file only for the big cover on the album and Lyrics pages
       "const big = img.clientWidth >= 200 && img.closest('.ahero__art, .live__cover');" in core and "'.webp' + (big ? '' : '?s=1')" in core)
 check("the Lyrics page repaints its cover when the album changes, not the song, and loads nothing itself",
       "if (k === coverFor) return;" in lyr and "new Image" not in lyr and "live/" not in lyr)
-check("the app's animated-cover test is run by the NAS check", "live_cover.js /js/core.js" in read("tools", "nas-check.sh"))
+check("the app's animated-cover test is run by the NAS check", "node_test live_cover.js core.js" in read("tools", "nas-check.sh"))
 
 print("\n== Nothing from the internet")
 outside = [u for u in re.findall(r"https?://[^\s\"'<)]+", lab) if not u.startswith("https://music.tail37e969.ts.net/")]

@@ -16,6 +16,7 @@
    prototype it shows made-up downloads and changes nothing. */
 (function () {
   const A = window.Atlas, S = A.db.S, esc = A.esc;
+  const { human, plural } = A;
   const ICON = {
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
     get: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 16v4h16v-4"/></svg>',
@@ -23,9 +24,7 @@
     x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg>',
   };
-  const human = (n) => { n = Math.max(0, +n || 0); for (const u of ['B', 'KB', 'MB', 'GB', 'TB']) { if (n < 1024 || u === 'TB') return (u === 'B' || u === 'KB' ? Math.round(n) : n.toFixed(1)) + ' ' + u; n /= 1024; } return ''; };
   const speed = (b) => (b > 0 ? human(b) + '/s' : '');
-  const plural = (n, w) => `${A.fmtN(n)} ${w}${n === 1 ? '' : 's'}`;
   const people = (n) => (n === 1 ? '1 person' : `${A.fmtN(n)} people`);
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* private mode: it lasts this visit */ } return null; };
   const OPEN = 'atlas-slsk-open';      // the searches you have open (this tab only)

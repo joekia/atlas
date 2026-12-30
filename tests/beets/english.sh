@@ -51,7 +51,7 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml import -A $T/in/A $T/in/C >/dev/nul
 BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake \
 DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete DOCTOR_PY=/venv/bin/python ND_USER= \
 DOCTOR_ATLAS_URL=http://127.0.0.1:9 /venv/bin/python - "$T" <<'PY'
-import http.server, importlib.util, json, os, subprocess, sys, threading
+import http.server, json, os, subprocess, sys, threading
 T = sys.argv[1]
 A = "11111111-1111-4111-8111-111111111111"
 B = "22222222-2222-4222-8222-222222222222"
@@ -86,17 +86,8 @@ srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 os.environ["ENGTITLES_MB_URL"] = "http://127.0.0.1:%d/ws/2" % srv.server_address[1]
 
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 import mutagen
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 def beet(*args):
     env = dict(os.environ, BEETSDIR=T)
     r = subprocess.run(["/venv/bin/beet", "-c", T + "/config.yaml", "-c", T + "/plug.yaml"] + list(args),
@@ -168,7 +159,7 @@ check("editor: M4A tags ALBUMVERSION and SUBTITLE", ff(m4, "ALBUMVERSION") == ["
 check("editor: nothing moved, the title stays", paths(c) == cp and c.album == "Монолит")
 msg, after = ld.album_english(c.id, "Monolith", {str(ci[0].id): "Chloroform"})
 check("editor: same names again: nothing to change", msg == "Nothing to change.", msg)
-msg = ld.do_action({"op": "album_english", "aid": str(c.id), "english": "", "tracks": {str(ci[1].id): ""}})
+msg = ld.album_english(c.id, "", {str(ci[1].id): ""})[0]
 c = album("Монолит")
 ci = sorted(c.items(), key=lambda i: i.track)
 m3, m4 = raw(ci[0].path), raw(ci[1].path)
@@ -182,5 +173,5 @@ check("editor: refusals count as refused in Atlas", ld.album_english(c.id, None,
 msg, _ = ld.album_english(c.id, "-x  =y", None)
 check("editor: a name that starts with a dash is a name", album("Монолит").get("albumversion") == "-x =y", msg)
 srv.shutdown()
-sys.exit(1 if bad else 0)
+done()
 PY

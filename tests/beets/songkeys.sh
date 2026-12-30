@@ -78,20 +78,11 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml import -A $T/in/K >/dev/null 2>&1
 BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake \
 DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete DOCTOR_PY=/venv/bin/python ND_USER= \
 DOCTOR_SONGKEYS=$T/atlas/songkeys.json DOCTOR_ATLAS_URL=http://127.0.0.1:9 /venv/bin/python - "$T" <<'PY'
-import hashlib, importlib.util, json, os, subprocess, sys, time, unicodedata
+import hashlib, json, os, subprocess, sys, time, unicodedata
 T = sys.argv[1]
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 import mutagen
 from mediafile import MediaFile
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 
 LIBDIR = os.path.realpath(os.path.join(T, "lib"))
 def item(n):
@@ -346,6 +337,6 @@ r4 = helper("backfill", "--no-bpm", "--no-lyrics")
 check("and switched on again the fill-in puts them back", r4.get("ok") and r4["key"]["written"] == 13 and MediaFile(path(1)).initial_key == "Em", r4)
 ld.inbox.after_backfill()
 check("the \"It's fine\" mark followed the file through all of it", "playok:%s:%d:%d" % (relp(12), *stat(12)) in json.load(open(ld.IGNORE_FILE)))
-sys.exit(1 if bad else 0)
+done()
 PY
 rm -rf $T
