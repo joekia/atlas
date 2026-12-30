@@ -46,3 +46,19 @@ the app session in beets). So neither "ready" nor the 90% can be used, and no pa
   another way meanwhile; Import pressed while more arrive; an import that fails halfway; Doctor or the NAS starting anew in between.
 
 `engine/src/inbox.rs` is left alone by the app session until this is in. Cuts in `engine/` and `shared/` are its part: findings go to it as a list.
+
+## The app session's rules for them (Atlas and Doctor)
+
+- Pressed twice: the same bundle (same id), no second wish for a song that has one.
+- One song in two playlists: one wish that carries both bundles. It counts in `of` and `came` of both, its folder is in both
+  `keys`, the page shows it in the first.
+- Playlist renamed: `name` is the playlist's name at the time of asking.
+- Playlist deleted: `nd` is null, `name` stays the last one known, and the bundle goes on to its end.
+- Live, remix and the like, when they were not asked for: `single` is "look". A folder with tracks nobody asked for: "look".
+- The song is in the library, whichever way it came: "here", and it counts in `came`.
+- Import pressed while more arrive: only what is ready or merge at that moment. `left` has the others with why "waits".
+- An import that fails: the others go on. The folder stays in `keys` with its own error, as a single folder does today, and can be
+  pressed again.
+- Doctor or the NAS starts anew: Atlas keeps the mark on the wish, on disk, so the bundle is there again. Doctor's queue lives in
+  memory only, so what had not begun is ready again and nothing is imported twice (that last part it still has to check).
+- Deleted from the Inbox: goes to "Do it myself" as today, and leaves the bundle's `coming`.
