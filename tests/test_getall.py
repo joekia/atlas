@@ -63,10 +63,11 @@ class Doctor:
 
 DOCTOR = Doctor()
 ns = {"re": re, "os": os, "json": json, "time": time, "unicodedata": unicodedata, "D": lambda: DOCTOR, "READY_PCT": 90, "now": time.time,
-      "_st": {"songs": (0, None), "wished": (0, None), "lock": threading.Lock(), "jobs": [], "running": None, "jkick": threading.Event()}}
-for name in ("OTHER_TAKE", "EDITION", "CHOICE", "ALIKE", "SPOTIFY_SAYS", "WITH", "PART", "CREDIT"):
+      "_st": {"songs": (0, None), "ran": 0, "wished": (0, None), "lock": threading.Lock(), "jobs": [], "running": None, "jkick": threading.Event()}}
+for name in ("OTHER_TAKE", "NO_ALBUM", "EDITION", "CHOICE", "ALIKE", "KINDS", "SAME_SONG", "BESIDE_IT", "WITH_MORE", "WITH", "NUMBER", "A_NUMBER", "PART", "CREDIT", "NOT_THEM"):
     exec(re.search(r"^%s = .*(?:\n .*)*" % name, CODE, re.M)[0], ns)
-lift(SOURCE, ["read_json", "_tnorm", "file_title", "misplaced", "album_name", "artist_name", "takes", "a_song", "same_song", "library_songs", "wished_songs",
+lift(SOURCE, ["read_json", "_tnorm", "file_title", "misplaced", "album_name", "artist_name", "kinds", "beside", "song_name", "a_song", "same_song", "library_songs",
+              "by_itself", "wished_songs",
               "is_full", "song_in", "single_of", "import_bundle"], ns)
 A, B, C = ("%08d-0000-4000-8000-000000000000" % n for n in (1, 2, 3))
 
@@ -159,7 +160,63 @@ again = file("Vitamin C", name="vitamin c.mp3")
 check("a second copy of it, that fits on no track", single([c, again], release(A, "Ege Bamyasi", EGE, {3: c}, 90, extra=[again]))[0] == "look")
 check("no song at all", single([], release(A, "Ege Bamyasi", EGE, {}, 97))[0] == "look")
 
+check("no length on the release to go by", single([c], release(A, "Ege Bamyasi", [(t, 0) for t, _ in EGE], {3: c}, 97))[0] == "look")
+
+print("Another version of it (Dec 30: a second reader of this got a live take and a club mix in with one press)")
+wrong = []
+VARIANTS = ["(Club Mix)", "(Extended Mix)", "(Sped Up)", "(Slowed + Reverb)", "(Nightcore)", "(8D Audio)", "(Radio Edit)", "(Reprise)", "(Interlude)", "(Skit)", "(Intro)",
+            "(Can's Version)", "(A Cappella)", "(Dub)", "(VIP)", "(Piano Version)", "(Japanese Version)", "(Rework)", "(Bootleg)", "(Cover)", "- Club Mix", "- Sped Up Version",
+            "- Extended Mix", "(Remix)", "(Orchestral)", "(Unplugged)", "(Alternate Take)", "(Outtake)", "(Rehearsal)", "(with the London Symphony Orchestra)", "- From the Basement",
+            "(Clean)", "(Part Two)", "Part 2", "(feat. Somebody) [Club Mix]", "- Live / Remastered 2009", "(Original Version)", "(2009 Mix)"]
+for v in VARIANTS:
+    v, plain = "Vitamin C " + v, ("Can", "Vitamin C", "Ege Bamyasi")
+    f, on = file(v), [("Pinch", 571), (v, 214)]
+    wishes(plain)
+    library()
+    wrong += [("came for the plain one", v)] * (single([f], release(A, "Ege Bamyasi", on, {1: f}, 97))[0] == "ready")
+    wrong += [("its own single", v)] * (single([f], release(A, "Vitamin C", [(v, 214)], {0: f}, 97, albumtype="single"), album="Vitamin C")[0] == "ready")
+    wrong += [("on the plain one's track", v)] * (single([f], release(A, "Ege Bamyasi", EGE, {3: f}, 97))[0] == "ready")
+    library(("Can", v))
+    wrong += [("taken for the plain one, that isn't here", v)] * (single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))[0] != "ready")
+    wishes(("Can", v, "Ege Bamyasi"))
+    library()
+    wrong += [("asked for, and the plain one came", v)] * (single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))[0] == "ready")
+    wrong += [("asked for, and it came", v)] * (single([f], release(A, "Ege Bamyasi", on, {1: f}, 97))[0] != "ready")
+check("%d ways to be another version" % len(VARIANTS), not wrong, wrong)
+wishes(("Can", "Vitamin C", "Ege Bamyasi"), ("Can", "Spoon", "Ege Bamyasi"))
+wrong = [n for n in ("Ege Bamyasi (Live at the BBC)", "Ege Bamyasi (Karaoke)", "Ege Bamyasi Unplugged", "Ege Bamyasi: The Remixes", "Ege Bamyasi Concert", "Can in the Mix")
+         if single([c], release(A, n, EGE, {3: c}, 97), album=n)[0] != "look"]
+check("albums that say it by their name", not wrong, wrong)
+wrong = [n for n in ("Can Tribute Band", "The Karaoke Channel", "Can, Karaoke Version", "Made famous by Can")
+         if single([dict(c, artist=n)], release(A, "Ege Bamyasi", EGE, {3: dict(c, artist=n)}, 97, artist=n))[0] != "look"]
+check("somebody who plays like them", not wrong, wrong)
+for kind in ("live", "remix", "dj-mix", "demo"):
+    check("an album MusicBrainz calls %s, though its name doesn't" % kind, single([c], release(A, "Stop Making Sense", EGE, {3: c}, 97, albumtype="album", albumtypes=["album", kind]), album="Stop Making Sense")[0] == "look")
+live = release(A, "Stop Making Sense", EGE, {3: c}, 97, albumtype="album", albumtypes=["album", "live"])
+studio = release(B, "Ege Bamyasi", EGE, {3: c}, 85, albumtype="album", albumtypes=["album"])
+check("  the file is off that one, and the studio album fits it as well", single([c], live, studio, album="Stop Making Sense")[0] == "look", single([c], live, studio, album="Stop Making Sense"))
+check("  the file says an album nobody knows", single([c], studio, album="Bootlegs 7")[0] == "look" and single([c], studio, album="Who Knows")[0] == "look")
+noted = release(A, "Ege Bamyasi", EGE, {3: c}, 97)
+noted["rows"][3]["track"]["disambig"] = "live, 1972-02-03: Cologne"
+check("a recording MusicBrainz notes as live", single([c], noted)[0] == "look")
+wishes(("Can", "Vitamin C", "Stop Making Sense"))
+check("  also when that album was asked for, without a word of live", single([c], live, album="Stop Making Sense")[0] == "look")
+wishes(("Hole", "Violet", "Live Through This"))
+violet = file("Violet", "Hole")
+check("  \"Live Through This\" is no live album, and asked for by its name", single([violet], release(A, "Live Through This", [("Violet", 214)], {0: violet}, 97, artist="Hole"), album="Live Through This")[0] == "ready")
+wishes(("Can", "Vitamin C", "Ege Bamyasi"), ("Can", "Spoon", "Ege Bamyasi"))
+check("an \"alternate cover\" is about the sleeve", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, albumdisambig="alternate cover"))[0] == "ready")
+
 print("Written a little differently")
+name = ns["song_name"]
+SAME = [("Shine On You Crazy Diamond (Pts. 1-5)", "Shine On You Crazy Diamond, Parts I\u2013V"), ("Another Brick in the Wall, Pt. 2", "Another Brick in the Wall (Part Two)"),
+        ("You & Me", "You and Me"), ("Song - 2011 Remaster", "Song"), ("Song (Remastered 2011)", "Song - Remastered"), ("Song - Mono / Remastered 2009", "Song"), ("Song (Album Version)", "Song"),
+        ("Song - Live / Remastered", "Song (Live)"), ("Song [Bonus Track]", "Song"), ("Song (feat. A, B & C)", "Song ft. A"), ("Song - From \"Some Film\"", "Song"), ("Song (with Somebody)", "Song"),
+        ("(I Can't Get No) Satisfaction - Mono", "I Can\u2019t Get No Satisfaction"), ("Song (Original Mix)", "Song"), ("Song - 50th Anniversary Edition", "Song (Deluxe)"), ("Café", "Cafe")]
+OTHER = [("Shine On You Crazy Diamond (Parts 1-5)", "Shine On You Crazy Diamond (Parts 6-9)"), ("Suite, Pt. 1", "Suite, Pt. 15"), ("Suite Pt. 1-5", "Suite Pt. 15"), ("10 ft Tall", "10 ft Under"),
+         ("Song No. 2", "Song No. 3"), ("Love Story (Taylor's Version)", "Love Story"), ("???", "!!!"), ("がらす", "からす"), ("Song - Live", "Song")]
+wrong = [(a, b) for a, b in SAME if name(a) != name(b)] + [(a, b) for a, b in OTHER if name(a) == name(b)]
+check("which names are the same, and which are not", not wrong, [(a, b, name(a), name(b)) for a, b in wrong])
 for wished, came, artist in (("Vitamin C - 2004 Remastered Version", "Vitamin C", "Can"), ("Vitamin C (feat. Somebody)", "Vitamin C", "Can"), ("Vitamin C", "VITAMIN C", "CAN"),
                              ("Vitamin C", "Vitamin C feat. Somebody", "Can & Somebody"), ("Vitamín C", "Vitamin C", "Can feat. Somebody")):
     wishes(("Can", wished, "Ege Bamyasi (Remastered)"))
@@ -196,20 +253,39 @@ def lying(*tracks, **kw):
 
 
 library(("Can", "Pinch"), a7=lying(1))
-r = single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]))
+his = release(B, "Ege Bamyasi", EGE, {3: c}, 89, dups=[copy])
+r = single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]), his)
 check("the album is here and lacks the song: it joins it", r == ("merge", {"choices": ["0=" + A], "dup": "merge"}), r)
 library(("Can", "Pinch"), a7=lying(1, 2, of=2))
-check("  the album is complete without it, so its release doesn't have it: a look", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]))[0] == "look")
+check("  the album is complete without it, so its release doesn't have it: a look", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]), his)[0] == "look")
 library(("Can", "Pinch"), a7=lying(1))
+other = release(B, "Ege Bamyasi", [t for t in EGE if t[0] != "Vitamin C"], {}, 40)
+check("  the release that copy is doesn't have the song, the deluxe one does: a look", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]), other)[0] == "look")
+check("  nobody knows what is on the copy's release: a look", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy]))[0] == "look")
 check("two copies of the album: a look", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[copy, dict(copy, id=8)]))[0] == "look")
 check("the copy has no release to go by: a look", single([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97, dups=[dict(copy, mbid="")]))[0] == "look")
 s = file("Spoon", length=184.0)
 r = single([c, s], release(A, "Ege Bamyasi", EGE, {3: c, 6: s}, 98))
 check("two songs of one album in one folder, both asked for: ready", r[0] == "ready", r)
 library(("Can", "Vitamin C"), a7=lying(4))
-r = single([c, s], release(A, "Ege Bamyasi", EGE, {3: c, 6: s}, 98, dups=[copy]))
+r = single([c, s], release(A, "Ege Bamyasi", EGE, {3: c, 6: s}, 98, dups=[copy]), release(B, "Ege Bamyasi", EGE, {3: c, 6: s}, 98, dups=[copy]))
 check("  one of them is here: the other one joins its album", r[0] == "merge", r)
 check("  one of them is here on another album: a look", single([c, s], release(A, "Ege Bamyasi", EGE, {3: c, 6: s}, 98))[0] == "look")
+
+library()
+ns["library_songs"]()
+ns["_st"]["songs"], slow = (0, None), DOCTOR.LIB.transaction
+
+
+def meanwhile():        # an import ends while the songs are read
+    ns["_st"]["ran"] += 1
+    return slow()
+
+
+DOCTOR.LIB.transaction = meanwhile
+ns["library_songs"]()
+DOCTOR.LIB.transaction = slow
+check("songs read while an import ended are not kept: it may have brought one more", ns["_st"]["songs"] == (0, None))
 
 print("What a folder is called")
 check("one song goes by its own name", ns["song_in"](looked([c], release(A, "Ege Bamyasi", EGE, {3: c}, 97))) == "Vitamin C")

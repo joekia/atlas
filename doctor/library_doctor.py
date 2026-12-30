@@ -115,6 +115,17 @@ def norm(s):
     return " ".join(s.split())
 
 
+TAKE = re.compile(r"\b(live|remix|instrumental|acoustic|demo|karaoke)")
+
+
+def song_title(s):
+    """A song's title for telling whether two are the same one: norm, which drops what stands in brackets, but not that it is
+    another take. "Song (Live)" is not "Song"."""
+    t = norm(s)
+    ws = t.split()
+    return t and " ".join(ws + sorted({w for w in TAKE.findall(unicodedata.normalize("NFKC", s).casefold())} - set(ws)))
+
+
 def has_suffix(folder):
     return bool(re.search(r"[\[\(][^\]\)]*[\]\)]\s*$", re.sub(r"^\(\d{4}\)\s*", "", folder)))
 
@@ -388,8 +399,8 @@ def song_keys(its):
     song at each disc and track number."""
     here = [i for i in its if i["exists"]]
     return ({i["mb_trackid"] for i in here if i["mb_trackid"]},
-            {norm(i["title"]) for i in here if norm(i["title"])},
-            {norm(i["title"]) for i in here if not i["mb_trackid"] and norm(i["title"])},
+            {song_title(i["title"]) for i in here if norm(i["title"])},
+            {song_title(i["title"]) for i in here if not i["mb_trackid"] and norm(i["title"])},
             {(i["disc"], i["track"]): i for i in here if i["track"]})
 
 
@@ -399,7 +410,7 @@ def has_song(keys, i):
     compared at all (Звезды / Zvezdy), and MusicBrainz sometimes gives such a release's track a recording id of its
     own; there, the same track number with the same length (within a second) is the same song."""
     ids, titles, bare, at = keys
-    t = norm(i["title"])
+    t = song_title(i["title"])
     if (i["mb_trackid"] in ids or bool(t and t in bare)) if i["mb_trackid"] else bool(t and t in titles):
         return True
     o = at.get((i["disc"], i["track"]))
@@ -417,7 +428,7 @@ def songs_lacking(m, members, by_album):
         if o["id"] == m["id"]:
             continue
         for i in sorted(by_album.get(o["id"], []), key=lambda i: (i["disc"], i["track"])):
-            k = i["mb_trackid"] or norm(i["title"])
+            k = i["mb_trackid"] or song_title(i["title"])
             if i["exists"] and k not in seen and not has_song(keys, i):
                 seen.add(k)
                 out.append(i)
@@ -3490,7 +3501,7 @@ class Handler(BaseHTTPRequestHandler):
             if k == "token":
                 continue
             if isinstance(v, list):
-                vals = [str(x) for x in v if isinstance(x, (str, int))][:500]
+                vals = [str(x) for x in v if isinstance(x, (str, int))][:5000]
                 multi[k], f[k] = vals, ",".join(vals)
             elif isinstance(v, bool):
                 f[k] = "1" if v else ""

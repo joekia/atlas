@@ -139,8 +139,12 @@ the normal way from then on.
   start), not none. Doctor says how each folder stands as a single song: `single` in `api/inbox` (`single_of`: ready, merge, here,
   look, or null), and `inbox_import_bundle {keys}` takes in the ready and merge ones, each decided again when its turn comes. beets'
   percent says nothing about one song of an album (32% off one of twenty), so `single_of` goes by the song: file, track and wish must
-  name the same one, in the same take, by the same artist, within 20 s. 24 of 24 real songs came out right (Dec 30). When unsure it is
-  "look", never a guess. `tests/test_getall.py`, `tests/test_wishlist.py`, `tests/beets/inbox_getall.sh`.
+  name the same one (`song_name`), by the same artist, within 10 s, and nothing about the release or the recording may say another take
+  than the wish does (`kinds`: beets puts only "album" in `albumtype`, "live" is in `albumtypes`). `song_name` drops only the notes that
+  are known to say nothing ("2011 Remaster", "feat."); any other makes it another song, so a note nobody thought of is a look and never
+  a wrong song. Don't turn that round into a list of bad words: the first try was one, and club mixes and live takes went in. A merge
+  goes in as the release of the copy he has, so the song has to be right on that one. What a merge leaves in the Inbox is `stayed` in
+  `inbox/history.json`, and `dc_follow` goes by it. `tests/test_getall.py`, `tests/test_wishlist.py`, `tests/beets/inbox_getall.sh`.
 - One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
   the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
   batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),

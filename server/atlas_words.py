@@ -209,7 +209,8 @@ class Words:
             if self.songs is None:                    # the words can be searched while the first readings are made
                 self.songs = songs
             self.read_out([s for s in songs.values() if s is not old.get(s.id)], songs)
-            self.songs = songs
+            if songs != old:                          # (the same one says that nothing is new: atlas_english goes by it)
+                self.songs = songs
         except atlas_memory.Unsure as e:
             self.log("lyric search: %s" % e)
         finally:

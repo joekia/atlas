@@ -14,8 +14,10 @@ cat > $T/plugins/fakeall.py <<'PY'
 from beets.autotag.hooks import AlbumInfo, TrackInfo
 from beets.metadata_plugins import MetadataSourcePlugin
 
-LOVE, SINGLE, HATE = ("%d1111111-1111-4111-8111-111111111111" % n for n in (1, 2, 3))
-ALBUMS = {LOVE: ("Love", "Album", ["Song %d" % i for i in range(1, 13)]), SINGLE: ("Song 4", "Single", ["Song 4"]), HATE: ("Hate", "Album", ["Other %d" % i for i in range(1, 11)])}
+LOVE, SINGLE, HATE, STAGE = ("%d1111111-1111-4111-8111-111111111111" % n for n in (1, 2, 3, 4))
+# As beets' own MusicBrainz plugin has it: a live album is an "album" with "live" among its kinds.
+ALBUMS = {STAGE: ("Stop Making Sense", "Album; Live", ["Tune %d" % i for i in range(1, 11)]),
+          LOVE: ("Love", "Album", ["Song %d" % i for i in range(1, 13)]), SINGLE: ("Song 4", "Single", ["Song 4"]), HATE: ("Hate", "Album", ["Other %d" % i for i in range(1, 11)])}
 
 
 class FakeAllPlugin(MetadataSourcePlugin):
@@ -23,7 +25,7 @@ class FakeAllPlugin(MetadataSourcePlugin):
         name, kind, songs = ALBUMS[album_id]
         tracks = [TrackInfo(title=t, index=i, medium=1, medium_index=i, medium_total=len(songs), length=1.0, track_id="%s-%d" % (name, i), artist="X")
                   for i, t in enumerate(songs, 1)]
-        return AlbumInfo(tracks, album=name, album_id=album_id, artist="X", artist_id="fake-artist", mediums=1, albumtype=kind.lower(), data_source="FakeAll")
+        return AlbumInfo(tracks, album=name, album_id=album_id, artist="X", artist_id="fake-artist", mediums=1, albumtype=kind.lower().split("; ")[0], albumtypes=kind.lower().split("; "), data_source="FakeAll")
 
     def candidates(self, items, artist, album, va_likely):
         return [self._album(a) for a, (_, _, songs) in ALBUMS.items() if any((i.title or "").startswith(s) for i in items for s in songs)]
@@ -61,10 +63,12 @@ song "Four" Love 4 "Song 4"
 song "Seven" Love 7 "Song 7"
 song "Live" Love 5 "Song 5 (Live)"
 song "Unasked" Hate 2 "Other 2"
+song "Stage" "Stop Making Sense" 2 "Tune 2"
 song "Broken" Hate 3 "Other 3"
 cat > $T/atlas/wants.json <<'J'
 {"items": [{"kind": "song", "artist": "X", "title": "Song 4", "album": "Love"}, {"kind": "song", "artist": "X", "title": "Song 7", "album": "Love"},
- {"kind": "song", "artist": "X", "title": "Song 5", "album": "Love"}, {"kind": "song", "artist": "X", "title": "Other 3", "album": "Hate"}]}
+ {"kind": "song", "artist": "X", "title": "Song 5", "album": "Love"}, {"kind": "song", "artist": "X", "title": "Other 3", "album": "Hate"},
+ {"kind": "song", "artist": "X", "title": "Tune 2", "album": "77"}]}
 J
 BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review \
@@ -99,9 +103,9 @@ def library():
 check("not looked up yet: not known", all(i["single"] is None and i["song"] is None for i in tell().values()), tell())
 look_up()
 now = tell()
-check("each stands as it should", {k: v["single"] for k, v in now.items()} == {"Four": "ready", "Seven": "ready", "Live": "look", "Unasked": "look", "Broken": "ready"},
+check("each stands as it should", {k: v["single"] for k, v in now.items()} == {"Four": "ready", "Seven": "ready", "Live": "look", "Unasked": "look", "Stage": "look", "Broken": "ready"},
       {k: (v["single"], v["best"]) for k, v in now.items()})
-check("  and is called by its song", {k: v["song"] for k, v in now.items()} == {"Four": "Song 4", "Seven": "Song 7", "Live": "Song 5 (Live)", "Unasked": "Other 2", "Broken": "Other 3"}, {k: v["song"] for k, v in now.items()})
+check("  and is called by its song", {k: v["song"] for k, v in now.items()} == {"Four": "Song 4", "Seven": "Song 7", "Live": "Song 5 (Live)", "Unasked": "Other 2", "Stage": "Tune 2", "Broken": "Other 3"}, {k: v["song"] for k, v in now.items()})
 check("  beets itself calls none of them ready", all(v["state"] == "look" for k, v in now.items() if k != "Four"), {k: v["state"] for k, v in now.items()})
 keys = [now[k]["key"] for k in ("Four", "Seven", "Live", "Unasked", "Broken")]
 msg, started, left = inbox.import_bundle(keys)

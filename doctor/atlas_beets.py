@@ -587,6 +587,7 @@ def album_summary(info, n_files):
         "id": g("album_id"), "source": g("data_source") or "MusicBrainz", "album": g("album"), "artist": g("artist"),
         "year": g("year"), "original_year": g("original_year"), "label": g("label"), "catalognum": g("catalognum"),
         "country": g("country"), "media": g("media"), "mediums": g("mediums"), "albumtype": g("albumtype"),
+        "albumtypes": list(g("albumtypes") or []),
         "albumdisambig": g("albumdisambig"), "releasegroup_id": g("releasegroup_id"), "barcode": g("barcode"),
         "va": bool(g("va")), "tracks": len(tracks), "files": n_files,
     }
@@ -604,7 +605,7 @@ def item_row(item):
 def track_row(t):
     return {"title": getattr(t, "title", None), "artist": getattr(t, "artist", None), "index": getattr(t, "index", None),
             "medium": getattr(t, "medium", None), "medium_index": getattr(t, "medium_index", None),
-            "length": round(getattr(t, "length", None) or 0, 1), "id": getattr(t, "track_id", None)}
+            "length": round(getattr(t, "length", None) or 0, 1), "id": getattr(t, "track_id", None), "disambig": getattr(t, "trackdisambig", None)}
 
 
 def compare(match, items):

@@ -233,6 +233,9 @@ atlas.WORDS.looked -= 301
 A.look()
 A.write()
 check("  and five minutes later it has its turn, without anybody searching or playing it", A.left() == 2 and "new" in atlas.WORDS.songs, A.left())
+seen, atlas.WORDS.looked = A.seen, atlas.WORDS.looked - 301
+A.look()
+check("  with nothing new in Navidrome the songs are not gone through again", A.seen is seen and atlas.WORDS.looked > time.time() - 60)
 
 atlas.Handler.log_message = lambda *a: None
 httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), atlas.Handler)

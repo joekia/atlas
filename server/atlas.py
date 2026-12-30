@@ -2529,12 +2529,16 @@ def wants_remove(body, undo=False):
         items = load_wants(strict=True)
         gone, left = [w for w in items if hit(w)], [w for w in items if not hit(w)]
         if undo:
-            own = {pid for w in left for pid, b in (w.get("batch") or {}).items() if b.get("own")}
-            for pid in {pid for w in gone for pid in w.get("batch") or {}} - own:
+            # A song another playlist asked for as well stays, for that one.
+            its = {pid for w in gone for pid, b in (w.get("batch") or {}).items() if b.get("own")}
+            for w in gone:
+                w["batch"] = {pid: b for pid, b in (w.get("batch") or {}).items() if pid not in its}
+            gone, left = [w for w in gone if not w["batch"]], [w for w in items if not hit(w) or w["batch"]]
+            for pid in its - {pid for w in left for pid, b in (w.get("batch") or {}).items() if b.get("own")}:
                 for w in left:
                     if (w.get("batch") or {}).pop(pid, None) and not w["batch"]:
                         del w["batch"]
-        if gone:
+        if gone or undo:
             save_wants(left)
     for w in gone:
         want_dc_reset(w)
@@ -3913,7 +3917,7 @@ def doctor_trail():
         recs = [{"name": text(r["name"]), "artist": text(r.get("artist")), "album": text(r.get("album")),
                  "when": num(r.get("when")), "held": held, "bad": int(num(r.get("bad"), int)),
                  "total": int(num(r.get("total"), int))} for r, held in checked if isinstance(r, dict) and r.get("name")]
-        imports = [{"name": text(h.get("name")), "at": num(h.get("at")),
+        imports = [{"name": text(h.get("name")), "at": num(h.get("at")), "stayed": {norm_title(t) for t in h.get("stayed") or []},
                     "albums": [(text(a.get("albumartist")), text(a.get("album")), int(num(a.get("albumId"), int)))
                                for a in h.get("albums") or [] if isinstance(a, dict)]}
                    for h in (hist if isinstance(hist, list) else []) if isinstance(h, dict) and not h.get("undone")]
@@ -3989,6 +3993,8 @@ def dc_follow(w, task, trail, now=None):
             and not any(song_file(f, w["title"]) for f in inbox_files(here)):
         return dict(s, state="dropped", sure=True, label=DROPPED)      # only this song went, out of a folder with others
     for h in trail["imports"]:
+        if w["kind"] == "song" and want[1] in h["stayed"]:      # a merge left this song behind: it isn't on the release he has
+            continue
         if h["at"] >= first - 60 and (h["name"] in names or any(same(a, b) for a, b, _ in h["albums"])):
             aid = next((i for a, b, i in h["albums"] if same(a, b)), None) or (h["albums"][0][2] if h["albums"] else 0)
             label = "Clean copy imported {when}" if w.get("why") == "replace" else \

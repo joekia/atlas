@@ -56,7 +56,7 @@ BUNDLE = os.environ.get("DOCTOR_BUNDLE", "1") != "0"
 
 _st = {"lock": threading.Lock(), "kick": threading.Event(), "jkick": threading.Event(), "jobs": [], "done": [], "running": None,
        "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None), "tags": {},
-       "songs": (0, None), "wished": (0, None),
+       "songs": (0, None), "ran": 0, "wished": (0, None),
        "parts": {}, "work": threading.Lock()}     # work: held while a job runs or a bundle is made, never both at once
 
 
@@ -364,47 +364,90 @@ def state_of(e, rec, best):
 # file, the track beets puts it on and the wish have to name the same one, in the same take, by the same artist. Anything
 # less sure is left for him to look at.
 
-ALIKE = 20      # seconds a file may be longer or shorter than its track
-SPOTIFY_SAYS = re.compile(r"\s+-\s+[^-]*\b(remaster(ed)?|version|edit|mix|mono|stereo|live|remix|from|single|acoustic|demo|instrumental|bonus|deluxe)\b.*$", re.I)
-WITH = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s.*$", re.I)
-PART = re.compile(r"\b(?:part|pt|no|vol|chapter)\b\.?\s*(\d+|[ivx]+)\b", re.I)
+ALIKE = 10      # seconds a file may be longer or shorter than its track
+# Another take of a song, or what makes a release one that is not the studio's.
+KINDS = re.compile(r"\b(live|concert|unplugged|remix(?:e[sd])?|mix(?:e[sd])?|instrumentals?|acoustic|demos?|karaoke|sessions?|rehearsals?|bootlegs?|dub|covers?|"
+                   r"tribute|nightcore|sped|slowed|re-?record\w*|alternate|alternative|outtakes?|edit|extended|a ?cappella|orchestral|interviews?)\b")
+# A note after a title that says nothing about the song: "2011 Remaster", "Stereo", "Bonus Track", "Album Version". Any other counts.
+SAME_SONG = {"remaster", "remastered", "remastering", "mono", "stereo", "explicit", "bonus", "deluxe", "album", "expanded", "reissue", "anniversary"}
+BESIDE_IT = SAME_SONG | {"digital", "digitally", "version", "original", "track", "edition", "the"}
+WITH_MORE = {"orchestra", "philharmonic", "symphony", "strings", "choir", "quartet", "piano", "band", "intro", "outro", "commentary"}
+WITH = re.compile(r"(?<!\d)\s+(?:feat|ft|featuring)\b\.?\s+.*?(?=\s+[-\u2013\u2014]\s|\s*[\(\[]|$)")
+NUMBER = {w: str(n) for n, both in enumerate("i one,ii two,iii three,iv four,v five,vi six,vii seven,viii eight,ix nine,x ten,xi eleven,xii twelve".split(","), 1)
+          for w in both.split()}
+A_NUMBER = r"(?:\d+|(?:[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)"
+PART = re.compile(r"\b(?:parts?|pts?)\b\.?\s*(%s(?:\s*(?:[-\u2013\u2014&,/+]|\bto\b|\band\b)+\s*%s)*)" % (A_NUMBER, A_NUMBER))
 CREDIT = re.compile(r"\s*(?:[,;/&+]|\b(?:feat|ft)\b\.?|\b(?:featuring|with|and|x)\b)\s*", re.I)
+NOT_THEM = re.compile(r"\b(karaoke|tribute|made famous|originally performed|in the style of|cover(s|ed)?)\b", re.I)
 
 
-def takes(name):
-    """What a name says a song is, beside itself: {"live"}, {"remix"}, {"part 2"}."""
-    s = unicodedata.normalize("NFKC", name or "").casefold()
-    return {re.sub(r"(?<=remix)(es|ed)$|s$", "", m[0]) for m in OTHER_TAKE.finditer(s)} | {"part " + m[1] for m in PART.finditer(s)}
+def kinds(*said):
+    """What takes are named in it: {"live"}, {"remix"}."""
+    s = unicodedata.normalize("NFKC", " ".join(x if isinstance(x, str) else " ".join(x) for x in said if x)).casefold()
+    return {re.sub(r"(?<=mix)(es|ed)$|s$", "", m[1]) for m in KINDS.finditer(re.sub(r"\b(original|album|mono|stereo) mix\b", " ", s))}
+
+
+def beside(note):
+    """Does a note after a title say nothing about which song it is?"""
+    ws = re.findall(r"[^\W_]+", note)
+    if not ws or note.strip() == "original mix":
+        return True
+    if ws[0] in ("feat", "ft", "featuring"):
+        return not kinds(note)
+    if ws[0] == "with":
+        return not kinds(note) and not WITH_MORE & set(ws)
+    if ws[0] == "from":
+        return not kinds(note) and bool(re.search(r"[\"\u201c\u201d]|\bmotion picture\b|\b(film|movie|series|soundtrack|musical)\b", note))
+    return bool(SAME_SONG & set(ws)) and all(w in BESIDE_IT or re.fullmatch(r"(19|20)\d\d|\d+(st|nd|rd|th)", w) for w in ws)
+
+
+def song_name(title):
+    """A title for telling whether two name the same song. What says nothing about the song goes; everything else stays, so
+    "Atomic (Tall Paul Mix)" is not "Atomic", and "Shine On (Pts. 1-5)" is "Shine On, Parts I-V" and not "Parts VI-IX"."""
+    s = unicodedata.normalize("NFKC", title or "").casefold().strip()
+
+    def kept(note):
+        return "" if beside(note) else " ".join(p for p in re.split(r"\s*[/;,]\s*", note) if not beside(p))
+    s = WITH.sub("", s)
+    for _ in range(2):      # a note in a note
+        s = re.sub(r"\s*[\(\[]([^\(\)\[\]]*)[\)\]]", lambda m: " " + kept(m[1]) + " ", s)
+    first, *notes = re.split(r"\s+[-\u2013\u2014]\s+", s)
+    s = " ".join([first] + [kept(n) for n in notes])
+    s = PART.sub(lambda m: " part" + "to".join(NUMBER.get(n, n) for n in re.findall(A_NUMBER, m[1])) + " ", s).replace("&", " and ")
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c) or c in "\u3099\u309a")
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", s)) or s.strip()
 
 
 def a_song(title, artist):
-    """What says which song it is: the ways its title may be written, what take it is, and its artists."""
-    def plain(s):
-        return _tnorm("".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)))
-    s, credit = unicodedata.normalize("NFKC", title or ""), unicodedata.normalize("NFKC", artist or "")
-    short = SPOTIFY_SAYS.sub("", s)
-    return {"forms": {f for f in map(plain, (s, short, WITH.sub("", short))) if f}, "takes": takes(s),
-            "artists": {n for n in map(artist_name, [credit] + CREDIT.split(credit)) if n}}
+    """What says which song it is: its name and its artists."""
+    credit = unicodedata.normalize("NFKC", artist or "")
+    return {"name": song_name(title), "artists": set() if NOT_THEM.search(credit) else {n for n in map(artist_name, [credit] + CREDIT.split(credit)) if n}}
 
 
 def same_song(a, b):
-    return bool(a["forms"] & b["forms"] and a["artists"] & b["artists"]) and a["takes"] == b["takes"]
+    return bool(a["name"] and a["name"] == b["name"] and a["artists"] & b["artists"])
 
 
 def library_songs():
-    """{a way to write a title: the songs in the library by it}, read again after half a minute and after each job."""
+    """{a song's name: the songs in the library by it}, read again after half a minute and after each job."""
     at, kept = _st["songs"]
     if kept is None or now() - at > 30:
+        jobs = _st["ran"]
         kept = {}
         with D().LIB.transaction() as tx:
             rows = tx.query("SELECT title, artist, albumartist FROM items")
         for title, artist, albumartist in rows:
             s = a_song(title, artist)
             s["artists"] |= a_song("", albumartist)["artists"]
-            for f in s["forms"]:
-                kept.setdefault(f, []).append(s)
-        _st["songs"] = (now(), kept)
+            kept.setdefault(s["name"], []).append(s)
+        if jobs == _st["ran"]:      # one that ended meanwhile may have brought a song that isn't in it
+            _st["songs"] = (now(), kept)
     return kept
+
+
+def by_itself(album):
+    """An album's name without the note that it is a single."""
+    return re.sub(r"\s+-\s+(single|ep)\s*$", "", album or "", flags=re.I)
 
 
 def wished_songs():
@@ -415,7 +458,7 @@ def wished_songs():
     except OSError:
         return []
     if _st["wished"][0] != at:
-        _st["wished"] = (at, [dict(a_song(w.get("title"), w.get("artist")), album=re.sub(r"\s+-\s+(single|ep)\s*$", "", w.get("album") or "", flags=re.I))
+        _st["wished"] = (at, [dict(a_song(w.get("title"), w.get("artist")), album=by_itself(w.get("album")), kinds=kinds(w.get("title"), w.get("album")))
                               for w in read_json(path, {}).get("items") or [] if w.get("kind") == "song"])
     return _st["wished"][1]
 
@@ -448,42 +491,60 @@ def single_of(e, rec):
     def said(f):        # no title in it: the last part of the file's name
         return a_song(f.get("title") or re.sub(r"^.*\s-\s", "", file_title(f)), f.get("artist") or by)
     songs = [said(f) for f in a.get("files") or []]
-    here = [any(same_song(s, x) for form in s["forms"] for x in library_songs().get(form, ())) for s in songs]
+    here = [any(same_song(s, x) for x in library_songs().get(s["name"], ())) for s in songs]
     if songs and all(here):
         return "here", None
     asked = [next((w for w in wished_songs() if same_song(s, w)), None) for s in songs]
     if not songs or not all(asked):     # a song nobody asked for, or another take of it
         return "look", None
-    albums_asked, own = {album_name(w["album"]) for w in asked if w["album"]}, album_name((a.get("tags") or {}).get("album"))
-    best = None
-    for c in a.get("candidates") or []:
+    tagged = by_itself((a.get("tags") or {}).get("album"))
+    own = album_name(tagged)
+    if own in NO_ALBUM or len(songs) == 1 and song_name(tagged) == songs[0]["name"]:
+        own = ""            # it says nothing of an album, or is a single
+
+    def right(c):
+        """Has beets put each song on the track it is, on a release that has it in the take that was asked for?"""
         i, on = c["info"], [r for r in c.get("rows") or [] if r.get("file")]
         if c.get("fit") is None or c.get("extra") or len(on) != len(songs) or misplaced(c):
+            return False
+        # (of a note on the release, "alternate cover" is about its sleeve)
+        whole = kinds(i.get("album"), i.get("albumtype"), i.get("albumtypes")) | kinds(i.get("albumdisambig")) - {"cover", "alternate", "alternative", "extended", "edit"}
+        for r in on:
+            t, f = r["track"], said(r["file"])
+            w = next((w for w in asked if same_song(f, w)), None)
+            if not w or not same_song(f, a_song(t.get("title"), t.get("artist") or i.get("artist"))):
+                return False
+            if not t.get("length") or abs(r.get("lengthDiff") or 0) > ALIKE:
+                return False
+            if (whole | kinds(t.get("disambig"), tagged)) - w["kinds"]:      # another take than the wish says
+                return False
+        return True
+
+    fits, best = [c for c in a.get("candidates") or [] if right(c)], None
+    wanted, called = {album_name(w["album"]) for w in asked if w["album"]}, {album_name(c["info"].get("album")) for c in fits}
+    for c in fits:
+        i, copies = c["info"], c.get("dups") or []
+        name = album_name(i.get("album"))
+        # Sure where it is from: the file says that album, or says none and it is the one asked for, or beets is sure of it. A file
+        # that says another album than the one asked for may be another take: only when that album has the song like this too.
+        if c["fit"] < READY_PCT and not (name == own or name in wanted and (not own or own in called)):
             continue
-        if not all(same_song(said(r["file"]), a_song(r["track"].get("title"), r["track"].get("artist") or i.get("artist")))
-                   and (not r["track"].get("length") or abs(r.get("lengthDiff") or 0) <= ALIKE) for r in on):
-            continue
-        of = {t for s in ("album", "albumdisambig", "albumtype") for t in takes(i.get(s))} & {"live", "remix", "instrumental", "acoustic", "demo", "karaoke"}
-        if any(of - w["takes"] - takes(w["album"]) for w in asked):
-            continue
-        called, copies = album_name(i.get("album")), c.get("dups") or []
-        named = called in albums_asked
-        # An album by another name than the one asked for: only when the file says so too, or beets is sure of it.
-        if not named and (i.get("va") or called != own and c["fit"] < READY_PCT):
+        if name not in wanted and i.get("va"):
             continue
         # One MusicBrainz gives no kind is mostly a sampler with the album's name on it.
-        rank = (named, bool(copies), bool(i.get("albumtype")), c["fit"])
+        rank = (name in wanted, bool(copies), bool(i.get("albumtype")), c["fit"])
         if not best or rank > best[0]:
             best = (rank, i.get("id"), copies)
     if not best or len(best[2]) > 1 or not CHOICE.match(f"{a['n']}={best[1]}"):
         return "look", None
     _, mbid, copies = best
-    how = {"choices": [f"{a['n']}={mbid}"], "dup": "merge" if copies else "skip"}
     if not copies:
-        return ("look", None) if any(here) else ("ready", how)
-    if not CHOICE.match(f"{a['n']}={copies[0]['mbid']}") or is_full(copies[0]["id"]):
+        return ("look", None) if any(here) else ("ready", {"choices": [f"{a['n']}={mbid}"], "dup": "skip"})
+    # It goes in as the release the copy is (run_import), so the song has to be right on that one, and missing there.
+    mine = copies[0]["mbid"]
+    if not CHOICE.match(f"{a['n']}={mine}") or not any(c["info"].get("id") == mine for c in fits) or is_full(copies[0]["id"]):
         return "look", None
-    return "merge", how
+    return "merge", {"choices": [f"{a['n']}={mbid}"], "dup": "merge"}
 
 
 def import_bundle(keys):
@@ -1445,6 +1506,7 @@ def job_worker():
             _st["done"].append(dict(job, state="done" if ok else "failed", msg=msg, ended=now(),
                                     back=[key_of(n) for n in _st.get("back") or []]))
             _st["done"] = _st["done"][-60:]
+        _st["ran"] += 1
         _st["list"], _st["songs"] = (0, None), (0, None)
         try:
             D().invalidate()
@@ -1568,13 +1630,13 @@ def run_import(job):
     carried = carry_covers(replaced, imp) if replaced else 0
     if into:
         h[-1]["merged"], msg = merge_songs(imp, into)
+        odd = h[-1]["stayed"] = [t for a in imp for t in a.get("odd") or []]    # songs the release you have doesn't know stay in the Inbox
         for m in h[-1]["merged"]:            # the history names the album the songs went into, not one that's gone
             for a in h[-1]["albums"]:
                 if a.get("albumId") == m["from"] and not m["kept"]:
                     a["albumId"] = m["into"]
         history_save(h)
         D().nd_rescan_async()
-        odd = [t for a in imp for t in a.get("odd") or []]      # songs the release you have doesn't know stay in the Inbox
         if odd:
             msg += f" {len(odd)} stayed in the Inbox, because {'they aren’t' if len(odd) > 1 else 'it isn’t'} on the release you have: " + \
                 ", ".join(f"“{t}”" for t in odd[:4]) + (f" and {len(odd) - 4} more." if len(odd) > 4 else ".")
@@ -1692,9 +1754,8 @@ def run_undo(job):
         return lost[0] if lost else "There was no album in that import."
     _st.setdefault("back", []).extend(back)
     msg = " ".join(["Back in the Inbox: " + ", ".join(back) + "."] + lost)
-    lp = batch_path(r.get("leftovers") or "")
-    if lp:
-        dest = os.path.join(REVIEW, back[0])
+    lp, dest = batch_path(r.get("leftovers") or ""), os.path.join(REVIEW, back[0])
+    if lp and os.path.isdir(dest):      # else that folder left the Inbox since, and what is left of it stays in the trash
         for path in batch_files(lp):
             D().intake.move_any(path, D().intake.unique(os.path.join(dest, os.path.basename(path))))
         shutil.rmtree(lp, ignore_errors=True)

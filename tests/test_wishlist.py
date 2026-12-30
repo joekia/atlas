@@ -652,6 +652,23 @@ check("200 songs at once", atlas.playlist_wish("big")["added"] == 200 and counts
 atlas.wants_remove({"ids": [w["id"] for w in atlas.load_wants() if w["artist"] == "Tangerine Dream"]}, undo=True)
 check("  and undone again", told("big") is None and not any("big" in (w.get("batch") or {}) for w in atlas.load_wants()))
 
+ROADS = []
+write_doctor()
+lists(love=("Love", [("X", "Song 2", "Love"), ("X", "Bonus Two", "Love")]))
+atlas.playlist_wish("love")
+atlas.dc_sync()
+arrives("Song 2", "two", ["02.flac"])
+arrives("Bonus Two", "two", ["07.flac"])
+atlas.dc_sync()
+write_doctor(passed=ROADS, imports=[{"id": "h", "at": time.time() + 1, "name": "two", "replaced": None, "stayed": ["Bonus Two"],
+                                     "albums": [{"albumId": 7, "albumartist": "X", "album": "Love"}]}])
+atlas.dc_sync()
+check("a merge left one of two songs behind: that one still waits in the Inbox", counts("love") == [2, 1, 0, 0] and told("love")["keys"] == [atlas.inbox_key("two")], told("love"))
+lists(a=("A", [("Y", "Shared", "Z"), ("Y", "Only A", "Z")]), b=("B", [("Y", "Shared", "Z"), ("Y", "Only B", "Z")]))
+undone, _ = atlas.playlist_wish("a"), atlas.playlist_wish("b")
+atlas.wants_remove({"ids": undone["ids"]}, undo=True)
+check("Undo of one playlist leaves the song that another one asked for too", counts("b") == [2, 0, 2, 0] and told("a") is None and not wished("Only A"), (told("a"), told("b")))
+
 print("Nothing old about")
 fresh = {"status": "completed", "queuedAt": iso(NOW + 100), "startedAt": iso(NOW + 100), "completedAt": iso(NOW + 200)}
 sent = {"dc": {"id": "x", "sent": iso(NOW)}, "added": iso(NOW - 10)}

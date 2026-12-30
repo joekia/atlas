@@ -142,5 +142,6 @@ msg = inbox.run_import({"key": key, "choices": ["0=" + ID], "dup": "merge"})
 check("merged into the album you have: the two that are on it go in", songs() == [("Drukqs", ID, ["Song 1", "Song 2", "Song 3", "Song 5", "Song 7"])], (msg, songs()))
 check("  the third stays in the Inbox, and it says so", "1 stayed in the Inbox" in msg and "half speed" in msg
       and [f for f in files() if f.startswith(NAME) and f.endswith(".flac")] != [], (msg, files()))
+check("  and the history names it, for the wishlist", inbox.history()[-1]["stayed"] == ["Song 6 half speed alternative version"], inbox.history()[-1])
 done()
 PY
