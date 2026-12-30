@@ -2245,12 +2245,43 @@ def clean_copy_at(w):
     return {}
 
 
+def wants_bundles(rows):
+    """What "Get all" of a playlist asked for, each as one thing to import (getall1; Joey, Dec 29: "the songs/searches will hold
+    a trigger that will bundle them all under one import button"): [{id, name, nd, of, came, coming, failed, keys}].
+    `of` are its songs, without those that are his to find by now; `keys` are Doctor's for its folders that wait in the Inbox. The rest of `of`,
+    neither coming nor failed nor in the library, is in those folders. One with no folder and nothing on its way isn't told.
+    None: not known yet, Atlas has only just started and asked deepcrate nothing."""
+    if not any(w.get("batch") for w, _ in rows):
+        return []
+    if not DC["states"] and not DC["ok"] and dc_conf():
+        return None
+    lists, on, done, out = {p["id"]: p for p in playlists_load()}, ndpl_on(), ndpl_done(), {}
+    for w, row in rows:
+        dl = (DC["states"].get(w["id"]) if row["have"] else row.get("dl")) or {}
+        state = "imported" if row["have"] else dl.get("state")
+        if state in (None, "dropped"):
+            continue
+        for pid, b in (w.get("batch") or {}).items():
+            if pid not in out:
+                nd = ndpl_view(pid, on, done)
+                out[pid] = {"id": "pl-" + pid, "name": text((lists.get(pid) or b).get("name")), "nd": None if nd.get("gone") else nd.get("id"),
+                            "of": 0, "came": 0, "coming": 0, "failed": 0, "keys": []}
+            to = out[pid]
+            to["of"] += 1
+            to["keys"] += [k for k in (inbox_key(n) for n in dl.get("folders") or []) if k not in to["keys"]]
+            if state != "inbox":
+                to["came" if state == "imported" else "coming" if state in DC_BUSY else "failed"] += 1
+    if DC["checked"] and any(mtime(p) > DC["checked"] for p in doctor_says() + [INBOX_TRASH_DIR]):
+        DC_KICK.set()       # Doctor did something since: which folder is whose is a look behind
+    return [b for b in out.values() if b["keys"] or b["coming"]]
+
+
 def wants_view():
     idx = have_index()
     paused = dc_paused()
-    out = []
-    for w in load_wants():
-        w = dict(w)
+    rows = []
+    for raw in load_wants():
+        w = dict(raw)
         w["key"] = want_key(w["kind"], w["artist"], w["title"])
         w["have"] = want_have(w, idx)
         w.update(clean_copy_at(w) if w["have"] and w.get("why") == "replace" else at_navidrome(w["have"]))
@@ -2265,12 +2296,14 @@ def wants_view():
                 s = {"state": "dropped", "finished": True, "label": DROPPED, "at": w["dropped"].get("at")}
             if s or not kept_back(w, paused):
                 w["dl"] = s or {"state": "sending", "label": "Waiting to go to deepcrate"}
-        w.pop("dc", None)
-        w.pop("dropped", None)
-        out.append(w)
+        rows.append((raw, want_told(w)))
+    bundles, out = wants_bundles(rows), [w for _, w in rows]
+    for w in out:
+        if w.get("dl"):
+            w["dl"] = {k: v for k, v in w["dl"].items() if k != "folders"}
     dc = {"on": DC["on"], "ok": DC["ok"], "error": DC["error"], "checked": DC["checked"], "link": DC["link"],
           "paused": paused}
-    return {"items": out, "count": sum(1 for w in out if not w["have"]), "deepcrate": dc}
+    return {"items": out, "count": sum(1 for w in out if not w["have"]), "deepcrate": dc, "bundles": bundles}
 
 
 def want_item(body):
@@ -2317,13 +2350,23 @@ def new_want(w, key):
     return w
 
 
-def wants_add_many(bodies):
+def want_told(w):
+    """A wish without what is only Atlas's: its place at deepcrate, the download he deleted, and the marks of "Get all"."""
+    return {k: v for k, v in w.items() if k not in ("dc", "dropped", "batch")}
+
+
+def wants_add_many(bodies, batch=None, others=()):
     """Add many songs or albums in one go (a playlist's missing songs). Anything already on the list is left as it
-    is. Returns (the new items, how many were there already, how many didn't fit under the 5,000 cap)."""
+    is. Returns (the new items, how many were there already, how many didn't fit under the 5,000 cap).
+    batch, (playlist's id, its name): "Get all" of a playlist (getall1). Its songs are marked as asked for together, the ones that
+    were on the list before (`others`, their keys) as well. "own" are those the press itself put there: Undo takes them back."""
     with WANTS_LOCK:
         items = load_wants(strict=True)
         have = {want_key(w["kind"], w["artist"], w["title"]) for w in items}
-        new, already, full = [], 0, 0
+        new, already, full, marked = [], 0, 0, False
+        for w in items if batch else ():
+            if w["kind"] == "song" and batch[0] not in (w.get("batch") or {}) and want_key("song", w["artist"], w["title"]) in others:
+                w["batch"], marked = dict(w.get("batch") or {}, **{batch[0]: {"name": batch[1]}}), True
         for body in bodies:
             try:
                 w = want_item(body)
@@ -2337,8 +2380,10 @@ def wants_add_many(bodies):
                 full += 1
                 continue
             have.add(key)
+            if batch:
+                w["batch"] = {batch[0]: {"name": batch[1], "own": True}}
             new.append(new_want(w, key))
-        if new:
+        if new or marked:
             save_wants(items + new)
     return new, already, full
 
@@ -2467,10 +2512,10 @@ def wants_add(body):
     return w, False
 
 
-def wants_remove(body):
+def wants_remove(body, undo=False):
     """Take items off the wishlist: by id, by kind + artist + title, or by ref (a123) for the clean copy of an album
     (Doctor's "It's fine"). deepcrate hears about it on the next pass: its entry goes, and a download still working on
-    the item stops."""
+    the item stops. undo: they were a playlist's "Get all". With the last song it put there, its marks go from the others too."""
     wid, key, ref = text(body.get("id")).strip(), None, text(body.get("ref")).strip()
     ids = {text(x) for x in (body.get("ids") or []) if x} if isinstance(body.get("ids"), list) else set()
     if not wid and body.get("kind"):
@@ -2482,9 +2527,15 @@ def wants_remove(body):
 
     with WANTS_LOCK:
         items = load_wants(strict=True)
-        gone = [w for w in items if hit(w)]
+        gone, left = [w for w in items if hit(w)], [w for w in items if not hit(w)]
+        if undo:
+            own = {pid for w in left for pid, b in (w.get("batch") or {}).items() if b.get("own")}
+            for pid in {pid for w in gone for pid in w.get("batch") or {}} - own:
+                for w in left:
+                    if (w.get("batch") or {}).pop(pid, None) and not w["batch"]:
+                        del w["batch"]
         if gone:
-            save_wants([w for w in items if not hit(w)])
+            save_wants(left)
     for w in gone:
         want_dc_reset(w)
     if gone:
@@ -3050,7 +3101,8 @@ def playlist_wish(pid):
     note = "From your %s playlist “%s”" % (p["source"] or "imported", p["name"])
     todo = [{"kind": "song", "artist": r["artist"], "title": r["title"], "album": r["album"], "year": r["year"],
              "source": "playlists", "note": note} for r in p["items"] if r["state"] == "missing" and r["artist"] and r["title"]]
-    new, already, full = wants_add_many(todo)
+    wished = {want_key("song", r["artist"], r["title"]) for r in p["items"] if r["state"] == "wanted"}
+    new, already, full = wants_add_many(todo, (pid, p["name"]), wished)
     if new:
         DC_KICK.set()
     return {"ok": True, "added": len(new), "ids": [w["id"] for w in new], "already": already, "full": full}
@@ -3831,13 +3883,29 @@ def inbox_trash():
     return out
 
 
+def mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0
+
+
+def doctor_says():
+    return [os.path.join(DOCTOR_DIR, "intake.json"), os.path.join(DOCTOR_DIR, "inbox", "history.json"),
+            os.path.join(DOCTOR_DIR, "inbox", "bundles.json")]
+
+
+def inbox_key(name):
+    """What Doctor calls an Inbox folder (key_of in doctor/doctor_inbox.py)."""
+    return hashlib.sha1(name.encode("utf-8", "surrogateescape")).hexdigest()[:12]
+
+
 def doctor_trail():
     """What Doctor did with recent downloads: the folders its check passed or held (intake.json), the Inbox's
     imports (inbox/history.json) and the folders it put together from songs of one album (inbox/bundles.json). Read
     from Doctor's own files, cached until one of them changes. What was deleted in the Inbox is looked up every time."""
-    paths = [os.path.join(DOCTOR_DIR, "intake.json"), os.path.join(DOCTOR_DIR, "inbox", "history.json"),
-             os.path.join(DOCTOR_DIR, "inbox", "bundles.json")]
-    key = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in paths)
+    paths = doctor_says()
+    key = tuple(mtime(p) for p in paths)
     if _trail["key"] != key:
         intake, hist = load_json(paths[0], {}), load_json(paths[1], [])
         intake = intake if isinstance(intake, dict) else {}
@@ -3927,8 +3995,9 @@ def dc_follow(w, task, trail, now=None):
                 "Imported {when}. The Library lists it a few minutes later"
             return {"task": task.get("id"), "finished": True, "state": "imported", "label": label, "at": h["at"],
                     "album": "a%d" % aid if aid else None}
-    if any(os.path.isdir(os.path.join(REVIEW_DIR, n)) for n in here):
-        return {"task": task.get("id"), "finished": True, "state": "inbox", "label": "In your Inbox. Import it there"}
+    here = sorted(n for n in here if os.path.isdir(os.path.join(REVIEW_DIR, n)))
+    if here:
+        return {"task": task.get("id"), "finished": True, "state": "inbox", "label": "In your Inbox. Import it there", "folders": here}
     return dict(s, state="dropped", sure=any(not b["file"] for b in gone), label="Downloaded, then taken out of the Inbox without importing")
 
 
@@ -4062,6 +4131,10 @@ def dc_sync():
     states, got, drop, back = {}, {}, {}, set()
     for w in load_wants():
         if want_have(w, idx):
+            t = tasks.get(dc_key(w)) if w.get("batch") else None
+            s = dc_follow(w, t, trail) if t and t.get("status") == "completed" and not task_is_old(t, w) else {}
+            if s.get("state") == "inbox":       # it came another way meanwhile, and the folder of "Get all" still waits
+                states[w["id"]] = s
             continue
         d = w.get("dc") or {}
         if not d.get("id"):
@@ -6165,9 +6238,7 @@ class Handler(BaseHTTPRequestHandler):
                 item, already = wants_add(body)
                 if not already:
                     DC_KICK.set()
-                item = dict(item)
-                item.pop("dc", None)
-                return self.send(200, json.dumps({"ok": True, "already": already, "item": item}, ensure_ascii=False))
+                return self.send(200, json.dumps({"ok": True, "already": already, "item": want_told(item)}, ensure_ascii=False))
             if action == "read":
                 return self.send(200, json.dumps(dict(list_read(body.get("text")), ok=True), ensure_ascii=False))
             if action == "list":
@@ -6177,9 +6248,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "retry":
                 return self.send(200, json.dumps({"ok": True, "msg": wants_retry(body)}, ensure_ascii=False))
             if action == "hold":
-                item = dict(wants_hold(body))
-                item.pop("dc", None)
-                return self.send(200, json.dumps({"ok": True, "item": item}, ensure_ascii=False))
+                return self.send(200, json.dumps({"ok": True, "item": want_told(wants_hold(body))}, ensure_ascii=False))
             if action == "deepcrate":
                 try:
                     wants_deepcrate(body)
@@ -6189,7 +6258,7 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("match", "unmatch", "nomatch"):
                 res = wants_match(body, action)
                 if res.get("item"):
-                    res["item"] = {k: v for k, v in res["item"].items() if k != "dc"}
+                    res["item"] = want_told(res["item"])
                 return self.send(200, json.dumps(dict(res, ok=True), ensure_ascii=False))
         except urllib.error.HTTPError as e:
             return self.send(502, json.dumps({"error": "deepcrate answered %d" % e.code}))
@@ -6232,7 +6301,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(playlist_wish(pid), ensure_ascii=False))
             if action == "unwish":
                 ids = [text(x) for x in body.get("ids") or []][:5000] if isinstance(body.get("ids"), list) else []
-                return self.send(200, json.dumps({"ok": True, "removed": wants_remove({"ids": ids}) if ids else 0}))
+                return self.send(200, json.dumps({"ok": True, "removed": wants_remove({"ids": ids}, undo=True) if ids else 0}))
             if action == "spotify":
                 link = text(body.get("url")).strip()[:2000]
                 if not link:
