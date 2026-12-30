@@ -28,3 +28,10 @@ The engine part in a commit of its own, to the app session: Windows has the same
 `SideKeys` in `Bar/BarView.swift`: the name is 104 wide and centred under a key about 40 wide. On iPhone and iPad Devices is the last
 key, so it reaches past the edge. On the Mac the mini player's key stands after it. The name has to end inside the bar, cut with dots.
 Pictures with a long name: iPad both ways up, iPhone, Mac at its narrowest, old and new look; a controlled device's long name too.
+
+## From the app session, Dec 29
+
+- No record of it on Windows, but Play here was only tried with made-up devices that answer at once. Windows runs the same code.
+- The two places that say "The song didn't start." should leave different lines in the log, so that the next report settles which it was.
+- It leaves `here`, `there`, `takes` and `is_heard` alone until the commit is there, then tries it on Windows with a slow made-up
+  player (opens after 12 s, and one that stalls first), and looks at long output names there.
