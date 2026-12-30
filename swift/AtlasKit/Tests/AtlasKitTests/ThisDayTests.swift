@@ -136,6 +136,20 @@ import Testing
         try await until("the day before") { thisDay.isShown && page.day == library.today }
     }
 
+    /// Explore was left under the mix's page overnight: the new day's card stands where the old one stood.
+    @Test func itKeepsItsPlaceOverMidnight() async throws {
+        let server = try Server(), (app, thisDay) = try await onExplore(server), library = app.library, page = try #require(library.here)
+        page.thisDayIsLast = false
+        library.go(.mix)
+        try await until("the mix") { library.here?.place == .mix && library.here?.isDrawn == true }
+        thisDay.clock = { Calendar.current.date(byAdding: .year, value: 1, to: .now)! }
+        library.dayTurned()
+        library.back()
+        #expect(thisDay.isOld && !page.thisDayIsLast)
+        try await until("the new day") { page.day == library.today && thisDay.isShown }
+        #expect(!page.thisDayIsLast)
+    }
+
     @Test func withoutAConnectionOnlyWhatIsHerePlays() async throws {
         let server = try Server(), (app, thisDay) = try await onExplore(server), one = thisDay.told!.years[1]
         thisDay.isUp = { false }

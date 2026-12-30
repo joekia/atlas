@@ -51,6 +51,8 @@ final class OpenPage: Identifiable {
     @ObservationIgnored var day = ExplorePage.today()
     /// What was played on this day came after Explore was drawn: it stands at the end of it, where it pushes nothing away.
     var thisDayIsLast = false
+    /// Show me led here: whoever wants to be shown it waits for it, so it may push the albums down.
+    @ObservationIgnored var waitsForThisDay = false
     /// Where it stands on the page, for Show me.
     @ObservationIgnored var thisDayAt: ClosedRange<Double>?
     @ObservationIgnored var asks = 0
@@ -285,7 +287,7 @@ final class LibraryModel {
         was.scroll = ScrollPosition(y: was.scrolled)
         was.comes = .back
         // Nobody sees the page now, so a card that came late goes to its own place.
-        if was.place == .explore { was.thisDayIsLast = !thisDay.opens() }
+        if was.place == .explore, thisDay.opens() { was.thisDayIsLast = false }
         here = was
         if case .search(let words) = was.place { typed = words } else { typed = "" }
         say(was.empty)
@@ -471,8 +473,9 @@ final class LibraryModel {
                 }
             }
             let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(day), "again": false, "have": had])
+            // On another day it gets its place anew.
+            if page.place == .explore, page.content == nil || page.day != day { page.thisDayIsLast = !page.waitsForThisDay && !thisDay.hasRoom }
             page.day = day
-            if page.place == .explore, page.content == nil { page.thisDayIsLast = !thisDay.isShown }
             if page.place == .explore { askPair(for: page) }
             guard let told = got.page else { return nil }
             return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])

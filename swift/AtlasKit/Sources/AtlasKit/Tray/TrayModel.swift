@@ -264,7 +264,11 @@ final class TrayPage {
             went[row] = failed ?? ""
             said.says(row, failed, isWrong: true)
         }
-        for one in page.bundles ?? [] where one.isBusy { said.notes["bundle \(one.id)"] = nil }
+        // "Importing 2" stands on the card by then. What Doctor left, and why, stays until the next press.
+        for one in page.bundles ?? [] where one.isBusy {
+            guard let note = said.notes["bundle \(one.id)"], !note.isWrong else { continue }
+            said.says("bundle \(one.id)", note.words.range(of: "Left: ").map { String(note.words[$0.lowerBound...]) })
+        }
         tray = page
         if page.inbox_why == nil {
             if let days = page.days { model.days = days }

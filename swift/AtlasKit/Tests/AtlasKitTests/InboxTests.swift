@@ -332,6 +332,21 @@ import Testing
         try await until("it to go") { page.tray?.bundles?.map(\.id) == ["pl-1"] }
     }
 
+    /// Doctor lines an import up, so the next answer says "Importing 2" already. What it left has to be read all the same.
+    @Test func whatWasLeftOfABundleStaysToBeRead() async throws {
+        let server = try Server(bundles: 1), (_, page) = try await inbox(.waiting, at: server)
+        var told = try #require(page.tray)
+        page.said.says("bundle pl-1", "Importing 2 songs. · Left: 1 needs a look")
+        told.bundles?[0].doing = "Importing 2"
+        for _ in 0..<2 {
+            page.take(told)
+            #expect(page.notes["bundle pl-1"]?.words == "Left: 1 needs a look")
+        }
+        page.said.says("bundle pl-1", "Importing 3 songs.")
+        page.take(told)
+        #expect(page.notes["bundle pl-1"] == nil)
+    }
+
     /// When one of the two does not answer, the bundles stay as they were, and none falls apart into its folders.
     @Test func aBundleStaysWhenAtlasDoesNotAnswerOnce() async throws {
         let server = try Server(bundles: 1), (_, page) = try await inbox(.waiting, at: server), told = try #require(page.tray), alone = told.alone.count

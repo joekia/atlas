@@ -72,8 +72,10 @@ final class PastModel {
         guard told.running, looks < 5 else { return !told.running && told.why == nil }
         Task { [weak self] in
             try? await Task.sleep(for: again)
-            guard let self, isLooked() else { return }
+            guard let self else { return }
+            // Where nobody looks now, whoever looks next asks at once.
             lookedAt = nil
+            guard isLooked() else { return }
             await look(again: again)
         }
         return false

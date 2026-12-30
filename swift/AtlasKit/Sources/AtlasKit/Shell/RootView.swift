@@ -120,7 +120,7 @@ struct SignedIn: View {
             if app.room.isOver { RoomHands(room: app.room) }
         }
         .coordinateSpace(.named("window"))
-        .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
+        .onChange(of: calm, initial: true) { (app.moving.isCalm, app.library.thisDay.isCalm) = (calm, calm) }
         .onChange(of: app.moves, initial: true) { app.moving.follow(app.moves) }
         .onChange(of: app.nowCovers, initial: true) { app.moving.pagesAreCovered = app.nowCovers }
     }

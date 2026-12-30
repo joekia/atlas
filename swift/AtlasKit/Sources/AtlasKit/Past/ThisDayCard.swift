@@ -79,6 +79,7 @@ private struct YearRow: View {
             }
             .data()
             .animation(.easeOut(duration: 0.2), value: did)
+            .onChange(of: did) { if let did { AccessibilityNotification.Announcement(did.words).post() } }
         }
     }
 

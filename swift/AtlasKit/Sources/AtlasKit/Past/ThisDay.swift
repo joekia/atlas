@@ -49,6 +49,9 @@ final class ThisDayModel {
     private(set) var did: [Int: Did] = [:]
 
     @ObservationIgnored var times = Times()
+    /// This device asks for less motion.
+    @ObservationIgnored var isCalm = false
+    private var glides: Animation? { isCalm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.4) }
     @ObservationIgnored var clock: () -> Date = { .now }
     @ObservationIgnored var isUp: () -> Bool = { true }
     /// There is something on it that was not there before.
@@ -70,6 +73,8 @@ final class ThisDayModel {
     var today: String { ExplorePage.today(clock()) }
     var isToday: Bool { told?.today == today }
     var isShown: Bool { isToday && told?.years.isEmpty == false }
+    /// It stands on the page, or keeps its room there from yesterday.
+    var hasRoom: Bool { told?.years.isEmpty == false }
     var years: [ThisDay.Year] {
         let all = told?.years ?? []
         return isWhole || all.count <= Self.most + 1 ? all : Array(all.prefix(Self.most))
@@ -139,7 +144,7 @@ final class ThisDayModel {
 
     private func take(_ now: ThisDay?) {
         let had = told?.years.map(\.day) ?? [], turns = now?.today != told?.today
-        withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.4)) {
+        withAnimation(glides) {
             isOld = false
             if turns { isWhole = false }
             if now != told { told = now }
@@ -152,7 +157,7 @@ final class ThisDayModel {
     func unfold() {
         guard ContinuousClock.now >= still else { return }
         still = .now + .seconds(times.still)
-        withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.4)) { isWhole = true }
+        withAnimation(glides) { isWhole = true }
     }
 
     // MARK: Pressing
@@ -207,16 +212,18 @@ final class ThisDayModel {
 
 extension LibraryModel {
     /// The mix and this are a day's. Where Explore is on show as the day turns it asks again, and what is kept for Back does
-    /// once it is on show. A day that could not be had is asked for again.
+    /// once it is on show. While Explore itself gives no answer it is asked again, and less often the longer that lasts.
     func dayTurned() {
         for was in trail where [.explore, .mix].contains(was.place) && was.day != today { was.isStale = true }
         guard turning == nil else { return }
-        let isOld = { [self] in here.map { [.explore, .mix].contains($0.place) && $0.isDrawn && ($0.day != today || ($0.place == .explore && !thisDay.isToday)) } ?? false }
+        let isOld = { [self] in here.map { [.explore, .mix].contains($0.place) && $0.isDrawn && $0.day != today } ?? false }
         turning = Task {
             defer { turning = nil }
+            var waits = 5.0
             while isOld() {
                 await refreshed(quiet: true)
-                if isOld() { try? await Task.sleep(for: .seconds(5)) }
+                if isOld() { try? await Task.sleep(for: .seconds(waits)) }
+                waits = min(2 * waits, 300)
             }
         }
     }
@@ -226,8 +233,7 @@ extension LibraryModel {
     func showThisDay() async {
         go(.explore)
         guard let page = here, page.place == .explore else { return }
-        // Whoever wants to be shown it waits for it, so it may push the albums down.
-        page.thisDayIsLast = false
+        (page.waitsForThisDay, page.thisDayIsLast) = (true, false)
         let waits = Task {
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled, page === here { say("Getting what you listened to.") }
@@ -255,7 +261,8 @@ extension LibraryModel {
         #else
         let high = carry.room.height
         #endif
-        guard page === here, let at = page.thisDayAt, at.upperBound > page.scrolled + high else { return }
-        withAnimation(.smooth(duration: 0.5)) { page.scroll.scrollTo(y: max(0, min(at.lowerBound - 12, at.upperBound - high + 24))) }
+        // Going to Explore goes to its top, and may still be on its way there: how far down it is now says nothing.
+        guard page === here, let at = page.thisDayAt, at.upperBound > high else { return }
+        withAnimation(thisDay.isCalm ? nil : .smooth(duration: 0.5)) { page.scroll.scrollTo(y: max(0, min(at.lowerBound - 12, at.upperBound - high + 24))) }
     }
 }

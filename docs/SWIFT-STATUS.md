@@ -305,7 +305,7 @@ To know:
 
 | What | Result |
 |---|---|
-| Swift tests (`swift test` in `swift/AtlasKit`) | 309 pass, and the 25 that make pictures are run apart from them |
+| Swift tests (`swift test` in `swift/AtlasKit`) | 312 pass, and the 26 that make pictures are run apart from them |
 | `cargo test` in `shared/` | 19 of 19 |
 | Engine's own tests on this Mac | all 1,101 pass; those that need a real Navidrome were not run |
 | The mini player | its keys, both forms, the pin's setting, and closing and bringing back the large window are tested behind the wallpaper. Not tried: the pin with ATLAS really hidden, the Dock's icon, dragging it by hand, and a music video on it |

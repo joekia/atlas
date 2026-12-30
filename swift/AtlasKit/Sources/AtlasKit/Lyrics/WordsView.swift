@@ -194,6 +194,8 @@ final class WordsView: PlatformScroll {
         let width = room.width - Self.left - Self.right
         guard width > 40, room.height > 10 else { return }
         let stood = rows.map { $0.top - down }
+        // Whoever reads ahead keeps the line at the top where it is, also when something comes under the lines above it.
+        let reads = following ? nil : stood.firstIndex { $0 >= 0 }
         turn += 1
         pictures.removeAll()
         asked.removeAll()
@@ -214,7 +216,7 @@ final class WordsView: PlatformScroll {
                 return row
             }
             page.set(CGSize(width: room.width, height: y + (style.isAcross ? 0.7 : 0.48) * windowHigh))
-            go(to: following ? place(of: sung.head) : down)
+            go(to: following ? place(of: sung.head) : reads.flatMap { stood.count == rows.count ? rows[$0].top - stood[$0] : nil } ?? down)
             drawAtOnce()
             dress(slow: false)
             if slides && !calm && stood.count == rows.count {
@@ -450,7 +452,7 @@ final class WordsView: PlatformScroll {
         }
     }
 
-    private func movedByHand() {
+    func movedByHand() {
         guard following, !lines.isEmpty else { return }
         following = false
         dress(slow: true)
