@@ -1,6 +1,5 @@
 /* The pencil and its menu (edit.js), and the keys that are signs. */
 .edit-menu { position: fixed; z-index: 9; min-width: 190px; padding: 6px; background: var(--surface-1); border: 1px solid var(--line-strong); }
-.edit-menu[hidden] { display: none; }
 .edit-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 12px; font: 14px/1 var(--font-sans); color: #f0f1f3; text-align: left; white-space: nowrap; background: none; border: 0; cursor: pointer; }
 .edit-row svg { flex: none; color: var(--ink-muted); }
 .edit-row:is(:hover, :focus-visible) { background: #ffffff14; outline: 0; }

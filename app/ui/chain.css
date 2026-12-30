@@ -52,7 +52,6 @@
 .chain-list > :is(.small, .ma-label) { padding: 8px 12px; }
 .chain-list > .ma-label { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .chain-name { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; box-sizing: border-box; padding: 6px 12px; font: 14px/20px var(--font-sans); color: var(--ink); text-align: left; background: none; border: 0; margin: 0; cursor: pointer; }
-.chain-name[hidden], .chain-list > [hidden] { display: none; }
 .chain-name:is(:hover, :focus-visible):not(:disabled) { color: var(--ink-inverse); background: var(--ink); outline: 0; }
 .chain-name:is(:hover, :focus-visible):not(:disabled) .ma-data { color: inherit; }
 .chain-name:disabled { color: var(--ink-faint); cursor: default; }
@@ -62,7 +61,6 @@
 
 /* The two of the day, on Explore. */
 .chain-band { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); }
-.chain-band[hidden] { display: none; }
 .chain-tease { display: flex; align-items: center; gap: 18px; width: 100%; max-width: 960px; padding: 6px 0 10px; font: 700 clamp(28px, 2.7vw, 42px)/1 var(--font-display); letter-spacing: .012em; text-transform: uppercase; color: var(--ink); text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line-strong); cursor: pointer; }
 .chain-tease:hover { border-color: var(--ink); }
 .chain-tease:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
