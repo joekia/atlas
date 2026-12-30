@@ -42,3 +42,7 @@ the app session in beets). So neither "ready" nor the 90% can be used, and no pa
 - Only Atlas answers, or only Doctor. An older Atlas or Doctor without the fields, or only one of them new.
 - What is left over after an import says why. Undo and trash of a single folder of it.
 - 200 songs in one bundle: the card opened, its height, scrolling on an iPhone. The card stays open while the page asks again.
+- From the app session, for both pretend servers: a live version or a remix; a folder with extra tracks; the song or the album arriving
+  another way meanwhile; Import pressed while more arrive; an import that fails halfway; Doctor or the NAS starting anew in between.
+
+`engine/src/inbox.rs` is left alone by the app session until this is in. Cuts in `engine/` and `shared/` are its part: findings go to it as a list.
