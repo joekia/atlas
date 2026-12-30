@@ -27,6 +27,8 @@ module.exports = async ({ part, open, is, shot }) => {
   await key("Show the songs").click();
   is("its songs are under it, each with how it stands", await page.evaluate(() => [...document.querySelectorAll(".tray-bundle-songs .tray-card")].map((one) => `${one.querySelector(".tray-title").textContent}: ${one.querySelector(".tray-state").textContent}${one.classList.contains("is-ready") ? "." : ""}`).join("|") ===
     "Song 1: Ready.|Song 2: Joins the album you have.|Song 3: Ready.|Song 4: Needs a look|Song 5: In your library already"));
+  is("and each says which album it goes into, as far as that is settled", await page.evaluate(() => [...document.querySelectorAll(".tray-bundle-songs .tray-into")].map((one) => one.textContent).join("|") ===
+    "Into Low Orbit · 2019|Into Low Orbit · 2019|Into Low Orbit · 2019|Best match: Low Orbit · 2019|On Low Orbit · 2019"));
   is("a song of it has no Import of its own", await page.evaluate(() => [...document.querySelectorAll(".tray-bundle-songs .tray-keys")].every((keys) => [...keys.children].filter((key) => !key.hidden).map((key) => key.textContent || key.title).join() === "Look at it,Throw it out")));
   await page.waitForTimeout(400);
   await shot(page, "getall-open");

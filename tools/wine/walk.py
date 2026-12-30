@@ -178,6 +178,33 @@ time.sleep(2)
 is_("a pause stands still there too", at() == stood, f"{stood}, then {at()}")
 page.click("#play")
 time.sleep(3)
+
+# Joey, Dec 30, 2026, of the Mac: "Switching tabs (i.e., from album to playlist) causes a disconnect and immediate switch to playing
+# through Macbook Speakers". Here every page is opened while the speaker plays, the settings too, and the speakers are looked for
+# once more meanwhile. Then another song is played from a page.
+OVER_THERE = "byId('engine-readout').textContent.includes('AirPlay')"
+page.js("window.PLACES = []; window.ASTRAY = []; window.LOOKS = setInterval(() => (PLACES.push([performance.now() / 1000, playingAt()]), " + OVER_THERE + " || ASTRAY.push(here.kind)), 50)")
+tabs = page.js("[...byId('top').querySelectorAll('nav button')].filter((key) => key.checkVisibility()).map((key) => key.id)")
+for tab in tabs:
+    page.js(f"byId('{tab}').click()")
+    time.sleep(1.2)
+page.js("go({ kind: 'history' })")
+time.sleep(1.2)
+page.js("openSettings()")
+looked = page.wait("window.__TAURI__.core.invoke('sound_out').then((told) => told.looks)", 40)
+time.sleep(3)
+page.js("closeSettings()")
+time.sleep(1)
+page.js("clearInterval(LOOKS)")
+is_("the speaker plays on while every page is opened, and the speakers are looked for again", len(tabs) > 4 and looked and page.js("ASTRAY.length") == 0 and float(page.js(OFF)) < 0.6,
+    f"{tabs} | looked: {looked} | {page.js('ASTRAY.join()')} | it strayed {page.js(OFF)} s | {text('engine-readout')}")
+page.write("#search", "Long Way Round")
+page.click("#search-go")
+page.wait("[...document.querySelectorAll('#view .track-title')].length > 1")
+play("Second Wind")
+is_("a song that is played from another page goes to the speaker too", page.wait("/Second Wind/.test(byId('bar').textContent) && playingAt() > 2 && " + OVER_THERE, 20), f"{at()} | {text('engine-readout')}")
+page.js("byId('devices').checkVisibility() || byId('toggle-devices').click()")
+page.wait("[...document.querySelectorAll('#devices .device-take')].some((key) => key.textContent.includes('What the system plays through'))")
 page.js("window.PLACES = []; window.LOOKS = setInterval(() => PLACES.push([performance.now() / 1000, playingAt()]), 50)")
 page.js("[...document.querySelectorAll('#devices .device-take')].find((key) => key.textContent.includes('What the system plays through'))?.click()")
 is_("a press brings the same song back to this PC", page.wait("!byId('engine-readout').textContent.includes('AirPlay')", 12), text("engine-readout"))
@@ -188,8 +215,10 @@ page.js("byId('toggle-devices').click()")
 page.write("#search", "Long Way Round")
 page.click("#search-go")
 page.wait("[...document.querySelectorAll('#view .track-title')].length > 1")
+play("First Light")
+is_("and the next song stays on this PC", page.wait("/First Light/.test(byId('bar').textContent) && playingAt() > 2 && !byId('engine-readout').textContent.includes('AirPlay')", 20), f"{at()} | {text('engine-readout')}")
 play("Second Wind")
-is_("and the next song stays on this PC", page.wait("/Second Wind/.test(byId('bar').textContent) && playingAt() > 2 && !byId('engine-readout').textContent.includes('AirPlay')", 20), f"{at()} | {text('engine-readout')}")
+page.wait("/Second Wind/.test(byId('bar').textContent) && playingAt() > 1")
 
 # ---- The mini player
 page.click("#toggle-pop")

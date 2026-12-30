@@ -240,7 +240,7 @@ fn what_waits_in_the_inbox() {
     assert_eq!(each(waiting, "key"), ["new", "going", "have", "short", "astray", "two", "what", "wait", "bare", "old"]);
     assert_eq!(each(waiting, "words"), ["Ready", "Ready", "You have this already", "2 songs missing", "1 file is on the wrong track", "Needs a look", "Nobody knows this release", "Being looked up", "There is no music in it", "Ready"]);
     assert_eq!(waiting[0], json!({
-        "key": "new", "title": "Album 2", "artist": "Mira Vale", "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · 3 downloads in one · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "", "bundle": null,
+        "key": "new", "title": "Album 2", "artist": "Mira Vale", "into": null, "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · 3 downloads in one · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "", "bundle": null,
     }));
     // An import that Doctor calls done and yet did not do says why.
     assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", ""]);
@@ -619,14 +619,32 @@ fn what_a_playlist_asked_for_is_one_bundle() {
     assert_eq!(each(waiting, "words"), ["Ready", "Joins the album you have", "Needs a look", "In your library already", "Being looked up", "Ready", "Ready", "Ready", "11 songs missing"]);
     assert_eq!(each(waiting, "bundle"), [&json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-1"), &json!("pl-2"), &json!(null), &json!(null)]);
     assert_eq!([&waiting[0]["percent"], &waiting[4]["percent"], &waiting[7]["percent"]], [&json!(null), &json!(null), &json!(32)]);
-    // In a bundle a folder goes by its song, with the album among the facts. By itself it goes by its album, as ever.
+    // In a bundle a folder goes by its song. By itself it goes by its album, as ever.
     let album = &waiting[0]["title"];
     assert_eq!([&waiting[2]["title"], &waiting[7]["title"]], [&json!("Rolling Stone"), album]);
-    let (album, facts) = (album.as_str().unwrap(), each(waiting, "facts"));
-    assert!(facts[2].as_str().unwrap().starts_with(&format!("{album} · ")) && !facts[7].as_str().unwrap().contains(album), "{facts:?}");
+    // This Doctor doesn't say yet which album a song goes into: then it is the one beets likes best, and called that.
+    let (best, facts) = (json!(format!("Best match: {} · 2019", album.as_str().unwrap())), each(waiting, "facts"));
+    assert_eq!(each(waiting, "into"), [&best, &best, &best, &best, &best, &best, &best, &Value::Null, &Value::Null]);
+    assert!(!facts[2].as_str().unwrap().contains("2019") && !facts[2].as_str().unwrap().contains("1 song") && facts[7].as_str().unwrap().starts_with("2019 · 1 song"), "{facts:?}");
     // What stands by itself, and the bundle that waits, as one. The second one is being imported, and the third only on its way.
     assert_eq!([&page["ready"], &page["about"], &page["count"]], [&json!(["alone"]), &json!(["1 ready", "1 needs a look"]), &json!({"waiting": 3, "ready": 2})]);
     assert_eq!(Inbox::default().count(&server).unwrap(), page["count"]);
+}
+
+/// Joey, Dec 30, 2026, asked whether each song shows the album it will be imported into: "Yes, show it".
+#[test]
+fn a_song_of_a_bundle_says_which_album_it_goes_into() {
+    let (_is, server) = asked_for(|_, items| {
+        let goes = |album: &str, year: Value| json!({"album": album, "artist": "Can", "year": year, "rg": id(9)});
+        for (at, into) in [(0, goes("Ege Bamyasi", json!(1972))), (1, goes("Tago Mago", json!(0))), (2, Value::Null), (3, goes("Cannibalism", json!(1978))), (7, goes("By itself", json!(1980)))] {
+            items[at]["into"] = into;
+        }
+    });
+    let waiting = &told(&server)["waiting"];
+    let into = each(waiting, "into");
+    // Where it needs a look nothing is settled. By itself a folder is an album, and says so.
+    assert_eq!(into[..4], [&json!("Into Ege Bamyasi · 1972"), &json!("Into Tago Mago"), &json!(format!("Best match: {} · 2019", waiting[7]["title"].as_str().unwrap())), &json!("On Cannibalism · 1978")]);
+    assert_eq!((into[7], &waiting[0]["artist"], &waiting[0]["sleeve"]), (&Value::Null, &json!("Can"), &json!(id(9))));
 }
 
 #[test]

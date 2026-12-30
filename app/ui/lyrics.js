@@ -18,8 +18,8 @@ let nowScrolledTo = 0;
 // What can stand under a line: how it sounds in our letters, and what it means in English. Each has a key over the lyrics
 // and a switch in the settings, kept for the next time.
 const UNDER = {
-  sound: { key: "now-sound", row: "word-sound", none: "no-sounds", shown: () => "How it sounds is under each line. Press to leave it out", gone: "How it sounds, under each line" },
-  english: { key: "now-english", row: "word-english", none: "no-english", shown: (told) => `English is under each line${told && told.english_by === "machine" ? ", made by a machine" : ""}. Press to leave it out`, gone: "English, under each line" },
+  sound: { key: "now-sound", row: "word-sound", none: "no-sounds", shown: "How it sounds is under each line. Press to leave it out", gone: "How it sounds, under each line" },
+  english: { key: "now-english", row: "word-english", none: "no-english", shown: "English is under each line. Press to leave it out", gone: "English, under each line" },
 };
 for (const one of Object.values(UNDER)) one.on = keptChoice(one.key) !== "off";
 
@@ -132,11 +132,10 @@ function drawUnderKeys(told) {
   for (const [name, { key: id, none, on, shown, gone }] of Object.entries(UNDER)) {
     const key = byId(id);
     key.hidden = !(told && told[name]);
-    buttonIcon(key, name, on ? shown(told) : gone);
+    buttonIcon(key, name, on ? shown : gone);
     lightKey(key, on);
     byId("words").classList.toggle(none, !on);
   }
-  byId("now-machine").hidden = !(UNDER.english.on && told && told.english && told.english_by === "machine");
 }
 
 // Puts one of them under the lines, or takes it away. The line on show stays where it is, and the others glide to their new

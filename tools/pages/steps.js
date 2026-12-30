@@ -2009,21 +2009,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     nowSong({ id: "s-71", title: "A Song", artist: "Ines Duarte" });
   });
   await now300(page);
-  is("what a line means stands under how it sounds, and is marked as a machine's", await page.evaluate(() => {
+  is("what a line means stands under how it sounds, and nothing says who made it", await page.evaluate(() => {
     const [first, second] = document.querySelectorAll("#words .word-line"), under = first.querySelector(".word-english");
     return under.textContent === "A paper boat that crosses the sea at night" && under.getBoundingClientRect().top >= first.querySelector(".word-sound").getBoundingClientRect().bottom - 1 && !second.querySelector(".word-english") && first.getAttribute("aria-label") === "夜の海を渡る紙の舟";
-  }) && await shown(page, "now-machine") && /made by a machine/.test(await page.getAttribute("#now-english", "title")));
+  }) && !/machine/i.test(await page.evaluate(() => byId("now-words").outerHTML)));
   await page.waitForTimeout(700);
   await shot(page, "now-english");
   await page.click("#now-english");
-  is("its own key takes it away, with the mark, and leaves how it sounds", await until(() => byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds") && byId("now-machine").hidden && localStorage.getItem("now-english") === "off" && getComputedStyle(document.querySelector("#words .word-english")).display === "none"));
+  is("its own key takes it away, and leaves how it sounds", await until(() => byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds") && localStorage.getItem("now-english") === "off" && getComputedStyle(document.querySelector("#words .word-english")).display === "none"));
   await page.click("#now-english");
-  is("and brings it back", await until(() => localStorage.getItem("now-english") === "on" && !byId("now-machine").hidden && getComputedStyle(document.querySelector("#words .word-english")).display !== "none"));
-  await page.evaluate(() => { wordsOf.get("s-71").english_by = "theirs"; drawNow(); });
-  is("one that came with the lyrics has no such mark", !(await shown(page, "now-machine")) && await shown(page, "now-english"));
+  is("and brings it back", await until(() => localStorage.getItem("now-english") === "on" && getComputedStyle(document.querySelector("#words .word-english")).display !== "none"));
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
-  is("and a song in English has no key for it", !(await shown(page, "now-english")) && !(await shown(page, "now-machine")));
+  is("and a song in English has no key for it", !(await shown(page, "now-english")));
   // It can still be in the making when the song begins, and comes while it plays.
   await page.evaluate(() => {
     const lines = (english) => [{ from: 0, at: 0, end: 3800, text: "夜の海", sound: "yoru no umi", ...(english && { english: "The sea at night" }) }, { from: 4000, at: 4000, end: 7800, text: "Paper boats" }];
@@ -2036,7 +2034,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   });
   is("English that is made while the song plays comes under its line, and the line stays where it is", await until(() => {
     const under = ROW.querySelector(".word-english");
-    return ROW.isConnected && under && under.previousElementSibling.className === "word-sound" && under.textContent === "The sea at night" && UNDER.english.on && !byId("now-english").hidden && !byId("now-machine").hidden && !byId("words").classList.contains("no-english");
+    return ROW.isConnected && under && under.previousElementSibling.className === "word-sound" && under.textContent === "The sea at night" && UNDER.english.on && !byId("now-english").hidden && !byId("words").classList.contains("no-english");
   }));
   await page.evaluate(() => { nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }); });
   await now300(page);
@@ -2351,6 +2349,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.waitForTimeout(500);
     is("there the Lyrics key leaves the lyrics alone", (await lit()) === "true,false,false" && !(await page.evaluate(() => byId("side").checkVisibility({ visibilityProperty: true }))));
     // On Now playing the credits are in the menu with the three dots, and not on the bar.
+    is("the dots stand in front of the brush, and the whole screen is last", await page.evaluate(() => [...document.querySelectorAll("#now-words > .line > .ma-icon")].map((key) => key.id).join() === "now-sound,now-english,now-more,now-look,now-room"));
     const menu = () => page.locator(".edit-menu .edit-row").allInnerTexts().then((rows) => rows.join(" | "));
     await page.click("#now-more");
     is("the three dots there lead to the artist, the album, a playlist and the credits", (await menu()) === "Go to the artist | Go to the album | Add to playlist | Song credits" && !(await page.locator("#toggle-people").isVisible()));
@@ -2366,7 +2365,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.setViewportSize({ width: 900, height: 600 });
     await page.waitForTimeout(400);
     is("every key over the lyrics fits in the smallest window, with all of them there", await page.evaluate(() => {
-      const all = ["now-follow", "now-sound", "now-machine", "now-english"].map(byId), were = all.map((one) => one.hidden), words = byId("now-words").getBoundingClientRect();
+      const all = ["now-follow", "now-sound", "now-english"].map(byId), were = all.map((one) => one.hidden), words = byId("now-words").getBoundingClientRect();
       for (const one of all) one.hidden = false;
       const fits = [...document.querySelectorAll("#now-words > .line > *")].every((one) => one.getBoundingClientRect().right <= words.right + 1);
       all.forEach((one, at) => (one.hidden = were[at]));
@@ -3895,9 +3894,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // What was played most.
     await page.locator(".past-part .past-more").first().click();
     is("More shows the rest of a part", await page.evaluate(() => document.querySelectorAll(".past-part")[0].querySelectorAll(".artist-card").length === 30));
-    is("what is not in the library stands there, and can't be pressed", await page.evaluate(() => {
+    is("what is not in the library stands there, and can only be wanted", await page.evaluate(() => {
       const row = document.querySelector(".past-songs .is-outside"), card = document.querySelector(".past .artist-card.is-outside");
-      return row.title === "Not in your library" && !row.querySelector("button") && card.tagName === "DIV" && document.querySelector(".past .grid .card.is-outside").tagName === "DIV";
+      return row.title === "Not in your library" && row.querySelectorAll("button").length === 1 && row.querySelector("button").matches(".want-key") && card.tagName === "DIV" && document.querySelector(".past .grid .card.is-outside").tagName === "DIV";
     }));
     await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".past-songs").offsetTop - 120));
     await now300(page);
@@ -3954,6 +3953,24 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await shot(page, "history-days");
     await page.locator(".past-session .past-more").first().click();
     is("and unfolds", (await page.locator(".past-session").first().locator(".past-row").count()) === 14);
+    // One that is not in the library has a bookmark, lit when it is on the wishlist already. The same song stands in the next session too.
+    const marks = () => page.evaluate(() => [0, 1].map((nth) => [...document.querySelectorAll(".past-session")[nth].querySelectorAll(".want-key")].map((key) => Number(key.classList.contains("is-on"))).join("")).join());
+    is("a song that is not here has a bookmark, and the one that is wanted is lit", await until(() => document.querySelector(".past-session .want-key.is-on")) && (await marks()) === "0100,0" && await page.evaluate(() => [...document.querySelectorAll(".past-session")].every((one) => one.querySelectorAll(".want-key").length === one.querySelectorAll(".is-outside").length)));
+    is("one question is asked for all that were drawn", (await asked("wanted_songs")).at(-1).songs.length >= 4 && (await asked("wanted_songs")).at(-1).songs.every((one) => one.artist && one.title));
+    await page.locator(".past-session").first().locator(".want-key").first().click();
+    is("a press puts it on the wishlist, and every row of that song says so", await until(() => document.querySelectorAll(".past-session")[1].querySelector(".want-key.is-on")) && (await marks()) === "1100,1" && await page.evaluate(() => {
+      const { kind, title, artist, album, source } = window.FAKE_ASKED.filter(([name]) => name === "want_add").at(-1)[1].what;
+      return kind === "song" && Boolean(title && artist && album) && source === "stats";
+    }));
+    await page.mouse.move(5, 5);
+    await now300(page);
+    await shot(page, "history-wanted");
+    await page.locator(".past-session").nth(1).locator(".want-key").click();
+    is("and another takes it off again", await until(() => !document.querySelectorAll(".past-session")[1].querySelector(".want-key.is-on")) && (await marks()) === "0100,0");
+    await page.evaluate(() => { window.FAKE_NO_WANT = "Atlas can't be reached right now."; });
+    await page.locator(".past-session").nth(1).locator(".want-key").click();
+    is("why it can't be wanted is said, and nothing changes", await until(() => byId("library-said").textContent === "Atlas can't be reached right now.") && (await marks()) === "0100,0");
+    await page.evaluate(() => { window.FAKE_NO_WANT = ""; });
     await page.locator(".past-session").first().locator(".past-row").nth(6).locator(".track-title").click();
     is("a song in a session plays the session from there", await until((played) => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length > played, played) && await page.evaluate(() => {
       const { songs, at, from } = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1)[1], what = window.FAKE_ASKED.filter(([name]) => name === "history_songs").at(-1)[1];

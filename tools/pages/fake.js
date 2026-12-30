@@ -161,7 +161,7 @@
   };
   // "Get all" of a playlist: `many` songs that are ready, one that needs a look and one that is here already.
   window.fakeBundle = (many, id = "pl-1", more = {}) => {
-    const song = (n, words) => waits(n % NAMES.length, "look", words, { key: `${id}-${n}`, title: `Song ${n + 1}`, facts: "Low Orbit · 2019 · 1 song · FLAC · 34 MB · 5 minutes ago", percent: null, bundle: id });
+    const song = (n, words) => waits(n % NAMES.length, "look", words, { key: `${id}-${n}`, title: `Song ${n + 1}`, into: `${words === "Needs a look" ? "Best match:" : words.startsWith("In your") ? "On" : "Into"} Low Orbit · 2019`, facts: "FLAC · 34 MB · 5 minutes ago", percent: null, bundle: id });
     const songs = [...Array.from({ length: many }, (_, n) => song(n, n === 1 ? "Joins the album you have" : "Ready")), song(many, "Needs a look"), song(many + 1, "In your library already")];
     return { songs, bundle: { id, name: "Night drive", list: "p-1", words: `${many + 2} of ${many + 6} here · 4 on their way · 2 need a look`, keys: songs.slice(0, many).map((one) => one.key), folders: songs.map((one) => one.key), doing: "", failed: "", ...more } };
   };
@@ -251,6 +251,8 @@
   };
   // What was listened to, as the engine tells it, for a few ways to ask. It is always December 23, 2026 there. Every third
   // song and every fourth artist is not in the library. `FAKE_HEARD` changes the answer.
+  // `FAKE_WANTED` has those of them that are on the wishlist, by their titles.
+  window.FAKE_WANTED = { [song(5).title]: "w-heard" };
   const heard = (n, more = {}) => ({ ...(({ id, title, artist, album, album_id }) => ({ id, title, artist, album, album_id }))(song(n)), ...(n % 3 === 2 ? { id: null, album_id: null } : {}), ...more });
   const sitting = (n, hits) => {
     const day = 23 - Math.floor(n / 2), hour = n % 2 ? 9 : 10, long = n % 3 === 0 ? 14 : 4, songs = many(long, (nth) => heard(nth + n, { time: `${hour}:${String(10 + nth * 3).padStart(2, "0")} PM`, hit: hits ? nth % 5 === 1 : true }));
@@ -592,10 +594,12 @@
       const page = wishlist(), mark = JSON.stringify(page);
       return have === mark ? { same: true } : { mark, page };
     },
+    wanted_songs: ({ songs }) => songs.map(({ title }) => window.FAKE_WANTED[title] || null),
     want_add: ({ what }) => {
       if (window.FAKE_NO_WANT) throw window.FAKE_NO_WANT;
       const rg = what.id || what.mbid, id = `w-new-${rg || what.title}`;
       if (rg) theirs.on[rg] = id;
+      else if (what.source === "stats") window.FAKE_WANTED[what.title] = id;
       theirs.off.delete(id);
       if (what.source === "playlists") putOn(window.FAKE_ABSENT.songs.find((one) => one.title === what.title), id);
       return { id };
@@ -604,6 +608,7 @@
       for (const [rg, wanted] of Object.entries(theirs.on)) {
         if (wanted === id) delete theirs.on[rg];
       }
+      for (const title of Object.keys(window.FAKE_WANTED)) if (window.FAKE_WANTED[title] === id) delete window.FAKE_WANTED[title];
       theirs.off.add(id);
       const away = window.FAKE_ABSENT && window.FAKE_ABSENT.songs.find((one) => one.wanted === id);
       if (away) putOn(away, null);

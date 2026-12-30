@@ -225,6 +225,27 @@ async function pastSongs(what) {
   }
 }
 
+// The bookmark of a song that is not in the library, which puts it on the wishlist (Joey, Dec 30, 2026: "Give an option to add the
+// song (Bookmark glyph)"). Whether it is there already is asked once for all that were just drawn.
+let pastWishes = [];
+function pastWish({ artist, title, album }) {
+  const key = wantKey({ kind: "song", artist, title, album, wanted: null }, "stats");
+  if (pastWishes.push([key, { artist, title }]) === 1) setTimeout(askPastWishes);
+  return key;
+}
+
+async function askPastWishes() {
+  const all = pastWishes;
+  pastWishes = [];
+  if (!lineUp) return;
+  try {
+    const places = await tauri.core.invoke("wanted_songs", { songs: all.map(([, song]) => song) });
+    all.forEach(([key], nth) => places[nth] && key.drawWanted(places[nth]));
+  } catch (why) {
+    note(`history: what of it is on the wishlist is not known. ${why}`);
+  }
+}
+
 // A song in a list of the past: `mark` in front, its cover, its names, `more` behind it. Pressed, it does `play`. One that
 // is not in the library can't be, and says so.
 function pastRow(song, mark, more, play) {
@@ -235,6 +256,7 @@ function pastRow(song, mark, more, play) {
   if (!song.id) {
     row.classList.add("is-outside");
     row.title = "Not in your library";
+    if (song.artist && song.title) row.append(pastWish(song));
     return row;
   }
   title.type = "button";

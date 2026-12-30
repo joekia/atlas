@@ -148,7 +148,7 @@ function seekField(words) {
 // An album that waits: lit by its cover, with how it stands and what can be done. In a bundle it is a row, without a light.
 function trayCard(first) {
   const card = el("article", "tray-card"), words = el("div", "tray-words"), state = el("p", "tray-state ma-label"), title = press("tray-title", () => look());
-  const artist = el("p", "tray-artist"), facts = el("p", "ma-data"), line = el("p", "small"), keys = el("div", "tray-keys");
+  const artist = el("p", "tray-artist"), into = el("p", "tray-into"), facts = el("p", "ma-data"), line = el("p", "small"), keys = el("div", "tray-keys");
   let one = first;
   const look = () => go({ kind: "review", id: one.key });
   const cover = press("tray-cover", look);
@@ -160,7 +160,7 @@ function trayCard(first) {
     if (await throwOut(one.title)) trayDoes(out, line, () => trayTell({ act: "out", keys: [one.key] }));
   }, "is-danger");
   keys.append(take, see, out);
-  words.append(state, title, artist, facts, line);
+  words.append(state, title, artist, into, facts, line);
   card.append(cover, words, keys);
   let lit;
   card.tell = (now) => {
@@ -177,6 +177,9 @@ function trayCard(first) {
     title.textContent = one.title;
     title.title = one.folder;
     tellText(artist, one.artist || "");
+    // The album a song of a bundle goes into (Joey, Dec 30, 2026: "Yes, show it").
+    tellText(into, one.into || "");
+    into.title = one.into || "";
     // A line ends between two of them, not within one.
     facts.textContent = one.facts.split(" · ").map((fact) => fact.replaceAll(" ", "\u00a0")).join(" · ");
     if (one.doing) tellText(line, "");
