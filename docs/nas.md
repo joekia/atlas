@@ -130,7 +130,7 @@ looks them up (`bundle_pass` in `doctor/doctor_inbox.py`). `library-doctor/inbox
 which folder: "Take apart" on the folder's page goes by it, and so does the wishlist.
 
 What one "Get all" of a playlist asked for is one import (`bundles` in `GET api/wants`). Atlas knows which Inbox folders are
-those songs', Doctor says which of them can go in without a look (`single` in `api/inbox`), and one press sends all of those
+those songs', Doctor says which of them can go in without a look (`single` in `api/inbox`) and which album each goes into (`into`), and one press sends all of those
 (`inbox_import_bundle`). Another version than the one asked for (live, a remix, an edit) always waits for a look. The players show it as one card; Atlas's own Inbox page still has a card for each folder.
 
 slskd runs `to-beets.sh` (moving a folder from `/music/slskd/complete` to `/music/intake`) only when every file in it

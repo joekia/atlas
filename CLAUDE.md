@@ -144,7 +144,9 @@ the normal way from then on.
   are known to say nothing ("2011 Remaster", "feat."); any other makes it another song, so a note nobody thought of is a look and never
   a wrong song. Don't turn that round into a list of bad words: the first try was one, and club mixes and live takes went in. A merge
   goes in as the release of the copy he has, so the song has to be right on that one. What a merge leaves in the Inbox is `stayed` in
-  `inbox/history.json`, and `dc_follow` goes by it. `tests/test_getall.py`, `tests/test_wishlist.py`, `tests/beets/inbox_getall.sh`.
+  `inbox/history.json`, and `dc_follow` goes by it. The card shows at each song which album it goes into (into1; Joey, Dec 30: "Yes,
+  show it"): `into` in `api/inbox` (`goes_into`) is the release `single_of` picked, or the copy he has, and not beets' first match, which
+  can be the song's single while it goes on its album. `tests/test_getall.py`, `tests/test_wishlist.py`, `tests/beets/inbox_getall.sh`.
 - One file out of an Inbox folder (filetrash1, Joey, Dec 18: "an option to delete a specific file from the import"):
   the bin on a file's row in Track by track sends `inbox_trash_file {key, rel}`. Doctor moves just that file to a trash
   batch of its own (origin `file`, kept under the folder's name, so Restore and the toast's Undo put it back in place),

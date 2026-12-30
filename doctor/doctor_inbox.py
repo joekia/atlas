@@ -40,7 +40,7 @@ import time
 import traceback
 import unicodedata
 
-INBOX_VERSION = "2.18.0"
+INBOX_VERSION = "2.19.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -435,9 +435,9 @@ def library_songs():
         jobs = _st["ran"]
         kept = {}
         with D().LIB.transaction() as tx:
-            rows = tx.query("SELECT title, artist, albumartist FROM items")
-        for title, artist, albumartist in rows:
-            s = a_song(title, artist)
+            rows = tx.query("SELECT title, artist, albumartist, album, original_year, year, mb_releasegroupid FROM items")
+        for title, artist, albumartist, album, first, year, rg in rows:
+            s = dict(a_song(title, artist), on={"album": album, "artist": albumartist or artist, "year": first or year, "rg": rg})
             s["artists"] |= a_song("", albumartist)["artists"]
             kept.setdefault(s["name"], []).append(s)
         if jobs == _st["ran"]:      # one that ended meanwhile may have brought a song that isn't in it
@@ -476,6 +476,11 @@ def is_full(aid):
     return bool(expected) and not missing and not discs
 
 
+def file_song(a, f):
+    """A file of an album in a lookup, as a song. With no title in it, the last part of its name is one."""
+    return a_song(f.get("title") or re.sub(r"^.*\s-\s", "", file_title(f)), f.get("artist") or (a.get("tags") or {}).get("artist"))
+
+
 def single_of(e, rec):
     """How the songs of a folder stand by themselves, and the import that brings them in without a look:
     "ready" (it goes in as it is), "merge" (the album is here and lacks it), "here" (in the library already, on whatever
@@ -486,11 +491,7 @@ def single_of(e, rec):
     if rec.get("error") or len(albums) != 1:
         return "look", None
     a = albums[0]
-    by = (a.get("tags") or {}).get("artist")
-
-    def said(f):        # no title in it: the last part of the file's name
-        return a_song(f.get("title") or re.sub(r"^.*\s-\s", "", file_title(f)), f.get("artist") or by)
-    songs = [said(f) for f in a.get("files") or []]
+    songs = [file_song(a, f) for f in a.get("files") or []]
     here = [any(same_song(s, x) for x in library_songs().get(s["name"], ())) for s in songs]
     if songs and all(here):
         return "here", None
@@ -510,7 +511,7 @@ def single_of(e, rec):
         # (of a note on the release, "alternate cover" is about its sleeve)
         whole = kinds(i.get("album"), i.get("albumtype"), i.get("albumtypes")) | kinds(i.get("albumdisambig")) - {"cover", "alternate", "alternative", "extended", "edit"}
         for r in on:
-            t, f = r["track"], said(r["file"])
+            t, f = r["track"], file_song(a, r["file"])
             w = next((w for w in asked if same_song(f, w)), None)
             if not w or not same_song(f, a_song(t.get("title"), t.get("artist") or i.get("artist"))):
                 return False
@@ -545,6 +546,24 @@ def single_of(e, rec):
     if not CHOICE.match(f"{a['n']}={mine}") or not any(c["info"].get("id") == mine for c in fits) or is_full(copies[0]["id"]):
         return "look", None
     return "merge", {"choices": [f"{a['n']}={mbid}"], "dup": "merge"}
+
+
+def goes_into(rec, single, how):
+    """The album the songs of a folder go into with that import, both from single_of: {album, artist, year, rg}. The card of a
+    playlist's "Get all" shows it at each song (Joey, Dec 30, 2026: "Yes, show it"), and beets' first match can be another one. Of a
+    song that is in the library already, the album it is on. None: nothing is settled, a look decides it."""
+    if single not in ("ready", "merge", "here"):
+        return None
+    a = rec["result"]["albums"][0]
+    if single == "here":
+        song = file_song(a, a["files"][0])
+        return next((x["on"] for x in library_songs().get(song["name"], ()) if same_song(song, x) and x["on"]["album"]), None)
+    c = next(c for c in a["candidates"] if how["choices"] == [f"{a['n']}={c['info'].get('id')}"])
+    i = c["info"]
+    to = {"album": i.get("album"), "artist": i.get("artist"), "year": i.get("original_year") or i.get("year"), "rg": i.get("releasegroup_id")}
+    if single == "merge":       # by the name the copy he has goes by
+        to.update(album=c["dups"][0]["album"], artist=c["dups"][0]["albumartist"], year=c["dups"][0].get("year") or to["year"])
+    return to
 
 
 def import_bundle(keys):
@@ -582,13 +601,14 @@ def api_inbox():
         best = best_of(rec) if rec and not rec.get("error") else None
         st, job = state_of(e, rec, best), job_for(e["key"])
         busy = _st["lookup"] == e["key"] or (job or {}).get("state") in ("queued", "running")
+        single, how = single_of(e, rec)
         counts["all"] += 1
         counts[st] = counts.get(st, 0) + 1
         items.append({"key": e["key"], "name": e["name"], "files": e["files"], "size": e["size"], "changed": e["changed"],
                       "state": st, "best": best, "quality": quality_of(rec), "albums": len(best or []) or None,
                       "lookedUp": (rec or {}).get("at"), "error": (rec or {}).get("error"),
                       "bundle": bundle_said(e["name"], book), "searched": (rec or {}).get("searched"), "job": job,
-                      "single": None if busy else single_of(e, rec)[0],
+                      "single": None if busy else single, "into": goes_into(rec, single, how),
                       "song": song_in(rec),
                       "looking": _st["lookup"] == e["key"]})
     with _st["lock"]:
