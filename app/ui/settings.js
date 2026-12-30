@@ -174,8 +174,7 @@ function settingKeys(row) {
   }));
   return [box, () => {
     for (const key of box.children) {
-      key.classList.toggle("is-on", Boolean(isOn(key.dataset.value)));
-      key.setAttribute("aria-pressed", String(Boolean(isOn(key.dataset.value))));
+      lightKey(key, isOn(key.dataset.value));
     }
   }, box];
 }
@@ -341,8 +340,7 @@ async function copyLog() {
 function showSettings(name) {
   settingsTab = name;
   for (const tab of settingsTabs) {
-    tab.classList.toggle("is-on", tab.textContent === name);
-    tab.setAttribute("aria-pressed", String(tab.textContent === name));
+    lightKey(tab, tab.textContent === name);
   }
   byId("settings-all").hidden = name !== "Settings";
   byId("settings-log").hidden = name !== "Log";

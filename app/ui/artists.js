@@ -36,9 +36,7 @@ function photosChanged() {
 // Puts the photos on the cards that are near what is on show, on every page that is kept for Back too.
 function showPhotos() {
   if (!photosKnown.all) return;
-  for (const node of [...view.childNodes, ...drawn().flatMap((was) => was.nodes || [])]) {
-    for (const card of node.querySelectorAll(".artist-card.is-near")) putPhoto(card, photoOf(card));
-  }
+  for (const card of everywhere(".artist-card.is-near")) putPhoto(card, photoOf(card));
 }
 
 // Whose photo is not known may have an album's cover instead, which came with the card (`sleeve`).

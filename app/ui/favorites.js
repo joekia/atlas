@@ -21,11 +21,7 @@ function loveKey(kind, thing) {
 
 // The hearts on the cards of an album, on every page that is kept for Back.
 function markAlbums(id, loved) {
-  for (const node of [...view.childNodes, ...drawn().flatMap((was) => was.nodes || [])]) {
-    for (const card of node.querySelectorAll(".card[data-album]")) {
-      if (card.dataset.album === id) card.classList.toggle("is-loved", loved);
-    }
-  }
+  for (const card of everywhere(".card[data-album]")) if (card.dataset.album === id) card.classList.toggle("is-loved", loved);
 }
 
 // The heart of a song's row. The song that plays has its own on the player bar, and this one does what that one does.

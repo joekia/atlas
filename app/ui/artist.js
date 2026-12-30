@@ -381,14 +381,7 @@ async function artistPlace(place, have) {
       head.append(el("h3", "", set.label), el("span", "ma-data", set.albums.length));
     }
     if (at === 0 && artist.albums.length > 1) {
-      const orders = el("div", "line");
-      for (const [one, label] of [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]]) {
-        // Another order takes this one's place. Back does not walk through orders.
-        const pick = press("ma-btn", () => go({ kind: "artist", id: place.id, order: one }, false), label);
-        pick.classList.toggle("is-on", one === order);
-        orders.append(pick);
-      }
-      head.append(orders);
+      head.append(orderKeys([["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]], order, { kind: "artist", id: place.id }));
     }
     const grid = el("div", "grid");
     grid.append(...set.albums.map((album) => albumCard(album, false)));

@@ -262,8 +262,7 @@ function picksOf(all) {
   const line = el("div", "line picks-line");
   for (const [words, on, changes] of all.filter(Boolean)) {
     const key = press("ma-btn", () => repick(changes), words);
-    key.classList.toggle("is-on", Boolean(on));
-    key.setAttribute("aria-pressed", String(Boolean(on)));
+    lightKey(key, on);
     line.append(key);
   }
   return line;
@@ -279,8 +278,7 @@ function fontRows(name, pick, own) {
     const words = el("span", "picks-word", name);
     writeIn(words, font);
     one.append(words, el("span", "ma-data", label));
-    one.classList.toggle("is-on", on);
-    one.setAttribute("aria-pressed", String(on));
+    lightKey(one, on);
     one.setAttribute("aria-label", label);
     return one;
   };
@@ -357,8 +355,7 @@ async function drawPicks() {
     for (const [cover, album] of covers) {
       const one = press("picks-cover", () => repick({ back: "cover", cover }));
       const on = back === "cover" && pick.cover === cover;
-      one.classList.toggle("is-on", on);
-      one.setAttribute("aria-pressed", String(on));
+      lightKey(one, on);
       one.setAttribute("aria-label", `The cover of ${album}`);
       one.title = album;
       one.append(coverImage(cover));

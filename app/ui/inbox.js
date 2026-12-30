@@ -131,11 +131,8 @@ function findKey(one) {
 }
 
 function seekField(words) {
-  const form = el("form", "past-ask online-only"), field = el("input", "field"), key = el("button", "ma-icon");
-  Object.assign(field, { type: "text", maxLength: 200, value: words, placeholder: "Search Soulseek", autocomplete: "off", spellcheck: false });
-  field.setAttribute("autocapitalize", "off");
-  field.setAttribute("autocorrect", "off");
-  field.setAttribute("aria-label", "Search Soulseek");
+  const form = el("form", "past-ask online-only"), key = el("button", "ma-icon");
+  const field = textField("Search Soulseek", { maxLength: 200, value: words, placeholder: "Search Soulseek" });
   key.type = "submit";
   buttonIcon(key, "search", "Search Soulseek");
   form.append(field, key);
@@ -450,8 +447,7 @@ function drawSeekPage(place) {
     later = null;
     newer.hidden = true;
     for (const key of sorts.querySelectorAll("[data-sort]")) {
-      key.classList.toggle("is-on", key.dataset.sort === seekSort);
-      key.setAttribute("aria-pressed", String(key.dataset.sort === seekSort));
+      lightKey(key, key.dataset.sort === seekSort);
     }
     // Copies with a loss are folded as long as there is one without.
     const open = unfolded === null ? !page.lossless.length : unfolded;
@@ -510,9 +506,8 @@ function drawReviewPage(place) {
   head.append(cover, about);
   const wrong = el("p", "small"), field = el("form", "past-ask online-only");
   tellText(wrong, "");
-  const words = el("input", "field"), lookUp = el("button", "ma-icon");
-  Object.assign(words, { type: "text", maxLength: 300, placeholder: "MusicBrainz link, or Artist - Album", autocomplete: "off", spellcheck: false });
-  words.setAttribute("aria-label", "Look it up by a MusicBrainz or Spotify link, or by artist and album");
+  const words = textField("Look it up by a MusicBrainz or Spotify link, or by artist and album", { maxLength: 300, placeholder: "MusicBrainz link, or Artist - Album" });
+  const lookUp = el("button", "ma-icon");
   lookUp.type = "submit";
   buttonIcon(lookUp, "search", "Look it up");
   field.append(words, lookUp);
@@ -561,8 +556,7 @@ function drawReviewPage(place) {
         picked[album.n] = one.id;
         draw();
       });
-      key.classList.toggle("is-on", one === chosen);
-      key.setAttribute("aria-pressed", String(one === chosen));
+      lightKey(key, one === chosen);
       const about = el("span", "tray-option-words"), notes = el("span", "tray-notes");
       about.append(el("span", "tray-option-name", one.id === "asis" ? "As it is" : [one.artist, one.title].filter(Boolean).join(" · ")), el("span", "ma-data", one.id === "asis" ? [one.facts, [one.artist, one.title].filter(Boolean).join(" · ")].filter(Boolean).join(": ") : one.facts));
       notes.append(...[one.spotify && "From Spotify", ...one.notes].filter(Boolean).map((note) => el("span", "tray-note", note)));
@@ -584,8 +578,7 @@ function drawReviewPage(place) {
         copies = way;
         draw();
       }, way === "replace" && have.length > 1 ? `Replace all ${have.length}` : name);
-      key.classList.toggle("is-on", way === dup);
-      key.setAttribute("aria-pressed", String(way === dup));
+      lightKey(key, way === dup);
       return key;
     }));
     part.append(head, ...have.map((one) => {
@@ -677,8 +670,7 @@ function drawReviewPage(place) {
           at = n;
           draw();
         }, each.name || `Album ${n + 1}`);
-        key.classList.toggle("is-on", n === at);
-        key.setAttribute("aria-pressed", String(n === at));
+        lightKey(key, n === at);
         return key;
       }));
       parts.push(tabs);

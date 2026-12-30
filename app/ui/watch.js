@@ -65,8 +65,7 @@ async function clipsPlace(artist, place, keys) {
   let late = false;
   const put = tauri.core.invoke("artist_videos", { id: artist.id }).then((row) => {
     if (!row.length) return;
-    const head = el("div", "artist-kind"), strip = el("div", "fav-strip clips");
-    head.append(el("h3", "", "Videos"), el("span", "ma-data", row.length));
+    const head = kindHead("Videos", row.length), strip = el("div", "fav-strip clips");
     strip.append(...row.map(({ song, video }, at) => {
       const card = press("clip", () => openWatch(song, { from: picture, video: row[at].video, row, at })), picture = el("img", "clip-still");
       picture.alt = "";

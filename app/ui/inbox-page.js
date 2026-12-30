@@ -191,8 +191,7 @@ function drawBox(place) {
   const show = () => {
     for (const [name, tab] of Object.entries(tabs)) {
       const on = name === place.tab;
-      tab.key.classList.toggle("is-on", on);
-      tab.key.setAttribute("aria-pressed", String(on));
+      lightKey(tab.key, on);
       tab.panel.hidden = !on;
     }
   };

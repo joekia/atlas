@@ -52,11 +52,7 @@ function sleeveImage(one, size) {
 
 // Every key for the same release, on every page that is kept for Back, says the same.
 function tellWanted(release, wanted) {
-  for (const node of [...view.childNodes, ...drawn().flatMap((was) => was.nodes || [])]) {
-    for (const key of node.querySelectorAll(".want-key")) {
-      if (release && key.dataset.release === release) key.drawWanted(wanted);
-    }
-  }
+  for (const key of everywhere(".want-key")) if (release && key.dataset.release === release) key.drawWanted(wanted);
 }
 
 // Something was put on the wishlist or taken off. An Inbox that is kept for Back is asked for again once it is back.
@@ -81,8 +77,7 @@ function wantKey(one, source) {
   key.drawWanted = (wanted) => {
     one.wanted = wanted;
     buttonIcon(key, wanted ? "wanted" : "want", wanted ? `On your wishlist. Press to take it off · ${one.title}` : `Want it · ${one.title}`);
-    key.classList.toggle("is-on", Boolean(wanted));
-    key.setAttribute("aria-pressed", String(Boolean(wanted)));
+    lightKey(key, wanted);
   };
   key.drawWanted(one.wanted);
   return key;
@@ -182,8 +177,7 @@ function wishLists(title, lists, chosen, draw) {
   part.append(head);
   const pick = (which) => {
     for (const key of keys.children) {
-      key.classList.toggle("is-on", key.dataset.list === which.name);
-      key.setAttribute("aria-pressed", String(key.dataset.list === which.name));
+      lightKey(key, key.dataset.list === which.name);
     }
     part.querySelector(".wish-part")?.remove();
     part.append(draw(which));
@@ -395,10 +389,9 @@ function arrivedParts(all) {
 
 function comingPart(page) {
   if (!page.coming.length) return [];
-  const head = el("div", "artist-kind"), cards = el("div", "wish-outs");
-  head.append(el("h3", "", "Coming out"), el("span", "ma-data", page.coming.length));
+  const cards = el("div", "wish-outs");
   cards.append(...page.coming.map(comingCard));
-  return [head, cards];
+  return [kindHead("Coming out", page.coming.length), cards];
 }
 
 // What is new, one list at a time: a key at the right says which, and has the others under it.

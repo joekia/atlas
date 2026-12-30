@@ -133,8 +133,7 @@ function drawUnderKeys(told) {
     const key = byId(id);
     key.hidden = !(told && told[name]);
     buttonIcon(key, name, on ? shown(told) : gone);
-    key.classList.toggle("is-on", on);
-    key.setAttribute("aria-pressed", String(on));
+    lightKey(key, on);
     byId("words").classList.toggle(none, !on);
   }
   byId("now-machine").hidden = !(UNDER.english.on && told && told.english && told.english_by === "machine");

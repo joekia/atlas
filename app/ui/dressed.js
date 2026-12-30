@@ -447,8 +447,7 @@ function drawNowKey(song) {
   const key = byId("now-look");
   key.hidden = !song;
   buttonIcon(key, "look", nowPlain ? "Dress it in the artist's look" : "The artist's look is on. Press to have it plain");
-  key.classList.toggle("is-on", !nowPlain);
-  key.setAttribute("aria-pressed", String(!nowPlain));
+  lightKey(key, !nowPlain);
 }
 
 // Draws the song, and dresses the view for it. Called for the same song again it changes only what is not as it was:

@@ -506,8 +506,7 @@ function fitInWords(strength) {
 function drawAutoplay() {
   const key = byId("autoplay");
   sign("autoplay", "endless", autoplay.on ? "Autoplay is on" : "Autoplay is off");
-  key.classList.toggle("is-on", autoplay.on);
-  key.setAttribute("aria-pressed", String(autoplay.on));
+  lightKey(key, autoplay.on);
   const fit = byId("autoplay-fit");
   // The fit is shuffle's too, so the slider stays live while autoplay is off.
   fit.value = String(autoplay.strength);
