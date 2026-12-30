@@ -1,6 +1,6 @@
 # "Get all" on a playlist: one bundle, one import button
 
-Status: ready-for-agent (starts after the reset, Dec 29, 23:00)
+Status: ready-for-agent (after the codebase review, which comes first after the reset, Dec 29, 23:00)
 
 Joey, Dec 29: "If I request songs from the playlist feature, "Get all X", the songs/searches will hold a trigger that will
 bundle them all under one import button."
@@ -31,3 +31,14 @@ the app session in beets). So neither "ready" nor the 90% can be used, and no pa
 - Opened, it shows its folders, with the keys they have now. It can be pressed before all are here.
 - Its folders do not stand singly below as well. One that is in two bundles is shown in the first only.
 - The badge counts the bundle as one.
+
+## Edge cases to work through before it goes out (Joey: "Before deploying, dig into some possible edge cases")
+
+- Pressed while songs still come; pressed twice; a folder thrown out, imported by itself or gone between the look and the press.
+- All of it "here" or "look": no "Import 0". Nothing here yet, only on its way. Some or all not found.
+- "Get all" undone (`want_none`) while folders wait; "Get the other N" later; the playlist renamed or deleted since.
+- Two playlists that share a song. Two songs of one album, which Doctor joins into one folder ("n of m" counts songs, keys folders).
+- A folder that is in `keys` and not among Doctor's items, or the other way round (the two answers are of different moments).
+- Only Atlas answers, or only Doctor. An older Atlas or Doctor without the fields, or only one of them new.
+- What is left over after an import says why. Undo and trash of a single folder of it.
+- 200 songs in one bundle: the card opened, its height, scrolling on an iPhone. The card stays open while the page asks again.
