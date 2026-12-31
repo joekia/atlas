@@ -6,7 +6,6 @@ struct AlbumView: View {
     let page: OpenPage
     let album: AlbumPage
     @Environment(\.window) private var window
-    @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -49,7 +48,7 @@ struct AlbumView: View {
                         .padding(EdgeInsets(top: 12, leading: 8, bottom: 4, trailing: 8)).frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }.padding(.bottom, 1)
                 }
-                SongRow(app: app, song: song, nth: at, look: .album, number: song.track.map { String(Int($0)) } ?? "", who: song.artist != album.artist ? song.artist ?? "" : "", room: cards.room) { library.play(songs, at: at, from: from) }
+                SongRow(app: app, song: song, nth: at, look: .album, number: song.track.map { String(Int($0)) } ?? "", who: song.artist != album.artist ? song.artist ?? "" : "") { library.play(songs, at: at, from: from) }
             }
         }
         .handful(app, songs) { library.play(songs, at: $0, from: from) }

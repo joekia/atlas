@@ -272,7 +272,7 @@ struct PersonView: View {
             ForEach(lines) { line in
                 switch line.kind {
                 case .head(let album): AlbumLine(app: app, album: album).padding(.top, 32).padding(.bottom, 10).overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }.padding(.bottom, 1)
-                case .song(let at, let done): SongRow(app: app, song: songs[at], nth: at, look: .album, number: done.song.track.map { String(Int($0)) } ?? "", did: done.did, room: cards.room) { app.library.play(songs, at: at, from: person.from) }
+                case .song(let at, let done): SongRow(app: app, song: songs[at], nth: at, look: .album, number: done.song.track.map { String(Int($0)) } ?? "", did: done.did) { app.library.play(songs, at: at, from: person.from) }
                 }
             }
         }

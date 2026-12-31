@@ -354,7 +354,7 @@ private struct Steps: View {
                     let link = found.links[at], nth = found.links.prefix(at).count { $0.song != nil }
                     Group {
                         if let song = link.song {
-                            SongRow(app: app, song: song, nth: nth, did: found.words(at), isBare: true, room: cards.room) { app.library.play(songs, at: nth, from: found.play) }.help(found.words(at))
+                            SongRow(app: app, song: song, nth: nth, did: found.words(at), isBare: true, room: cards.room - 37) { app.library.play(songs, at: nth, from: found.play) }.help(found.words(at))
                         } else {
                             Text("\(found.words(at)). The song can't be fetched right now.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
                         }

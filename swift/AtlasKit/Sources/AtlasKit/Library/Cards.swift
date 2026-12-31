@@ -160,8 +160,8 @@ struct SongRow: View {
     var did: String?
     /// Alone, with no line under it.
     var isBare = false
-    /// How wide the list is, for what an album's row has room for.
-    var room = 800.0
+    /// How wide the row is, where that is not all of the page.
+    var room: Double?
     /// The line of its lyrics that a search found.
     var found: FoundLines.One?
     /// In a playlist that can be changed.
@@ -183,10 +183,9 @@ struct SongRow: View {
     /// want the album covers to be shown").
     private var hasBoth: Bool { look == .numbered }
 
-    /// In a narrow list what stands beside the name goes under it. An album's own rows, and those that say what somebody did, have
-    /// room for longer.
-    private var isTight: Bool { look == .album || did != nil ? cards.isTightest : cards.isTight }
-    private var under: String { did ?? (look == .album ? "" : who) }
+    /// In a narrow list what stands beside the name goes under it.
+    private var isTight: Bool { Cards.isTight(room ?? cards.room) }
+    private var under: String { did ?? who }
 
     private var one: Handful.One? { shelf.flatMap { shelf in nth.map { .init(shelf: shelf.id, at: $0) } } }
     private var isPicked: Bool { app.library.handful.has(one) }
@@ -269,25 +268,25 @@ struct SongRow: View {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                         .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
                         .help(isHere ? "Available offline" : offline ? "Requires a connection" : "")
-                    if isTight, !under.isEmpty { Text(under).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(did == nil ? 1 : 2) }
+                    if isTight, !under.isEmpty { Text(under).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(did == nil ? 1 : isBare ? 2 : nil) }
                     FactsLine(kind: "song", facts: facts, shows: library.shows)
                 }
                 .padding(.leading, look == .album ? 10 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .share(did != nil ? 5 : look == .album ? 1 : 2)
-                if isTight {} else if let did { Text(did).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(isBare ? 2 : nil).fixedSize(horizontal: false, vertical: true).padding(.leading, isBare ? 0 : 14).frame(maxWidth: .infinity, alignment: .leading).share(6) } else if look != .album || room > 640 {
+                if isTight {} else if let did { Text(did).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(isBare ? 2 : nil).fixedSize(horizontal: false, vertical: true).padding(.leading, isBare ? 0 : 14).frame(maxWidth: .infinity, alignment: .leading).share(6) } else {
                     let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
-                    if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
+                    if look == .album { words.most((room ?? cards.room) * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
                 }
                 key(isLoved ? "loved" : "love", "\(isLoved ? "Loved. Press to take it back" : "Love") · \(title)", ink: isLoved ? palette.ink : nil, edge: isLoved && !hovered ? .clear : nil) { library.love(song) }
                     .opacity(offline && !isLoved ? 0 : hovered || (isLoved && library.shows.contains("song-loved")) ? 1 : 0)
                     .allowsHitTesting(!offline && (hovered || isLoved || !false.orTouch))
                     .padding(.leading, look == .album ? 10 : 0)
-                let rate = library.shows.contains("song-rate") && (did == nil || room > (isBare ? 700 : 760))
+                let rate = library.shows.contains("song-rate")
                 let format = Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
                     .padding(.leading, look == .album && rate ? 6 : 0)
                 let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
-                if !(isTight && cards.isTightest) { format }
+                if !Cards.isTightest(room ?? cards.room) { format }
                 #if os(macOS)
                 if isTight {
                     // The keys come in the time's place while the row is pointed at, so that the name stays as it is.

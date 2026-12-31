@@ -4,7 +4,7 @@ import Testing
 @testable import AtlasKit
 
 /// A song's name in a narrow list: in the smallest window with the queue open it had no room at all (Windows, Dec 30, 2026).
-/// Drawn without a window, so that it is seen with the screen off too.
+/// The rows alone are drawn without a window, so that they are seen with the screen off too.
 @MainActor @Suite(.serialized) struct NarrowTests {
     private func app() async throws -> AppModel {
         let server = try Server(), bench = Bench()
@@ -34,6 +34,25 @@ import Testing
         return Data(bytes: pen.data!, count: image.width * image.height * 4)
     }
 
+    /// In the smallest window, with the queue open: at rest, and with the pointer over a song.
+    @Test(.mouse) func theKeysComeInTheTimesPlace() async throws {
+        let app = try await app(), stage = Stage(app, size: CGSize(width: 901, height: 700))
+        app.library.go(.playlist("p-1"))
+        try await until("the page") { app.library.here?.place == .playlist("p-1") && app.library.here?.isDrawn == true }
+        if !app.sideIsOpen { app.press(.queue) }
+        try await Task.sleep(for: .seconds(1))
+        try stage.keep("narrow-rest")
+        let rest = try stage.picture()
+        let view = stage.window.contentView!
+        for y in stride(from: 380.0, through: 384, by: 2) {
+            let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 200, y: 700 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: stage.window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+            for area in view.trackingAreas { (area.owner as? NSResponder)?.mouseEntered(with: event); (area.owner as? NSResponder)?.mouseMoved(with: event) }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try stage.keep("narrow-pointed")
+        #expect(try rest.dataProvider?.data != stage.picture().dataProvider?.data, "no key came")
+    }
+
     /// Two names that differ in their twelfth letter only are drawn as two, so that much of a name is read.
     @Test(arguments: [901.0, 960, 1080, 1180, 1280]) func aNameIsRead(_ window: Double) async throws {
         let app = try await app(), cards = Cards(window: CGSize(width: window, height: 700), sideIsOpen: true)
@@ -50,7 +69,7 @@ import Testing
             #expect(try one != dots(row("The Long Waj Down to the Water and Back", "Mirx Vale"), cards, window), "the artist is not there")
         }
         for (kind, did, bare) in [("album", nil, false), ("person", "Drums, producer, mixing", false), ("step", "Jo Brandt · Bass guitar, producer", true)] as [(String, String?, Bool)] {
-            func row(_ title: String) -> some View { SongRow(app: app, song: song(title), look: bare ? .list : .album, number: "12", who: did == nil ? "Mira Vale" : "", did: did, isBare: bare, room: cards.room) {} }
+            func row(_ title: String) -> some View { SongRow(app: app, song: song(title), look: bare ? .list : .album, number: "12", who: did == nil ? "Mira Vale" : "", did: did, isBare: bare) {} }
             #expect(try dots(row("The Long Waj Down to the Water and Back"), cards, window, keep: "\(kind)-\(Int(window))") != dots(row("The Long Wax Down to the Water and Back"), cards, window), "the name is cut before its twelfth letter")
         }
         try await until("the connection") { app.library.line.up }
