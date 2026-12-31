@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 78, "version": "0.4.0", "date": null, "name": "Covers for the Daily mix and On this day",
+    "update": 78, "version": "0.4.0", "date": "2026-12-31", "name": "Covers for the Daily mix and On this day",
     "new": [
       "The Daily mix and On this day have covers of their own that move: ATLAS's dial, with the day's albums or the years on it. The pointer goes from one to the next, and its cover comes up in the middle.",
       "Both are playlists now. They stand first in Playlists, under Made for you, and on Explore.",
