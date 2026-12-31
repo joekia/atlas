@@ -217,10 +217,11 @@ struct VibeView: View {
                 LazyVStack(spacing: 0) {
                     Rectangle().fill(palette.line).frame(height: 1)
                     ForEach(Array(songs.enumerated()), id: \.offset) { at, song in
-                        SongRow(app: app, song: song, who: who(song)) { library.play(songs, at: at, from: vibe.from) }
+                        SongRow(app: app, song: song, nth: at, who: who(song)) { library.play(songs, at: at, from: vibe.from) }
                             .onHover { if $0 { vibe.pointed = at } else if vibe.pointed == at { vibe.pointed = nil } }
                     }
                 }
+                .handful(app, songs) { library.play(songs, at: $0, from: vibe.from) }
                 .modifier(Dimmed(on: vibe.asks))
                 if vibe.left > 0, up { BracketKey(words: "More like it") { Task { await library.ask(vibe, more: true) } } }
             }
@@ -401,6 +402,7 @@ struct MixCovers: View {
                         HStack(spacing: 0) { ForEach(Array(covers.dropFirst(row).prefix(2)), id: \.self) { Sleeve(app: app, cover: $0, of: of[$0]).frame(width: side / 2, height: side / 2) } }
                     }
                 }
+                .environment(\.coverRound, .flat)
             }
         }
         .frame(width: side, height: side)

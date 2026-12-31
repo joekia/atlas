@@ -159,6 +159,8 @@ final class LibraryModel {
     /// What was played on today's date in other years.
     let thisDay: ThisDayModel
     let carry = Carry()
+    /// The songs that are picked on the page.
+    let handful = Handful()
     /// How many pages somebody waits for.
     private var asked = 0
     var isAsking: Bool { asked > 0 }
@@ -899,8 +901,11 @@ final class LibraryModel {
     }
 
     /// Right after the current song, or at the end.
-    func add(_ songs: [Song], next: Bool) {
-        Task { if await adds(songs, next: next) { say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").") } }
+    func add(_ songs: [Song], next: Bool) { Task { await adds(saying: songs, next: next) } }
+    @discardableResult func adds(saying songs: [Song], next: Bool) async -> Bool {
+        guard await adds(songs, next: next) else { return false }
+        say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").")
+        return true
     }
 
     /// The same for a row that was pulled aside. One sign and two words over the foot say it, for a moment.

@@ -33,13 +33,15 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
     /// What it lies on, a button or a list, waits until it is clear that the finger is not held. It is as soon as it moves or lifts.
     var isFirst = false
     let space: Space
+    /// Places where a hold is somebody else's.
+    var skips: ((CGPoint) -> Bool)?
     let moves: (_ from: CGPoint, _ to: CGPoint) -> Void
     /// Also when iOS takes the finger away.
     let ends: () -> Void
 
     final class Hand: NSObject, UIGestureRecognizerDelegate {
         var from: CGPoint?, isOff = false, isFirst = false
-        func gestureRecognizer(_ press: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { isFirst }
+        func gestureRecognizer(_ press: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { isFirst && !(other is UIPanGestureRecognizer) }
     }
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Hand { Hand() }
 
@@ -58,6 +60,12 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
         let hand = context.coordinator, at = context.converter.location(in: space)
         switch press.state {
         case .began, .changed:
+            if hand.from == nil, skips?(at) == true {
+                // Gives the finger up, for whoever has it there.
+                press.isEnabled = false
+                press.isEnabled = on
+                return
+            }
             let from = hand.from ?? at
             hand.from = from
             guard hand.isOff || hypot(at.x - from.x, at.y - from.y) >= least else { return }
@@ -70,6 +78,18 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
         default: break
         }
     }
+}
+
+/// The other button of a mouse or a trackpad on an iPad.
+struct OtherTap<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentable {
+    let space: Space
+    let press: (CGPoint) -> Void
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let tap = UITapGestureRecognizer()
+        tap.buttonMaskRequired = .secondary
+        return tap
+    }
+    func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) { if tap.state == .ended { press(context.converter.location(in: space)) } }
 }
 
 extension View {

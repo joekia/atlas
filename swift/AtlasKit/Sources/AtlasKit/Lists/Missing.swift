@@ -108,6 +108,7 @@ struct MissingRow: View {
             if window.isSmall {
                 HStack(spacing: 12) {
                     Color.clear.frame(width: 28, height: 1)
+                    empty(44)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).bodyText().lineLimit(1).opacity(0.5)
                         Text(one.artist ?? "").small().foregroundStyle(palette.ink).lineLimit(1).opacity(0.5)
@@ -120,6 +121,7 @@ struct MissingRow: View {
             } else {
                 Columns(gap: 12) {
                     Color.clear.frame(width: 28, height: 1)
+                    empty(40)
                     Text(title).bodyText().lineLimit(1).opacity(0.5).frame(maxWidth: .infinity, alignment: .leading).share(2).help(title)
                     Text([one.artist, one.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).small().foregroundStyle(palette.ink).lineLimit(1).opacity(0.5).frame(maxWidth: .infinity, alignment: .leading).share(1)
                     HStack(spacing: 8) {
@@ -136,6 +138,20 @@ struct MissingRow: View {
         .overlay(alignment: .bottomLeading) { if let far = one.far { GeometryReader { room in Rectangle().fill(palette.ink).frame(width: room.size.width * far) }.frame(height: 1).offset(y: 1) } }
         .padding(.bottom, 1)
         .accessibilityElement(children: .contain)
+        .besideHandful(app, one.wanted ?? one.retry ?? "\(title) \(one.artist ?? "")") { does }
+    }
+
+    /// The place of its cover.
+    private func empty(_ side: Double) -> some View { Color.clear.frame(width: side, height: side).edged(.small, palette.line).accessibilityHidden(true) }
+
+    /// The same as its keys do.
+    private var does: [PopMenu.Row] {
+        let library = app.library
+        guard library.line.up else { return [] }
+        var rows: [PopMenu.Row] = []
+        if one.retry != nil { rows.append(.init("again", "Have deepcrate look once more") { $asks.during { await library.wantAgain(one) } }) }
+        if one.wanted != nil { rows.append(.init("wanted", "Take it off your wishlist") { $asks.during { await library.unwant(one) } }) } else if one.line.isEmpty { rows.append(.init("want", "Get it") { $asks.during { await library.want(one) } }) }
+        return rows
     }
 
     /// How far it is.

@@ -300,6 +300,12 @@ extension LibraryModel {
         play(songs.map(\.song), at: at, from: .init(kind: "history", id: session.date, name: session.name, cover: songs[at].song.cover))
     }
 
+    /// All of these of which only the ids are known, in their order.
+    func whole(songs: [Song]) async -> [Song] {
+        let known = Dictionary(await whole(ids: Array(Set(songs.map(\.id)))).map { ($0.song.id, $0.song) }) { one, _ in one }
+        return songs.compactMap { known[$0.id] }
+    }
+
     func lineUp(_ id: String, next: Bool) async {
         let songs = await whole(ids: [id]).map(\.song)
         if !songs.isEmpty { add(songs, next: next) }

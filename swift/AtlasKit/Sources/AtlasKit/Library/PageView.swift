@@ -45,7 +45,7 @@ private struct Opened: View {
                 if !said.words.isEmpty, !window.isSmall || !app.library.isNote, !listsSayIt { Text(said.words).bodyText().foregroundStyle(said.wrong ? palette.signal : palette.ink).textSelection(.enabled) }
                 content
                 if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, 4) }
-                Color.clear.frame(height: 16)
+                HandfulRoom(handful: app.library.handful)
             }
             // From the top: lists that are not drawn whole only guess how high they are, and guess otherwise while the queue slides.
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -500,10 +500,11 @@ private struct FoundList: View {
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("page")).minY } action: { if which == lines.lists.first { top = $0 } }
                 LazyVStack(spacing: 0) {
                     Rectangle().fill(palette.line).frame(height: 1)
-                    ForEach(Array(list.songs.enumerated()), id: \.offset) { _, one in
-                        SongRow(app: app, song: one.song, who: who(one.song), found: one) { app.library.hear(one) }
+                    ForEach(Array(list.songs.enumerated()), id: \.offset) { at, one in
+                        SongRow(app: app, song: one.song, nth: at, who: who(one.song), found: one) { app.library.hear(one) }
                     }
                 }
+                .handful(app, list.songs.map(\.song)) { app.library.hear(list.songs[$0]) }
                 if list.more { BracketKey(words: "More", can: !page.asksMore) { app.library.allLines(which) } }
             } }
             if !lines.why.isEmpty { Text("The lyrics were not looked through. \(lines.why)").small().foregroundStyle(palette.inkMuted) }

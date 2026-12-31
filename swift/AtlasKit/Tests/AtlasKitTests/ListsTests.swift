@@ -221,7 +221,7 @@ struct ListsTests {
             await app.library.refreshed()
         }
         #expect(list(app)?.tracks.map(\.id) == ids && !app.shortcut(.undo))
-        await app.library.takeOut(of: try #require(list(app)), 0)
+        await app.library.takeOut(of: try #require(list(app)), [0])
         try await until("one less") { list(app)?.tracks.map(\.id) == Array(ids.dropFirst()) }
     }
 
@@ -348,7 +348,7 @@ struct ListsTests {
         try await pull(0, 3, 0.25)
         try await until("the new order") { list(app)?.tracks.map(\.id).prefix(4) == [ids[1], ids[2], ids[0], ids[3]] }
         // The rows are still known when there is one less.
-        await app.library.takeOut(of: try #require(list(app)), 0)
+        await app.library.takeOut(of: try #require(list(app)), [0])
         try await until("one less") { list(app)?.tracks.count == 13 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(pulls.rows.count >= 6)
@@ -359,7 +359,7 @@ struct ListsTests {
     /// Until Joey tries the app as a player, nothing in the library is changed.
     @Test func nothingIsChangedWhileTheVersionIsTried() async throws {
         let app = try await open(.playlist("p-1"), changes: false), told = try #require(list(app))
-        await app.library.takeOut(of: told, 0)
+        await app.library.takeOut(of: told, [0])
         #expect(app.library.said.wrong && app.library.said.words.contains("changes nothing in your library yet"))
         app.library.refresh(anew: true)
         try await Task.sleep(for: .milliseconds(300))

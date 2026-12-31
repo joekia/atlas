@@ -330,10 +330,10 @@ private struct Between: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Button { one.place.map { app.library.go($0) } } label: { MemberFace(app: app, one: one, size: size, ground: Color(0x17181b)).background(palette.ground).contentShape(.rect) }
+        Button { one.place.map { app.library.go($0) } } label: { MemberFace(app: app, one: one, size: size, ground: Color(0x17181b)).background(palette.ground, in: .rect(cornerRadius: one.artist == nil ? 0 : Refresh.corner(0, .card), style: .continuous)).contentShape(.rect) }
             .buttonStyle(Plain()).disabled(one.place == nil).hand(one.place != nil)
             .onHover { hovered = $0 }
-            .overlay { if hovered, one.place != nil { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+            .overlay { if hovered, one.place != nil { if Refresh.isOn, one.artist != nil { RoundedRectangle(cornerRadius: Refresh.round(.card), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
             .help(name(one.name)).accessibilityLabel(name(one.name))
     }
 }
@@ -354,7 +354,7 @@ private struct Steps: View {
                     let link = found.links[at], nth = found.links.prefix(at).count { $0.song != nil }
                     Group {
                         if let song = link.song {
-                            SongRow(app: app, song: song, did: found.words(at), isBare: true, room: cards.room) { app.library.play(songs, at: nth, from: found.play) }.help(found.words(at))
+                            SongRow(app: app, song: song, nth: nth, did: found.words(at), isBare: true, room: cards.room) { app.library.play(songs, at: nth, from: found.play) }.help(found.words(at))
                         } else {
                             Text("\(found.words(at)). The song can't be fetched right now.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -365,6 +365,7 @@ private struct Steps: View {
                 }
             }
         }
+        .handful(app, songs) { app.library.play(songs, at: $0, from: found.play) }
     }
 
     private struct Who: View {
@@ -436,7 +437,8 @@ private struct EndsMenu: View {
                     .padding(.bottom, 8)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: chain.at) { if let at = chain.at, linked.indices.contains(at) { reader.scrollTo(linked[at].id) } }
+                .fadesOut()
+                .onChange(of: chain.at) { if let at = chain.at, linked.indices.contains(at) { reader.scrollTo(linked[at].id, anchor: Refresh.now(nil, .center)) } }
             }
         }
         .padding(.top, 12)

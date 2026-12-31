@@ -22,7 +22,12 @@ const CHANGES = [
       "Mac: When an update is ready, a note at the bottom left says so. Press it for the new version and the current one, and Update, which closes ATLAS and opens it again.",
       "The iPhone and iPad say when there is a newer ATLAS, with a note at the foot. A Mac with Xcode can also install it on them over Wi-Fi: that is off until you switch it on, in Settings under Updates.",
       "ATLAS Canary has a switch for the new look, in Settings under Canary: the tabs, the player bar, the covers and every page in the new design. It is off until you switch it on.",
-      "iPhone and iPad: Each song in a playlist has its album cover next to it.",
+      "Pick several songs in any list and do one thing with all of them: Play next, Add to queue, Add to a playlist, or take them out of the playlist. Taken out by mistake? Undo puts them back where they were.",
+      "Mac: Pull over songs to pick them. Command and a click adds one, Shift and a click picks all up to there, Command A picks the whole list, and Escape lets go. In a playlist, pull a song by its number to move it.",
+      "Mac: Right-click a song in any list for all you can do with it.",
+      "Mac: Right-click ATLAS in the Dock for the song that plays, Previous, Pause and Next.",
+      "iPhone and iPad: Hold a song to pick it, then tap others or pull over them. In a playlist, pull a song by its number to move it.",
+      "Each song in a playlist and in the Daily mix has its album cover next to it.",
       "iPhone and iPad: What is on this device is a list of its own. Settings says how many songs there are and how large they are, and Show all opens them, by artist, album and playlist.",
       "On this day and History: a song that is not in your library has the bookmark that puts it on your wishlist.",
       "Get all: each song on the card says which album it goes into.",
@@ -36,6 +41,7 @@ const CHANGES = [
       "Get all on a playlist: its songs stand on one card in the Inbox, with one Import for all that are ready. The card says how many are here, on their way, in need of a look and not found. Its cover opens the playlist."
     ],
     "better": [
+      "The new look: no more square grounds and lines behind round corners, one grey beside Orbits, and the last line of a side panel fades instead of being cut.",
       "Mac: AirPlay stays on the speaker when you go to another page, or close Devices and open it again. Until now the sound came back to this Mac.",
       "Mac: While AirPlay plays, Settings says to which speaker, and an output picked there brings the sound back.",
       "Explore, the Library, Favorites and Playlists open at once, as they were the last time, and what is new comes a moment later.",

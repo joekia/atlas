@@ -184,12 +184,13 @@ private struct TopPart: View {
                     HStack(spacing: 12) {
                         Text("\(at + 1)").data().foregroundStyle(palette.inkMuted).frame(width: at < 9 ? 9 : 16, alignment: .leading).accessibilityHidden(true)
                         switch one {
-                        case .here(let song): SongRow(app: app, song: song, who: song.album ?? "") { library.play(songs, at: songs.firstIndex(of: song) ?? 0, from: from) }
-                        case .missing(let release): MissingSong(app: app, one: release)
+                        case .here(let song): SongRow(app: app, song: song, nth: songs.firstIndex(of: song), who: song.album ?? "") { library.play(songs, at: songs.firstIndex(of: song) ?? 0, from: from) }
+                        case .missing(let release): MissingSong(app: app, one: release).besideHandful(app, one.id) { library.line.up ? library.wants(release, source: "top-songs") : [] }
                         }
                     }
                 }
             }
+            .handful(app, songs) { library.play(songs, at: $0, from: from) }
         }
     }
 }

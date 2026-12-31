@@ -91,19 +91,22 @@ struct Grip: View {
     let row: ListRow
     let title: String
     let can: Bool
+    let isPicked: Bool
     let ink: Color
+    /// While songs are picked, it is one more or one less.
+    let press: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
         let pulls = row.pulls, at = row.at
-        Text("\(at + 1)").data().foregroundStyle(ink)
+        Group { if isPicked { SignView(name: "here", size: 14).foregroundStyle(Palette().ink) } else { Text("\(at + 1)").data().foregroundStyle(ink) } }
             .frame(width: 28, height: 24, alignment: .trailing)
             .contentShape(.rect)
             .keyRing(focused) { Rectangle().inset(by: -2.5).stroke(Palette().ink) }
             .focusable(can).focused($focused).focusEffectDisabled()
             .grab(can)
             .help("Pull to move")
-            .onTapGesture {}
+            .onTapGesture(perform: press)
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("window")).onChanged {
                 // The ring is for the keyboard.
                 focused = false

@@ -13,7 +13,7 @@ struct ATLASApp: App {
 
     var body: some Scene {
         #if os(macOS)
-        Window("ATLAS", id: "main") { root.frame(minWidth: 900, minHeight: 600).onAppear { (delegate.leaves, delegate.reopens) = (app.leaves, app.mini.reopens) } }
+        Window("ATLAS", id: "main") { root.frame(minWidth: 900, minHeight: 600).onAppear { (delegate.leaves, delegate.reopens, delegate.docks) = (app.leaves, app.mini.reopens, app.dockMenu) } }
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentMinSize)
             .defaultSize(width: 1280, height: 828)
@@ -50,6 +50,8 @@ struct ATLASApp: App {
 final class Delegate: NSObject, NSApplicationDelegate {
     var leaves: () -> Void = {}
     var reopens: () -> Bool = { false }
+    var docks: () -> NSMenu? = { nil }
+    func applicationDockMenu(_ app: NSApplication) -> NSMenu? { docks() }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     /// A press on the Dock's icon, with the large window closed while the mini player is open.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {

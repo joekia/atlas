@@ -178,6 +178,8 @@ public final class AppModel {
         library.besides = { [weak yours] in yours?.shown.past?.next.compactMap(\.id) ?? [] }
         library.returned = { [weak yours] in yours?.draw(came: true) }
         library.moves = { [weak self] in self?.picks.close() }
+        library.handful.room = { [weak library] in library?.carry.room ?? .infinite }
+        library.handful.scrolls = { [weak library] far in if let page = library?.here { page.scroll.scrollTo(y: max(0, page.scrolled + far)) } }
         library.isCovered = { [weak self] in self?.nowIsOpen ?? false }
         library.leads = { [weak self] in
             self?.news.shut()
@@ -870,6 +872,7 @@ public final class AppModel {
 
     /// Puts back what is in the hand: a song, a playlist or a folder. False when there is nothing.
     func letsGo() -> Bool {
+        if library.handful.cancel() { return true }
         guard queue.pull != nil || library.pulls?.held != nil || library.carry.held != nil else { return false }
         if queue.pull != nil { queue.cancelPull() }
         library.pulls?.cancel()
@@ -917,8 +920,13 @@ public final class AppModel {
         case .undo:
             // Only where one sees it go back.
             return library.carry.held == nil && library.pulls?.held == nil && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
+        case .all: return showsPage && library.handful.takeAll()
         case .leave:
             if letsGo() { return true }
+            if showsPage, library.handful.isOn {
+                library.handful.clear()
+                return true
+            }
             if picks.page != nil, !nowIsOpen {
                 picks.close()
                 return true
@@ -938,7 +946,7 @@ public final class AppModel {
     }
 }
 
-enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, settings, undo, scroll(AppModel.Scroll.By) }
+enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, settings, undo, all, scroll(AppModel.Scroll.By) }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable

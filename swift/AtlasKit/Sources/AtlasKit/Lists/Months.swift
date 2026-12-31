@@ -120,7 +120,7 @@ struct MonthBand: View {
             if list?.fixed != true { more }
         }
         .padding(1)
-        .background { BoxLight(covers: app.covers, of: lights, tint: $tint).padding(1) }
+        .background { BoxLight(covers: app.covers, of: lights, tint: $tint).inBox() }
         .edged(.player, palette.line)
         .clipped()
         .environment(\.palette, palette)
@@ -401,10 +401,11 @@ struct MonthEnd: View {
                 LazyVStack(spacing: 0) {
                     Rectangle().fill(Palette().line).frame(height: 1)
                     ForEach(Array(all.enumerated()), id: \.element.id) { at, song in
-                        SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: [song.heard ?? "", song.artist ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+                        SongRow(app: app, song: song, nth: at, look: .numbered, number: String(at + 1), who: [song.heard ?? "", song.artist ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
                                 plus: .init(words: "Add to \(title) · \(name(song.title, or: "No title"))") { Task { await library.addToMonth(song, told.card) } }) { library.play(all, at: at, from: Month.from) }
                     }
                 }
+                .handful(app, all) { library.play(all, at: $0, from: Month.from) }
                 .transition(.opacity)
             }
         }

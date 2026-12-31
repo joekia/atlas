@@ -214,6 +214,7 @@ final class KeyWatch {
             case ("[", true, false): .back
             case ("r", true, false): .refresh
             case ("z", true, false): .undo
+            case ("a", true, false): .all
             // The Mac has it in its menu.
             #if os(iOS)
             case (",", true, false): .settings

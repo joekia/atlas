@@ -210,6 +210,7 @@ struct SignedIn: View {
             QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14)
             #endif
             if isSmall, app.nowIsOpen { NowSheet(app: app).transition(.identity) }
+            if !app.isBare { HandfulBar(app: app).padding(.trailing, app.sideIsOpen && window.width > 900 ? 364 : 0).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, max(deck, keyboard) + 10) }
             CarryLayer(app: app)
             PopMenuView(menu: app.menu, foot: window.height - deck)
             AskView(app: app)
@@ -222,6 +223,8 @@ struct SignedIn: View {
     private func beside(_ edge: Double) -> some View {
         SidePlace(app: app)
             .frame(width: 340)
+            // The menu of an artist's look stands in its place, and is not always as high.
+            .opacity(Refresh.isOn && app.picks.page != nil && !app.nowIsOpen ? 0 : 1)
             .frame(width: app.sideIsOpen ? 340 : 0, alignment: .leading)
             .offset(x: app.sideIsOpen ? 0 : edge)
             .clipped()

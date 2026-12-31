@@ -96,6 +96,14 @@ struct GlassKey: View {
     }
 }
 
+extension LibraryModel {
+    /// The same in a menu.
+    func wants(_ one: Release, source: String) -> [PopMenu.Row] {
+        let isWanted = place(of: one) != nil
+        return [.init(isWanted ? "wanted" : "want", isWanted ? "Take it off your wishlist" : "Want it") { Task { await self.want(one, source: source) } }]
+    }
+}
+
 /// The bookmark on a release: puts it on the wishlist, and takes it off again.
 struct WantKey: View {
     let app: AppModel
@@ -235,7 +243,7 @@ private struct Foot: ViewModifier {
         content.padding(.bottom, 1)
             .overlay(alignment: .bottom) { if Refresh.isOn, bends { Bent(round: Refresh.round(.card)).fill(palette.line).frame(height: Refresh.round(.card)).allowsHitTesting(false) } else { Rectangle().fill(palette.line).frame(height: 1) } }
             .overlay(alignment: .bottomLeading) {
-                if let far { GeometryReader { Rectangle().fill(palette.ink).frame(width: $0.size.width * clamp(0, far, 1)).animation(calm ? nil : .linear(duration: 1.6), value: far) }.frame(height: 2).opacity(isDone ? 0.35 : 1).allowsHitTesting(false) }
+                if let far { GeometryReader { Rectangle().fill(palette.ink).frame(width: $0.size.width * clamp(0, far, 1)).animation(calm ? nil : .linear(duration: 1.6), value: far) }.frame(height: 2).refreshed { if bends { $0.clipShape(.capsule).padding(.horizontal, Refresh.round(.card)) } else { $0 } }.opacity(isDone ? 0.35 : 1).allowsHitTesting(false) }
             }
     }
 }
@@ -504,7 +512,7 @@ private struct ComingCard: View {
         .modifier(LeftOut(app: app, page: page, one: one, isOut: isOut))
         .padding(13)
         // An album whose sleeve nobody has yet is lit by the one that is here, or not at all.
-        .background { BoxLight(covers: app.covers, of: one.id.map { ["/sleeve/\($0)/500"] } ?? [], orElse: one.album.map { [$0] } ?? []).padding(1) }
+        .background { BoxLight(covers: app.covers, of: one.id.map { ["/sleeve/\($0)/500"] } ?? [], orElse: one.album.map { [$0] } ?? []).inBox() }
         .edged(.player, palette.line)
         .clipped()
         .onHover { hovered = $0 }

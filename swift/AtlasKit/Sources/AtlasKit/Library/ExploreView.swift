@@ -34,9 +34,10 @@ struct MixView: View {
         LazyVStack(spacing: 0) {
             Rectangle().fill(palette.line).frame(height: 1)
             ForEach(Array(told.mix.enumerated()), id: \.offset) { at, song in
-                SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: who(song)) { app.library.play(told.mix, at: at, from: told.from) }
+                SongRow(app: app, song: song, nth: at, look: .numbered, number: String(at + 1), who: who(song)) { app.library.play(told.mix, at: at, from: told.from) }
             }
         }
+        .handful(app, told.mix) { app.library.play(told.mix, at: $0, from: told.from) }
     }
 }
 

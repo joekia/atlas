@@ -298,7 +298,7 @@ private struct PinCard: View {
             }
         }
         .padding(Refresh.now(EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 19), EdgeInsets(top: 13, leading: 13, bottom: 13, trailing: 13)))
-        .background { BoxLight(covers: app.covers, of: Covers.path(list.cover, turn: list.turn).map { [$0] } ?? [], tint: $tint).padding(1) }
+        .background { BoxLight(covers: app.covers, of: Covers.path(list.cover, turn: list.turn).map { [$0] } ?? [], tint: $tint).inBox() }
         .edged(.player, Palette.dressed.line)
         .overlay(alignment: .topLeading) { CoverKeys(app: app, name: title, key: "pin \(list.id)", shows: hovered, isPinned: true, gap: Refresh.now(6, 8), edits: { library.edits(list) }, pin: { library.pin(list, false) }).padding(.leading, Refresh.now(53, 37)).padding(.top, Refresh.now(8, 21)) }
         .onHover { hovered = $0 }
@@ -342,6 +342,7 @@ struct ListView: View {
             }
         }
         .environment(\.rowRound, .card)
+        .handful(app, songs, play: { app.library.play(told.tracks, at: $0, from: told.card.from) }, out: told.card.fixed == true || !app.library.line.up ? nil : { await app.library.takeOut(of: told, $0) })
         .coordinateSpace(.named("songs"))
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("window")).minY } action: { pulls.top = $0 }
         .onAppear {
@@ -377,8 +378,8 @@ struct ListView: View {
 
     private func row(_ song: Song, _ at: Int) -> some View {
         let library = app.library, canChange = told.card.fixed != true
-        return SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: who(song),
-                       list: canChange ? ListRow(pulls: pulls, at: at) { Task { await library.takeOut(of: told, at) } } : nil) { library.play(told.tracks, at: at, from: told.card.from) }
+        return SongRow(app: app, song: song, nth: at, look: .numbered, number: String(at + 1), who: who(song),
+                       list: canChange ? ListRow(pulls: pulls, at: at) { Task { await library.takeOut(of: told, [at]) } } : nil) { library.play(told.tracks, at: at, from: told.card.from) }
             .background(pulls.held == at ? palette.surface2 : .clear, in: .rect(cornerRadius: Refresh.corner(0, .card), style: .continuous))
             .opacity(pulls.held == at ? 0.6 : 1)
             .overlay(alignment: pulls.line?.isUnder == true ? .bottom : .top) { if pulls.line?.row == at { Rectangle().fill(palette.ink).frame(height: 2) } }

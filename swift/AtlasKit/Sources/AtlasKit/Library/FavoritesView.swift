@@ -73,16 +73,17 @@ struct LovedList: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Refresh.now(18, 24))
-        .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).padding(1) }
+        .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).inBox() }
         .edged(.player, Palette.dressed.line)
         .environment(\.palette, .dressed)
         .clipped()
         LazyVStack(spacing: 0) {
             Rectangle().fill(palette.line).frame(height: 1)
             ForEach(Array(songs.enumerated()), id: \.element.id) { at, song in
-                SongRow(app: app, song: song, who: who(song)) { library.play(songs, at: at, from: FavoritesPage.from) }
+                SongRow(app: app, song: song, nth: at, who: who(song)) { library.play(songs, at: at, from: FavoritesPage.from) }
             }
         }
+        .handful(app, songs) { library.play(songs, at: $0, from: FavoritesPage.from) }
     }
 }
 
@@ -181,7 +182,7 @@ private struct LovedSongs: View {
         .environment(\.coverRound, .box)
         .environment(\.coversGive, true)
         .padding(EdgeInsets(top: side + 1, leading: side + 1, bottom: below + 2, trailing: 1))
-        .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).padding(1) }
+        .background { BoxLight(covers: app.covers, of: told.lights, tint: $tint).inBox() }
         .edged(.player, Palette.dressed.line)
         #if os(iOS)
         .overlay(alignment: .topTrailing) { SignView(name: "back", size: 16).rotationEffect(.degrees(180)).foregroundStyle(Palette.dressed.inkMuted).padding(Refresh.now(EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18), EdgeInsets(top: 26, leading: 0, bottom: 0, trailing: 64))).allowsHitTesting(false) }

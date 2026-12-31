@@ -52,18 +52,25 @@ extension LibraryModel {
     /// Asks which playlist these songs go to, and puts them in.
     func addToPlaylist(_ songs: [Song]) { Task { await add(songs) } }
 
-    func add(_ songs: [Song]) async {
-        guard !songs.isEmpty else { return }
+    /// False when nothing was added.
+    @discardableResult func add(_ songs: [Song]) async -> Bool {
+        guard !songs.isEmpty else { return false }
         let lists: [ListCard]
-        do throws(Because) { lists = ListCard.lastAddedFirst(try await shelf().lists.filter { $0.fixed != true }) } catch { return say(error.why, wrong: true) }
+        do throws(Because) { lists = ListCard.lastAddedFirst(try await shelf().lists.filter { $0.fixed != true }) } catch {
+            say(error.why, wrong: true)
+            return false
+        }
         let ids = Json.list(songs.map { .text($0.id) })
         switch await asks.ask(.songs(songs.count, lists)) {
         case .make(let name)?:
-            if let made = await change("playlist_make", ["name": .text(name), "songs": ids], as: Made.self) { say("\(plural(songs.count, "song", "songs")) added to the new playlist \(made.name ?? name).") }
+            guard let made = await change("playlist_make", ["name": .text(name), "songs": ids], as: Made.self) else { return false }
+            say("\(plural(songs.count, "song", "songs")) added to the new playlist \(made.name ?? name).")
         case .list(let id, let name)?:
-            if let done = await change("playlist_add", ["id": .text(id), "songs": ids], as: Added.self) { say(done.words(to: name)) }
-        default: break
+            guard let done = await change("playlist_add", ["id": .text(id), "songs": ids], as: Added.self) else { return false }
+            say(done.words(to: name))
+        default: return false
         }
+        return true
     }
 
     func pin(_ list: ListCard, _ on: Bool) { Task { await changeAndShow("playlist_pin", ["id": .text(list.id), "on": .yes(on)]) } }
@@ -122,9 +129,14 @@ extension LibraryModel {
         if typed { pulls.wants = to }
     }
 
-    func takeOut(of page: ListPage, _ nth: Int) async {
-        guard page.tracks.indices.contains(nth), let at = page.tracks[nth].at else { return }
-        await changeAndShow("playlist_remove", ["id": .text(page.card.id), "at": .number(Double(at)), "song": .text(page.tracks[nth].id)])
+    /// Takes songs out of a playlist, by their places on its page. They can be put back.
+    @discardableResult func takeOut(of page: ListPage, _ all: [Int]) async -> Bool {
+        let took = all.filter(page.tracks.indices.contains).compactMap { nth in page.tracks[nth].at.map { Taken(at: $0, song: page.tracks[nth].id) } }
+        guard !took.isEmpty, await changeAndShow("playlist_take", ["id": .text(page.card.id), "songs": .list(took.map(\.told))]) else { return false }
+        let one = Moved(id: page.card.id, what: .songs(took))
+        keeps(one)
+        handful.note = .init(words: "\(plural(took.count, "song", "songs")) taken out", took: one)
+        return true
     }
 
     // MARK: Folders
@@ -164,11 +176,16 @@ extension LibraryModel {
 
     /// A playlist, a folder or a song in a playlist that was moved, and where it stood before.
     struct Moved: Equatable {
-        enum What: Equatable { case list(was: String?), folder(was: String?), song(list: String, at: Int, was: Int) }
+        enum What: Equatable { case list(was: String?), folder(was: String?), song(list: String, at: Int, was: Int), songs([Taken]) }
         var id: String
         var what: What
         /// The playlist it is a song of.
-        var list: String? { if case .song(let list, _, _) = what { list } else { nil } }
+        var list: String? { switch what { case .song(let list, _, _): list; case .songs: id; default: nil } }
+    }
+    /// A song that was taken out of a playlist, and its place there.
+    struct Taken: Equatable {
+        let at: Int, song: String
+        var told: Json { ["at": .number(Double(at)), "song": .text(song)] }
     }
 
     private func put(_ one: Moved, in folder: String?) async {
@@ -176,12 +193,15 @@ extension LibraryModel {
         switch one.what {
         case .list(let was): guard was != folder, await changeAndShow("playlist_put", ["id": .text(one.id), "folder": to]) else { return }
         case .folder(let was): guard was != folder, await changeAndShow("folder_move", ["id": .text(one.id), "parent": to]) else { return }
-        case .song: return
+        case .song, .songs: return
         }
         keeps(one)
     }
 
-    private func keeps(_ one: Moved) { moved = (moved + [one]).suffix(30) }
+    private func keeps(_ one: Moved) {
+        moved = (moved + [one]).suffix(30)
+        handful.note = nil
+    }
 
     /// Takes back the last move of what is on show: the playlists and folders, or the songs of one playlist. Pressed again it
     /// takes back the one before. False when there is none.
@@ -197,12 +217,14 @@ extension LibraryModel {
         guard !takesBack else { return true }
         takesBack = true
         let one = moved.remove(at: at)
+        handful.note = nil
         Task {
             // One that can't be taken back any more, because its folder is gone, says so and is not tried again.
             switch one.what {
             case .list(let was): await changeAndShow("playlist_put", ["id": .text(one.id), "folder": was.map(Json.text) ?? .none])
             case .folder(let was): await changeAndShow("folder_move", ["id": .text(one.id), "parent": was.map(Json.text) ?? .none])
             case .song(let list, let at, let was): await changeAndShow("playlist_move", ["id": .text(list), "at": .number(Double(at)), "song": .text(one.id), "to": .number(Double(was))])
+            case .songs(let took): await changeAndShow("playlist_back", ["id": .text(one.id), "songs": .list(took.map(\.told))])
             }
             takesBack = false
         }

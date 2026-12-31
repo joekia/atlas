@@ -219,10 +219,10 @@ private struct NowCard: View {
         .padding(Refresh.now(EdgeInsets(top: 11, leading: 11, bottom: 13, trailing: 9), EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 9)))
         .frame(height: Refresh.now(84, 74))
         .background { CardLight(app: app, cover: song.cover) }
-        .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).padding(Refresh.now(0, 1)).accessibilityHidden(true) }
+        .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).refreshed { $0.clipShape(.capsule).padding(.horizontal, 12).padding(.bottom, 1) }.accessibilityHidden(true) }
         .clipped()
         .edged(.field, Color(0xffffff, 0x2e / 255.0))
-        .background { OtherButton { _ in app.openSongMenu(nth, at: "card") } }
+        .otherPressed { _ in app.openSongMenu(nth, at: "card") }
     }
 }
 
@@ -301,7 +301,7 @@ private struct QueueList: View {
             }
             // The room for what shows how far it is scrolled.
             .padding(.trailing, Refresh.now(0, 16))
-            .background { OtherButton { at in if let item = queue.plan.item(at: at.y), let nth = item.nth { app.openSongMenu(nth, at: item.id) } } }
+            .otherPressed(inIt: true) { at in if let item = queue.plan.item(at: at.y), let nth = item.nth { app.openSongMenu(nth, at: item.id) } }
             .contentShape(.rect)
             #if os(macOS)
             .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("queue")).onChanged {
@@ -480,12 +480,12 @@ private struct PartHead: View {
     }
 }
 
+#if os(macOS)
 /// Hears a press with the mouse's other button, and where in the view it was. Everything else goes through.
 struct OtherButton {
     let press: (CGPoint) -> Void
 }
 
-#if os(macOS)
 extension OtherButton: NSViewRepresentable {
     final class Watch: NSView {
         var press: (CGPoint) -> Void = { _ in }
@@ -513,6 +513,15 @@ extension OtherButton: NSViewRepresentable {
     func updateNSView(_ view: Watch, context: Context) { view.press = press }
     static func dismantleNSView(_ view: Watch, coordinator: ()) { view.removeFromSuperview() }
 }
-#else
-extension OtherButton: View { var body: some View { Color.clear } }
 #endif
+
+extension View {
+    /// The other button of the mouse, anywhere on it: where in the window that was, or `inIt`.
+    @ViewBuilder func otherPressed(inIt: Bool = false, _ press: @escaping (CGPoint) -> Void) -> some View {
+        #if os(macOS)
+        background { GeometryReader { room in OtherButton { at in let box = inIt ? .zero : room.frame(in: .named("window")); press(CGPoint(x: box.minX + at.x, y: box.minY + at.y)) } } }
+        #else
+        if inIt { gesture(OtherTap(space: .local, press: press)) } else { gesture(OtherTap(space: .named("window"), press: press)) }
+        #endif
+    }
+}

@@ -12,15 +12,18 @@ final class PopMenu {
     /// Which row the keyboard is on.
     var at = 0
     fileprivate(set) var box: CGRect?
+    /// Where in the window it opens, when that is under the pointer and not at its key.
+    private(set) var spot: CGRect?
 
     /// Opens it at a key, or closes it when it is open there.
-    func open(at key: String, for name: String, _ rows: [Row]) {
+    func open(at key: String, for name: String, _ rows: [Row], spot: CGPoint? = nil) {
         guard self.key != key else { return close() }
         (self.rows, self.name, box, at) = (rows, name, nil, 0)
+        self.spot = spot.map { CGRect(origin: $0, size: .zero) }
         self.key = key
     }
 
-    func close() { (key, rows, box) = (nil, [], nil) }
+    func close() { (key, rows, box, spot) = (nil, [], nil, nil) }
 
     func press(_ row: Int) {
         guard rows.indices.contains(row) else { return }
@@ -71,7 +74,7 @@ struct PopMenuView: View {
 
     var body: some View {
         if let box = menu.box, let key = menu.key {
-            AtKey(box: box, foot: foot - 8) {
+            AtKey(box: menu.spot ?? box, foot: foot - 8) {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(width: 190, height: 0)
                     ForEach(Array(menu.rows.enumerated()), id: \.offset) { at, row in MenuRow(row: row, on: menu.at == at, points: { menu.at = at }) { menu.press(at) } }

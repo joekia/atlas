@@ -271,10 +271,11 @@ struct PersonView: View {
             ForEach(lines) { line in
                 switch line.kind {
                 case .head(let album): AlbumLine(app: app, album: album).padding(.top, 32).padding(.bottom, 10).overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }.padding(.bottom, 1)
-                case .song(let at, let done): SongRow(app: app, song: songs[at], look: .album, number: done.song.track.map { String(Int($0)) } ?? "", did: done.did, room: cards.room) { app.library.play(songs, at: at, from: person.from) }
+                case .song(let at, let done): SongRow(app: app, song: songs[at], nth: at, look: .album, number: done.song.track.map { String(Int($0)) } ?? "", did: done.did, room: cards.room) { app.library.play(songs, at: at, from: person.from) }
                 }
             }
         }
+        .handful(app, songs) { app.library.play(songs, at: $0, from: person.from) }
         if !person.with.isEmpty {
             PeopleHead(words: "Made songs with").padding(.top, 52)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: max(1, Int((cards.room + 16) / (230 + 16)))), alignment: .leading, spacing: 4) {
