@@ -62,10 +62,16 @@ function dialCover(kind, dots, name, day) {
   }
   const { cover } = dots[stops[own.nth]];
   dialAt(own, own.nth, { picture: coverImage(cover) }, 0);
-  coverColours([cover]).then((colours) => own.light.firstChild || dialLights(own, dialLight(colours), 600));
-  dialEye.observe(box);
+  dialFirstLight(own, cover);
+  pageRead.then(() => dialEye.observe(box));
   return box;
 }
+
+// The first page may be drawn while the scripts after library.js are still being read: the light's is one of them, and those that
+// say whether something lies over a cover.
+const pageRead = new Promise((done) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", done, { once: true }) : done()));
+
+const dialFirstLight = (own, cover) => Promise.all([coverColours([cover]), pageRead]).then(([colours]) => own.light.firstChild || dialLights(own, dialLight(colours), 600));
 
 const dialLight = (colours) => (colours.read ? glow(shadesOf(colours).shines[0]) : null);
 
@@ -133,7 +139,7 @@ function dialAgain(within) {
     if (!own.middle.querySelector(".is-missing")) continue;
     own.middle.replaceChildren();
     dialAt(own, own.nth, { picture: coverImage(cover) }, 0);
-    coverColours([cover]).then((colours) => own.light.firstChild || dialLights(own, dialLight(colours), 600));
+    dialFirstLight(own, cover);
   }
 }
 

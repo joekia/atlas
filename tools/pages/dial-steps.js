@@ -76,10 +76,16 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.click("#go-explore");
     await until(() => here.kind === "explore" && shown);
     is("on Explore it goes on from there", parseInt((await says()).said, 10) >= left);
+    // Pages that were changed by an update come up where they were left, before the last scripts are there.
+    await page.route(/\/(artist|room)\.js/, async (route) => { await new Promise((done) => setTimeout(done, 1500)); return route.fallback(); });
+    await see(() => keepPlace());
+    await page.reload({ waitUntil: "commit" });
+    const early = await until(() => document.querySelector("#view .dial-cover") && document.readyState === "loading");
+    is("drawn while scripts are still being read, it has its light and goes on once they are", early && await until(() => document.querySelector("#view .dial-light canvas") && document.querySelector("#view .dial-said").textContent === "03 / 11"));
+    await to("mix");
     // From the last back to the first.
     await see(() => { const own = document.querySelector("#view .dial-cover").dial; dialAt(own, 10, { picture: coverImage(own.dots[10].cover) }, 0); dialRests(own); });
     is("after the last one comes the first", await said("01 / 11", 4000));
-    // Something lies over it: Now playing.
     await page.close();
   }
 
