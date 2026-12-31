@@ -585,7 +585,7 @@ async function playlistsPlace(place, have) {
     row.append(...pins.map(pinCard));
     nodes.push(kindHead("Pinned", pins.length), row);
   }
-  if (apart.length && (lists.length > apart.length || folders.length)) nodes.push(kindHead("All playlists", lists.length - apart.length));
+  if ((made || apart.length) && (lists.length > apart.length || folders.length)) nodes.push(kindHead("All playlists", lists.length - apart.length));
   const grid = el("div", "grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);

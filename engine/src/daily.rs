@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::json;
 
@@ -107,15 +108,28 @@ fn dots(mix: &Json) -> Vec<Json> {
     once.take(DOTS).map(|song| json!({"cover": song["cover"], "album": song["album_id"]})).collect()
 }
 
+/// A page that a version before the covers kept, with its dots. Any other is as it was.
+pub fn with_dots(mut page: Json) -> Json {
+    if !page["dots"].is_array() {
+        page["dots"] = dots(&page["mix"]).into();
+    }
+    page
+}
+
+/// Held from looking for today's mix until it is written down: Explore and the cover in Playlists may ask at the same time,
+/// and the first look of the day would make two mixes.
+static MAKES: Mutex<()> = Mutex::new(());
+
 /// The Explore page: `{day, mix: [song], dots: [{cover, album}], albums: [album], rows: [{label, albums}]}`. `dots` are
-/// what the mix's cover is drawn from (docs/DIAL.md), and `albums` the ones picked for the day. `day` is like "2026-12-16". With `again` a new mix and new albums are made for the
-/// day. `seed` is any number, such as the clock's: it sets how the picks fall.
+/// what the mix's cover is drawn from (docs/DIAL.md), and `albums` the ones picked for the day. `day` is like "2026-12-16". With
+/// `again` a new mix and new albums are made for the day. `seed` is any number, such as the clock's: it sets how the picks fall.
 pub fn page(server: &Server, file: &Path, day: &str, again: bool, seed: u64) -> Result<Json, String> {
     if day.len() != 10 || !day.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-') {
         return Err("That is not a day.".to_string());
     }
     let albums = |order| Ok::<Vec<Json>, String>(server.albums(order, ROW, 0).map_err(in_words)?.iter().map(an_album).collect());
     let who = format!("{} {}", server.address(), server.user());
+    let makes = MAKES.lock().unwrap_or_else(PoisonError::into_inner);
     let today = match kept(file, &who, day).filter(|_| !again) {
         Some(today) => today,
         None => {
@@ -132,6 +146,7 @@ pub fn page(server: &Server, file: &Path, day: &str, again: bool, seed: u64) -> 
             today
         }
     };
+    drop(makes);
     let mut rows = Vec::new();
     for (label, order) in [("Played last", AlbumOrder::PlayedLast), ("Added last", AlbumOrder::Newest), ("Played most", AlbumOrder::MostPlayed)] {
         let albums = albums(order)?;

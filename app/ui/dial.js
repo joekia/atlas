@@ -125,6 +125,18 @@ function dialRests(own, long = DIAL_WAYS[own.kind].rests) {
   }, long);
 }
 
+// Pictures that did not come are asked for again, on the covers in `within`.
+function dialAgain(within) {
+  for (const { dial: own } of within.querySelectorAll(".dial-cover")) {
+    const { cover } = own.dots[own.stops[own.nth]] || {};
+    for (const [at, spot] of own.spots) if (spot.querySelector(".is-missing")) spot.replaceChildren(coverImage(own.dots[at].cover));
+    if (!own.middle.querySelector(".is-missing")) continue;
+    own.middle.replaceChildren();
+    dialAt(own, own.nth, { picture: coverImage(cover) }, 0);
+    coverColours([cover]).then((colours) => own.light.firstChild || dialLights(own, dialLight(colours), 600));
+  }
+}
+
 const dialsSeen = new Set();
 const dialEye = new IntersectionObserver((all) => {
   for (const { target, isIntersecting } of all) {
@@ -154,6 +166,7 @@ let mixKnown = null;
 function madeForYou(place) {
   if (!place.made) place.made = { part: el("section", "made"), cards: new Map(), told: "" };
   place.askedOn = today();
+  dialAgain(place.made.part);
   fillMade(place.made);
   return place.made.part;
 }

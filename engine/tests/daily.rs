@@ -174,5 +174,25 @@ fn its_cover_has_a_dot_for_each_of_the_first_eleven_albums() {
     }
     assert!(wanted.len() > 11, "there are more albums in it than dots: {}", wanted.len());
     assert_eq!(page["dots"], json!(wanted[..11]));
+    // One that a version before the covers kept gets the same ones.
+    let mut old = page.clone();
+    old.as_object_mut().unwrap().remove("dots");
+    assert_eq!(daily::with_dots(old), page);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn asked_for_twice_at_once_it_is_one_mix() {
+    let navidrome = library();
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    let dir = std::env::temp_dir().join(format!("atlas-daily-{}-e", std::process::id()));
+    let file = dir.join("mix.json");
+    // Playlists for its cover and Explore for the page, at the first start of a day.
+    let pages: Vec<Value> = std::thread::scope(|threads| {
+        let asks: Vec<_> = (1..=4).map(|seed| threads.spawn({ let (server, file) = (&server, &file); move || daily::page(server, file, "2026-12-16", false, seed).unwrap() })).collect();
+        asks.into_iter().map(|ask| ask.join().unwrap()).collect()
+    });
+    assert!(pages.iter().all(|page| *page == pages[0]));
+    assert_eq!(navidrome.calls().iter().filter(|call| call.path == "/rest/getRandomSongs").count(), 1);
     let _ = std::fs::remove_dir_all(dir);
 }

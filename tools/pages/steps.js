@@ -2056,7 +2056,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.getByRole("button", { name: "Play · Daily mix" }).click();
   is("Play plays the whole mix", (await queued())[1].songs.length === 30);
   is("there is no key for its songs: its name and its cover open it", !(await page.getByText("See the songs").count()) && (await page.locator("#view .album-head > .dial-key").count()) === 1);
-  await page.locator("#view .open-name").click();
+  await page.locator("#view .album-head .open-name").click();
   await page.waitForTimeout(300);
   is("the mix has a page of its own", (await page.locator("#view .track").count()) === 30);
   await shot(page, "mix");
@@ -2850,7 +2850,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   if (part("playlists")) {
   await page.click("#go-playlists");
   await now();
-  is("the playlists are on show", (await page.locator("#view .card").count()) === 7 && (await page.locator("#go-playlists.is-on").isVisible()));
+  is("the playlists are on show", (await page.locator("#view > .grid .card").count()) === 7 && (await page.locator("#go-playlists.is-on").isVisible()));
   await shot(page, "playlists");
   await page.locator("#view").getByText("Late night").click();
   await now();
@@ -2952,13 +2952,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.getByRole("button", { name: "Delete · Running" }).click();
   await page.getByText("Delete it").click();
   await now();
-  is("a deleted playlist is gone from the list", (await page.locator("#view .card").count()) === 6);
+  is("a deleted playlist is gone from the list", (await page.locator("#view > .grid .card").count()) === 6);
   await page.locator("#view").getByText("Smart one").click();
   await now();
   is("a smart playlist has no handles", (await page.locator("#view .grip").count()) === 0 && (await page.locator("#view .track").count()) === 14);
   await whole(page, "albums");
   await now();
-  await page.locator("#view .card").first().click();
+  await page.locator("#view > .grid .card").first().click();
   await now();
   await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
@@ -2991,8 +2991,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE);
   await page.click("#go-playlists");
   await now();
-  const heads = () => page.locator("#view .artist-kind").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").toLowerCase()).join());
-  is("with nothing pinned the playlists are one list", (await heads()) === "" && (await page.locator("#view .pin").count()) === 0);
+  const heads = () => page.locator("#view > .artist-kind").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").toLowerCase()).join());
+  is("with nothing pinned the playlists are one list", /^all playlists \d$/.test(await heads()) && (await page.locator("#view .pin").count()) === 0);
   const pinnable = (words) => page.locator("#view .list-spot").filter({ hasText: words });
   is("the pin on a card stays out of sight until it is pointed at", (await pinnable("Sunday").locator(".mini[data-sign=pin]").evaluate((key) => getComputedStyle(key).opacity)) === "0");
   for (const name of ["Sunday", "Late night"]) {
@@ -3000,7 +3000,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await pinnable(name).getByRole("button", { name: `Pin · ${name}` }).click();
     await now();
   }
-  is("pinned playlists stand above the others, in the order they were pinned in", (await page.locator("#view .pin-name").allInnerTexts()).join().toLowerCase() === "sunday,late night" && (await heads()) === "pinned 2,all playlists 5" && (await page.locator("#view .card").count()) === 5);
+  is("pinned playlists stand above the others, in the order they were pinned in", (await page.locator("#view .pin-name").allInnerTexts()).join().toLowerCase() === "sunday,late night" && (await heads()) === "pinned 2,all playlists 5" && (await page.locator("#view > .grid .card").count()) === 5);
   await page.waitForTimeout(700);
   // A card has the pencil too.
   await pinnable("Focus").hover();
@@ -3141,7 +3141,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   {
     const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
     const names = (where) => page.locator(where).allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").trim().toLowerCase()).join());
-    const headings = () => names("#view .artist-kind");
+    const headings = () => names("#view > .artist-kind");
     const month = new Date().toLocaleString("en", { month: "long" });
     await page.click("#go-playlists");
     await now();
@@ -3155,7 +3155,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.locator(".month-more .month-song").nth(1).getByRole("button", { name: /^Add to/ }).click();
     is("the plus of a song makes the playlist with that song in it", await until(() => document.querySelectorAll(".month-in .month-song").length === 1) && JSON.stringify((await lastAsked("month_make")).songs) === '["s-5"]');
     is("the song is not offered again, and what was played is asked for once", await until(() => document.querySelectorAll(".month-more .month-song").length === 12 && ![...document.querySelectorAll(".month-more .month-song")].some((one) => one.dataset.song === "s-5")) && await page.evaluate(() => window.ASKED_PLAYED.length === 1));
-    is("the month's playlist is not among the others too", (await headings()) === "all playlists 7" && (await page.locator("#view .card").count()) === 7);
+    is("the month's playlist is not among the others too", (await headings()) === "all playlists 7" && (await page.locator("#view > .grid .card").count()) === 7);
     await page.locator(".month-more .month-song").nth(0).getByRole("button", { name: /^Add to DECEMBER/ }).click();
     is("the next one goes into it", await until(() => document.querySelectorAll(".month-in .month-song").length === 2) && (await lastAsked("playlist_add")).songs[0] === "s-2");
     // With other months.
@@ -3166,7 +3166,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       return tauri.core.invoke("playlist_delete", { id: made }).then(() => refresh());
     });
     await page.waitForTimeout(900);
-    is("the other months stand under it, the newest first", (await names(".month-old-name")) === "running,sunday,electronic 2019" && (await headings()) === "all playlists 3" && (await page.locator("#view .card").count()) === 3);
+    is("the other months stand under it, the newest first", (await names(".month-old-name")) === "running,sunday,electronic 2019" && (await headings()) === "all playlists 3" && (await page.locator("#view > .grid .card").count()) === 3);
     is("a month has its cover at the left and its name at the right", await page.evaluate(() => [...document.querySelectorAll(".month-old")].every((one) => one.querySelector(".cover").getBoundingClientRect().right < one.querySelector(".month-old-name").getBoundingClientRect().left)));
     is("the band is low, and nothing hangs out of it", await page.evaluate(() => {
       const band = document.querySelector(".month"), box = band.getBoundingClientRect();
@@ -3199,7 +3199,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await now();
     await page.click("#shows");
     await page.locator("#shows-menu").getByText("Your months", { exact: true }).click();
-    is("switched off under Show, the months are among the other playlists", await until(() => !document.querySelector(".month, .month-old") && document.querySelectorAll("#view .card").length === 7) && (await headings()) === "");
+    is("switched off under Show, the months are among the other playlists", await until(() => !document.querySelector(".month, .month-old") && document.querySelectorAll("#view > .grid .card").length === 7) && (await headings()) === "all playlists 7");
     await page.locator("#shows-menu").getByText("Your months", { exact: true }).click();
     is("and they come back", await until(() => document.querySelector(".month") && document.querySelectorAll(".month-old").length === 3));
     await page.keyboard.press("Escape");
@@ -5102,8 +5102,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // Folders.
   if (part("playlists")) {
   page = await open(WIDE);
-  const card = (words) => page.locator("#view .card").filter({ hasText: words });
+  const card = (words) => page.locator("#view > .grid .card").filter({ hasText: words });
+  // The folders and the playlists stand under what ATLAS made: a drag begins with both ends in sight.
+  const inSight = () => page.evaluate(() => document.querySelector("#view > .made") && document.querySelector("#view > .grid").scrollIntoView());
   const drag = async (what, onto, picture) => {
+    await inSight();
     const [a, b] = [await what.boundingBox(), await onto.boundingBox()];
     await page.mouse.move(a.x + 40, a.y + 40);
     await page.mouse.down();
@@ -5124,10 +5127,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   };
   await makeFolder("Moods");
   await makeFolder("Years");
-  is("folders are made and come first", (await page.locator("#view .card").first().innerText()).startsWith("Moods"));
+  is("folders are made and come first", (await page.locator("#view > .grid .card").first().innerText()).startsWith("Moods"));
   // What is picked up goes along with the pointer. Escape voids it, and Ctrl+Z takes back what was done.
   const puts = () => page.evaluate(() => window.FAKE_ASKED.filter(([one]) => one === "playlist_put" || one === "folder_move").length);
-  const pick = async (what, onto) => {
+  const pick = async (what, onto, asItStands = false) => {
+    if (!asItStands) await inSight();
     const [a, b] = [await what.boundingBox(), await onto.boundingBox()];
     await page.mouse.move(a.x + 40, a.y + 40);
     await page.mouse.down();
@@ -5175,7 +5179,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate(() => { const box = scroller(); box.scrollTop = box.scrollHeight; });
   await now();
   const last = page.locator("#view .grid .list-spot .card").last(), lastName = await last.locator(".card-title").innerText();
-  await pick(last, page.locator("#bar"));
+  await pick(last, page.locator("#bar"), true);
   is("folders that are out of sight stand at the foot, under Drop it in", await page.evaluate(() => {
     const foot = document.querySelector(".carry-foot"), box = foot && foot.getBoundingClientRect();
     return foot && /Drop it in/i.test(foot.innerText) && [...foot.querySelectorAll(".carry-offer")].map((one) => one.innerText.trim()).join() === "Moods,Years" && box.bottom <= byId("bar").getBoundingClientRect().top && box.left >= scroller().getBoundingClientRect().left;
@@ -5202,7 +5206,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "folders");
   await card("Moods").click();
   await now();
-  is("a folder opens with what is in it", (await page.locator("#view .card").count()) === 3 && (await card("Late night").count()) === 1);
+  is("a folder opens with what is in it", (await page.locator("#view > .grid .card").count()) === 3 && (await card("Late night").count()) === 1);
   await shot(page, "folder");
   await card("Years").click();
   await now();
@@ -5243,7 +5247,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate(() => (window.FAKE_AUDIOMUSE = 3));
   await page.click("#go-playlists");
   await now();
-  const listed = async () => [await page.locator("#view .card").count(), (await page.locator("#where").innerText()).toLowerCase()].join();
+  const listed = async () => [await page.locator("#view > .grid .card").count(), (await page.locator("#where").innerText()).toLowerCase()].join();
   const mixes = () => page.locator("#shows-menu").getByText("AudioMuse playlists", { exact: true });
   is("AudioMuse's playlists are shown at first", (await listed()) === "7,playlists · 7");
   await page.click("#shows");

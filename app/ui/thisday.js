@@ -55,7 +55,8 @@ function thisDayCard(place) {
     if (thisDayKnown && thisDayKnown.today === today()) drawThisDay(place, thisDayKnown);
   }
   // The card stays when the page is drawn anew. Covers that did not come are asked for again, as the others on it are.
-  for (const cover of place.thisDay.card.querySelectorAll(".cover.is-missing")) cover.replaceWith(thisDayCover(cover.dataset.cover));
+  for (const cover of place.thisDay.card.querySelectorAll(".this-day-covers .is-missing")) cover.replaceWith(thisDayCover(cover.dataset.cover));
+  dialAgain(place.thisDay.card);
   place.thisDay.comes = fillThisDay(place);
   return place.thisDay.card;
 }

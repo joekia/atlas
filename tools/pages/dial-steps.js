@@ -181,6 +181,19 @@ module.exports = async ({ part, open, is, shot }) => {
     is("without any cover the day of the month is in the middle, and nothing turns", await see(() => document.querySelector("#view .dial-day").textContent === String(new Date().getDate()) && !document.querySelector("#view .dial-hand")));
     await shot(page, "dial-no-cover");
     await page.close();
+    // No picture comes, on Playlists and on Explore, whose cards stay as the page is drawn anew. Then the line is back.
+    for (const kind of ["playlists", "explore"]) {
+      page = await open(WIDE, "", true);
+      let gone = true;
+      await page.route("**/cover/**", (route) => (gone ? route.fulfill({ status: 404, body: "" }) : route.fallback()));
+      await to(kind);
+      // Some of the mix's are there already: the queue has shown them.
+      const missing = await until(() => { const covers = [...document.querySelectorAll("#view .dial-cover")]; return covers.length === 2 && covers.every((one) => one.querySelectorAll(".dial-spot .is-missing").length >= 3) && covers[1].querySelector(".dial-middle > .is-missing"); });
+      gone = false;
+      await see(() => refreshLibrary());
+      is(`${kind}: pictures that did not come are asked for again`, missing && await until(() => [...document.querySelectorAll("#view .dial-cover")].every((one) => !one.querySelector(".is-missing") && one.querySelector(".dial-middle > .cover").naturalWidth)));
+      await page.close();
+    }
     // The day turns while Playlists is on show.
     await start();
     await to("playlists");

@@ -435,9 +435,11 @@ impl Home {
             "explore" => {
                 let (day, again) = (with.text("day")?, with.get("again")?);
                 if with.get::<Option<bool>>("saved")? == Some(true) {
-                    return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str() && page["dots"].is_array()).then_some(page)));
+                    return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str()).then(|| daily::with_dots(page))));
                 }
-                page("explore", &|| daily::page(server, &self.parts.places.settings.join("daily-mix.json"), &day, again, seed()))
+                let kept = self.parts.places.settings.join("daily-mix.json");
+                let told = pages.page(server, "explore", || daily::page(server, &kept, &day, again, seed()));
+                browse::unless_had(told.map(daily::with_dots), have)
             }
             // The songs played most since `since` (seconds since 1970), when `month` ("2026-12") began where the person is.
             "month_played" => {
