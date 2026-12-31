@@ -28,6 +28,7 @@ import subprocess
 import threading
 import time
 import traceback
+import unicodedata
 
 INTAKE = os.environ.get("DOCTOR_INTAKE", "/music/intake")
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
@@ -35,7 +36,7 @@ HOLD = os.environ.get("DOCTOR_QUARANTINE", "/music/quarantine")
 SETTLE = int(os.environ.get("DOCTOR_INTAKE_SETTLE", "90"))
 SLSKD_DONE = os.environ.get("DOCTOR_SLSKD_DONE", "/music/slskd/complete")
 STUCK_AFTER = 30 * 60   # slskd moves each file in as it finishes, so a folder changed more recently may still be filling
-INTAKE_VERSION = "2.8"
+INTAKE_VERSION = "2.9"
 POLL = 20
 KEEP_PASSED = 150
 LOSSLESS_TYPES = {"FLAC", "WAVE", "AIFF", "WAVPACK", "MONKEYSAUDIO", "TRUEAUDIO", "DSF", "DSDIFF"}
@@ -278,6 +279,21 @@ def check_unit(path, origin, held_id=None):
                 del _st["data"]["passed"][KEEP_PASSED:]
             print(time.strftime("%F %T"), f"intake: passed {name} ({len(results)} files)", flush=True)
     save()
+
+
+# What stands for a letter in a title that is drawn as much as it is written.
+SIGNS = str.maketrans({c: letter for letter, signs in {"a": "λʌδ∆▲△∀@", "c": "¢©", "e": "ξ☰≡σς∑∃ǝ€", "i": "!¡|", "l": "£", "o": "ø○●◯", "s": "$§", "t": "†", "y": "¥"}.items() for c in signs})
+DIGITS = {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t"}
+BY_LOOK = 3     # seconds two songs may differ in length when only the look of their titles says they are the same
+
+
+def spelled(title):
+    """A title with the signs in it read as the letters they stand for: "D ☰ ☰ P $ P Λ C E" is "d e e p s p a c e", and "PH0T0SYNTHESIS"
+    "photosynthesis" (a digit counts only beside a letter). A guess: it may only say that two songs are the same when they are
+    as long as each other too (BY_LOOK). Both titles have to be read this way."""
+    s = unicodedata.normalize("NFKC", title or "").casefold()
+    s = re.sub(r"!+(?=\W|$)", " ", s).translate(SIGNS)
+    return re.sub(r"(?<=[^\W\d_])[013457](?!\d)|(?<!\d)[013457](?=[^\W\d_])", lambda m: DIGITS[m[0]], s)
 
 
 def unique(dest):

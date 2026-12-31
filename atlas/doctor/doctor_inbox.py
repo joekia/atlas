@@ -40,7 +40,9 @@ import time
 import traceback
 import unicodedata
 
-INBOX_VERSION = "2.19.0"
+from doctor_intake import BY_LOOK, spelled      # beside this file
+
+INBOX_VERSION = "2.20.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -56,7 +58,7 @@ BUNDLE = os.environ.get("DOCTOR_BUNDLE", "1") != "0"
 
 _st = {"lock": threading.Lock(), "kick": threading.Event(), "jkick": threading.Event(), "jobs": [], "done": [], "running": None,
        "lookup": None, "prio": [], "search": {}, "fails": {}, "list": (0, None), "tags": {},
-       "songs": (0, None), "ran": 0, "wished": (0, None),
+       "songs": (0, None), "ran": 0, "wished": (0, None), "ask": {},
        "parts": {}, "work": threading.Lock()}     # work: held while a job runs or a bundle is made, never both at once
 
 
@@ -418,31 +420,55 @@ def song_name(title):
     return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", s)) or s.strip()
 
 
-def a_song(title, artist):
-    """What says which song it is: its name and its artists."""
+def a_song(title, artist, length=None):
+    """What says which song it is: its name, its artists, and for a title written in signs how that reads (spelled), with the
+    length that has to agree then."""
     credit = unicodedata.normalize("NFKC", artist or "")
-    return {"name": song_name(title), "artists": set() if NOT_THEM.search(credit) else {n for n in map(artist_name, [credit] + CREDIT.split(credit)) if n}}
+    return {"name": song_name(title), "look": song_name(spelled(title)), "length": length or 0, "artists": set() if NOT_THEM.search(credit) else {n for n in map(artist_name, [credit] + CREDIT.split(credit)) if n}}
 
 
 def same_song(a, b):
-    return bool(a["name"] and a["name"] == b["name"] and a["artists"] & b["artists"])
+    by_look = a["look"] == b["look"] and a["length"] and b["length"] and abs(a["length"] - b["length"]) <= BY_LOOK
+    return bool(a["name"] and (a["name"] == b["name"] or by_look) and a["artists"] & b["artists"])
 
 
 def library_songs():
-    """{a song's name: the songs in the library by it}, read again after half a minute and after each job."""
+    """{a song's name, and how it reads: the songs in the library by it}, read again after half a minute and after each job."""
     at, kept = _st["songs"]
     if kept is None or now() - at > 30:
         jobs = _st["ran"]
         kept = {}
         with D().LIB.transaction() as tx:
-            rows = tx.query("SELECT title, artist, albumartist, album, original_year, year, mb_releasegroupid FROM items")
-        for title, artist, albumartist, album, first, year, rg in rows:
-            s = dict(a_song(title, artist), on={"album": album, "artist": albumartist or artist, "year": first or year, "rg": rg})
+            rows = tx.query("SELECT title, artist, albumartist, album, original_year, year, mb_releasegroupid, length, album_id, disc, track FROM items")
+        for title, artist, albumartist, album, first, year, rg, length, aid, disc, track in rows:
+            s = dict(a_song(title, artist, length), on={"album": album, "artist": albumartist or artist, "year": first or year, "rg": rg},
+                     aid=aid, at={"title": title, "disc": disc, "track": track, "length": round(length or 0, 1)})
             s["artists"] |= a_song("", albumartist)["artists"]
-            kept.setdefault(s["name"], []).append(s)
+            for by in {s["name"], s["look"]}:
+                kept.setdefault(by, []).append(s)
         if jobs == _st["ran"]:      # one that ended meanwhile may have brought a song that isn't in it
             _st["songs"] = (now(), kept)
     return kept
+
+
+def in_library(song):
+    """The songs in the library that are this one, on whatever album."""
+    all_ = library_songs()
+    return [x for by in dict.fromkeys((song["name"], song["look"])) for x in all_.get(by, ()) if same_song(song, x)]
+
+
+def there(a, copy):
+    """Which files of an album in a lookup the copy in the library has already: [{rel, title, disc, track, length}], with the copy's
+    own song. A page offers to add what is missing only when something is, so two songs of one name and another length ("Interlude")
+    are two."""
+    out = []
+    for f in a.get("files") or []:
+        song = file_song(a, f)
+        apart = lambda x: abs(x["length"] - song["length"]) if x["length"] and song["length"] else 0
+        x = min((x for x in ([] if f.get("gone") else in_library(song)) if x["aid"] == copy["id"] and apart(x) <= ALIKE), key=apart, default=None)
+        if x:
+            out.append(dict(x["at"], rel=f.get("rel")))
+    return out
 
 
 def by_itself(album):
@@ -478,7 +504,7 @@ def is_full(aid):
 
 def file_song(a, f):
     """A file of an album in a lookup, as a song. With no title in it, the last part of its name is one."""
-    return a_song(f.get("title") or re.sub(r"^.*\s-\s", "", file_title(f)), f.get("artist") or (a.get("tags") or {}).get("artist"))
+    return a_song(f.get("title") or re.sub(r"^.*\s-\s", "", file_title(f)), f.get("artist") or (a.get("tags") or {}).get("artist"), f.get("length"))
 
 
 def single_of(e, rec):
@@ -492,7 +518,7 @@ def single_of(e, rec):
         return "look", None
     a = albums[0]
     songs = [file_song(a, f) for f in a.get("files") or []]
-    here = [any(same_song(s, x) for x in library_songs().get(s["name"], ())) for s in songs]
+    here = [bool(in_library(s)) for s in songs]
     if songs and all(here):
         return "here", None
     asked = [next((w for w in wished_songs() if same_song(s, w)), None) for s in songs]
@@ -513,7 +539,7 @@ def single_of(e, rec):
         for r in on:
             t, f = r["track"], file_song(a, r["file"])
             w = next((w for w in asked if same_song(f, w)), None)
-            if not w or not same_song(f, a_song(t.get("title"), t.get("artist") or i.get("artist"))):
+            if not w or not same_song(f, a_song(t.get("title"), t.get("artist") or i.get("artist"), t.get("length"))):
                 return False
             if not t.get("length") or abs(r.get("lengthDiff") or 0) > ALIKE:
                 return False
@@ -556,8 +582,7 @@ def goes_into(rec, single, how):
         return None
     a = rec["result"]["albums"][0]
     if single == "here":
-        song = file_song(a, a["files"][0])
-        return next((x["on"] for x in library_songs().get(song["name"], ()) if same_song(song, x) and x["on"]["album"]), None)
+        return next((x["on"] for x in in_library(file_song(a, a["files"][0])) if x["on"]["album"]), None)
     c = next(c for c in a["candidates"] if how["choices"] == [f"{a['n']}={c['info'].get('id')}"])
     i = c["info"]
     to = {"album": i.get("album"), "artist": i.get("artist"), "year": i.get("original_year") or i.get("year"), "rg": i.get("releasegroup_id")}
@@ -652,11 +677,20 @@ def api_item(key):
     for a in (rec.get("result") or {}).get("albums") or []:
         for c in a.get("candidates") or []:
             misplaced(c)
+        for d in (a.get("asisDups") or []) + [d for c in a.get("candidates") or [] for d in c.get("dups") or []]:
+            d["there"] = there(a, d)
     return {"key": key, "name": e["name"], "path": e["path"], "files": e["files"], "size": e["size"], "changed": e["changed"],
             "lookup": rec.get("result"), "error": rec.get("error"), "lookedUp": rec.get("at"), "stale": rec.get("stale"),
             "searched": rec.get("searched"), "job": job_for(key), "looking": _st["lookup"] == key, "all": files,
-            "bundle": bundle_said(e["name"], book),
+            "bundle": bundle_said(e["name"], book), "ask": asked_of(e),
             "readyPct": READY_PCT}
+
+
+def asked_of(e):
+    """What the last try to add this folder's songs to an album has to ask: files that are as long as the track they would go on,
+    under another name. [{id, rel, title, length, is: the track, here: the album has that one}], and [] once the folder changed."""
+    kept = _st["ask"].get(e["key"]) or {}
+    return kept["ask"] if kept.get("sig") == e["sig"] else []
 
 
 def mark_files(result, root):
@@ -1617,8 +1651,17 @@ def run_import(job):
         args += ["--set", s]
     if into:
         args += ["--same-titles"]
+        for s in job.get("same") or []:
+            args += ["--same", s]
+    _st["ask"].pop(e["key"], None)
     out = helper(args, IMPORT_TIMEOUT)
     if not out.get("ok"):
+        asks = [q for p in out.get("skipped") or [] for q in p.get("ask") or []]
+        if asks:
+            has = {i.mb_trackid for d in into.values() for i in D().LIB.get_album(d["id"]).items()}
+            for q in asks:
+                q["here"] = q["id"] in has
+            _st["ask"][e["key"]] = {"sig": e["sig"], "ask": asks}
         if replaced:
             restore_batch(replaced)
         return "Couldn't import " + e["name"] + ": " + (out.get("error") or "beets said no") + \
@@ -1867,6 +1910,8 @@ def action(f):
         if not all(SET_OK.match(s) for s in sets):
             return "Error: one of the tag edits isn't allowed."
         job = {"op": "import", "key": e["key"], "name": e["name"], "choices": choices, "dup": dup, "set": sets}
+        if multi.get("same"):       # his yes to what asked_of asks: only what was asked
+            job["same"] = [f"{q['id']}={q['rel']}" for q in asked_of(e) if q["rel"] in multi["same"]]
         if dup == "replace":
             job["replace"] = multi.get("replace")
             no = unasked(picked(e, lookup_of(e), choices)[0], job["replace"])

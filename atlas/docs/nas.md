@@ -121,6 +121,9 @@ reuses its task for an "Artist - Title" it fetched before, so Atlas deletes such
 the wishlist entry with it) and sends the item again. "It's fine" in Doctor takes the album's clean copy off the
 wishlist, and Atlas stops deepcrate's download.
 
+Adding a folder to an album that is here goes by the songs' titles. One written in signs ("D ☰ ☰ P $ P Λ C E") is known by its
+letters and its length together, and a song as long as its track under another name is asked about on the folder's page.
+
 A download Joey deletes in the Inbox instead of importing puts its wishlist item on his own list (`hold`, and `dropped`
 in `wants.json`), so it isn't searched for again. Atlas sees it in the Inbox's trash (`.inbox-trash/*/.batch.json`).
 Restoring the folder takes that back; "Send to deepcrate" has another copy looked for.

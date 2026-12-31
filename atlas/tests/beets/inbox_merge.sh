@@ -6,6 +6,8 @@
 #    when the match picked for the folder is another edition
 #  - a folder with a song the album already has: nothing is added, the file goes to the trash
 #  - a folder whose songs aren't on the album's release by name: the merge refuses, nothing moves
+#  - a song whose title is written in signs on the release: it is known by its length, and one that is only as long as its track
+#    is asked about, and goes in after a yes
 #  - two copies of the album already: the merge asks you to settle those first
 # Prints one line per check, exits 1 if any failed.
 set -e
@@ -17,10 +19,16 @@ from beets.autotag.hooks import AlbumInfo, TrackInfo
 from beets.metadata_plugins import MetadataSourcePlugin
 
 LONG, SHORT = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+DRAWN = "33333333-3333-4333-8333-333333333333"
+SIGNS = ["D ☰ ☰ P $ P Λ C E", "W0RLD VISI0N", "Aquarius", "Dreamcast"]
 
 
 class FakeMergePlugin(MetadataSourcePlugin):
     def _album(self, album_id):
+        if album_id == DRAWN:
+            tracks = [TrackInfo(title=t, index=i, medium=1, medium_index=i, medium_total=4, length=float(i), track_id="d%d" % i, artist="X")
+                      for i, t in enumerate(SIGNS, 1)]
+            return AlbumInfo(tracks, album="Zero", album_id=DRAWN, artist="X", artist_id="fake-artist", mediums=1, data_source="FakeMerge")
         n = 5 if album_id == LONG else 3
         tracks = [TrackInfo(title="Song %d" % i, index=i, medium=1, medium_index=i, medium_total=n, length=1.0,
                             track_id="t%d" % i, artist="X") for i in range(1, n + 1)]
@@ -28,13 +36,13 @@ class FakeMergePlugin(MetadataSourcePlugin):
                          albumdisambig="long" if album_id == LONG else "", data_source="FakeMerge")
 
     def candidates(self, items, artist, album, va_likely):
-        return [self._album(SHORT)]
+        return [self._album(DRAWN if album == "Zero" else SHORT)]
 
     def item_candidates(self, item, artist, title):
         return []
 
     def album_for_id(self, album_id):
-        return self._album(album_id) if album_id in (LONG, SHORT) else None
+        return self._album(album_id) if album_id in (LONG, SHORT, DRAWN) else None
 
     def track_for_id(self, track_id):
         return None
@@ -49,20 +57,23 @@ import:
   copy: yes
   quiet: yes
 CFG
-song() {  # song FOLDER NUMBER [TITLE]
+song() {  # song FOLDER NUMBER [TITLE [ALBUM SECONDS]]
   mkdir -p "$T/review/$1"
-  ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1 "$T/review/$1/0$2.flac"
-  /venv/bin/python - "$T/review/$1/0$2.flac" "$2" "${3:-Song $2}" <<'PY'
+  ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t "${5:-1}" "$T/review/$1/0$2.flac"
+  /venv/bin/python - "$T/review/$1/0$2.flac" "$2" "${3:-Song $2}" "${4:-Love}" <<'PY'
 import sys, mutagen
 f = mutagen.File(sys.argv[1])
-f.update(album="Love", albumartist="X", artist="X", title=sys.argv[3], tracknumber=sys.argv[2], date="2013")
+f.update(album=sys.argv[4], albumartist="X", artist="X", title=sys.argv[3], tracknumber=sys.argv[2], date="2013")
 f.save()
 PY
 }
 for n in 1 2 3 5; do song Have $n; done      # the album you have: 4 of 5, song 4 missing
 song Part 4; song Part 2                      # a part of it: the missing song, and one you have
 song Same 1                                   # only a song you have
-song Odd 4 "Something Else"; song Odd 5 "Another One"
+song Odd 4 "Something Else" Love 9; song Odd 5 "Another One" Love 9
+song Zero 1 "D ☰ ☰ P \$ P Λ C E" Zero 1; song Zero 2 "W0RLD VISI0N" Zero 2      # an album with its titles drawn, 2 of 4
+song Deep 1 "DEEP SPACE" Zero 1; song Vision 2 "World Vision" Zero 2
+song Water 3 "The Water Bearer" Zero 3; song Globe 2 "The Globe" Zero 2; song Far 4 "Something Else" Zero 20
 BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review \
 DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete \
@@ -77,7 +88,7 @@ def entry(key):
     path = os.path.join(T, "review", key)
     if not os.path.isdir(path):
         return None
-    return {"key": key, "name": key, "path": path, "sig": "s", "files": sorted(f for f in os.listdir(path) if f.endswith(".flac"))}
+    return {"key": key, "name": key, "path": path, "sig": "s", "size": 1, "changed": 1, "files": sorted(f for f in os.listdir(path) if f.endswith(".flac"))}
 inbox.entry = entry
 def saved(key):
     """A lookup as the helper saves it: one album, the 3-song edition as its match, and no word on copies."""
@@ -92,6 +103,16 @@ def trash():
 
 for k in ("Have", "Part", "Same", "Odd"):
     saved(k)
+DRAWN = "33333333-3333-4333-8333-333333333333"
+def drawn(key, title, length):
+    inbox.write_json(inbox.lookup_file(key), {"sig": "s", "result": {"albums": [{"n": 0, "tags": {"artist": "X", "album": "Zero"}, "files": [
+        {"file": f, "path": os.path.join(T, "review", key, f), "title": title, "artist": "X", "length": length} for f in entry(key)["files"]],
+        "candidates": [{"pct": 55, "missing": 3, "info": {"id": DRAWN, "artist": "X", "album": "Zero"}}]}]}})
+def press(key, **more):
+    """Import as the page sends it, and the job done as the worker does it."""
+    said = inbox.action({"op": "inbox_import", "key": key, "dup": "merge", "_multi": dict({"choice": ["0=" + DRAWN]}, **more)})
+    job = inbox._st["jobs"].pop()
+    return said, inbox.run_import(job)
 rec = inbox.lookup_of(entry("Part"))
 check("nothing in the library yet: no copies", rec["result"]["albums"][0]["asisDups"] == [] and rec["result"]["albums"][0]["candidates"][0]["dups"] == [])
 msg = inbox.run_import({"key": "Have", "choices": ["0=" + LONG], "dup": "skip"})
@@ -136,6 +157,37 @@ check("songs that aren't on the album's release under that name: the merge refus
 check("  the album is untouched, the files are still in the Inbox with their own titles, nothing new in the trash",
       len(songs(have.id)) == 5 and len(list(ld.LIB.albums())) == 1 and left is not None and len(left["files"]) == 2
       and trash() == ["01 Song 1.flac", "02 Song 2.flac"], (songs(have.id), left, trash()))
+
+# Titles written in signs (Dec 30: Blank Banshee's "D ☰ ☰ P $ P Λ C E", downloaded as "DEEP SPACE").
+drawn("Zero", "x", 1.0)
+inbox.run_import({"key": "Zero", "choices": ["0=" + DRAWN], "dup": "skip"})
+zero = next(a for a in ld.LIB.albums() if a.album == "Zero")
+for key, title, length in (("Deep", "DEEP SPACE", 1.0), ("Vision", "World Vision", 2.0), ("Water", "The Water Bearer", 3.0), ("Globe", "The Globe", 2.0), ("Far", "Something Else", 20.0)):
+    drawn(key, title, length)
+inbox._st["songs"] = (0, None)
+at = inbox.api_item("Deep")["lookup"]["albums"][0]
+check("a song that is there under a title in signs is known: the copy says which it is", [d["there"] for d in at["asisDups"] + at["candidates"][0]["dups"]] ==
+      [[{"title": "D ☰ ☰ P $ P Λ C E", "disc": 1, "track": 1, "length": 1.0, "rel": "01.flac"}]] * 2, at)
+at = inbox.api_item("Water")
+check("  a song that isn't says nothing, and nothing is asked before it was tried", at["lookup"]["albums"][0]["candidates"][0]["dups"][0]["there"] == [] and at["ask"] == [], at)
+said, msg = press("Deep")
+check("  adding it anyway finds that it is there", msg.startswith("X – Zero already has every song in this folder"), msg)
+said, msg = press("Water")
+ask = inbox.api_item("Water")["ask"]
+check("a song as long as its track, under another name: nothing goes in, and it is asked about", msg.startswith("Couldn't import Water") and len(ask) == 1
+      and (ask[0]["rel"], ask[0]["title"], ask[0]["length"], ask[0]["is"]["title"], ask[0]["is"]["medium_index"], ask[0]["here"]) ==
+      ("03.flac", "The Water Bearer", 3.0, "Aquarius", 3, False), (msg, ask))
+said, msg = press("Water", same=["../../lib.db"])
+check("  a yes to something that wasn't asked counts for nothing", msg.startswith("Couldn't import Water"), msg)
+said, msg = press("Water", same=["03.flac"])
+check("  a yes brings it in, as that song", msg.startswith("Added 1 song to X – Zero: it now has 3 of 4 songs.") and [s[:2] for s in songs(zero.id)] ==
+      [(1, "D ☰ ☰ P $ P Λ C E"), (2, "W0RLD VISI0N"), (3, "Aquarius")], (msg, songs(zero.id)))
+said, msg = press("Globe")
+check("  a song the album has under another name says so", [(q["is"]["title"], q["here"]) for q in inbox.api_item("Globe")["ask"]] == [("W0RLD VISI0N", True)], msg)
+said, msg = press("Globe", same=["02.flac"])
+check("    and after a yes the file goes to the trash", msg.startswith("X – Zero already has every song in this folder") and entry("Globe") is None and len(songs(zero.id)) == 3, msg)
+said, msg = press("Far")
+check("one that is much longer than its track isn't asked about", msg.startswith("Couldn't import Far") and inbox.api_item("Far")["ask"] == [], (msg, inbox.api_item("Far")["ask"]))
 
 # Two copies already: merge asks you to settle them first.
 import shutil
