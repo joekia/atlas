@@ -73,6 +73,32 @@
   --queue-count: 24px;
   --lyric-type: clamp(22px, 2.4vw, 44px);
 
+  /* Swipe distances use CSS pixels. The input handler supplies progress from 0 to 1. */
+  --sw-start: 11px;
+  --sw-go: 100px;
+  --sw-open: 38px;
+  --sw-toggle: 84px;
+  --sw-arrow: 52px;
+  --sw-arrow-inset: var(--space-1);
+  --sw-arrow-travel: 23px;
+  --sw-arrow-start: .36;
+  --sw-flash: 146ms;
+  --sw-retract: 132ms;
+  --sw-page: 282ms;
+  --sw-cover: 270ms;
+  --sw-land: 200ms;
+  --sw-inset: var(--space-1);
+  --sw-key: 112px;
+  --sw-queue: 132px;
+  --sw-love: 112px;
+  --sw-icon: var(--space-4);
+  --sw-corner: var(--round-field);
+  --sw-notice: 510px;
+  --sw-type: 13px;
+  --sw-step: 30px;
+  --sw-compact: 27px;
+  --sw-label-room: 130px;
+
   --settle: cubic-bezier(.22, .8, .24, 1);
   --travel: 240ms var(--settle);
   --detail-time: 320ms;
@@ -905,4 +931,244 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   :root { --slide-grows: 0; }
   #slide-glass, #slide-glass.lands { transition: none; }
+}
+
+/* History and song gestures. Only take horizontal input once the page has
+   installed the controls. Leave the shelves and the map to their own input. */
+html:has(#sw-forward), body:has(#sw-forward), #page:has(#sw-forward), #page:has(#sw-forward) #library {
+  overscroll-behavior-x: none;
+}
+.identity:has(#sw-forward) { gap: var(--space-1); }
+#sw-forward svg { transform: rotate(180deg); }
+.identity:has(#sw-forward) .ma-icon:disabled { opacity: .34; }
+@media (max-width: 1030px) {
+  .top .identity:has(#sw-forward) { gap: var(--focus-gap); }
+  .top .identity:has(#sw-forward) .ma-icon { width: var(--sw-step); height: var(--sw-step); }
+}
+@media (max-width: 950px) {
+  .top:has(#sw-forward) { column-gap: var(--space-2); }
+  .top .identity:has(#sw-forward) .ma-icon { width: var(--sw-compact); padding: 0; }
+}
+
+/* The edge stays still until the ring fills. Mirror both the arrow and
+   its travel on Forward. The panel starts moving as the disc fades. */
+.sw-arrow {
+  --sw-progress: 0;
+  --sw-direction: 1;
+  --sw-distance: calc(var(--sw-arrow-inset) + var(--sw-progress) * var(--sw-arrow-travel));
+  --sw-scale: calc(var(--sw-arrow-start) + (1 - var(--sw-arrow-start)) * var(--sw-progress));
+  position: fixed;
+  z-index: 14;
+  pointer-events: none;
+  width: var(--sw-arrow);
+  height: var(--sw-arrow);
+  margin: calc(var(--sw-arrow) / -2);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink);
+  opacity: min(1, var(--sw-progress) * 4);
+  transform: translateX(calc(var(--sw-direction) * var(--sw-distance))) scale(var(--sw-scale));
+}
+.sw-arrow svg { display: block; width: 100%; height: 100%; }
+.sw-arrow .sw-arc {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - 100 * var(--sw-progress));
+}
+.sw-arrow.sw-ahead { --sw-direction: -1; }
+.sw-ahead svg { transform: scaleX(-1); }
+.sw-arrow.sw-fired {
+  background: var(--ink);
+  color: var(--ground);
+  animation: swipe-pass var(--sw-flash) ease-in-out forwards;
+}
+.sw-fired circle { opacity: 0; }
+.sw-arrow.sw-dismiss { animation: swipe-retract var(--sw-retract) var(--settle) forwards; }
+@keyframes swipe-pass {
+  30% { transform: translateX(calc(var(--sw-direction) * var(--space-6))) scale(1.04); }
+  to { opacity: 0; transform: translateX(calc(var(--sw-direction) * var(--sw-arrow-inset))) scale(.73); }
+}
+@keyframes swipe-retract {
+  to { opacity: 0; transform: translateX(calc(var(--sw-direction) * var(--focus-gap))) scale(.32); }
+}
+
+/* The destination occupies the library pane. The player, top bar and
+   queue keep their positions. Only one copy of a moving sleeve is visible. */
+.sw-deck, .sw-flight {
+  position: fixed;
+  pointer-events: none;
+  contain: strict;
+  overflow: clip;
+  z-index: 7;
+}
+.sw-deck, .sw-moving { background: var(--ground); isolation: isolate; }
+.sw-flight { z-index: 8; }
+.sw-sleeve { display: block; transform-origin: top left; object-fit: cover; will-change: transform; }
+.sw-away { visibility: hidden !important; }
+.sw-opening::after { content: ""; position: absolute; inset: 0; background: var(--ground); opacity: var(--sw-dim, 0); }
+.sw-moving, .sw-incoming { will-change: transform, clip-path; }
+.sw-under:not(:has(.sleeve-light)) { background: var(--ground); }
+.sw-deck .sw-copy { position: absolute; inset: 0; overflow: hidden; margin-right: 0; }
+.sw-deck .sw-title {
+  position: absolute;
+  top: 45%;
+  width: 100%;
+  padding: var(--space-6);
+  box-sizing: border-box;
+  text-align: center;
+  text-transform: uppercase;
+  font: 700 var(--space-12)/1 var(--font-display);
+}
+.sw-deck .one-row { scroll-snap-type: none; }
+.sw-deck .one-row img, body:has(.sw-deck) .shelf .one-row :is(.cover, .photo) { scale: 1; transition: none; }
+.sw-deck *, .sw-wash, .sw-wash *, .sw-moving .sleeve-light, .sw-moving .sleeve-light * {
+  animation: none !important;
+  transition: none !important;
+}
+.sw-moving #view > .sleeve-light, .sw-deck > .sleeve-light {
+  width: 100vw;
+  height: 100vh;
+  inset: var(--sw-page-top) auto auto var(--sw-page-left);
+}
+body > .sw-wash { z-index: 0; pointer-events: none; }
+body:has(> .sw-wash) #page { position: relative; z-index: 1; }
+body:has(> .sw-wash) .top { background: transparent; }
+.sw-deck:has(.sw-wash) { --ink-muted: #e8e9eb; --ink-faint: #e8e9eb; --line: #ffffff2e; }
+.sw-deck:not(:has(.sw-wash)) { --ink-muted: #9a9893; --ink-faint: #85837d; --line: #2a2a2a; }
+body:has(.sw-deck) #view .track:hover:not(.is-picked) { background: transparent; }
+:is(.sw-copy, body:has(.sw-deck) #view) .track .mini { opacity: 0; }
+:is(.sw-copy, body:has(.sw-deck) #view) .track.is-loved .track-heart { opacity: 1; }
+.sw-drag { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.sw-drag #page * { cursor: grabbing; }
+
+/* Move the contents within each row, keeping both responsive song layouts.
+   A short tray uses icons and retains the accessible name of each key. */
+#page:has(#sw-forward) #view .track[data-song] { touch-action: pan-y pinch-zoom; }
+#view .track.sw-active {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  border-radius: var(--sw-corner);
+  border-image: none;
+  border-bottom-color: transparent;
+  background: transparent;
+  cursor: default;
+}
+#view .sw-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--sw-corner);
+  background: #1b1b1d;
+}
+#view .sw-active::after, #view .sw-active > :not(.sw-tray, .track-name), #view .sw-active > .track-name > * {
+  translate: var(--sw-x, 0px) 0;
+}
+#view .sw-active > :not(.sw-tray), #view .sw-active::after { pointer-events: none; }
+#view .sw-active :is(.mini, .track-rate) { opacity: 0; }
+#view .sw-active .track-artist { white-space: nowrap; }
+#view .sw-active:not(.sw-left) :is(.track-artist, .track-title) {
+  max-width: min(100%, calc(100cqw - var(--sw-reveal) - var(--sw-label-room)));
+}
+#view .sw-active:not(.sw-left) .track-time { opacity: 0; }
+#view .sw-active.sw-left .track-time { opacity: 1; visibility: visible; translate: calc(var(--sw-x) - var(--sw-inset)) 0; }
+#view .sw-active.sw-left :is(.track-number, .cover, .past-mark) { opacity: .12; }
+#view .sw-active.sw-left :is(.track-artist, .track-name > *, .past-words) { translate: var(--sw-lead) 0; }
+#view .sw-active.sw-left .track-title { max-width: var(--sw-title); }
+#view .sw-active .sw-tray { grid-row: auto; }
+#queue-box .queue-row.sw-active { background: #171719; border-radius: var(--sw-corner); overflow: clip; }
+#queue-box .queue-row.sw-active > :not(.sw-tray, .queue-light) { translate: var(--sw-x) 0; pointer-events: none; }
+#queue-box .queue-row.sw-active .sw-tray { background: var(--ground); }
+#queue-box .queue-row.sw-active:not(.sw-left) .queue-song {
+  max-width: calc(var(--sw-row) - var(--sw-reveal) - var(--sw-text-start) - var(--space-2));
+}
+#queue-box .queue-row.sw-active.sw-left .queue-song {
+  translate: var(--sw-lead) 0;
+  max-width: calc(var(--sw-row) - var(--sw-reveal) - var(--space-6));
+}
+#queue-box .queue-row.sw-active.sw-left :is(.cover, .queue-grip, .queue-end) { opacity: 0; }
+.sw-tray {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--sw-inset);
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--sw-corner);
+  width: var(--sw-reveal);
+  padding-right: var(--sw-inset);
+}
+.sw-left .sw-tray { inset: 0 0 0 auto; padding: 0 0 0 var(--sw-inset); }
+.sw-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--ink-inverse);
+  background: var(--ink);
+  font: 600 var(--sw-type)/1 var(--font-sans);
+  gap: var(--space-2);
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  border-radius: var(--sw-corner);
+}
+.sw-action svg, .sw-feedback > svg { flex: none; width: var(--sw-icon); height: var(--sw-icon); }
+.sw-action:nth-child(2) { flex-grow: 1.18; color: var(--ink); background: #353538; }
+.sw-action:hover { background: white; }
+.sw-action:nth-child(2):hover { background: #505055; }
+.sw-action:focus-visible { outline: var(--focus-gap) solid currentColor; outline-offset: calc(-1 * var(--sw-inset)); }
+.sw-action span { opacity: var(--sw-letter); }
+.sw-short .sw-action span { display: none; }
+.sw-short .sw-action { flex-grow: 1; }
+.sw-action.sw-heart { background: #3b201e; color: #ff8776; }
+.sw-action.sw-heart:hover, .sw-ready .sw-action.sw-heart { background: var(--signal); color: var(--ink-inverse); }
+
+/* Undo applies to the affected song, even if it already had a copy in the queue. */
+.sw-feedback {
+  position: fixed;
+  z-index: 23;
+  left: 50%;
+  translate: -50% 0;
+  bottom: calc(var(--deck) + var(--space-4));
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  max-width: min(75vw, var(--sw-notice));
+  min-height: var(--panel-key);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: var(--rule) solid var(--line-strong);
+  border-radius: var(--round-l);
+  background: #1a1a1c;
+  color: var(--ink);
+  font: 500 var(--sw-type)/1.3 var(--font-sans);
+}
+.sw-feedback[hidden] { display: none; }
+.sw-feedback .sw-ink { color: var(--signal); }
+.sw-feedback span { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; white-space: nowrap; }
+.sw-feedback b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.sw-feedback button {
+  min-height: var(--panel-key);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--round-key);
+  background: #333336;
+  color: var(--ink);
+  font: 500 var(--sw-type)/1 var(--font-sans);
+  cursor: pointer;
+}
+.sw-feedback button:hover, .sw-feedback button:focus-visible { color: var(--ink-inverse); background: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .sw-action, .sw-action svg { transition: background-color var(--press), scale var(--press); }
+  .sw-action:active { scale: var(--down); }
+  .sw-ready .sw-action.sw-heart svg { scale: 1.14; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sw-arrow, .sw-flight, .sw-deck { display: none; animation: none; }
 }
