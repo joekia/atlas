@@ -19,6 +19,8 @@ struct BoxLight: View {
 
     var body: some View {
         ZStack {
+            // It has its whole room from the start. Without this the round clip round it grew out of the middle as the colours came (Joey, Dec 31, 2026).
+            Color.clear
             if let shades {
                 StillLights(shades: shades, spots: spots, isDark: true)
                 .transition(.opacity)
