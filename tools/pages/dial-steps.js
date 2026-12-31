@@ -129,6 +129,14 @@ module.exports = async ({ part, open, is, shot }) => {
     const under = (await says()).said;
     await page.waitForTimeout(2500);
     is("under Now playing it rests", (await says()).said === under);
+    await page.keyboard.press("Escape");
+    is("and goes on once that is closed", await until((said) => document.querySelector("#view .dial-said").textContent !== said, under));
+    // For a while not one cover can be had.
+    await page.route("**/cover/**", (route) => route.fulfill({ status: 404, body: "" }));
+    await see(() => { const own = document.querySelector("#view .dial-cover").dial; own.dots = own.dots.map((dot, at) => ({ ...dot, cover: `al-none-${at}` })); dialRests(own); });
+    const alone = (await says()).said;
+    await page.waitForTimeout(2500);
+    is("with no cover to be had it stays as it is, and will ask again", (await says()).said === alone && await see(() => document.querySelector("#view .dial-middle").children.length === 1 && document.querySelector("#view .dial-cover").dial.timer > 0));
     await page.close();
   }
 
@@ -200,6 +208,10 @@ module.exports = async ({ part, open, is, shot }) => {
     const plays = (given) => see(({ songs, at, from }) => { queue = { ...queue, songs, serials: songs.map((unused, nth) => nth + 100), at, from }; playing = { ...playing, song: songs[at] }; drawQueue(); drawBar(); coverOnBar(true); }, given);
     await plays(whole);
     is("the bar's cover is the small dial, at its first dot", await until(() => { const small = document.querySelector("#open-now > .dial-small"); return small && [...small.querySelectorAll("circle")].findIndex((one) => one.classList.contains("is-at")) === 0; }));
+    await page.locator(".this-day-year-part").nth(0).locator(".track").nth(1).click({ modifiers: ["Control"] });
+    await page.locator(".this-day-year-part").nth(1).locator(".track").nth(0).click({ modifiers: ["Control"] });
+    is("songs of two years can be picked together", await until(() => document.querySelectorAll("#view .track.is-picked").length === 2 && /^2 /.test(document.querySelector(".several-said").textContent)));
+    await page.keyboard.press("Escape");
     const third = page.locator(".this-day-year-part").nth(1).locator(".track").nth(2), title = await third.locator(".track-title").innerText();
     await third.dblclick();
     await until(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length > 1);

@@ -12,6 +12,8 @@
 const DIAL = { size: 880, x: 440, y: 413.6, arc: 280, from: -214, to: 34, dot: 56, near: 1.75, bare: 34 };
 // How long it rests and how long it moves, in ms, and how long it takes from the last one back to the first.
 const DIAL_WAYS = { mix: { rests: 1200, moves: 500 }, thisday: { rests: 1600, moves: 700 } }, DIAL_BACK = 900;
+// When it asks again after not one cover could be had.
+const DIAL_LATER = 20000;
 // The icon's own dots: how large each is, against its arc, and where. The pointer is at the largest, and those after it are hollow.
 const DIAL_MARK = [[-225, .085], [-202, .095], [-176, .105], [-148, .11], [-119, .115], [-90, .12], [-61, .125], [-33, .18], [-5, .085], [20, .085], [45, .085]];
 
@@ -109,12 +111,14 @@ function dialRests(own, long = DIAL_WAYS[own.kind].rests) {
   clearTimeout(own.timer);
   const turn = (own.turn += 1);
   if (!own.seen || document.hidden || isCalm() || own.stops.length < 2) return;
-  const comes = dialNext(own);
+  // Something else lies over it: until that is gone nothing is read either.
+  const under = () => smallsRest() || nowIsOpen();
+  const comes = under() ? null : dialNext(own);
   own.timer = setTimeout(async () => {
+    if (!comes || under()) return dialRests(own);
     const next = await comes;
-    if (turn !== own.turn || !next) return;
-    // Something else lies over it.
-    if (smallsRest() || nowIsOpen()) return dialRests(own);
+    if (turn !== own.turn) return;
+    if (!next) return dialRests(own, DIAL_LATER);
     const time = next.nth < own.nth ? DIAL_BACK : DIAL_WAYS[own.kind].moves;
     dialAt(own, next.nth, next, time);
     dialRests(own, time + DIAL_WAYS[own.kind].rests);
