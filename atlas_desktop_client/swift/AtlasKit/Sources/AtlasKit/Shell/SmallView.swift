@@ -16,15 +16,15 @@ struct SmallFoot: View {
     var body: some View {
         let player = app.barPlayer, song = player.song, keys = player.shown.keys, open = app.settings.isOpen ? nil : app.library.here?.place.tab
         // Whose song it is, and first where it plays when that is not here.
-        let under = [app.connect.other.map { "On \($0.called)" }, song?.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ").nonEmpty
+        let under = [app.connect.other.map { "On \($0.called)" }, song?.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
         VStack(spacing: Self.gap) {
             HStack(spacing: 4) {
                 Button(action: app.openNow) {
                     HStack(spacing: 12) {
-                        CoverView(covers: app.covers, path: app.barSleeve).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 8))
+                        BarCover(app: app).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: Refresh.now(8, Refresh.round(.player) - 8), style: Refresh.now(.circular, .continuous)))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(song.map { name($0.title, or: "No title") } ?? "Nothing is playing").type(.sansSemi, 14, line: 18)
-                            if let under { Text(under).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }
+                            if !under.isEmpty { Text(under).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }
                         }
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -41,18 +41,26 @@ struct SmallFoot: View {
             .padding(.leading, 8).padding(.trailing, 6)
             .frame(height: Self.row)
             .overlay(alignment: .bottom) { HowFar(player: player, ink: palette.ink).frame(height: 2).clipShape(.capsule).padding(.horizontal, 20).accessibilityHidden(true) }
-            .floats(round: 18)
+            .floats(round: Refresh.now(18, Refresh.round(.player)))
             .pullsNow(app)
-            HStack(spacing: 0) {
-                ForEach(Tab.allCases, id: \.self) { tab in
-                    TabKey(app: app, tab: tab).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background { if tab == open { Capsule().fill(Color(0xffffff, 0x1f / 255.0)).matchedGeometryEffect(id: "tab", in: lit) } }
+            Group {
+                if Refresh.isOn {
+                    Rail(at: open.flatMap { Tab.allCases.firstIndex(of: $0) }, inset: 5, round: Refresh.round(.player), ground: .clear, lit: Color(0xffffff, 0x1f / 255.0)) {
+                        ForEach(Tab.allCases, id: \.self) { tab in TabKey(app: app, tab: tab).frame(maxWidth: .infinity, maxHeight: .infinity).slidTo { app.library.go(tab.place) } }
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        ForEach(Tab.allCases, id: \.self) { tab in
+                            TabKey(app: app, tab: tab).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background { if tab == open { RoundedRectangle(cornerRadius: Self.tabs / 2 - 5, style: .continuous).fill(Color(0xffffff, 0x1f / 255.0)).matchedGeometryEffect(id: "tab", in: lit) } }
+                        }
+                    }
+                    .animation(calm ? nil : .spring(duration: 0.34, bounce: 0.18), value: open)
+                    .padding(5)
                 }
             }
-            .animation(calm ? nil : .spring(duration: 0.34, bounce: 0.18), value: open)
-            .padding(5)
             .frame(height: Self.tabs)
-            .floats(round: Self.tabs / 2)
+            .floats(round: Refresh.now(Self.tabs / 2, Refresh.round(.player)))
         }
         .padding(.horizontal, 12)
         .padding(.bottom, Self.under(edges))
@@ -61,7 +69,7 @@ struct SmallFoot: View {
             LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0), .init(color: Color(0x050505, 0.86), location: 0.62)], startPoint: .top, endPoint: .bottom)
                 .padding(.top, -18).allowsHitTesting(false)
         }
-        .overlay(alignment: .topLeading) { SmallSaid(app: app).alignmentGuide(.top) { $0.height + 8 } }
+        .overlay(alignment: .topLeading) { SmallSaid(app: app).alignmentGuide(.top) { [over = 8 + app.handfulIsHigh] in $0.height + over } }
         .foregroundStyle(palette.barInk)
         .monospacedDigit()
     }
@@ -135,9 +143,10 @@ struct SmallNow: View {
                     } else { SignalPath(player: app.player, open: Binding { app.signalIsOpen } set: { app.signalIsOpen = $0 }, isAtLeft: true) }
                     Spacer(minLength: 8)
                     if app.connect.isThere { SignKey(sign: "devices", words: app.barPlace.map { "Devices. The sound is on \($0)" } ?? "Devices", on: app.barPlace != nil, size: Self.key, icon: 18) { app.devicesAreUp = true } }
-                    ForEach([Side.lyrics, .queue, .yours], id: \.self) { side in
-                        SignKey(sign: side.sign, words: Self.words(side), can: other == nil, on: other == nil && app.smallSide == side, size: Self.key, icon: 18) { app.pressSmall(side) }.opacity(other == nil ? 1 : 0.35)
-                    }
+                    if Refresh.isOn {
+                        Rail(at: other == nil ? Self.sides.firstIndex { $0.0 == app.smallSide } : nil, wide: Self.key.width, inset: 2, ground: Color(0x050505, 0x7a / 255.0), lit: palette.ink, turns: true) { sides(other == nil) }
+                            .environment(\.keyRound, .field).environment(\.keyGlow, .clear).padding(.leading, 8)
+                    } else { sides(other == nil) }
                 }
                 .pullsNow(app)
             }
@@ -153,13 +162,11 @@ struct SmallNow: View {
         .background { Color.clear.contentShape(.rect).pullsNow(app) }
     }
 
-    private static func words(_ side: Side) -> String {
-        switch side {
-        case .lyrics: "Lyrics"
-        case .queue: "Queue"
-        case .credits: "Song credits"
-        case .yours: "You and this song"
-        case .devices: "Devices"
+    private static let sides = [(Side.lyrics, "Lyrics"), (.queue, "Queue"), (.yours, "You and this song")]
+    private func sides(_ isHere: Bool) -> some View {
+        ForEach(Self.sides, id: \.0) { side, words in
+            let ring = Refresh.now(Color(0xffffff, 0x36 / 255.0), .clear), fill = Refresh.now(Color(0xffffff, 0x0b / 255.0), .clear)
+            SignKey(sign: side.sign, words: words, can: isHere, on: isHere && app.smallSide == side, size: Self.key, icon: 18, ring: ring, fill: fill) { app.pressSmall(side) }.opacity(isHere ? 1 : 0.35).slidTo(isHere) { app.pressSmall(side) }
         }
     }
 
@@ -168,10 +175,10 @@ struct SmallNow: View {
             // The sign for back, turned: this page came from below, and goes there.
             SignKey(sign: "back", words: "Close Now playing", size: Self.key, icon: 18, rests: palette.ink, press: app.closeNow).rotationEffect(.degrees(-90)).padding(.leading, app.buttonsTake - 12)
             Spacer()
-            if app.player.song != nil, app.connect.other == nil { SignKey(sign: "look", words: app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, size: Self.key, rests: palette.ink, press: app.turnLook) }
             #if os(iOS)
             if app.connect.other == nil, let song = app.player.song { SongMore(app: app, song: song, size: Self.key) }
             #endif
+            if app.player.song != nil, app.connect.other == nil { SignKey(sign: "look", words: app.isDressed ? "The artist's look is on. Press to have it plain" : "Dress it in the artist's look", on: app.isDressed, size: Self.key, rests: palette.ink, press: app.turnLook) }
             SignKey(sign: "screen", words: "Across the room: the whole screen", size: Self.key, rests: palette.ink, press: app.openRoom).padding(.trailing, -12)
         }
         .frame(height: 48)
@@ -183,10 +190,10 @@ struct SmallNow: View {
     private func short(_ song: Song) -> some View {
         Button { app.pressSmall(nil) } label: {
             HStack(spacing: 12) {
-                CoverView(covers: app.covers, path: app.barCover).clipShape(.rect(cornerRadius: 3)).glides(in: cover).frame(width: 48, height: 48)
+                CoverView(covers: app.covers, path: app.barCover).clipShape(.rect(cornerRadius: Refresh.corner(3, .small))).glides(in: cover).frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name(song.title, or: "No title")).type(.sansSemi, 16, line: 20)
-                    Text([song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sans, 13, line: 17).foregroundStyle(palette.barMuted)
+                    Text(who(song)).type(.sans, 13, line: 17).foregroundStyle(palette.barMuted)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -231,7 +238,7 @@ private struct TheirSong: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 8) {
                     NowTitle(title: song.map { name($0.title, or: "No title") } ?? "Nothing is playing", dressed: false, width: room.size.width, high: window.height)
-                    Text([song?.artist, song?.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sans, 15, line: 21).foregroundStyle(palette.barMuted).lineLimit(2)
+                    Text(song.map(who) ?? "").type(.sans, 15, line: 21).foregroundStyle(palette.barMuted).lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
             }
@@ -254,5 +261,3 @@ struct DevicesSheet: View {
             .preferredColorScheme(.dark)
     }
 }
-
-private extension String { var nonEmpty: String? { isEmpty ? nil : self } }

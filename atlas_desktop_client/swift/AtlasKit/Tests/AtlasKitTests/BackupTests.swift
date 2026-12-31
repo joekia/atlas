@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import SwiftUI
 import Testing
@@ -8,14 +7,6 @@ import Testing
 @MainActor @Suite(.serialized)
 struct BackupTests {
     private let bench = Bench()
-
-    private func until(_ what: String, within: Double = 20, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            if Date.now.timeIntervalSince(began) > within { Issue.record("Waited too long for \(what)."); throw CancellationError() }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
 
     static func stand(_ more: String = "") throws -> BackupModel.Stand {
         let all = #"{"folder":{"path":"/Volumes/T7","place":"/Volumes/T7/ATLAS Backup","name":"T7","free_bytes":1.2e12,"here":true},"last":{"at":1798510440,"new":214,"changed":3,"files":5100,"bytes":162000000000,"older":0,"older_bytes":0,"checked":0,"missing":0,"failed":[]},"parts":[{"id":"music","count":4849,"bytes":162000000000,"stands":"checked"},{"id":"playlists","count":38,"stands":"checked"},{"id":"hearts","count":412,"albums":57,"artists":1,"stands":"checked"},{"id":"history","count":21304,"stands":"checked"},{"id":"atlas","bytes":null,"stands":"checked"}],"runs":null,"videos":false,"remind":true,"due":false,"wrong":null}"#
@@ -133,4 +124,3 @@ struct BackupTests {
         withExtendedLifetime(server) {}
     }
 }
-#endif

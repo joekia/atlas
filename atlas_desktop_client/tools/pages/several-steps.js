@@ -2,7 +2,7 @@
 // Called at the end of steps.js, and cut into parts as it is.
 "use strict";
 module.exports = async ({ part, open, whole, is, shot }) => {
-  if (!part("several") && !part("several-keys")) return;
+  if (!part("several") && !part("several-keys") && !part("several-narrow")) return;
   const page = await open({ width: 1280, height: 800 });
   const until = (what, of) => page.waitForFunction(what, of, { timeout: 5000 }).then(() => true, () => false);
   const asked = (name) => page.evaluate((wanted) => window.FAKE_ASKED.filter(([one]) => one === wanted).map(([, what]) => what), name);
@@ -114,6 +114,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
     // By the number, all that are picked go together.
     const grip = async (nth) => { const box = await row(nth).locator(".grip").boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+    // What is said over the list pushed it down, and WebKit scrolls after it once the hand moves.
+    await row(0).hover();
+    await calm();
     const [x, y] = await grip(5);
     await page.mouse.move(...(await grip(0)));
     await page.mouse.down();
@@ -260,6 +263,56 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       return box.left >= line.left - 1 && box.right <= line.right + 1 && box.bottom <= byId("bar").getBoundingClientRect().top + 1 && (line.width > 680 || !key.checkVisibility());
     }));
     await shot(page, "several-small");
+  }
+
+  // Every list of songs beside the queue, from the narrowest window that has it at the side (Dec 31, 2026: one letter of each name was left).
+  if (part("several-narrow")) {
+    const wrong = [], narrow = async (name) => {
+      for (const width of [901, 960, 1080, 1180, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.waitForTimeout(150);
+        for (const pointed of [false, true]) {
+          if (pointed) await page.locator("#view .track").first().hover();
+          else await page.mouse.move(2, 2);
+          await page.waitForTimeout(150);
+          const bad = await page.evaluate(() => [...document.querySelectorAll("#view .track, #view .absent")].slice(0, 12).flatMap((row) => {
+            const box = row.getBoundingClientRect(), title = row.querySelector(".track-title, .absent-title"), bad = [];
+            if (title.scrollWidth > title.clientWidth + 1 && title.clientWidth < 100) bad.push(`"${title.textContent}" has ${title.clientWidth}`);
+            const all = [...row.querySelectorAll(".track-number, .cover, .track-title, .track-artist, .fact, .track-rate, .track-time, .mini, .found-line, .absent-title, .absent-artist, .absent-line, .absent-how button")]
+              .filter((one) => one.checkVisibility({ opacityProperty: true, visibilityProperty: true })).map((one) => [one, one.getBoundingClientRect()]).filter(([, at]) => at.width && at.height);
+            for (const [nth, [one, at]] of all.entries()) {
+              if (at.right > box.right + 1 || at.left < box.left - 1 || at.bottom > box.bottom + 1 || at.top < box.top - 1) bad.push(`${one.className} hangs out`);
+              for (const [other, its] of all.slice(nth + 1)) if (!one.contains(other) && at.left < its.right - 1 && its.left < at.right - 1 && at.top < its.bottom - 1 && its.top < at.bottom - 1) bad.push(`${one.className} lies over ${other.className}`);
+            }
+            return bad;
+          }).concat(view.scrollWidth > view.clientWidth + 1 ? [`the page is ${view.scrollWidth} wide in ${view.clientWidth}`] : []));
+          if (bad.length) wrong.push(`${name} at ${width}${pointed ? ", pointed at" : ""}: ${[...new Set(bad)].slice(0, 3).join("; ")}`);
+          if (pointed && width === 960) await shot(page, `narrow-${name}`);
+        }
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
+    };
+    await page.evaluate(() => openSide(true));
+    await narrow("playlist");
+    await page.evaluate(() => go({ kind: "mix" }));
+    await until(() => here.kind === "mix" && document.querySelector("#view .track"));
+    await narrow("mix");
+    await page.evaluate(() => go({ kind: "songs", order: "title" }));
+    await until(() => here.kind === "songs" && document.querySelector("#view .track"));
+    await narrow("songs");
+    // And the ones with columns of their own.
+    await page.evaluate(() => go({ kind: "album", id: current().album_id }));
+    await until(() => here.kind === "album" && document.querySelector(".album-songs .track"));
+    await narrow("album");
+    await page.evaluate(() => go({ kind: "chain", id: "ar-1 ar-3" }));
+    await until(() => here.kind === "chain" && document.querySelector(".chain-step .track"));
+    await narrow("chain");
+    await page.click("#toggle-people");
+    await page.locator("#people .person-row").first().click();
+    await until(() => here.kind === "person" && document.querySelector(".person-songs .track"));
+    await page.evaluate(() => (scroller().scrollTop = 200));
+    await narrow("person");
+    is(`beside the queue a song's name can be read in every window${wrong.length ? `: ${wrong.join(" | ")}` : ""}`, !wrong.length);
   }
   await page.close();
 };

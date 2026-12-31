@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -10,14 +9,6 @@ struct SmallTests {
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 15, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func open() async throws -> (AppModel, Stage) {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine), view = NSHostingView(rootView: RootView(app: app, edges: EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)))
@@ -26,8 +17,7 @@ struct SmallTests {
         (app.tabLook, app.isDressed) = (.both, true)
         app.news.keeps = { _ in }
         await app.start()
-        var songs: [Song] = []
-        for id in ["s-1", "s-2", "s-5"] { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(["s-1", "s-2", "s-5"])
         #expect(await app.player.play(songs, at: 0))
         try await until("the sound") { app.player.shown.moves }
         return (app, stage)
@@ -169,4 +159,3 @@ struct SmallTests {
         stage.settle()
     }
 }
-#endif

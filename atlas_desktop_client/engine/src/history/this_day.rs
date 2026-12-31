@@ -6,7 +6,7 @@
 //! there, and what is counted is what is played.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use serde_json::json;
@@ -27,19 +27,25 @@ impl History {
     ///
     /// - `today`: the date it is about, as "2026-12-23".
     /// - `years`: newest first, only the ones that have listens then:
-    ///   `[{day, year, date, name, listens, here, who, mostly, others, covers}]`. `day` names it to `day_again`, `date` is
-    ///   the day as it is typed, `name` what a queue calls it. `here` is how many of the listens can be played. `who` has
+    ///   `[{day, year, date, name, listens, here, songs, who, mostly, others, covers}]`. `day` names it to `day_again`, `date`
+    ///   is the day as it is typed, `name` what a queue calls it. `here` is how many of the listens can be played, and `songs`
+    ///   how many different songs those are. `who` has
     ///   the artists heard most then, or only the first when more than half of it was theirs (`mostly`), and `others` is how
     ///   many there were besides. `covers` are ids of the library's albums, the most played first.
+    /// - `dots`: what the cover is drawn from (docs/DIAL.md), `[{year, cover, heard}]`: every year from the first one with
+    ///   listens to last year, oldest first. `cover` is that day's most played album, when any of it is in the library.
     /// - `behind`: true when the list ends before last year's day does, so that Atlas may know more of it.
     pub fn this_day(&self, server: &Server, now: i64, zone: &Zone) -> Result<Json, String> {
         Ok(self.past(server)?.this_day(now, zone))
     }
 
-    /// The songs of a day, whole, in the order they were heard, as `sitting` has them.
-    pub fn day_again(&self, server: &Server, one: i64, zone: &Zone, album: &(dyn Fn(&str) -> Result<Json, String> + Sync)) -> Result<Json, String> {
+    /// The songs of a day, whole, in the order they were heard, as `sitting` has them. With `once` a song that was heard
+    /// again stands there only the first time, as in a playlist.
+    pub fn day_again(&self, server: &Server, one: i64, zone: &Zone, once: bool, album: &(dyn Fn(&str) -> Result<Json, String> + Sync)) -> Result<Json, String> {
         let past = self.past(server)?;
-        past.whole(past.on(one, zone).map(|at| past.of[at]).enumerate().filter(|(_, item)| past.album_here(*item).is_some()).collect(), album)
+        let mut seen = HashSet::new();
+        let songs = past.on(one, zone).map(|at| past.of[at]).enumerate().filter(|(_, item)| past.album_here(*item).is_some());
+        past.whole(songs.filter(|(_, item)| !once || seen.insert(*item)).collect(), album)
     }
 }
 
@@ -61,7 +67,11 @@ impl Past {
         // There is no February 29 in most years, and no other day stands in for it.
         let years: Vec<Json> = (first..year).rev().filter(|year| is_real(*year, month, of_month)).filter_map(|year| self.a_day(day(year, month, of_month), zone)).collect();
         let last_year = zone.starts(day(year - 1, month, of_month) + 1);
-        json!({"today": format!("{year}-{:02}-{of_month:02}", month + 1), "years": years, "behind": self.at.last().is_none_or(|time| *time < last_year)})
+        let dots: Vec<Json> = (first..year).map(|year| {
+            let its = years.iter().find(|one| one["year"] == year);
+            json!({"year": year, "cover": its.map(|one| &one["covers"][0]), "heard": its.is_some()})
+        }).collect();
+        json!({"today": format!("{year}-{:02}-{of_month:02}", month + 1), "years": years, "dots": dots, "behind": self.at.last().is_none_or(|time| *time < last_year)})
     }
 
     /// What there is to say of a day, or nothing when nothing was heard.
@@ -71,9 +81,12 @@ impl Past {
             return None;
         }
         let (mut artists, mut albums): (HashMap<usize, Heard>, HashMap<usize, Heard>) = Default::default();
-        let mut here = 0;
+        let (mut here, mut songs) = (0, HashSet::new());
         for at in all.clone() {
-            here += usize::from(self.album_here(self.of[at]).is_some());
+            if self.album_here(self.of[at]).is_some() {
+                here += 1;
+                songs.insert(self.of[at]);
+            }
             let item = &self.items[self.of[at]];
             let album = item.album.filter(|album| known(&self.albums[*album].id).is_some());
             for heard in [Some(artists.entry(item.who).or_default()), album.map(|album| albums.entry(album).or_default())].into_iter().flatten() {
@@ -87,7 +100,7 @@ impl Past {
         let year = date(one).0;
         Some(json!({
             "day": one, "year": year, "date": date_typed(one), "name": format!("{}, {year}", short(one)),
-            "listens": all.len(), "here": here, "who": who, "mostly": mostly, "others": named.len() - who.len(),
+            "listens": all.len(), "here": here, "songs": songs.len(), "who": who, "mostly": mostly, "others": named.len() - who.len(),
             "covers": most_first(albums).iter().take(COVERS).map(|(at, _)| &self.albums[*at].id).collect::<Vec<_>>(),
         }))
     }

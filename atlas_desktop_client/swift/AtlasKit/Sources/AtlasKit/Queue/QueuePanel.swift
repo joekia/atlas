@@ -10,19 +10,19 @@ struct QueuePanel: View {
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        let queue = app.queue, lineup = queue.lineup, isEmpty = lineup.songs.isEmpty, before = lineup.at ?? 0
+        let queue = app.queue, lineup = queue.lineup, isEmpty = lineup.songs.isEmpty, before = lineup.at ?? 0, gap = Refresh.now(10.0, 8.0)
         VStack(alignment: .leading, spacing: 0) {
-            head.padding(.bottom, 10)
-            if queue.fitIsOpen { FitPart(queue: queue).padding(.bottom, 10).transition(Self.unfolds) }
+            head.padding(.bottom, gap)
+            if queue.fitIsOpen { FitPart(queue: queue).padding(.bottom, gap).transition(Self.unfolds) }
             if isEmpty {
-                Text(app.session?.offline == true && !app.library.line.up ? "No saved queue for this account." : "Nothing is lined up. Press a song in an album or in a search.").bodyText().padding(.bottom, 10)
+                Text(app.session?.offline == true && !app.library.line.up ? "No saved queue for this account." : "Nothing is lined up. Press a song in an album or in a search.").bodyText().padding(.bottom, gap)
             }
             if let song = lineup.current {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Refresh.now(6, 4)) {
                     HStack(spacing: 12) {
                         Text("Now playing").label().foregroundStyle(palette.inkFaint)
                         Spacer(minLength: 0)
-                        if before > 0 { BeforeKey(many: before, on: queue.beforeOpen) { queue.turnBefore() }.padding(.trailing, -7) }
+                        if before > 0 { BeforeKey(many: before, on: queue.beforeOpen) { queue.turnBefore() }.padding(.trailing, Refresh.now(-7, 0)) }
                     }
                     .frame(height: 26)
                     ZStack { NowCard(app: app, song: song).id(lineup.serials.indices.contains(before) ? lineup.serials[before] : -1).transition(.opacity) }
@@ -30,8 +30,7 @@ struct QueuePanel: View {
                     if let mix = app.player.shown.mix { MixLine(mix: mix) }
                 }
                 // Today's page has an empty line above it.
-                .padding(.top, 10)
-                .padding(.bottom, 10)
+                .padding(.vertical, gap)
             }
             if queue.regrets, lineup.cleared > 0 {
                 HStack(spacing: 12) {
@@ -39,14 +38,18 @@ struct QueuePanel: View {
                     Spacer(minLength: 0)
                     BracketKey(words: "Undo") { queue.undoClear() }
                 }
-                .padding(.bottom, 10)
+                .padding(.bottom, gap)
                 .transition(Self.unfolds)
             }
-            QueueList(app: app).frame(maxHeight: most.map { min($0, queue.plan.high + 1) } ?? .infinity).padding(.horizontal, -16)
-            if !isEmpty { foot.padding(.horizontal, -16) }
+            QueueList(app: app).frame(maxHeight: most.map { min($0, queue.plan.high + 1) } ?? .infinity)
+                // It reaches to the edge of the box, in the new look only at the right.
+                .padding(EdgeInsets(top: 0, leading: Refresh.now(-16, 0), bottom: 0, trailing: Refresh.now(-16, -12)))
+            if !isEmpty { foot.padding(.horizontal, Refresh.now(-16, 0)) }
         }
+        .environment(\.keyRound, .card)
         .onAppear {
             queue.calm = calm
+            queue.looks()
             queue.askAutoplay()
         }
         .onChange(of: calm) { queue.calm = calm }
@@ -56,9 +59,9 @@ struct QueuePanel: View {
 
     private var head: some View {
         let queue = app.queue, songs = queue.lineup.songs, offline = !app.library.line.up
-        return HStack(spacing: 6) {
-            Text("Queue").type(.display, 28, line: 28, tracking: 0.012).textCase(.uppercase).fixedSize()
-            Text(songs.isEmpty ? "" : "\(songs.count)").data().foregroundStyle(palette.inkMuted).padding(EdgeInsets(top: 0, leading: 4, bottom: 2, trailing: 0)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        return HStack(spacing: Refresh.now(6, 4)) {
+            Text("Queue").type(.display, Refresh.now(28, 30), line: Refresh.now(28, 30), tracking: Refresh.now(0.012, 0)).textCase(.uppercase).fixedSize()
+            Text(songs.isEmpty ? "" : "\(songs.count)").data().foregroundStyle(palette.inkMuted).padding(EdgeInsets(top: 0, leading: 4, bottom: Refresh.now(2, 0), trailing: 0)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Refresh.now(.bottomLeading, .leading))
             key("endless", queue.autoplay.on ? "Autoplay is on" : "Autoplay is off", on: queue.autoplay.on) { queue.setAutoplay(on: !queue.autoplay.on) }
             key("mix", queue.mixes ? "Songs mix into each other. Bit-perfect up to the mix and after it" : "Mix songs into each other", on: queue.mixes) { queue.turnMix() }
             key("fit", "How closely songs fit", on: queue.fitIsOpen) { queue.turnFit() }
@@ -68,15 +71,20 @@ struct QueuePanel: View {
         .frame(height: 32)
     }
 
-    private func key(_ sign: String, _ words: String, can: Bool = true, on: Bool = false, _ press: @escaping () -> Void) -> some View {
+    /// In the top row. One that is on is filled there in the new look.
+    @ViewBuilder private func key(_ sign: String, _ words: String, can: Bool = true, on: Bool = false, _ press: @escaping () -> Void) -> some View {
+        if Refresh.isOn { BoxKey(sign: sign, words: words, size: CGSize(width: 32, height: 32), on: on, can: can, ink: palette.ink, edge: .clear, hoverGround: palette.line, press: press) } else { ringed(sign, words, can: can, on: on, press) }
+    }
+
+    private func ringed(_ sign: String, _ words: String, can: Bool = true, on: Bool, _ press: @escaping () -> Void) -> some View {
         SignKey(sign: sign, words: words, can: can, on: on, size: CGSize(width: 32, height: 32), icon: 14, ring: Color(0xffffff, 0x80 / 255.0), fill: Color(0xffffff, 0x1c / 255.0), rests: palette.ink, press: press)
     }
 
     private var foot: some View {
         let queue = app.queue, sleeps = queue.lineup.sleep != nil
-        return HStack(spacing: 10) {
+        return HStack(spacing: Refresh.now(10, 8)) {
             LeftOf(app: app)
-            key("moon", sleeps ? "The sleep timer is on" : "Sleep timer", on: sleeps) {
+            ringed("moon", sleeps ? "The sleep timer is on" : "Sleep timer", on: sleeps) {
                 var rows = [PopMenu.Row("songs", "After this song") { queue.sleep(0) }]
                 rows += [15, 30, 45, 60].map { minutes in .init("moon", minutes == 60 ? "In an hour" : "In \(minutes) minutes") { queue.sleep(Double(minutes)) } }
                 if sleeps { rows.append(.init("out", "Switch it off") { queue.sleep(nil) }) }
@@ -84,29 +92,29 @@ struct QueuePanel: View {
             }
             .opensMenu(app.menu, "sleep")
         }
-        .padding(EdgeInsets(top: 9, leading: 16, bottom: 8, trailing: 12))
+        .padding(EdgeInsets(top: 9, leading: Refresh.now(16, 0), bottom: 8, trailing: Refresh.now(12, 0)))
         .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }
     }
 }
 
 extension AppModel {
     /// What else can be done with a song of the queue: from its key with three dots, or a press with the other button.
-    func openSongMenu(_ nth: Int, at key: String) {
+    func openSongMenu(_ nth: Int, at key: String, spot: CGPoint? = nil) {
         guard queue.lineup.songs.indices.contains(nth) else { return }
         let song = queue.lineup.songs[nth], first = queue.plan.first
         var rows: [PopMenu.Row] = []
         if nth > first { rows.append(.init("playNext", "Play next") { Task { await self.queue.move(nth, to: first) } }) }
+        if library.line.up { rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) }) }
         if watch.has(song) {
             let serials = queue.lineup.serials
             rows.append(.init("video", "Watch the video") { Task { await self.watch.open(song, from: serials.indices.contains(nth) ? "queue-\(serials[nth])" : nil) } })
         }
         if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
         if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
-        if library.line.up { rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) }) }
         if library.line.up { rows.append(.init("radio", "Song radio") { self.library.radio(song) }) }
         rows += downloads.rows(song)
         rows.append(.init("out", "Take out of the queue") { self.queue.takeOut(nth) })
-        menu.open(at: key, for: "\"\(name(song.title, or: "No title"))\"", rows)
+        menu.open(at: key, for: "\"\(name(song.title, or: "No title"))\"", rows, spot: spot)
     }
 }
 
@@ -171,7 +179,8 @@ private struct BeforeKey: View {
             }
             .foregroundStyle(on || hovered ? palette.ink : palette.inkMuted)
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .overlay { Rectangle().strokeBorder(on || hovered ? Color(0xffffff, 0x36 / 255.0) : .clear) }
+            .refreshed { $0.background(hovered ? palette.line : .clear) }
+            .edged(.card, on || hovered ? Color(0xffffff, 0x36 / 255.0) : .clear)
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -191,9 +200,9 @@ private struct NowCard: View {
     var body: some View {
         let nth = app.queue.lineup.at ?? 0, isHere = app.library.saved.contains(song.id)
         HStack(spacing: 12) {
-            Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 60, height: 60).spot(app.watch.spots, "queue-\(app.queue.lineup.serials.indices.contains(nth) ? app.queue.lineup.serials[nth] : 0)")
+            Sleeve(app: app, cover: song.cover, of: song.album_id).environment(\.coverRound, .tiny).frame(width: Refresh.now(60, 56), height: Refresh.now(60, 56)).spot(app.watch.spots, "queue-\(app.queue.lineup.serials.indices.contains(nth) ? app.queue.lineup.serials[nth] : 0)")
             VStack(alignment: .leading, spacing: 0) {
-                title(song, isHere: isHere, face: .sansSemi, size: 15, line: 21, ink: .white, arrow: Color(0xffffff, 0xd1 / 255.0))
+                title(song, isHere: isHere, face: .sansSemi, size: Refresh.now(15, 16), line: 21, ink: .white, arrow: Color(0xffffff, 0xd1 / 255.0))
                 Text(who(song)).small().foregroundStyle(Color(0xffffff, 0xd1 / 255.0))
             }
             .lineLimit(1)
@@ -207,13 +216,13 @@ private struct NowCard: View {
             .accessibilityAction { app.openNow() }
             DotsKey(sign: "dots", words: "More · \(name(song.title, or: "No title"))", ink: Color(0xffffff, 0xd1 / 255.0)) { app.openSongMenu(nth, at: "card") }.opensMenu(app.menu, "card")
         }
-        .padding(EdgeInsets(top: 11, leading: 11, bottom: 13, trailing: 9))
-        .frame(height: 84)
+        .padding(Refresh.now(EdgeInsets(top: 11, leading: 11, bottom: 13, trailing: 9), EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 9)))
+        .frame(height: Refresh.now(84, 74))
         .background { CardLight(app: app, cover: song.cover) }
-        .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).accessibilityHidden(true) }
+        .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).refreshed { $0.clipShape(.capsule).padding(.horizontal, 12).padding(.bottom, 1) }.accessibilityHidden(true) }
         .clipped()
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x2e / 255.0)) }
-        .background { OtherButton { _ in app.openSongMenu(nth, at: "card") } }
+        .edged(.field, Color(0xffffff, 0x2e / 255.0))
+        .otherPressed(can: app.isOnTop) { at, _ in app.openSongMenu(nth, at: "card", spot: at) }
     }
 }
 
@@ -224,7 +233,7 @@ private struct LeftOf: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
             let says = QueueTime(app.queue.lineup, at: Double(app.player.second), length: app.player.shown.length, now: time.date)
-            HStack(spacing: 10) {
+            HStack(spacing: Refresh.now(10, 8)) {
                 Text(says.left).data().foregroundStyle(palette.ink).fixedSize()
                 Text(says.until).data().foregroundStyle(palette.inkMuted).lineLimit(1)
             }
@@ -240,7 +249,7 @@ func who(_ song: Song) -> String { [song.artist, song.album].compactMap(\.self).
     (Text(name(song.title, or: "No title")).font(face.font(size)).foregroundStyle(ink) + Text(isHere ? " ↓" : "").font(Face.mono.font(size)).foregroundStyle(arrow)).frame(height: line)
 }
 
-/// A small sign at the end of a row, with nothing round it.
+/// A small sign at the end of a row, with nothing round it. In the new look it lies on a ground when it is pointed at.
 private struct DotsKey: View {
     let sign: String, words: String
     var ink: Color?
@@ -248,7 +257,11 @@ private struct DotsKey: View {
     @State private var hovered = false
     @Environment(\.palette) private var palette
     var body: some View {
-        Button(action: press) { SignView(name: sign, size: 14).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted).frame(width: 27, height: 32).contentShape(.rect) }
+        Button(action: press) {
+            SignView(name: sign, size: 14).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted).frame(width: 27, height: 32)
+                .refreshed { $0.background(hovered ? palette.line : .clear).rounded(.card) }
+                .contentShape(.rect)
+        }
             .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help(words).accessibilityLabel(words)
     }
 }
@@ -257,6 +270,11 @@ private struct DotsKey: View {
 
 private struct QueueList: View {
     let app: AppModel
+    /// Where in the list the keys of a row begin. The box is 340 wide, and its line 1.
+    private static var keys: CGFloat {
+        let end: CGFloat = 54, today: CGFloat = 338 - 16, new: CGFloat = 338 - 12 - 16 - 4
+        return Refresh.now(today, new) - end
+    }
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -281,12 +299,14 @@ private struct QueueList: View {
                     .transition(calm ? .identity : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.26)), removal: .offset(x: 14).combined(with: .opacity).animation(.easeIn(duration: 0.2))))
                 }
             }
-            .background { OtherButton { at in if let item = queue.plan.item(at: at.y), let nth = item.nth { app.openSongMenu(nth, at: item.id) } } }
+            // The room for what shows how far it is scrolled.
+            .padding(.trailing, Refresh.now(0, 16))
+            .otherPressed(can: app.isOnTop) { at, inIt in if let item = queue.plan.item(at: inIt.y), let nth = item.nth { app.openSongMenu(nth, at: item.id, spot: at) } }
             .contentShape(.rect)
             #if os(macOS)
             .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("queue")).onChanged {
                 // Not from the keys at the end of a row.
-                guard queue.pull != nil || $0.startLocation.x < 340 - 2 - 16 - 54 else { return }
+                guard queue.pull != nil || $0.startLocation.x < Self.keys else { return }
                 app.menu.close()
                 queue.pulls(from: $0.startLocation.y, to: $0.location.y)
             }.onEnded { _ in queue.letsGo() })
@@ -321,13 +341,15 @@ private struct QueueRow: View {
 
     private var title: String { name(song.title, or: "No title") }
     private var out: Bool { offline && !isHere }
-    private var ground: Color { isHeld ? Color(0x1b1d21) : hovered && !holds ? Color(0xffffff, 0x0f / 255.0) : .clear }
+    private var ground: Color { isHeld ? Color(0x1b1d21) : focused && Refresh.isOn ? palette.surface2 : hovered && !holds ? Color(0xffffff, 0x0f / 255.0) : .clear }
 
     private var grip: some View {
         Text("\(nth + 1)").data().foregroundStyle(gripped && !isBefore ? palette.ink : palette.inkMuted).lineLimit(1).fixedSize()
-            .frame(width: 26, height: 40, alignment: .trailing)
+            // Four figures are wider than their column there.
+            .refreshed { $0.scaleEffect(nth < 999 ? 1 : 0.8, anchor: .trailing) }
+            .frame(width: Refresh.now(26, 24), height: 40, alignment: .trailing)
             .contentShape(.rect)
-            .keyRing(focused) { Rectangle().strokeBorder(palette.ink) }
+            .keyRing(focused) { RoundedRectangle(cornerRadius: Refresh.corner(0, .card), style: .continuous).strokeBorder(palette.ink) }
             .focusable(!isBefore).focused($focused).focusEffectDisabled()
             .onHover { gripped = $0 }
             .help(isBefore ? "" : "Pull to move")
@@ -337,7 +359,7 @@ private struct QueueRow: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AtlasKit.title(song, isHere: isHere, face: .sans, size: 14, line: 20, ink: out ? palette.inkFaint : palette.ink, arrow: palette.inkMuted)
+            AtlasKit.title(song, isHere: isHere, face: Refresh.now(.sans, .sansMedium), size: 14, line: 20, ink: out ? palette.inkFaint : palette.ink, arrow: palette.inkMuted)
             Text(who(song)).small().foregroundStyle(out ? palette.inkFaint : palette.inkMuted)
         }
         .lineLimit(1)
@@ -354,7 +376,7 @@ private struct QueueRow: View {
         // A finger points at nothing: the key is always there, and what the other one does is in its menu.
         return HStack(spacing: 4) {
             Text(time).data().foregroundStyle(palette.inkMuted).fixedSize()
-            SignKey(sign: "dots", words: "More · \(title)", on: app.menu.key == id, size: CGSize(width: 40, height: 44)) { app.openSongMenu(nth, at: id) }.opensMenu(app.menu, id).padding(.trailing, -12)
+            SignKey(sign: "dots", words: "More · \(title)", on: app.menu.key == id, size: CGSize(width: 40, height: 44), ring: .clear, fill: .clear) { app.openSongMenu(nth, at: id) }.opensMenu(app.menu, id).padding(.trailing, -12)
         }
         #else
         let shows = (hovered && !holds) || app.menu.key == id
@@ -372,15 +394,15 @@ private struct QueueRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Refresh.now(10, 8)) {
             grip
             Sleeve(app: app, cover: song.cover, of: song.album_id).frame(width: 40, height: 40).spot(app.watch.spots, "queue-\(serial)")
             words
             end
         }
-        .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 16))
+        .padding(Refresh.now(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 16), EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 4)))
         .opacity(isBefore ? 0.62 : 1)
-        .background(ground.shadow(color: isHeld ? .black.opacity(0xaa / 255.0) : .clear, radius: isHeld ? 11 : 0, y: isHeld ? 6 : 0))
+        .background(ground.rounded(.field).shadow(color: isHeld ? .black.opacity(0xaa / 255.0) : .clear, radius: isHeld ? 11 : 0, y: isHeld ? 6 : 0))
         .swipedOut(can: !holds) { app.queue.takeOut(nth) }
         .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
@@ -412,7 +434,7 @@ private struct PartHead: View {
                 Spacer(minLength: 0)
                 many
             case .auto:
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Refresh.now(3, 4)) {
                     label("Autoplay")
                     Text(app.queue.autoplay.strength > 0 ? "Songs that fit the last ones" : "Any songs from the library").small().foregroundStyle(palette.inkMuted)
                 }
@@ -429,7 +451,7 @@ private struct PartHead: View {
                         LinkWords(words: from_, can: place != nil) { go(place) }.label().foregroundStyle(palette.inkFaint)
                     }
                 } else if !head.again, let from_ {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: Refresh.now(3, 4)) {
                         label(app.queue.lineup.shuffle ? "Shuffled, from" : "From")
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             LinkWords(words: from_, can: place != nil, isLined: true, ink: palette.ink) { go(place) }.font(Face.sansSemi.font(16)).foregroundStyle(palette.ink).frame(height: 20.8).help(from_)
@@ -438,13 +460,19 @@ private struct PartHead: View {
                     }
                     Spacer(minLength: 0)
                     if let cover = from?.cover, !cover.isEmpty {
-                        Button { go(place) } label: { Sleeve(app: app, cover: cover, of: from?.kind == "album" ? from?.id : nil).frame(width: 40, height: 40) }.buttonStyle(Plain()).disabled(place == nil).hand(place != nil).help(place == nil ? "" : "Open \(from_)").accessibilityLabel("Open \(from_)")
+                        Button { go(place) } label: {
+                            // One of the day's own has its dial, with the song that plays.
+                            Group {
+                                if DayStamp.isOf(from) { DayStamp(covers: app.covers, path: Covers.path(DayStamp.last(app.queue.lineup)?.cover ?? cover), at: DayStamp.far(app.queue.lineup)).cutAsPicture() } else { Sleeve(app: app, cover: cover, of: from?.kind == "album" ? from?.id : nil) }
+                            }
+                            .frame(width: 40, height: 40)
+                        }.buttonStyle(Plain()).disabled(place == nil).hand(place != nil).help(place == nil ? "" : "Open \(from_)").accessibilityLabel("Open \(from_)")
                     }
                 } else { label("Next") }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 8, trailing: 16))
+        .padding(EdgeInsets(top: Refresh.now(14, 12), leading: Refresh.now(16, 0), bottom: 8, trailing: Refresh.now(16, 0)))
     }
 
     private var many: some View { Text("\(head.many)").data().foregroundStyle(palette.inkMuted) }
@@ -458,31 +486,30 @@ private struct PartHead: View {
     }
 }
 
-extension View {
-    /// The open hand over what can be pulled.
-}
-
+#if os(macOS)
 /// Hears a press with the mouse's other button, and where in the view it was. Everything else goes through.
 struct OtherButton {
+    let can: (CGPoint) -> Bool
     let press: (CGPoint) -> Void
 }
 
-#if os(macOS)
 extension OtherButton: NSViewRepresentable {
     final class Watch: NSView {
         var press: (CGPoint) -> Void = { _ in }
+        var can: (CGPoint) -> Bool = { _ in true }
         private var watch: Any?
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let watch { NSEvent.removeMonitor(watch) }
-            watch = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+            watch = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
                 nonisolated(unsafe) let event = event
                 let took = MainActor.assumeIsolated { () -> Bool in
-                    guard let self, event.window === self.window else { return false }
+                    // With Control held the other button is meant, as everywhere on the Mac.
+                    guard let self, event.window === self.window, event.type == .rightMouseDown || event.modifierFlags.contains(.control) else { return false }
                     let at = self.convert(event.locationInWindow, from: nil)
-                    guard self.visibleRect.contains(at) else { return false }
+                    guard self.visibleRect.contains(at), self.can(at) else { return false }
                     // After the press has closed what was open.
                     Task { self.press(at) }
                     return true
@@ -492,9 +519,22 @@ extension OtherButton: NSViewRepresentable {
         }
     }
     func makeNSView(context: Context) -> Watch { Watch() }
-    func updateNSView(_ view: Watch, context: Context) { view.press = press }
+    func updateNSView(_ view: Watch, context: Context) { (view.press, view.can) = (press, can) }
     static func dismantleNSView(_ view: Watch, coordinator: ()) { view.removeFromSuperview() }
 }
-#else
-extension OtherButton: View { var body: some View { Color.clear } }
 #endif
+
+extension View {
+    /// The other button of the mouse, anywhere on it, and where that was. `can`, asked with the point in the window, leaves it to
+    /// what lies over this.
+    @ViewBuilder func otherPressed(can: @escaping (CGPoint) -> Bool, _ press: @escaping (_ inWindow: CGPoint, _ inIt: CGPoint) -> Void) -> some View {
+        #if os(macOS)
+        background { GeometryReader { room in
+            let inWindow = { (at: CGPoint) in let box = room.frame(in: .named("window")); return CGPoint(x: box.minX + at.x, y: box.minY + at.y) }
+            OtherButton(can: { can(inWindow($0)) }) { press(inWindow($0), $0) }
+        } }
+        #else
+        gesture(OtherTap(press: press))
+        #endif
+    }
+}

@@ -584,7 +584,7 @@ async function askForListens() {
     if (running && looks < 5) {
       setTimeout(() => {
         lookedAt = -Infinity;
-        if ((here && ["history", "explore"].includes(here.kind)) || yoursOnShow()) lookForListens();
+        if ((here && ["history", "explore", "thisday"].includes(here.kind)) || yoursOnShow()) lookForListens();
       }, LOOK_AGAIN);
     }
     return !running && !why;

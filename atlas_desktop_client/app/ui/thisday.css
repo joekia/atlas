@@ -1,12 +1,16 @@
-/* On this day (thisday.js), on Explore: a row for each year. */
+/* On this day (thisday.js), on Explore: its cover, and a row for each year beside it. */
 /* It is no wider than this, so that a year, its covers and its keys are one row also in a very wide window. */
-.this-day { container-type: inline-size; position: relative; display: flex; flex-direction: column; width: 100%; max-width: 1100px; margin-top: var(--space-4); }
+.this-day { container: this-day / inline-size; position: relative; width: 100%; max-width: 1100px; margin-top: var(--space-4); }
+/* The cover stands beside all the rows, however many there are: what it is higher than they are goes to the last of its lines, which are empty. */
+.this-day-in { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: var(--space-4); align-items: start; }
+.this-day-in > * { grid-column: 2; }
+.this-day-in > .dial-key { grid-area: 1 / 1 / span 40; }
+.this-day-name { margin-bottom: var(--space-3); }
 /* Yesterday's: it keeps its room until today's is there. */
 .this-day.is-old { opacity: 0; visibility: hidden; transition: opacity .3s ease-out, visibility 0s .3s; }
 .this-day.is-easing { overflow: hidden; }
 .this-day-gone { position: absolute; inset: var(--top, 0) 0 auto; pointer-events: none; }
-.this-day h3 { margin-bottom: var(--space-3); }
-.this-day-row { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--space-4); min-height: 64px; box-sizing: border-box; padding: 8px; border-top: 1px solid var(--line); }
+.this-day-row { container-type: inline-size; display: grid; grid-template-columns: 68px minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--space-4); min-height: 64px; box-sizing: border-box; padding: 8px; border-top: 1px solid var(--line); }
 .this-day-row:last-child, .this-day-row:has(+ .past-more) { border-bottom: 1px solid var(--line); }
 .this-day-row:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
 .this-day-row.is-here { cursor: pointer; }
@@ -35,12 +39,22 @@
 .this-day-keys .mini { color: var(--ink); border-color: var(--line-strong); }
 .this-day-keys .mini:hover { border-color: var(--ink); }
 .this-day-keys .mini:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
-.this-day .past-more { align-self: flex-start; margin-top: var(--space-3); }
-/* With less room there are fewer covers, and what is said of the day stands in two lines. */
-@container (max-width: 640px) {
+.this-day .past-more { justify-self: start; margin-top: var(--space-3); }
+/* On its own page a year's songs stand under its row, and have their room before they are there. */
+.this-day-year-part .tracks { min-height: calc(var(--songs, 0) * 56px); }
+.this-day-year-part .this-day-row { border-bottom: 0; }
+/* With less room for a row there are fewer covers in it, and what is said of the day stands in two lines. */
+@container (max-width: 732px) {
   .this-day-covers .cover:nth-child(n + 3) { display: none; }
   .this-day-much span { display: block; overflow: hidden; text-overflow: ellipsis; }
   .this-day-much span + span::before { content: none; }
-  .this-day-row { min-height: 72px; }
+  .this-day-words { min-height: 56px; align-content: center; }
   .this-day-words .this-day-did { white-space: normal; }
+}
+/* With less for the card its rows go under the cover, which keeps the name beside it. */
+@container this-day (max-width: 720px) {
+  .this-day-in > .this-day-row, .this-day-in > .past-more { grid-column: 1 / -1; }
+  .this-day-in > .dial-key { grid-area: 1 / 1; }
+  .this-day-in > .this-day-name { align-self: end; }
+  .this-day-in > .dial-key + .this-day-name + .this-day-row { margin-top: var(--space-4); }
 }

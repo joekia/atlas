@@ -90,7 +90,7 @@ extension LibraryModel {
     func ask(_ vibe: Vibe, more: Bool = false) async {
         vibe.asked += 1
         let mine = vibe.asked
-        (vibe.waits, vibe.adds) = (true, more)
+        (vibe.waits, vibe.adds, vibe.asks) = (true, more, false)
         guard line.up else { return (vibe.told, vibe.isWrong) = (["Atlas picks the songs, and it can't be reached. They come once it can."], false) }
         vibe.asks = true
         if vibe.ones.isEmpty { (vibe.told, vibe.isWrong) = (["Going through your songs…"], false) }
@@ -217,10 +217,11 @@ struct VibeView: View {
                 LazyVStack(spacing: 0) {
                     Rectangle().fill(palette.line).frame(height: 1)
                     ForEach(Array(songs.enumerated()), id: \.offset) { at, song in
-                        SongRow(app: app, song: song, who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { library.play(songs, at: at, from: vibe.from) }
+                        SongRow(app: app, song: song, nth: at, who: who(song)) { library.play(songs, at: at, from: vibe.from) }
                             .onHover { if $0 { vibe.pointed = at } else if vibe.pointed == at { vibe.pointed = nil } }
                     }
                 }
+                .handful(app, songs) { library.play(songs, at: $0, from: vibe.from) }
                 .modifier(Dimmed(on: vibe.asks))
                 if vibe.left > 0, up { BracketKey(words: "More like it") { Task { await library.ask(vibe, more: true) } } }
             }
@@ -249,7 +250,11 @@ private struct PartKey: View {
                 .foregroundStyle(part.off ? palette.inkMuted : isFit ? palette.inkInverse : palette.ink)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(part.off ? .clear : isFit ? palette.ink : palette.surface2)
-                .overlay { Rectangle().strokeBorder(hovered || (isFit && !part.off) ? palette.ink : palette.lineStrong, style: .init(lineWidth: 1, dash: part.off ? [3, 3] : [])) }
+                .overlay {
+                    let edge = hovered || (isFit && !part.off) ? palette.ink : palette.lineStrong, line = StrokeStyle(lineWidth: 1, dash: part.off ? [3, 3] : [])
+                    if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.card), style: .continuous).strokeBorder(edge, style: line) } else { Rectangle().strokeBorder(edge, style: line) }
+                }
+                .rounded(.card)
                 .contentShape(.rect)
         }
         .buttonStyle(Plain()).onHover { hovered = $0 }.hand()
@@ -284,7 +289,7 @@ struct ComposedHead<About: View>: View {
                         .opacity(asks && breathes ? 1 : asks && !calm ? 0.35 : 1)
                         .animation(asks && !calm ? .easeInOut(duration: 1.4).repeatForever(autoreverses: true) : .default, value: breathes)
                         .frame(width: side, height: side)
-                        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                        .edged(.key, palette.lineStrong)
                         .onChange(of: asks, initial: true) { breathes = asks && !calm }
                 } else { MixCovers(app: app, covers: covers, of: Covers.albums(songs), side: side).transition(.opacity.animation(.easeOut(duration: 0.4))) }
             }
@@ -397,9 +402,11 @@ struct MixCovers: View {
                         HStack(spacing: 0) { ForEach(Array(covers.dropFirst(row).prefix(2)), id: \.self) { Sleeve(app: app, cover: $0, of: of[$0]).frame(width: side / 2, height: side / 2) } }
                     }
                 }
+                .environment(\.coverRound, .flat)
             }
         }
         .frame(width: side, height: side)
         .clipped()
+        .rounded(.card)
     }
 }

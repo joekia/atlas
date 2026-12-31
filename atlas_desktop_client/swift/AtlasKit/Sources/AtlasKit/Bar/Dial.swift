@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 /// The volume, as a wheel that is turned by going left and right: 240 points are the whole of it, and with Shift 1200. A
@@ -31,7 +32,6 @@ struct Dial: View {
                 .focusable()
                 .focused($focused)
                 .focusEffectDisabled()
-                #if os(macOS)
                 .pointerStyle(.columnResize)
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { key in
                     guard key.modifiers.isDisjoint(with: [.command, .shift, .option]) else { return .ignored }
@@ -39,7 +39,6 @@ struct Dial: View {
                     return .handled
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in grip = nil }
-                #endif
                 .help("Drag left or right · Shift for fine adjustment · Double-click for full volume")
                 .accessibilityRepresentation {
                     Slider(value: .init(get: { percent }, set: { player.turn(to: $0) }), in: 0...100, step: 1) { Text("Volume") }.accessibilityValue("\(Int(percent))%")
@@ -48,13 +47,7 @@ struct Dial: View {
         }
     }
 
-    private var isFine: Bool {
-        #if os(macOS)
-        NSEvent.modifierFlags.contains(.shift)
-        #else
-        false
-        #endif
-    }
+    private var isFine: Bool { NSEvent.modifierFlags.contains(.shift) }
 
     private func wheel(_ percent: Double) -> some View {
         ZStack {
@@ -66,7 +59,7 @@ struct Dial: View {
                     .shadow(.inner(color: .black, radius: 3, x: 1, y: 2)).shadow(.inner(color: .black, radius: 1))
                     .shadow(.drop(color: Color(0xffffff, 0x32 / 255.0), radius: 0.5, y: 1.5)).shadow(.drop(color: .black, radius: 0.5, y: -1)))
                 .frame(width: 40.56, height: 40.56)
-            grip_(percent).frame(width: 34.07, height: 34.07).brightness(0).colorMultiply(.white).modifier(Bright(on: hovered || grip != nil))
+            grip_(percent).frame(width: 34.07, height: 34.07).modifier(Bright(on: hovered || grip != nil))
         }
     }
 
@@ -117,3 +110,4 @@ extension LinearGradient {
         self.init(stops: stops, startPoint: UnitPoint(x: 0.5 - sin(turn) * reach, y: 0.5 + cos(turn) * reach), endPoint: UnitPoint(x: 0.5 + sin(turn) * reach, y: 0.5 - cos(turn) * reach))
     }
 }
+#endif

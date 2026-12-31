@@ -50,7 +50,10 @@ final class QueueModel {
 
     // MARK: What is on show
 
-    private func made() -> QueuePlan { QueuePlan(lineup, shown: shown, beforeOpen: beforeOpen, autoplay: autoplay.on) }
+    private func made() -> QueuePlan { QueuePlan(lineup, shown: shown, beforeOpen: beforeOpen, autoplay: autoplay.on, isRefreshed: Refresh.isOn) }
+
+    /// The rows have other heights in the new look.
+    func looks() { if plan.isRefreshed != Refresh.isOn { plan = made() } }
 
     /// The queue was told anew. Rows that were there slide to where they are now.
     private func follow() {

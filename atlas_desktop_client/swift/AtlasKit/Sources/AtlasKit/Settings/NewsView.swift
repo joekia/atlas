@@ -3,6 +3,8 @@ import SwiftUI
 /// What a release brought: its words at the left on black, the drawing at the right in the light of the covers it is made
 /// with (`app/ui/news.css`).
 struct NewsView: View {
+    /// Where the three lights behind it stand.
+    private static let spots = [CGRect(x: 0.34, y: -0.72, width: 1.1, height: 1.7), CGRect(x: 0.08, y: 0.18, width: 1.06, height: 1.6), CGRect(x: 0.66, y: 0.12, width: 0.78, height: 1.34)]
     let app: AppModel
     let head: Double, edge: Double
     @Environment(\.window) private var window
@@ -36,10 +38,10 @@ struct NewsView: View {
                 .background {
                     ZStack {
                         Color(0x050505)
-                        ForEach(Array(news.leaves.enumerated()), id: \.element.id) { at, leaf in if let shades = leaf.shades { NewsLight(shades: shades).opacity(at == news.at ? 1 : 0).animation(.easeOut(duration: 0.9), value: news.at) } }
+                        ForEach(Array(news.leaves.enumerated()), id: \.element.id) { at, leaf in if let shades = leaf.shades { StillLights(shades: shades, spots: Self.spots).opacity(at == news.at ? 1 : 0).animation(.easeOut(duration: 0.9), value: news.at) } }
                         Rectangle().fill(ImagePaint(image: Image(decorative: Self.grain, scale: 1)))
                         LinearGradient(stops: [.init(color: Color(0x050505), location: 0.06), .init(color: Color(0x050505, 0xd9 / 255.0), location: 0.34), .init(color: Color(0x050505, 0x66 / 255.0), location: 0.66), .init(color: Color(0x050505, 0x4d / 255.0), location: 1)], startPoint: .leading, endPoint: .trailing)
-                        LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0.7), .init(color: Color(0x050505, 0xbf / 255.0), location: 1)], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0.7), .init(color: Color(0x050505, Refresh.now(0xbf / 255.0, 1)), location: 1)], startPoint: .top, endPoint: .bottom)
                     }
                 }
                 .contentShape(.rect)
@@ -79,7 +81,7 @@ struct NewsView: View {
         var body: some View {
             Button(action: press) {
                 SignView(name: "out", size: 16).foregroundStyle(NewsView.look.ink).frame(width: 34, height: 34).background(NewsView.ground)
-                    .overlay { Rectangle().strokeBorder(hovered ? .white : NewsView.look.lineStrong) }.contentShape(.rect)
+                    .edged(.key, hovered ? .white : NewsView.look.lineStrong).contentShape(.rect)
             }
             .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help("Close").accessibilityLabel("Close")
         }
@@ -97,24 +99,6 @@ struct NewsView: View {
         }
         return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: .init(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(data: Data(dots) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     }()
-}
-
-/// Three soft lights over a ground, which stand still.
-private struct NewsLight: View {
-    let shades: Colours.Shades
-    private static let spots = [CGRect(x: 0.34, y: -0.72, width: 1.1, height: 1.7), CGRect(x: 0.08, y: 0.18, width: 1.06, height: 1.6), CGRect(x: 0.66, y: 0.12, width: 0.78, height: 1.34)]
-    var body: some View {
-        Canvas { pen, room in
-            pen.fill(Path(CGRect(origin: .zero, size: room)), with: .color(Color(dots: shades.ground)))
-            for (spot, colour) in zip(Self.spots, shades.shines) {
-                var light = pen
-                light.translateBy(x: spot.midX * room.width, y: spot.midY * room.height)
-                light.scaleBy(x: spot.width * room.width / 2, y: spot.height * room.height / 2)
-                let stops = (0...8).map { Gradient.Stop(color: Color(dots: colour).opacity((1 + cos(.pi * Double($0) / 8)) / 2), location: Double($0) / 8) }
-                light.fill(Path(CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(Gradient(stops: stops), center: .zero, startRadius: 0, endRadius: 1))
-            }
-        }
-    }
 }
 
 private struct NewsThing: View {
@@ -185,6 +169,7 @@ private struct Drawing: View {
     var body: some View {
         switch leaf.release.drawing {
         case "yours": DrawnYours(app: app, loved: leaf.loved)
+        case "thisday": DrawnDays(app: app, loved: leaf.loved)
         default: Color.clear.frame(height: 1)
         }
     }
@@ -238,7 +223,51 @@ private struct DrawnYours: View {
     }
 
     private func label(_ words: String) -> some View { Text(words).label().foregroundStyle(Color(0xffffff, 0xd1 / 255.0)) }
-    private func cover(_ at: Int, _ side: Double) -> some View { CoverView(covers: app.covers, path: Covers.path(loved.cover(at))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).clipped() }
+    private func cover(_ at: Int, _ side: Double) -> some View { CoverView(covers: app.covers, path: Covers.path(loved.cover(at))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).cutAsPicture().environment(\.coverRound, .card) }
+}
+
+/// The same leaf of a calendar over and over, today's, each with some covers and a sign to play them. No years: nobody says that
+/// these covers were played in one of them.
+private struct DrawnDays: View {
+    let app: AppModel
+    let loved: Loved
+    @State private var came = false
+    @Environment(\.window) private var window
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        let (wide, high) = (window.width, window.height), side = clamp(44, min(0.064 * wide, 0.115 * high), 108), gap = clamp(4, 0.005 * wide, 8), many = [4, 2, 3, 1]
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Every \(ThisDay.name(of: .now))").label().foregroundStyle(Color(0xffffff, 0xd1 / 255.0)).padding(.bottom, 12)
+            ForEach(many.indices, id: \.self) { at in
+                let before = many[..<at].reduce(0, +)
+                HStack(spacing: clamp(14, 0.018 * wide, 28)) {
+                    leaf(side)
+                    HStack(spacing: gap) {
+                        ForEach(0..<many[at], id: \.self) { CoverView(covers: app.covers, path: Covers.path(loved.cover(before + $0))).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).cutAsPicture().environment(\.coverRound, .card) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    SignView(name: "play", size: 0.34 * side).foregroundStyle(Color(0xf6f6f4))
+                }
+                .padding(.vertical, clamp(6, 0.013 * high, 14))
+                .overlay(alignment: .top) { Rectangle().fill(Color(0xffffff, 0x5c / 255.0)).frame(height: 1) }
+                .opacity(came || calm ? 1 : 0).offset(y: came || calm ? 0 : 18)
+                .animation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.7).delay(0.25 + Double(at) * 0.13), value: came)
+            }
+        }
+        .onAppear { came = true }
+        .accessibilityHidden(true)
+    }
+
+    private func leaf(_ side: Double) -> some View {
+        let small = max(11, 0.14 * side)
+        return VStack(spacing: 0) {
+            Text(Date.now.formatted(.dateTime.month(.abbreviated).locale(ThisDay.english))).type(.mono, small, line: 1.55 * small, tracking: 0.12).textCase(.uppercase).foregroundStyle(Color(0x0a0a0a)).frame(maxWidth: .infinity).background(Color(0xf6f6f4))
+            Text(Date.now.formatted(.dateTime.day().locale(ThisDay.english))).type(.display, 0.62 * side, line: 0.62 * side).foregroundStyle(Color(0xf6f6f4)).frame(maxHeight: .infinity)
+        }
+        .frame(width: 0.92 * side, height: side)
+        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x9c / 255.0)) }
+    }
 }
 
 /// Along the bottom: what else went in, or the names when there is more than one. Then the keys.
@@ -317,7 +346,8 @@ private struct NewsName: View {
     }
 }
 
-/// While a song plays: that a release is in, over the bar. What the bar has to say of its own goes first.
+/// While a song plays: that a release is in, over the bar. And that a new version is ready, for as long as it is not put away.
+/// What the bar has to say of its own goes first.
 struct BarNews: View {
     let app: AppModel
     @Environment(\.palette) private var palette
@@ -339,10 +369,45 @@ struct BarNews: View {
                 .padding(EdgeInsets(top: 13, leading: 17, bottom: 13, trailing: 13))
                 .frame(maxWidth: window.isSmall ? .infinity : min(0.7 * window.width, 680), alignment: .leading).fixedSize(horizontal: !window.isSmall, vertical: true)
                 .background(Color(0x101215))
-                .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x30 / 255.0)) }
+                .edged(.card, Color(0xffffff, 0x30 / 255.0))
                 .transition(.opacity)
-            }
+            } else if app.updates.isNoted, app.player.said.words.isEmpty { UpdateNote(app: app).transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.3), value: news.says)
+        .animation(.easeOut(duration: 0.3), value: app.updates.isNoted)
     }
+}
+
+/// "An update is available". A press on it opens the box with the two versions and Update.
+private struct UpdateNote: View {
+    let app: AppModel
+    @State private var hovered = false
+    @Environment(\.palette) private var palette
+    @Environment(\.window) private var window
+    var body: some View {
+        let updates = app.updates, row = window.isSmall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))
+        row {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(updates.note).bodyText().foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+                if window.isSmall { which }
+            }
+            .accessibilityElement(children: .combine)
+            if !window.isSmall { which }
+            if !updates.isComing {
+                HStack(spacing: 8) {
+                    BracketKey(words: "See it", press: app.asksForUpdate)
+                    SignKey(sign: "out", words: "Close", size: CGSize(width: 32, height: 32), icon: 14, press: updates.putsAway)
+                }
+            }
+        }
+        .padding(EdgeInsets(top: 13, leading: 17, bottom: 13, trailing: 13))
+        .frame(maxWidth: window.isSmall ? .infinity : min(0.7 * window.width, 680), alignment: .leading).fixedSize(horizontal: !window.isSmall, vertical: true)
+        .background(Color(0x101215))
+        .edged(.card, Color(0xffffff, (hovered ? 0x66 : 0x30) / 255.0))
+        .contentShape(.rect)
+        .onTapGesture(perform: app.asksForUpdate)
+        .onHover { hovered = $0 }
+        .hand()
+    }
+    private var which: some View { Text(app.updates.newest(isCanary: app.isCanary)).data().foregroundStyle(palette.inkMuted).lineLimit(1) }
 }

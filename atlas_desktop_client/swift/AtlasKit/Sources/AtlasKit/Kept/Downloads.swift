@@ -32,6 +32,8 @@ final class Downloads {
     /// None as long as the engine does not know downloads: then nothing of them is on show.
     private(set) var told: Told?
     private(set) var reach = Reach.none
+    /// The list of all that is here is up, over the Settings.
+    var listIsUp = false
     /// What was answered for each Wi-Fi.
     private(set) var answers: [String: Form] { didSet { kept.set(answers.mapValues(\.rawValue), forKey: "ways") } }
     /// Whether songs may be downloaded where data costs.
@@ -95,9 +97,8 @@ final class Downloads {
     }
 
     private func tellWay() {
-        let may = overCellular || { if case .wifi = reach { true } else { false } }()
-        Task { [way] in
-            do throws(Because) { _ = try await engine.ask("download_way", ["way": .text(way.rawValue), "fetches": .yes(may)], as: Json.self) } catch { engine.note("downloads: the way could not be told: \(error.why)") }
+        Task { [way, mayFetch] in
+            do throws(Because) { _ = try await engine.ask("download_way", ["way": .text(way.rawValue), "fetches": .yes(mayFetch)], as: Json.self) } catch { engine.note("downloads: the way could not be told: \(error.why)") }
         }
     }
 

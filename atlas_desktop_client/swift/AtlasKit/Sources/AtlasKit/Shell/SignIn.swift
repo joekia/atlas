@@ -16,7 +16,7 @@ struct Hello<Inside: View>: View {
                 VStack(alignment: .leading, spacing: 12) { inside }
                     .padding(16)
                     .frame(maxWidth: 760, alignment: .leading)
-                    .overlay { Rectangle().strokeBorder(palette.line) }
+                    .edged(.box, palette.line)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(EdgeInsets(top: app.buttonsTake > 0 ? clamp(64, 0.091 * window.height, 90) + 16 : max(48, edges.top + 24), leading: window.isSmall ? 16 : 32, bottom: 32, trailing: window.isSmall ? 16 : 32))
@@ -125,7 +125,7 @@ struct Field: View {
         .padding(.horizontal, 13)
         .frame(height: false.orTouch ? 44 : 34)
         .background(palette.surface1)
-        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
-        .overlay { if focused { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+        .edged(.key, palette.lineStrong)
+        .overlay { if focused { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.key), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
     }
 }

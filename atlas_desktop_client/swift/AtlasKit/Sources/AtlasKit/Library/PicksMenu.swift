@@ -25,10 +25,11 @@ struct PicksMenu: View {
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { high = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .fadesOut()
         .frame(width: 338, height: min(max(high, 1), most - 2))
         .padding(1)
         .background(Color(0x0b0b0b))
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
+        .edged(.card, Color(0xffffff, 0x40 / 255.0))
         .environment(\.palette, palette)
         .fileImporter(isPresented: Bindable(picks).isChoosing, allowedContentTypes: picks.adds.types) { chosen in
             let what = picks.adds
@@ -121,9 +122,10 @@ private struct PickCover: View {
     @State private var hovered = false
 
     var body: some View {
-        Button(action: press) { CoverView(covers: app.covers, path: Covers.path(cover)).aspectRatio(1, contentMode: .fit).clipped().contentShape(.rect) }
+        Button(action: press) { CoverView(covers: app.covers, path: Covers.path(cover)).aspectRatio(1, contentMode: .fit).cutAsPicture().contentShape(.rect) }
             .buttonStyle(Plain())
-            .overlay { if on { Rectangle().inset(by: -4).strokeBorder(Palette().ink, lineWidth: 2) } else if hovered { Rectangle().inset(by: -3).strokeBorder(Color(0xffffff, 0x80 / 255.0)) } }
+            .environment(\.coverRound, .card)
+            .overlay { if on { KeyShape(round: Refresh.now(0, 14)).strokeBorder(Palette().ink, lineWidth: 2).padding(-4) } else if hovered { KeyShape(round: Refresh.now(0, 13)).strokeBorder(Color(0xffffff, 0x80 / 255.0)).padding(-3) } }
             .onHover { hovered = $0 }
             .hand()
             .help(album)
@@ -153,9 +155,10 @@ private struct FontRows: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .fadesOut()
         .frame(height: 232)
         .padding(1)
-        .overlay { Rectangle().strokeBorder(palette.line) }
+        .edged(.card, palette.line)
     }
 }
 

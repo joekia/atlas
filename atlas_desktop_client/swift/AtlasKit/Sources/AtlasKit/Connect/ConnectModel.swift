@@ -27,6 +27,8 @@ final class ConnectModel {
         var queue: Queue?
         /// For one that is gone: how many milliseconds ago it was last heard from.
         var away: Double?
+        /// What it says of its ATLAS (`About`), as it came: what can't be read there is no reason to lose the list.
+        var app: Json?
 
         var id: String { device }
         var isHere: Bool { here ?? true }
@@ -73,6 +75,8 @@ final class ConnectModel {
     @ObservationIgnored var asks: @MainActor (String, Json) async throws(Because) -> Json
     /// Says something over the bar, for when the sheet is shut.
     @ObservationIgnored var tells: (String) -> Void = { _ in }
+    /// Why music could not be brought here. It can take long, and the sheet may be shut by then.
+    @ObservationIgnored var failed: (String) -> Void = { _ in }
 
     init(engine: Engine) {
         remote = Player(engine: engine)
@@ -140,7 +144,10 @@ final class ConnectModel {
         do throws(Because) {
             _ = try await asks("connect_here", ["device": .text(id)])
             if held == id { back() }
-        } catch { say(error.why) }
+        } catch {
+            say(error.why)
+            failed(error.why)
+        }
         brings = nil
     }
 

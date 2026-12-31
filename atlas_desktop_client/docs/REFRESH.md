@@ -4,8 +4,9 @@ Dec 29, 2026 · Joey: "I want to start moving into rounded corners as a design r
 option to toggle? It acts as a new launch and will have the design refresh, but doesn't affect main/canary. It is built into Canary,
 just not on by default. … I can send this branch off to Astra to do the design"
 
-This is the brief for Astra. Claude Code built the switch and a first plain rounding, so that there is something to switch to. The
-design is Astra's to make, and Joey's to choose.
+This is the brief for Astra. Claude Code built the switch and a first plain rounding, so that there was something to switch to. The
+design is Astra's to make, and Joey's to choose. Astra's first pull request (PR 5) is in ATLAS Canary on Windows and the Mac, and on the
+iPhone and iPad, with four small things put right.
 
 ## How it works
 
@@ -35,9 +36,41 @@ The Mac, the iPhone and the iPad are made in Swift and get the same look by hand
 - Where round things stand in round things, the inner radius is the outer one less the room between them.
 - The window goes from 900 by 600 to a 4K monitor.
 
-The first plain rounding has three sizes: 6 px for keys, fields and rows, 10 px for covers, cards and menus, 16 px for large boxes. Not
-done yet: the map of Orbits and its keys, Now playing's words and film, Across the room, the news screen, the tabs, an artist without a
-photo, the small squares and marks.
+- **What is round is round all the way.** Joey, Dec 30: "Two different greys are overlapping?", "the borders are not respective of the new
+  rounded ones", "These borders are also still being drawn". So no square ground or line behind a round box, in it, or round it. Every picture
+  that Claude Code takes of the new look is searched for these (`tools/pages/round.js`).
+
+## Where it stands (Dec 31, 2026)
+
+**Designed:** the tabs and the search at the top, the player bar, Library, Playlists, Favorites, the Inbox, the Settings, the queue, the lyrics beside
+the page, how an album's and an artist's page come in, and the glass that slides across a group of keys.
+
+**Only rounded so far, and free to design:** Orbits with its map and keys, Explore (the daily mix, Talk a vibe, On this day), Now playing over the whole
+window, Across the room, the History, what stands under an artist's name, a person's page, "How are these two connected?", the smart playlists'
+rules, the Roadmap, the What's new screen, the panels for Credits, Devices and You, and the mini player. Keys with brackets round their words, as
+[ NEWEST FIRST ], are the old look.
+
+**New since PR 5, with a plain rounding only:**
+
+| What | Where to see it | Its names |
+| --- | --- | --- |
+| Picked songs, and the bar with what can be done with them | a playlist: pull over some songs beside their numbers | `.track.is-picked` with the check in its `::before`, `.several-bar`, `.several-said`, `.several-key`, `.several-off` |
+| The menu of a song | a right click on a song. The pencil of a playlist and the dots on Now playing open the same box | `.edit-menu`, `.edit-row` |
+| Covers in playlists and the daily mix, behind the number | any playlist | `.track.has-cover.has-number` |
+| Songs of a playlist that are not in the library yet | they are greyed between the others | `.absent`, `.absent-how` |
+| The covers of the Daily mix and On this day, a dial that moves (`docs/DIAL.md`) | first in Playlists, on Explore, and at the head of their own pages. Small while one of them plays: on the player bar and in the queue | `.made`, `.dial-cover` and what begins with `dial-` in `dial.css`; small: `.is-dial`, `.dial-small` |
+| The note that a new version is ready, and its panel | `.bar-news` over the player, then `.ask-update` | the strokes behind the panel are drawn by a script |
+
+What holds for these:
+
+- A picked row has to be told from one that is pointed at and from the one that plays. Picked rows that follow one another are one piece, round at
+  its ends only.
+- The bar stands at the foot of the page, over the list and above a note that stays. Where it is narrow (680 px) it shows its signs without words.
+- **The dial's drawing is Joey's pick and the same on every device,** so leave its shapes, its frame and its letters. What it stands in is free. Its pictures stay
+  round whatever covers get, and only `transform` and `opacity` may move on it: Joey wants nothing there that can stutter.
+- **A list of songs has two layouts.** Up to 780 px of list, as beside the queue in a small window, the artist stands under the name, and the time gives its
+  place to the small keys while the row is pointed at. From 620 px down the format goes. The rules are `@container songs` in `app.css`.
+  Look at both, and leave `grid-template-columns` of `.track` to them: in columns there was no room left for a song's name.
 
 ## Sliding across a group of keys
 
@@ -67,5 +100,6 @@ Then open http://localhost:4173/ in a browser: ATLAS's real pages with made-up m
 
 1. Start from the branch `design-refresh`, not from `main`. Name yours `codex/refresh-<what>`.
 2. `python3 tools/check-pages.py` has to find nothing.
-3. Open the pull request **into `design-refresh`**, with pictures of the new look at 1280 by 800 of what changed. Leave it open.
+3. Open the pull request **into `design-refresh`**, with pictures of the new look at 1280 by 800 of what changed, and at 960 by 700 with the queue open.
+   The pictures go in the pull request's text, not into `app/ui/`: what is in there goes out with the app. Leave it open.
 4. Claude Code tries it on the NAS, and tells Joey. With Joey's yes it goes into Canary, still behind the switch.

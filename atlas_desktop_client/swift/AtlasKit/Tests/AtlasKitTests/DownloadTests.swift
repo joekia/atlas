@@ -50,7 +50,12 @@ struct DownloadTests {
         while all.told?.albums != ["al-1"], .now < ends { try await Task.sleep(for: .milliseconds(100)) }
         let told = try #require(all.told), ids = Set(try #require(page.page).tracks.map(\.id))
         #expect(told.songs == ids && told.waits == 0 && told.bytes > 1_000_000 && told.trouble == nil)
-        #expect(all.key(.album, "al-1").sign == "here" && all.has(album: "al-1") && all.settings.first?.rows.count == 4)
+        #expect(all.key(.album, "al-1").sign == "here" && all.has(album: "al-1") && all.settings.first?.rows.count == 3)
+        // The Settings say how much it is, and a list of its own what (Joey, Dec 30, 2026).
+        #expect(told.groups.map(\.name) == ["Albums"] && told.groups[0].wants.map(\.name) == ["One"])
+        guard case .press("Show all", let shows) = try #require(all.settings.first?.rows.last).kind else { Issue.record("no way to the list"); return }
+        shows()
+        #expect(all.listIsUp)
         server.stop()
         let here: [String] = try await bench.engine.ask("available", ["ids": .list(ids.sorted().map(Json.text))])
         #expect(Set(here) == ids)

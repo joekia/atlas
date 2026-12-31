@@ -11,6 +11,8 @@ struct WordStyle: Hashable, Sendable {
     var english: Bool
     /// On the whole screen, to be read from the other end of a room.
     var isAcross = false
+    /// In the new look: the lines around the one being sung stay sharp, and can be read however far away they are.
+    var isLegible = false
 
     /// How high a line is, the room over and under a row, and how close the letters stand, in parts of the size.
     var line: Double { isAcross ? 1.13 : 1.24 }

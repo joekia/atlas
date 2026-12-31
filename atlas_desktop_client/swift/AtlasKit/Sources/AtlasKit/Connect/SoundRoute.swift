@@ -9,7 +9,7 @@ import SwiftUI
 final class SoundRoute {
     static let shared = SoundRoute()
     /// What was picked, by the name iOS has for it. None for the device's own speaker.
-    private(set) var name: String?
+    var name: String?
     private(set) var isAirPlay = false
 
     private init() {

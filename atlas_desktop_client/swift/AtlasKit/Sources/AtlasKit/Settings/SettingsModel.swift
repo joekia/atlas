@@ -62,7 +62,7 @@ final class SettingsModel {
     func turn(to tab: Tab) {
         guard isOpen, self.tab != tab else { return }
         if tab != .settings { typed = "" }
-        (self.tab, scroll, scrolled) = (tab, ScrollPosition(edge: .top), 0)
+        (self.tab, scroll, scrolled, marked) = (tab, ScrollPosition(edge: .top), 0, nil)
     }
 
     /// From the Log or the Roadmap it leads back to where the settings are.
@@ -75,11 +75,15 @@ final class SettingsModel {
     func openDrops(_ open: Bool) { dropsAreOpen = open }
 
     /// Which part is at the top. At the very end it is the last one.
-    func mark(_ shown: [String]) {
+    func mark() {
+        guard tab == .settings else { return }
         let atEnd = scrolled > 0 && scrolled + room.seen >= room.all - 2
-        let on = atEnd ? shown.last : shown.last { (tops[$0] ?? .infinity) - scrolled <= 120 } ?? shown.first
+        let on = atEnd ? parts.last : parts.last { (tops[$0] ?? .infinity) - scrolled <= 120 } ?? parts.first
         if on != marked { marked = on }
     }
+
+    /// The names of the parts on show.
+    @ObservationIgnored var parts: [String] = []
 
     // MARK: The sound devices
 
@@ -218,8 +222,13 @@ extension AppModel {
                       .on({ queue.mixes }, { on in Task { await player.ask("queue_mix", ["on": .yes(on)]) } })),
             ]),
             .init(name: "Sound", rows: [
-                .init("sound-out", "Plays through", settings.sound.said, words: "output device speakers headphones dac scarlett airpods audio",
-                      .from({ [("", "What the system plays through")] + settings.sound.devices.map { ($0.name, $0.name) } }, { settings.sound.devices.first(where: \.chosen)?.name ?? "" }, { settings.pick(sound: $0.isEmpty ? nil : $0) }), wrong: { settings.sound.wrong }),
+                .init("sound-out", "Plays through", self.away.map { "AirPlay to \($0), through Apple's player. Pick an output here to come back." } ?? settings.sound.said, words: "output device speakers headphones dac scarlett airpods audio",
+                      .from({ (self.away.map { [(Self.byAirPlay, "AirPlay · \($0)")] } ?? []) + [("", "What the system plays through")] + settings.sound.devices.map { ($0.name, $0.name) } }, { self.away != nil ? Self.byAirPlay : settings.sound.devices.first(where: \.chosen)?.name ?? "" }, {
+                          guard $0 != Self.byAirPlay else { return }
+                          // The output first, so that the engine begins there and not on the one before.
+                          settings.pick(sound: $0.isEmpty ? nil : $0)
+                          self.comesBack()
+                      }), wrong: { self.away == nil && settings.sound.wrong }),
                 .init("headphones", "Headphone correction", settings.headphones.said, words: "eq equalizer equaliser airpods max beyerdynamic dt 770 pro x autoeq sound",
                       .from({ [("", "Off")] + settings.headphones.can.map { ($0.id, $0.name) } }, { settings.headphones.on ?? "" }, { settings.correct(for: $0.isEmpty ? nil : $0) }), off: { settings.headphones.output == nil }),
                 .init("sound-by", "Player", player.shown.engine ? "ATLAS's own engine plays each file as it is. A song it can't play goes to the web player." : "The web player plays the sound. It is there for when something is wrong with the engine.", words: "engine web view bit-perfect lossless",
@@ -259,11 +268,36 @@ extension AppModel {
                       .from({ [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos"), ("videos", "Music videos")] }, { room.setting?.shows ?? "" }, { shows in Task { await room.set { $0.shows = shows } } })),
                 .init("room-now", "Show it now", "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", .press("Show") { self.openRoom() }),
             ]),
-        ] + backup.settings + [
+        ] + backup.settings + (isCanary ? [
+            .init(name: "Canary", rows: [
+                .init("design-refresh", "The new look", "The tabs, the player bar, the covers and every page in the new design. It is still being drawn. ATLAS opens anew in it, and the song plays on.", words: "design refresh rounded corners round theme style beta", .on({ self.isRefreshed }, { self.turnRefresh($0) })),
+            ]),
+        ] : []) + [
             .init(name: "Updates", rows: [
-                .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") { Task { if let key = await self.library.asks.secret("GitHub key", words: "Save") { await self.updates.keep(key: key) } } }, off: { !self.updates.takes }),
+                .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change", askKey), off: { !self.updates.takes }),
+                .init("phones-update", "Update the iPhone and iPad", "This Mac puts the new ATLAS on them over Wi-Fi, while ATLAS is open here. Off, they only say that there is one. Never while they play or have ATLAS on the screen.", words: "phone ipad wi-fi install xcode", .on({ self.phones.isOn }, { self.phones.isOn = $0 }), off: { !self.phones.can }),
             ]),
         ]
+    }
+
+    /// The speaker that has the sound, when it goes there by AirPlay. On an iPhone and an iPad iOS chooses that.
+    private var away: String? {
+        #if os(macOS)
+        airPlay?.isOn == true ? airPlay?.speaker ?? "a speaker" : nil
+        #else
+        nil
+        #endif
+    }
+    private static let byAirPlay = "\nAirPlay"
+    private func comesBack() {
+        #if os(macOS)
+        airPlay?.leave()
+        #endif
+    }
+
+    /// Where the updates come from takes a key, and nobody gets it back to look at.
+    func askKey() {
+        Task { if let key = await library.asks.secret("GitHub key", words: "Save", empty: "Save with nothing in the box to remove it.") { await updates.keep(key: key) } }
     }
 
     private func some(_ all: [Setting.Choice]) -> Setting.Kind {
@@ -281,7 +315,7 @@ extension [SettingsPart] {
     /// As they are on an iPhone or an iPad. iOS chooses what the sound goes through, and an app there has no number in a Dock and
     /// no updates of its own. An iPhone has no tabs at the top.
     @MainActor func fold(onPhone: Bool) -> [SettingsPart] {
-        let gone: Set<String> = onPhone ? ["inbox-badge", "update-change", "tabs-look", "tabs-now"] : ["inbox-badge", "update-change"]
+        let gone: Set<String> = onPhone ? ["inbox-badge", "update-change", "tabs-look", "tabs-now", "phones-update"] : ["inbox-badge", "update-change", "phones-update"]
         // What is another way there than on a computer.
         let says = [
             "room-comes": "On a cable, leave ATLAS open and alone while music plays, and the whole screen becomes the cover or the artist, with words you can read from the couch. It stays away while the sleep timer runs.",

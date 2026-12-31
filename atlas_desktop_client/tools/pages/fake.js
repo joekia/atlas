@@ -317,9 +317,11 @@
     const date = new Date(now * 1000), today = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const [month, its] = [SHORT[date.getMonth()], date.getDate()], year = date.getFullYear();
     const years = window.FAKE_YEARS || [[year - 1, 41, 41, ["Tall Houses", "Mira Vale", "Oskar Lind"], 4, { others: 6 }], [year - 2, 182, 140, ["The Quiet Hours"], 4, { mostly: true, others: 12 }], [year - 4, 9, 9, ["Ines Duarte"], 1], [year - 7, 23, 0, ["Outsider", "Stranger 4"], 0]];
+    // A song that is heard again comes round after 40 others (`this_day_songs`). Its dots are the years since the first one.
+    const dots = many(year - Math.min(year - 1, ...years.map(([one]) => one)), (n) => year - n - 1).reverse().map((one) => { const nth = years.findIndex(([its_year]) => its_year === one); return { year: one, cover: nth >= 0 && years[nth][4] ? `al-${nth * 3}` : null, heard: nth >= 0 }; });
     return {
-      today, behind: Boolean(window.FAKE_BEHIND),
-      years: years.map(([its_year, listens, here, who, covers, more = {}], nth) => ({ day: its_year * 1000 + nth, year: its_year, date: `${month} ${its} ${its_year}`, name: `${month[0].toUpperCase()}${month.slice(1)} ${its}, ${its_year}`, listens, here, who, mostly: false, others: 0, covers: many(covers, (n) => `al-${nth * 3 + n}`), ...more })),
+      today, behind: Boolean(window.FAKE_BEHIND), dots: years.length ? dots : [],
+      years: years.map(([its_year, listens, here, who, covers, more = {}], nth) => ({ day: its_year * 1000 + nth, year: its_year, date: `${month} ${its} ${its_year}`, name: `${month[0].toUpperCase()}${month.slice(1)} ${its}, ${its_year}`, listens, here, songs: Math.min(here, 40), who, mostly: false, others: 0, covers: many(covers, (n) => `al-${nth * 3 + n}`), ...more })),
     };
   };
   // What is loved: `FAKE_LOVED`, or by the numbers.
@@ -688,7 +690,7 @@
       if (!saved && !window.FAKE_FAST_EXPLORE) await new Promise((done) => setTimeout(done, 15));
       if (window.FAKE_NO_EXPLORE) throw window.FAKE_NO_EXPLORE;
       mixes += again ? 1 : 0;
-      const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
+      const page = { day, mix: many(30, (n) => song(n * 3 + mixes)), dots: many(11, (n) => ({ cover: `c-${n + mixes}`, album: `al-${n + mixes}` })), albums: many(8, (n) => album(n + 40)), rows: [{ label: "Played last", albums: many(8, (n) => album(n + 3)) }, { label: "Added last", albums: many(8, album) }] };
       return have === `${day} m${mixes}` ? { same: true } : { mark: `${day} m${mixes}`, page };
     },
     // `FAKE_AUDIOMUSE`: how many of the first playlists AudioMuse made.
@@ -778,11 +780,11 @@
       if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
       return told;
     },
-    this_day_songs: async ({ day }) => {
+    this_day_songs: async ({ day, once }) => {
       if (window.FAKE_SLOW_SONGS) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_SONGS(day)));
       if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
-      const { here } = thisDay(Date.now() / 1000).years.find((one) => one.day === day);
-      return many(window.FAKE_SOME_SONGS ?? here, (n) => ({ ...song(n % 40), nth: n }));
+      const { here, songs } = thisDay(Date.now() / 1000).years.find((one) => one.day === day);
+      return many(window.FAKE_SOME_SONGS ?? (once ? songs : here), (n) => ({ ...song(n % 40), nth: n }));
     },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
     // Smart playlists. How many songs fit goes by how many rules there are, not by what they say. `FAKE_TRIED` changes

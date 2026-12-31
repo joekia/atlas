@@ -50,7 +50,7 @@ final class KeyWatch {
 
     static func took(_ event: Struck, _ app: AppModel) -> Bool {
         // What is in the hand goes back first, wherever the keyboard is.
-        if event.code == 53, app.letsGo() { return true }
+        if event.code == 53, app.sliding.leaves() || app.letsGo() { return true }
         if app.watch.on != nil { return watchTook(event, app.watch) }
         if app.room.wanted { return roomTook(event, app) }
         app.room.touched = .now
@@ -72,10 +72,15 @@ final class KeyWatch {
                 return true
             }
             let key = shortcut(event.code, event.letter, event.flags)
-            guard event.flags.contains(.command) || event.flags.contains(.control), key == .search || key == .refresh || (key == .undo && !event.typed) else { return false }
+            guard event.flags.contains(.command) || event.flags.contains(.control), key == .search || key == .settings || key == .refresh || (key == .undo && !event.typed) else { return false }
             return app.shortcut(key!)
         }
         if app.mapIsOn, app.library.asks.now == nil, let took = mapTook(event, app) { return took }
+        // Return is the box's one key.
+        if [36, 76].contains(event.code), !event.repeats, case .update(_, _, _, _, let can)? = app.library.asks.now {
+            app.library.asks.answer(can ? .yes : nil)
+            return true
+        }
         guard let key = shortcut(event.code, event.letter, event.flags) else { return false }
         if event.repeats {
             switch key { case .louder, .seek, .scroll: break; default: return true }
@@ -195,6 +200,7 @@ final class KeyWatch {
         case (124, false, true): .seek(5)
         case (123, false, true): .seek(-5)
         case (53, false, false): .leave
+        case (51, false, false), (117, false, false): .takeOut
         case (126, false, false): .scroll(.lines(-40))
         case (125, false, false): .scroll(.lines(40))
         case (116, false, false): .scroll(.pages(-1))
@@ -209,6 +215,11 @@ final class KeyWatch {
             case ("[", true, false): .back
             case ("r", true, false): .refresh
             case ("z", true, false): .undo
+            case ("a", true, false): .all
+            // The Mac has it in its menu.
+            #if os(iOS)
+            case (",", true, false): .settings
+            #endif
             default: nil
             }
         }
