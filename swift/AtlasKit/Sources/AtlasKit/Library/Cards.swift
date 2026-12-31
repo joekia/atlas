@@ -233,7 +233,8 @@ struct SongRow: View {
                 if isLoved, library.shows.contains("song-loved") { SignView(name: "loved", size: 12).foregroundStyle(palette.inkMuted).accessibilityHidden(true) }
                 if let seconds = song.seconds, seconds > 0 { Text(clock(seconds)).data().foregroundStyle(palette.inkMuted).fixedSize() }
                 if let plus, !offline { SignKey(sign: "more", words: plus.words, size: SmallNow.key, press: plus.press).padding(.trailing, -10) } else if !offline {
-                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, app.does(song, one, in: shelf)) }
+                    // It reaches past the row's end, where a ring would be cut.
+                    SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key, ring: .clear, fill: .clear) { app.menu.open(at: key, for: title, app.does(song, one, in: shelf)) }
                         .opensMenu(app.menu, key).padding(.trailing, -10)
                 }
             }

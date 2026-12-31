@@ -4,6 +4,12 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## Where it is
 
+- **Dec 30, the evening: several songs at once, the menus, the covers, the Dock, and the corners of the new look** (for Mac Canary 20):
+  - **Picking several songs** (`Lists/Handful.swift`), one to one with Windows, in every list of songs but the queue. With the mouse: pull over rows, Command-click, Shift-click, Command A, Delete, Escape. With a finger: hold, then tap others or pull over them. The number of a song still moves it, and moves all that are picked when it is one of them. A bar over the player does one thing with all, and "3 songs taken out" has an Undo. The engine's part (`playlist_take`, `playlist_back`, `playlist_places`) came from the app session.
+  - **The menu of a song** opens under the other button of the mouse, with Control and a click, and at the three dots. On an iPad with a mouse it was not tried: the simulator has no second button.
+  - **Covers in the Mac's playlists,** the Daily mix and the months, as on the iPhone and iPad.
+  - **The Dock's menu** has the song, Previous, Play or Pause, and Next (`Shell/DockMenu.swift`). Tested by its keys, not opened in the real Dock.
+  - **The new look:** one grey beside the map, and 27 places with a square corner, a line that ran out of a round one, or a line cut at the foot. Read by six readers and looked at in pictures.
 - **The night of Dec 29, the list for after the reset** (`hub/RUN-DEC-28.md`), for Mac Canary 15:
   - **The review of `swift/`:** about 640 lines fewer in the sources and the tests, and nothing left out. What Joey should decide stands under "For Joey". Small faults that came up are put right: Back to an empty page says so again, a refused "Bring back" stays faded, a vibe or a smart playlist can be asked for again after a failure.
   - **The switch from iPhone to iPad:** a song that Navidrome makes small comes whole before it can start, and was waited for only 10 seconds. Now it is waited for, the other device plays on until the sound is here, and it begins where that one is by then. The device's name no longer runs off the screen.

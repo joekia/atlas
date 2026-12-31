@@ -376,7 +376,7 @@ private struct QueueRow: View {
         // A finger points at nothing: the key is always there, and what the other one does is in its menu.
         return HStack(spacing: 4) {
             Text(time).data().foregroundStyle(palette.inkMuted).fixedSize()
-            SignKey(sign: "dots", words: "More · \(title)", on: app.menu.key == id, size: CGSize(width: 40, height: 44)) { app.openSongMenu(nth, at: id) }.opensMenu(app.menu, id).padding(.trailing, -12)
+            SignKey(sign: "dots", words: "More · \(title)", on: app.menu.key == id, size: CGSize(width: 40, height: 44), ring: .clear, fill: .clear) { app.openSongMenu(nth, at: id) }.opensMenu(app.menu, id).padding(.trailing, -12)
         }
         #else
         let shows = (hovered && !holds) || app.menu.key == id

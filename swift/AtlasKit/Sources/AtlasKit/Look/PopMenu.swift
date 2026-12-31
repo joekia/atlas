@@ -74,11 +74,12 @@ struct PopMenuView: View {
     let menu: PopMenu
     /// Where the player bar begins.
     let foot: Double
+    @Environment(\.edges) private var edges
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         if let box = menu.box, let key = menu.key {
-            AtKey(box: menu.spot ?? box, foot: foot - 8) {
+            AtKey(box: menu.spot ?? box, head: edges.top + 8, foot: foot - 8) {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(width: 190, height: 0)
                     ForEach(Array(menu.rows.enumerated()), id: \.offset) { at, row in MenuRow(row: row, on: menu.at == at, points: { menu.at = at }) { menu.press(at) } }
@@ -121,25 +122,27 @@ private struct MenuRow: View {
     }
 }
 
-/// Under the key, or over it where there is no room under it. On a cover, in its middle.
+/// Under the key, or over it where there is no room under it, or beside both where it is long. On a cover, in its middle.
 struct AtKey: Layout {
     let box: CGRect
+    /// Between these two, clear of the clock on an iPhone.
+    var head = 8.0
     let foot: Double
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for one in subviews {
-            let to = Self.place(one.sizeThatFits(.unspecified), at: box, in: bounds.width, foot: foot)
+            let to = Self.place(one.sizeThatFits(.unspecified), at: box, in: bounds.width, head: head, foot: foot)
             one.place(at: CGPoint(x: bounds.minX + to.x, y: bounds.minY + to.y), proposal: .unspecified)
         }
     }
 
-    static func place(_ size: CGSize, at box: CGRect, in wide: Double, foot: Double) -> CGPoint {
+    static func place(_ size: CGSize, at box: CGRect, in wide: Double, head: Double = 8, foot: Double) -> CGPoint {
         let large = box.height > 90
         let left = large ? box.midX - size.width / 2 : box.minX
         var top = large ? box.midY - size.height / 2 : box.maxY + 6
-        if top + size.height > foot { top = large ? foot - size.height : box.minY - size.height - 6 }
-        return CGPoint(x: max(8, min(left, wide - size.width - 8)), y: max(8, top))
+        if top + size.height > foot { top = large || box.minY - size.height - 6 < head ? foot - size.height : box.minY - size.height - 6 }
+        return CGPoint(x: max(8, min(left, wide - size.width - 8)), y: max(head, top))
     }
 }
