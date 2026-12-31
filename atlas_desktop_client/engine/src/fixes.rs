@@ -17,6 +17,7 @@ use crate::atlas::{self, Who};
 use crate::browse::{self, Json, counted};
 use crate::inbox::{Back, have_doctor, in_a_line, in_navidrome, in_the_trash, in_words, number, plural, quality, size, songs, text, time, whole};
 use crate::repair;
+use crate::shelf::held;
 use crate::subsonic::{AlbumOrder, Server};
 use crate::wishes::Now;
 
@@ -33,6 +34,8 @@ const COUNTED: Duration = Duration::from_secs(600);
 const BEGINS: Duration = Duration::from_secs(20);
 /// How long Navidrome's list of albums is used again, how many come at once, and how often it is asked for more.
 const ALBUMS: Duration = Duration::from_secs(300);
+/// The same for the page of a download: an import there makes an album come, or go for another one.
+pub const ALBUMS_NOW: Duration = Duration::from_secs(5);
 const AT_ONCE: usize = 500;
 const PAGES: usize = 40;
 /// How many rows a part has at most, and how many things of the trash.
@@ -57,10 +60,6 @@ struct Found {
     state: Value,
 }
 
-fn hold<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 fn doctor(server: &Server, path: &str, patience: Duration) -> Result<Value, String> {
     Who::Doctor.asked(server, path, patience).and_then(|(status, answer)| if status == 200 { Ok(answer) } else { Err(Who::Doctor.refused(status, &answer)) })
 }
@@ -75,9 +74,9 @@ impl Fixes {
         });
         // Something it was at is done: then the library is another one.
         let after = Some(inbox["recent"].to_string());
-        let began = hold(&self.began).is_some_and(|at| at.elapsed() < BEGINS);
+        let began = held(&self.began).is_some_and(|at| at.elapsed() < BEGINS);
         let state = self.state(server, after, |found, after| found.asked.elapsed() < if began || found.state["run"]["running"] == true { RUNNING } else { FRESH } && (found.after.is_none() || found.after == *after))?;
-        let albums = if state["albums"].as_object().is_some_and(|albums| !albums.is_empty()) { self.albums(server) } else { json!([]) };
+        let albums = if state["albums"].as_object().is_some_and(|albums| !albums.is_empty()) { self.albums(server, ALBUMS) } else { json!([]) };
         Ok(json!({"state": state, "bin": bin["batches"], "inbox": inbox, "albums": albums, "began": began, "repairs": repairs}))
     }
 
@@ -88,24 +87,24 @@ impl Fixes {
 
     /// What Doctor told last, or, when that is not `good` any more, what it tells now.
     fn state(&self, server: &Server, after: Option<String>, good: impl Fn(&Found, &Option<String>) -> bool) -> Result<Value, String> {
-        let mut found = hold(&self.found);
+        let mut found = held(&self.found);
         if let Some(found) = found.as_ref().filter(|found| good(found, &after)) {
             return Ok(found.state.clone());
         }
         let mut state = doctor(server, "/api/state", LONG)?;
         // It is not for a page.
         if let Some(token) = state.as_object_mut().and_then(|state| state.remove("token")) {
-            *hold(&self.token) = token.as_str().map(str::to_string);
+            *held(&self.token) = token.as_str().map(str::to_string);
         }
         *found = Some(Found { asked: Instant::now(), after, state: state.clone() });
         Ok(state)
     }
 
-    /// Every album Navidrome has. Without an answer they stay the ones they were, or there are none: then a card has no
-    /// cover and does not open.
-    fn albums(&self, server: &Server) -> Json {
-        let mut kept = hold(&self.albums);
-        if let Some((_, albums)) = kept.as_ref().filter(|(asked, _)| asked.elapsed() < ALBUMS) {
+    /// Every album Navidrome has, as of no longer than `good` ago. Without an answer they stay the ones they were, or there are
+    /// none: then a card has no cover and does not open. `inbox::review` finds in it what of a folder is here already.
+    pub fn albums(&self, server: &Server, good: Duration) -> Json {
+        let mut kept = held(&self.albums);
+        if let Some((_, albums)) = kept.as_ref().filter(|(asked, _)| asked.elapsed() < good) {
             return albums.clone();
         }
         let mut all = Vec::new();
@@ -114,7 +113,7 @@ impl Fixes {
                 return kept.as_ref().map_or_else(|| json!([]), |(_, albums)| albums.clone());
             };
             let last = some.len() < AT_ONCE;
-            all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "cover": album.cover_art})));
+            all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "songs": album.song_count, "cover": album.cover_art})));
             if last {
                 break;
             }
@@ -143,7 +142,7 @@ impl Fixes {
             "clean" => json!({"op": "want_clean", "aid": aid}),
             "unclean" => {
                 atlas::tell(server, "/api/wants", &json!({"action": "remove", "ref": format!("a{}", number(aid))}))?;
-                *hold(&self.found) = None;
+                *held(&self.found) = None;
                 return Ok(json!({"said": "", "undo": null}));
             }
             "cover" => json!({"op": "cover_add", "aid": aid}),
@@ -177,13 +176,13 @@ impl Fixes {
         };
         let answer = have_doctor(server, &self.token, &mut body);
         // Also when it could not: then what is on show is likely to be of before.
-        *hold(&self.found) = None;
+        *held(&self.found) = None;
         let answer = answer?;
         if act == "check" {
-            *hold(&self.began) = Some(Instant::now());
+            *held(&self.began) = Some(Instant::now());
         }
         if matches!(act, "keep" | "out" | "off" | "ghost" | "ghosts") {
-            *hold(&self.albums) = None;
+            *held(&self.albums) = None;
         }
         if let Some(keys) = answer["undo"]["keys"].as_array().filter(|keys| !keys.is_empty()) {
             undo = json!({"act": "unfine", "keys": keys});

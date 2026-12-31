@@ -14,20 +14,54 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 76, "version": "0.4.0", "date": null, "name": "Backup, headphones and AirPlay",
+    "update": 78, "version": "0.4.0", "date": null, "name": "Song names in a small window",
+    "new": [],
+    "better": [
+      "In a small window with the queue open a song's name was cut to a letter or two. Now the artist stands under the name, and the time gives way to the small keys while you point at the song. In every list of songs: playlists, the daily mix, albums, the search and the rest.",
+      "\"How are these two connected?\" and a person's page no longer run off the edge in a small window."
+    ]
+  },
+  {
+    "update": 77, "version": "0.4.0", "date": "2026-12-30", "name": "Backup, headphones and AirPlay",
     "new": [
       "Backup, in the Settings: choose a folder on this PC or on a drive, and ATLAS copies everything there. The music, your playlists, hearts and play history, and what Atlas keeps. Every copy is read again to check it, and the next backup copies only what is new.",
       "A backup only adds and updates. A song you delete from your library stays in the backup.",
       "A line in the Inbox when the last backup is a month old. It can be switched off.",
       "Headphone correction, in the Settings under Sound: for the AirPods Max and the DT 770 Pro X. It is off until you choose, each output has its own, and the player bar says Corrected while it is on. That is not bit-perfect.",
-      "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again."
+      "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again.",
+      "Get all on a playlist is one import: the songs that come for it stand in the Inbox as one card, and one press takes in every song that needs no look. Each song says which album it goes into.",
+      "Songs in the History that are not in your library have a bookmark. It puts them on the wishlist, and takes them off again.",
+      "Multi-select: drag over songs to pick them, on every page with songs. Ctrl and a click picks one more, Shift and a click all up to there, Ctrl+A all of them, and Escape lets go. A bar offers Play next, Add to queue, Add to a playlist and Take out of the playlist.",
+      "Right-click a song for its menu: the same actions, and the way to its album, its artist and its radio.",
+      "Songs taken out of a playlist or moved in it can be put back, with Undo or Ctrl+Z. Drag a picked song by its number to move all that are picked.",
+      "Previous, Play and Next stand under ATLAS's picture in the taskbar."
     ],
     "better": [
-      "In Canary only: the start of a new look with rounded corners. The switch is in the Settings, under Canary, and is off until you turn it on.",
+      "Without a connection the Settings keep their tabs and their search.",
+      "A play that Navidrome could not be told of is kept and told once there is a connection, also when ATLAS was closed in between.",
+      "Add to a playlist shows each playlist's cover, and the one you last added to stands on top. A new name or cover counts as a change too.",
+      "Playlists and the daily mix show each song's cover.",
+      "In Canary only: a new look, with rounded corners, a player bar and tabs of its own, and covers that lead each page. The switch is in the Settings, under Canary, and is off until you turn it on.",
+      "In the new look, hold a key of a group and slide: a piece of glass follows, and letting go opens what is under it. It works on the tabs at the top, the keys of the player, the tabs of the Inbox and the Settings, and the tools of Playlists. Let go beside the group and nothing happens.",
+      "Next has a clearer icon: the play sign stands at the top of the list, and for Add to queue at its end, as before.",
       "A note at the bottom left says when a new version is ready. A press on it shows the new version and this one, and Update closes ATLAS and opens the new one.",
       "Devices keeps up: songs from albums with several discs never reached your other devices, and those stayed on the song before. Now the next song, a pause or a jump is there in under a second, also after this PC slept.",
-      "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music."
+      "Every device in Devices has a card like this PC's, with the cover, the song and where it is. A press on the card controls that device, and Play here brings its music.",
+      "The Inbox: files can be thrown out of a folder one after another, also while Doctor looks it up again. One thing that takes long does not hold up what you press after it.",
+      "The Inbox: when you have a download's album already, its name on the page of that download opens the album. Back returns to the download.",
+      "The Inbox: a title written in signs, like \"D ☰ ☰ P $ P Λ C E\", is known as the song it is. A song your album has already is named on the page of the download, and nothing is offered to add. When it is not sure, it asks you whether it is the same song.",
+      "Add to playlist is in the menu with the three dots on Now playing, and the dots stand left of the brush.",
+      "English under foreign lyrics comes by itself when it is made while the song plays, and stays when Atlas does not answer once. It no longer says that a machine made it.",
+      "Play here waits for a song that takes long to arrive, and begins where the other device is by then. It used to say that the song didn't start."
     ]
+  },
+  {
+    "update": 76, "version": "0.4.0", "date": "2026-12-29", "name": "On this day",
+    "new": [
+      "What you played on today's date in other years, a row for each. Press one to hear that day again, in the order you played it."
+    ],
+    "better": [],
+    "release": 2
   },
   {
     "update": 75, "version": "0.4.0", "date": "2026-12-28", "name": "Devices",

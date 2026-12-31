@@ -156,8 +156,7 @@ function vibePage(place, head, light) {
       place.off = part.off ? place.off.filter((id) => id !== part.id) : [...place.off, part.id];
       before = [];
       ask();
-    });
-    key.textContent = part.label;
+    }, part.label);
     key.title = part.off ? "Count it again" : "Leave it out";
     key.setAttribute("aria-pressed", String(!part.off));
     return key;
@@ -217,13 +216,11 @@ function vibePage(place, head, light) {
       field.value = words;
       field.dispatchEvent(new Event("input"));
       send(words);
-    });
-    one.textContent = words;
+    }, words);
     return one;
   }));
 
-  const further = press("ma-btn online-only", () => ask(true));
-  further.textContent = "More like it";
+  const further = press("ma-btn online-only", () => ask(true), "More like it");
   foot.append(further);
   foot.hidden = rows.hidden = true;
   cover.append(vibeSign());

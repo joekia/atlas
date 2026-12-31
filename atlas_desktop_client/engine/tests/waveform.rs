@@ -129,7 +129,8 @@ fn sign_in(navidrome: &FakeNavidrome) -> Arc<Server> {
 
 /// Has the store fetch a song, as playing it does, and waits until all of it is here.
 fn fetch(desk: &Arc<Desk>, server: &Arc<Server>, id: &str) {
-    assert!(desk.look_at_song(server, id).0);
+    let (came, words) = desk.look_at_song(server, id);
+    assert!(came, "{id}: {words}");
     let began = Instant::now();
     while desk.song_here(server, id).is_none_or(|(here, total)| here != total) {
         assert!(began.elapsed() < Duration::from_secs(10), "{id} did not arrive");

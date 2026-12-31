@@ -53,6 +53,8 @@ use serde_json::{Value as Json, json};
 use crate::atlas::{self, Part, Who};
 use crate::days;
 use crate::media::Desk;
+use crate::shelf::put;
+use crate::source;
 use crate::subsonic::{self, Server};
 
 /// The name of the backup's folder, in the one that was chosen.
@@ -775,7 +777,7 @@ impl Coming {
         }
         self.file.sync_all().map_err(|why| Not::End(End::Trouble(on_drive(&why))))?;
         drop(self.file);
-        let came = hex(self.sum.finish().as_ref());
+        let came = source::hex(self.sum.finish().as_ref());
         let kept = sum_of(&self.path, goes).map_err(|end| Not::End(end.unwrap_or(End::Stopped)))?;
         if kept.as_ref() != Some(&came) {
             return Err(Not::This("What was written to the drive is not what it gives back.".to_string()));
@@ -791,16 +793,12 @@ fn sum_of(path: &Path, goes: impl Fn() -> Result<(), End>) -> Result<Option<Stri
     loop {
         goes().map_err(Some)?;
         match file.read(&mut held) {
-            Ok(0) => return Ok(Some(hex(sum.finish().as_ref()))),
+            Ok(0) => return Ok(Some(source::hex(sum.finish().as_ref()))),
             Ok(n) => sum.update(&held[..n]),
             Err(why) if why.kind() == ErrorKind::Interrupted => {}
             Err(_) => return Ok(None),
         }
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Each thing there is, how much of it, and how it stands.
@@ -993,12 +991,9 @@ fn write_book(root: &Path, book: &mut Book) -> io::Result<()> {
     fs::rename(&part, &to)
 }
 
-/// Under another name first, so that it is never half of it.
 fn write(state: &State) -> Result<(), String> {
     let Some(file) = &state.file else { return Err("What is known of the backup was not opened.".to_string()) };
-    let part = file.with_extension("part");
-    let done = file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&part, serde_json::to_vec(&state.kept)?)).and_then(|()| fs::rename(&part, file));
-    done.map_err(|why| format!("What is known of the backup could not be kept: {why}."))
+    serde_json::to_vec(&state.kept).map_err(Into::into).and_then(|bytes| put(file, &bytes)).map_err(|why| format!("What is known of the backup could not be kept: {why}."))
 }
 
 #[cfg(test)]

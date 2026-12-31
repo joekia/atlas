@@ -51,7 +51,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
   if (part("yours")) {
   page = await open(WIDE, "", true);
-  await page.click("#go-explore");
+  // Not Explore: On this day asks for new listens there.
+  await page.click("#go-library");
   await wait(300);
   is("nothing is asked for before somebody looks", (await asked("song_past")) === 0 && (await asked("history_look")) === 0 && !(await page.locator("#yours-box").isVisible()));
   await page.click("#toggle-yours");
@@ -239,7 +240,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // Show me, on the screen after the update.
   if (part("yours-news")) {
   const shown = () => until(() => !newsIsOpen() && byId("yours-box").checkVisibility() && byId("toggle-yours").getAttribute("aria-pressed") === "true");
-  page = await open(WIDE, "", true, { releases: "real" });
+  // By somebody who saw them all, or the newest one opens by itself.
+  page = await open(WIDE, "", true, { releases: "real", before: () => localStorage.setItem("news-seen", "99") });
   await wait(600);
   const showMe = async () => {
     await see(() => openNews(NEWS.filter((one) => one.release === 1)));

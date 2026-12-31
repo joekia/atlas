@@ -216,7 +216,7 @@ check("albums only for the first 30 (the page lists no more)", songs[29]["album"
 check("the local file is kept, with no Spotify id", songs[-1]["title"] == "Home Demo" and songs[-1]["spotify"] == "", songs[-1])
 check("two pages asked for, nothing else", sorted(p for p, _, _ in SEEN) == sorted(["/embed/playlist/" + B, "/playlist/" + B]), SEEN)
 check("  with Atlas's plain User-Agent and no cookie", all(ua == atlas.SP_UA and c is None for _, ua, c in SEEN), SEEN)
-atlas.save_settings(dict(atlas.settings(), contact="someone@example.org"))
+atlas.change_settings(lambda s: s.update(contact="someone@example.org"))
 atlas.refresh_ua()
 SEEN.clear()
 atlas.spotify_read(S)

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
+use atlas_shared::Home;
 use audio_probe::account::Vault;
 use audio_probe::browse::Json;
 use audio_probe::keys;
@@ -168,7 +169,7 @@ pub fn follow(app: &tauri::AppHandle) {
             std::thread::sleep(Duration::from_secs(1));
             if minds.state::<Watch>().updates.overdue(updates::PATIENCE) {
                 eprintln!("update: the new pages did not say that they work. The ones before are back.");
-                minds.state::<super::Session>().pages.saved_first(AGAIN);
+                minds.state::<Arc<Home>>().saved_first(AGAIN);
                 for window in minds.webview_windows().into_values() {
                     let _ = window.reload();
                 }
@@ -179,7 +180,7 @@ pub fn follow(app: &tauri::AppHandle) {
     std::thread::spawn(move || {
         let watch = app.state::<Watch>();
         // The Mac may ask the person whether the app may read this, and waits here for the answer.
-        match keychain(&app).password(KEY) {
+        match app.state::<Arc<Home>>().keys.password(KEY) {
             Ok(key) => watch.set_key(key),
             Err(why) => eprintln!("update: the key for GitHub could not be read from the keychain: {why}"),
         }
@@ -216,10 +217,6 @@ pub fn follow(app: &tauri::AppHandle) {
     });
 }
 
-fn keychain(app: &tauri::AppHandle) -> &'static super::Keys<super::Keychain> {
-    super::keys(&app.config().identifier)
-}
-
 /// True for an app that was built to be installed, and not run from the source code.
 pub fn packaged() -> bool {
     NATIVE.is_some()
@@ -237,7 +234,7 @@ pub fn update(watch: tauri::State<'_, Watch>) -> Json {
 pub fn update_show(app: tauri::AppHandle) -> Json {
     let shown = app.state::<Watch>().updates.show();
     if shown["reload"] == true {
-        app.state::<super::Session>().pages.saved_first(AGAIN);
+        app.state::<Arc<Home>>().saved_first(AGAIN);
     }
     if let Some(mini) = app.get_webview_window(super::MINI).filter(|_| !shown.is_null()) {
         let _ = mini.reload();
@@ -263,7 +260,8 @@ pub fn update_check(watch: tauri::State<'_, Watch>) {
 pub async fn update_key(app: tauri::AppHandle, key: String) -> Result<Json, String> {
     let watch = app.state::<Watch>();
     let key = key.trim().to_string();
-    let vault = keychain(&app);
+    let home = app.state::<Arc<Home>>();
+    let vault = &home.keys;
     if key.is_empty() {
         vault.forget(KEY)?;
         watch.set_key(None);
@@ -396,7 +394,7 @@ pub fn close(app: &tauri::AppHandle) {
         match updates::exchange(&bundle, &new, &updates::spare(&watch.dir, Spare::Before)) {
             Ok(()) => {
                 updates::watch_first_runs(&watch.dir, &native);
-                if let Err(why) = hand_keys_to(&app.config().identifier, &bundle) {
+                if let Err(why) = hand_keys_to(&app.state::<Arc<Home>>(), &bundle) {
                     eprintln!("update: the Mac will ask about the keychain, because {why}");
                 }
             }
@@ -410,7 +408,7 @@ pub fn close(app: &tauri::AppHandle) {
 
 /// On Windows every app of the same person can read what this one kept, so there is nothing to hand over.
 #[cfg(target_os = "windows")]
-fn hand_keys_to(_: &str, _: &Path) -> Result<(), String> {
+fn hand_keys_to(_: &Home, _: &Path) -> Result<(), String> {
     Ok(())
 }
 
@@ -421,13 +419,13 @@ const FILING: Duration = Duration::from_secs(10);
 /// Hands the sign-in and the key for GitHub to the new app, which is in its place but does not run yet. Without
 /// this the Mac would ask for the login password at its first start (`audio_probe::keys` says why).
 #[cfg(not(target_os = "windows"))]
-fn hand_keys_to(service: &str, bundle: &Path) -> Result<(), String> {
+fn hand_keys_to(home: &Home, bundle: &Path) -> Result<(), String> {
     // An app that does not know the word would open its window.
     let about = std::fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
     if !about.contains("<key>AtlasTakesKeys</key><true/>") {
         return Err("this version does not take it over".to_string());
     }
-    super::keys(service).hand_on(|words| keys::give(Command::new(bundle.join("Contents/MacOS/ATLAS")).arg(super::TAKE_KEYS), words, FILING))
+    home.keys.hand_on(|words| keys::give(Command::new(bundle.join("Contents/MacOS/ATLAS")).arg(super::TAKE_KEYS), words, FILING))
 }
 
 /// Opens the app at `bundle` once this one is gone. It waits for that itself (`pc::after`): two at once would share one

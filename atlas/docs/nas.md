@@ -121,6 +121,9 @@ reuses its task for an "Artist - Title" it fetched before, so Atlas deletes such
 the wishlist entry with it) and sends the item again. "It's fine" in Doctor takes the album's clean copy off the
 wishlist, and Atlas stops deepcrate's download.
 
+Adding a folder to an album that is here goes by the songs' titles. One written in signs ("D ☰ ☰ P $ P Λ C E") is known by its
+letters and its length together, and a song as long as its track under another name is asked about on the folder's page.
+
 A download Joey deletes in the Inbox instead of importing puts its wishlist item on his own list (`hold`, and `dropped`
 in `wants.json`), so it isn't searched for again. Atlas sees it in the Inbox's trash (`.inbox-trash/*/.batch.json`).
 Restoring the folder takes that back; "Send to deepcrate" has another copy looked for.
@@ -128,6 +131,10 @@ Restoring the folder takes that back; "Send to deepcrate" has another copy looke
 Songs of one album that came in one by one, each in a folder of its own, are put together in one folder before beets
 looks them up (`bundle_pass` in `doctor/doctor_inbox.py`). `library-doctor/inbox/bundles.json` says which file came from
 which folder: "Take apart" on the folder's page goes by it, and so does the wishlist.
+
+What one "Get all" of a playlist asked for is one import (`bundles` in `GET api/wants`). Atlas knows which Inbox folders are
+those songs', Doctor says which of them can go in without a look (`single` in `api/inbox`) and which album each goes into (`into`), and one press sends all of those
+(`inbox_import_bundle`). Another version than the one asked for (live, a remix, an edit) always waits for a look. The players show it as one card; Atlas's own Inbox page still has a card for each folder.
 
 slskd runs `to-beets.sh` (moving a folder from `/music/slskd/complete` to `/music/intake`) only when every file in it
 downloaded, and deepcrate counts refused or failed files as completed. So after deepcrate says completed, the wishlist

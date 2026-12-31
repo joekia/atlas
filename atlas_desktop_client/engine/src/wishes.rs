@@ -16,10 +16,12 @@ use serde_json::{Value, json};
 use crate::atlas::{self, Who};
 use crate::browse::{self, Json};
 use crate::credits::Credits;
+use crate::days;
 use crate::looks::{piece, refused};
 use crate::media::{Answer, Gate};
-use crate::shelf::{self, Shelf};
+use crate::shelf::{self, Shelf, letters};
 use crate::subsonic::Server;
+use crate::when::{DAYS, MONTHS, capital};
 
 /// For how long after its day something is new, in days.
 const NEW: i64 = 90;
@@ -36,8 +38,6 @@ const MOST: u64 = 4 * 1024 * 1024;
 /// A cover is kept for this long, and then asked for again when it is shown.
 const KEPT: Duration = Duration::from_secs(60 * 86_400);
 
-const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /// When a page asks: the time, in seconds since 1970, and how many minutes its clock is ahead of UTC.
 #[derive(Debug, Clone, Copy)]
@@ -382,6 +382,16 @@ pub fn want(server: &Server, what: &Json) -> Result<Json, String> {
     answer["item"]["id"].as_str().map(|id| json!({"id": id})).ok_or_else(|| "Atlas did not say what became of it.".to_string())
 }
 
+/// Where songs that are not in the library stand on the wishlist, each `{artist, title}`: a list as long, with the place of each
+/// there, or null. It is for the bookmarks on a list that stands already. One that came in since is not wanted any more.
+pub fn wanted(server: &Server, songs: &[Json]) -> Result<Json, String> {
+    let all = atlas::get(server, "/api/wants")?;
+    let named = |one: &Value| ["artist", "title"].map(|part| letters(one[part].as_str().unwrap_or_default()));
+    let still = all["items"].as_array().ok_or("Atlas answered, but not with a wishlist.")?.iter().filter(|one| one["kind"] == "song" && one["have"].is_null());
+    let places: HashMap<[String; 2], &Value> = still.map(|one| (named(one), &one["id"])).collect();
+    Ok(songs.iter().map(|song| places.get(&named(song)).map_or(Json::Null, |place| (*place).clone())).collect())
+}
+
 /// Takes something off the wishlist, by its place there.
 pub fn unwant(server: &Server, id: &str) -> Result<Json, String> {
     atlas::tell(server, "/api/wants", &json!({"action": "remove", "id": id})).map(|_| Json::Null)
@@ -439,11 +449,6 @@ fn again(one: &Value) -> Json {
     ["kind", "artist", "title", "album", "year", "mbid", "type", "source", "note", "why", "ref", "link", "hold"].iter().filter(|name| !one[**name].is_null()).map(|name| (name.to_string(), one[*name].clone())).collect::<serde_json::Map<_, _>>().into()
 }
 
-fn capital(words: &str) -> String {
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
-}
-
 /// A day or a time the way it stands in a sentence: "today" and "an hour ago", but "Friday" and "April 9".
 pub(crate) fn in_a_sentence(day: &str) -> String {
     if matches!(day, "Today" | "Tomorrow" | "Yesterday" | "Just now" | "A minute ago" | "An hour ago") { day.to_lowercase() } else { day.to_string() }
@@ -480,23 +485,13 @@ impl Date {
 
     /// The date of a day, given as days since January 1, 1970.
     fn of(day: i64) -> Date {
-        let day = day + 719_468;
-        let of_era = day.rem_euclid(146_097);
-        let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-        let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-        let from_march = (5 * of_year + 2) / 153;
-        let month = if from_march < 10 { from_march + 3 } else { from_march - 9 };
-        let year = year_of_era + day.div_euclid(146_097) * 400 + i64::from(month <= 2);
-        Date { year, month: Some(month), day: Some(of_year - (153 * from_march + 2) / 5 + 1) }
+        let (year, month, of_month) = days::date(day);
+        Date { year, month: Some(month + 1), day: Some(of_month) }
     }
 
     /// Its first day, as days since January 1, 1970.
     fn first(self) -> i64 {
-        let (month, day) = (self.month.unwrap_or(1), self.day.unwrap_or(1));
-        let year = if month <= 2 { self.year - 1 } else { self.year };
-        let of_era = year.rem_euclid(400);
-        let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-        year.div_euclid(400) * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+        days::day(self.year, self.month.unwrap_or(1) - 1, self.day.unwrap_or(1))
     }
 
     /// The date as it stands after "comes out": "today", "Friday", "April 9", "in April 2027".
@@ -517,7 +512,7 @@ impl Date {
             0 => ("Today".to_string(), String::new()),
             1 => ("Tomorrow".to_string(), String::new()),
             -1 => ("Yesterday".to_string(), String::new()),
-            2..=6 => (DAYS[(first + 3).rem_euclid(7) as usize].to_string(), format!("in {off} days")),
+            2..=6 => (DAYS[days::weekday(first) as usize].to_string(), format!("in {off} days")),
             -6..=-2 => (format!("{} days ago", -off), String::new()),
             7.. => (date, format!("in {off} days")),
             _ => (date, String::new()),

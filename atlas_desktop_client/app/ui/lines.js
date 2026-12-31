@@ -14,7 +14,7 @@ function markedLine(look, pieces) {
 }
 
 function foundLine({ song, line, sound, english, from }) {
-  const row = songOfAny(song, () => (farBack(), change(tauri.core.invoke("queue_hear", { song, seconds: from || 0 })))), said = el("div", "found-line");
+  const row = songOfAny(song, () => hearSong(song, from || 0)), said = el("div", "found-line");
   if (from !== null) said.append(el("span", "ma-data found-at", clock(Math.round(from))));
   said.append(markedLine("found-words", line));
   if (sound || english) said.append(markedLine("found-words found-under", sound || english));
@@ -27,18 +27,11 @@ function foundLine({ song, line, sound, english, from }) {
 const LINE_LISTS = { sung: "Lyrics", english: "In other languages" };
 
 function drawList(part, which, words, found) {
-  const rows = el("div", "tracks"), more = press("ma-btn", async () => {
-    more.disabled = true;
-    try {
-      const all = (await tauri.core.invoke("search_lines", { words, all: which }))[which];
-      if (all.songs.length) drawList(part, which, words, all);
-      markPlaying();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    more.disabled = false;
-  });
-  more.textContent = "More";
+  const rows = el("div", "tracks"), more = press("ma-btn", () => does(more, async () => {
+    const all = (await tauri.core.invoke("search_lines", { words, all: which }))[which];
+    if (all.songs.length) drawList(part, which, words, all);
+    markPlaying();
+  }), "More");
   rows.append(...found.songs.map(foundLine));
   part.replaceChildren(foundLabel(LINE_LISTS[which], found.songs.length, found.total > found.songs.length), rows, ...(found.more ? [more] : []));
 }

@@ -153,7 +153,25 @@ module.exports = async ({ part, open, is, shot }) => {
   await see(() => { window.FAKE_UNREACHED = "Living Room could not be had: it does not answer"; [...document.querySelectorAll("#devices .device-take")].find((key) => key.textContent.includes("Living Room")).click(); });
   is("one that does not answer is said so, and the one before stays in use", await until(() => byId("devices").innerText.includes("The device could not be chosen: Living Room could not be had: it does not answer.")) &&
     (await sounds()).includes("Kitchen / AirPlay / in use"));
-  await see(() => { delete window.FAKE_UNREACHED; delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
+  // An output with a very long name, in use, in both lists (Joey, Dec 29, 2026: "the device its playing out of is not sized properly
+  // and flows off screen").
+  await see(async () => {
+    delete window.FAKE_UNREACHED;
+    window.FAKE_SPEAKERS = ["Somebody's Extraordinarily Long Speaker Name In The Upstairs Hallway (AirPlay)", "Kitchen (AirPlay)"];
+    window.FAKE_CHOSEN = window.FAKE_SPEAKERS[0];
+    await openSound();
+  });
+  for (const [width, height] of [[1280, 720], [900, 600], [800, 700]]) {
+    await page.setViewportSize({ width, height });
+    await wait(300);
+    is(`at ${width} by ${height} the longest name of an output stays in the panel`, await see(() => {
+      const box = byId("devices-box").getBoundingClientRect(), rows = [...document.querySelectorAll("#devices .device-row")];
+      return rows.some((row) => row.innerText.includes("Upstairs Hallway")) && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth && rows.every((row) => [row, ...row.querySelectorAll("*")].every((one) => one.getBoundingClientRect().right <= box.right + 1));
+    }));
+  }
+  await shot(page, "devices-long-output");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await see(() => { delete window.FAKE_SPEAKERS; window.FAKE_CHOSEN = null; return openSound(); });
 
   await see(() => dispatchEvent(new Event("online")));
   is("the network comes back: what is asked of Atlas is asked anew", await until(() => window.FAKE_ASKED.some(([name]) => name === "connect_again")));
@@ -165,5 +183,35 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a page that is loaded again has the panel open again", await until(() => byId("devices-box").checkVisibility()));
   await page.click("#toggle-devices");
   is("its key puts the queue back", await until(() => byId("queue-box").checkVisibility() && !byId("devices-box").checkVisibility()));
+
+  // What lies under a panel ends where the panel does, round corners and all, and beside the map there is one black (Joey, Dec 30, 2026).
+  await page.click("#go-orbits");
+  await until(() => document.querySelector("atlas-orbits"));
+  if (!(await see(() => byId("page").classList.contains("map-queue")))) await page.click("#toggle-queue");
+  await tells(mac, phone, pad);
+  await until(() => byId("toggle-devices").checkVisibility());
+  await page.click("#toggle-devices");
+  await until(() => byId("devices-box").checkVisibility());
+  await wait(600);
+  is("beside the map the window has the map's own black", await see(() => new Set([document.body, document.querySelector("atlas-orbits")].map((one) => getComputedStyle(one).backgroundColor)).size === 1 && getComputedStyle(byId("side")).backgroundColor === "rgba(0, 0, 0, 0)"));
+  await shot(page, "devices-map");
+  await see(() => {
+    window.FAKE_LOOK = { still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
+    return go({ kind: "artist", id: "ar-2" });
+  });
+  await until(() => document.querySelector(".artist-stage.is-lit"));
+  await wait(900);
+  is("over an artist's picture the dark behind a panel is the panel's own", await see(() => getComputedStyle(byId("side")).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(byId("devices-box")).backgroundColor !== "rgba(0, 0, 0, 0)"));
+  await shot(page, "devices-artist");
+
+  // Where the scripts take a while to be read, nothing asks one that is not there yet.
+  const wrong = [];
+  page.on("pageerror", (why) => wrong.push(why.message));
+  await page.route("**/side.js", async (route) => {
+    await wait(900);
+    await route.fallback();
+  });
+  await page.reload();
+  is("while the page is still being read nothing goes wrong", await until(() => document.readyState === "complete" && !byId("top").hidden) && !wrong.length);
   await page.close();
 };

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::atlas;
 use crate::browse::Json;
 use crate::subsonic::{Server, written_out};
+use crate::when::small;
 use crate::wishes::{self, Now};
 
 /// For how long a playlist waits for Atlas. After that it is shown with what Navidrome has.
@@ -105,11 +106,6 @@ fn stands(want: &Value, hunting: bool, now: i64) -> Json {
         "wanted": want["id"].as_str().filter(|_| !is_album), "more": if long == line { "" } else { &long }, "line": line, "stands": stands, "far": far,
         "retry": want["id"].as_str().filter(|_| with_them && download["retry"].is_string()),
     })
-}
-
-fn small(words: &str) -> String {
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect())
 }
 
 pub(crate) fn seconds_now() -> i64 {

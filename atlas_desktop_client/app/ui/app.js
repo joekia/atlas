@@ -448,9 +448,14 @@ async function steer(what, to = null) {
   }
 }
 
+// How often somebody asked for something to play. What has to get its songs first looks here whether something else was
+// started meanwhile (thisday.js).
+let playsAsked = 0;
+
 // Called by the library. These songs take the queue's place, and the one at `at` plays. `from` is where they come
 // from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows.
 async function playSongs(songs, at, from = null) {
+  playsAsked += 1;
   if (!lineUp) {
     const local = await savedSongs(songs);
     if (!local.length) return false;
@@ -460,6 +465,13 @@ async function playSongs(songs, at, from = null) {
   }
   farBack();
   return change(tauri.core.invoke("queue_play", { songs, at, from }));
+}
+
+// Plays this song from a moment in it, in seconds. What was lined up stays.
+function hearSong(song, seconds) {
+  playsAsked += 1;
+  farBack();
+  return change(tauri.core.invoke("queue_hear", { song, seconds }));
 }
 
 // Called by the library. Adds songs right after the current one (`next`), or at the end.
@@ -494,8 +506,7 @@ function fitInWords(strength) {
 function drawAutoplay() {
   const key = byId("autoplay");
   sign("autoplay", "endless", autoplay.on ? "Autoplay is on" : "Autoplay is off");
-  key.classList.toggle("is-on", autoplay.on);
-  key.setAttribute("aria-pressed", String(autoplay.on));
+  lightKey(key, autoplay.on);
   const fit = byId("autoplay-fit");
   // The fit is shuffle's too, so the slider stays live while autoplay is off.
   fit.value = String(autoplay.strength);
@@ -535,7 +546,8 @@ async function setAutoplay(on, strength) {
 // and Next are its own. Each is drawn in a square of 14.
 const SIGN_LINE = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"';
 const SIGNS = {
-  playNext: `<path d="M1 1.5h12M1 5h5M1 9h3" ${SIGN_LINE}/><path d="M8 4v9l6-4.5z" fill="currentColor"/>`,
+  // The two are each other upside down: the play sign at the top of the list, and at its end (Joey, Dec 29, 2026).
+  playNext: `<path d="M1 12.5h12M1 9h12M1 5.5h5" ${SIGN_LINE}/><path d="M8 0v7l6-3.5z" fill="currentColor"/>`,
   playLast: `<path d="M1 1.5h12M1 5h12M1 8.5h5" ${SIGN_LINE}/><path d="M8 7v7l6-3.5z" fill="currentColor"/>`,
   listAdd: `<path d="M1 2h12M1 6h5M1 10h4M8 9h5M10.5 6.5v5" ${SIGN_LINE}/>`,
   // A picture for the whole screen (room.js).
@@ -695,6 +707,7 @@ function markPlaying() {
     // The current song's heart is the freshest word there is on it.
     if (same && row.heart) row.heart(Boolean(song.loved));
   }
+  severalAgain();
 }
 
 // ---- The system's own media controls

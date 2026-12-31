@@ -142,7 +142,7 @@ impl Brought {
                 match sent["action"].as_str()? {
                     "add" => {
                         let id = self.new_want();
-                        let at = self.away.iter().position(|one| sent["title"] == one.1)?;
+                        let at = self.away.iter().position(|one| sent["title"] == one.1 && sent["artist"] == one.2)?;
                         self.away[at].4 = want(&id, waits);
                         Reply::json(&json!({"ok": true, "item": {"id": id}}).to_string())
                     }

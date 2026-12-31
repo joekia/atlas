@@ -93,13 +93,8 @@ def keep(song, **what):
 
 def wanted():
     """{song: {"asked", "size", "ext", "of"}}: what Atlas asked for and what hasn't come yet."""
-    try:
-        with open(WANT, encoding="utf-8") as f:
-            all_ = json.load(f).get("songs") or {}
-    except (OSError, ValueError, AttributeError):
-        return {}
     have = songs()
-    return {song: w for song, w in all_.items()
+    return {song: w for song, w in load_want().items()
             if isinstance(w, dict) and w.get("asked") and w.get("size") and (have.get(song) or {}).get("asked") != w["asked"]}
 
 
@@ -382,19 +377,7 @@ def forget_check(it, path, length):
     with d._health["lock"]:
         old = data["files"].get(d.rel(path))
         data["files"][d.rel(path)] = [st.st_size, int(st.st_mtime), int(time.time()), "ok", "", round(length, 2)]
-        found = data["albums"].get(str(it.album_id)) or []
-        out = []
-        for f in found:
-            if f[0] in ("decode", "short"):
-                left = [x for x in f[2] if int(x) != it.id]
-                if left:
-                    out.append(d.file_finding(f[0], left))
-            else:
-                out.append(f)
-        if out:
-            data["albums"][str(it.album_id)] = out
-        else:
-            data["albums"].pop(str(it.album_id), None)
+        d.files_are_fine(data["albums"], str(it.album_id), {it.id})
     d.health_save()
     return old
 
@@ -486,7 +469,7 @@ def throw(rec):
     box, path = D().inbox, rec["file"]
     os.makedirs(box.INBOX_TRASH, exist_ok=True)
     name = "Repair " + os.path.basename(path)
-    batch = box.free_name(os.path.join(box.INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + name))
+    batch = D().intake.unique(os.path.join(box.INBOX_TRASH, time.strftime("%Y-%m-%d_%H%M%S") + " " + name))
     box.stamp(batch, name, "file", **{"from": path, "folder": name, "rel": os.path.basename(path)})
     dest = os.path.join(batch, name, os.path.basename(path))
     os.makedirs(os.path.dirname(dest), exist_ok=True)

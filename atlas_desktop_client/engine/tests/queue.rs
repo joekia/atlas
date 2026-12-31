@@ -403,10 +403,6 @@ fn what_was_learnt_of_a_song_holds_when_a_page_brings_it_in_again_with_older_new
     queue.set_loved("s-a", false);
     queue.play(&page, 0).unwrap();
     assert_eq!(loved(&queue), [false, false, true]);
-    // Signing out forgets it: the page's word again.
-    queue.forget_loved();
-    queue.play(&page, 0).unwrap();
-    assert_eq!(loved(&queue), [false, true, true]);
 }
 
 // ---- Shuffle

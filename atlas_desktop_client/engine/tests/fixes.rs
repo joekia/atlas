@@ -7,6 +7,7 @@
 mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use audio_probe::fixes::{self, Fixes};
 use audio_probe::subsonic::Server;
@@ -310,6 +311,19 @@ fn doctor_is_not_asked_for_everything_each_time() {
     let (_is, server) = nas(|_| json!({"token": "t", "albums": {}, "findings": [], "run": {}}));
     let page = fixes::told(&Fixes::default().ask(&server).unwrap(), NOW);
     assert_eq!([&page["count"], &page["albums"], &page["copies"], &page["parts"]], [&json!(0), &json!([]), &json!([]), &json!([])]);
+}
+
+#[test]
+fn the_albums_are_read_again_once_they_are_too_old() {
+    let (is, server) = nas(|_| state());
+    let fixes = Fixes::default();
+    let read = || is.calls().iter().filter(|call| call.path.contains("getAlbumList2")).count();
+    let all = fixes.albums(&server, Duration::from_secs(300));
+    assert_eq!((all.as_array().unwrap().len(), read()), (4, 1));
+    // The same ones do for the page of the fixes. The page of a download, after an import, has to have them new.
+    fixes.albums(&server, Duration::from_secs(300));
+    assert_eq!(read(), 1);
+    assert_eq!((fixes.albums(&server, Duration::ZERO), read()), (all, 2));
 }
 
 #[test]

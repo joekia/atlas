@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::keys::KEPT_IN;
+use crate::shelf::put;
 use crate::subsonic::{Server, SubsonicError};
 
 /// The system's keychain, as far as this code needs it. `account` names one sign-in: "joey@https://music…".
@@ -145,18 +146,9 @@ fn kept(file: &Path) -> Result<Option<(String, String)>, String> {
     }
 }
 
-/// Writes the address and user name. The file is made beside its place and then moved there, so a run that
-/// stops half way never leaves half a file.
+/// Writes the address and user name.
 fn keep(file: &Path, address: &str, user: &str) -> Result<(), String> {
-    let wrote = || -> std::io::Result<()> {
-        if let Some(folder) = file.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        let beside = file.with_extension("new");
-        fs::write(&beside, format!("{}\n", json!({ "address": address, "user": user })))?;
-        fs::rename(&beside, file)
-    };
-    wrote().map_err(|err| format!("the address and user name could not be saved: {}", err.kind()))
+    put(file, format!("{}\n", json!({ "address": address, "user": user })).as_bytes()).map_err(|err| format!("the address and user name could not be saved: {}", err.kind()))
 }
 
 /// Works out who is signed in as the app starts. `shell` reads a setting of the shell the app was started
@@ -236,18 +228,6 @@ pub fn sign_in(address: &str, user: &str, password: &str, file: &Path, vault: &d
         Err(why) => Some(format!("You are signed in for now. It could not be kept, so the app will ask again next time: {}.", why.trim_end_matches('.'))),
     };
     Ok((server, Who { address, user, server: said, from_shell: false, note }))
-}
-
-/// Signs out: the password is taken out of the keychain. The address and user name stay, to fill in the
-/// sign-in screen next time. An error is a sentence for the screen.
-pub fn sign_out(file: &Path, vault: &dyn Vault) -> Result<(), String> {
-    match kept(file) {
-        Ok(Some((address, user))) => vault
-            .forget(&account(&address, &user))
-            .map_err(|why| format!("The password could not be taken out of {KEPT_IN}: {}.", why.trim_end_matches('.'))),
-        // Nothing kept, or nothing readable: there is no password to name.
-        Ok(None) | Err(_) => Ok(()),
-    }
 }
 
 /// Starts a message with a capital and ends it with a full stop, unless it already ends a sentence.

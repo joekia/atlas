@@ -231,8 +231,7 @@ const farWho = (song) => [song.artist, song.album].filter(Boolean).join(" · ");
 
 // "Play here", for a device that has something to bring.
 function farHere(device) {
-  const key = press("ma-btn device-key", () => farBring(device.device));
-  key.textContent = far.brings === device.device ? "One moment" : "Play here";
+  const key = press("ma-btn device-key", () => farBring(device.device), far.brings === device.device ? "One moment" : "Play here");
   key.disabled = Boolean(far.brings);
   key.title = `Brings the music of ${farName(device)} to this PC`;
   key.dataset.at = `here ${device.device}`;
@@ -335,8 +334,7 @@ function drawDevices() {
   if (far.said) parts.push(el("p", "small device-said is-wrong", far.said));
   parts.push(el("p", "ma-label device-part", "Your ATLAS"));
   if (held) {
-    const back = press("ma-btn device-key", farBack);
-    back.textContent = "Back";
+    const back = press("ma-btn device-key", farBack, "Back");
     back.title = "The keys on the bar work here again";
     back.dataset.at = "back";
     parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes: own && goes, end: deviceTime(ownTime), keys: deviceKeys(back, own && !goes) }));
@@ -403,11 +401,13 @@ function connectDevices() {
       tookFar(payload);
     });
   }
-  scriptsRead().then(askFar);
-  // The other device tells where its song is only when that changes by more than the time does.
-  setInterval(() => {
-    const held = farHeld();
-    if (held && farGoes(farShown(held))) drawTime();
-    else if (devicesOnShow()) drawDeviceTime();
-  }, 250);
+  scriptsRead().then(() => {
+    askFar();
+    // The other device tells where its song is only when that changes by more than the time does.
+    setInterval(() => {
+      const held = farHeld();
+      if (held && farGoes(farShown(held))) drawTime();
+      else if (devicesOnShow()) drawDeviceTime();
+    }, 250);
+  });
 }

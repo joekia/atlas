@@ -20,11 +20,12 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::play::{Feed, Listed, Offer, Output, Plan, Wire};
+use crate::source::lock;
 
 /// What stands behind a speaker's name in the list of outputs.
 pub const MARK: &str = " (AirPlay)";
@@ -43,9 +44,6 @@ const PATIENCE: Duration = Duration::from_secs(6);
 /// How loud a speaker is when ATLAS plays to it the first time, out of 100. A room should not be frightened.
 pub const FIRST_VOLUME: u32 = 35;
 
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 // ---- Which speakers there are
 
@@ -241,7 +239,8 @@ pub fn air() -> &'static Arc<Air> {
 pub struct Air {
     found: Mutex<Vec<Found>>,
     looked: Mutex<Option<Instant>>,
-    looks: AtomicBool,
+    /// Held while the network is asked: one look at a time.
+    looks: Mutex<()>,
     /// One for each speaker that played lately: while a song goes from one to another, both are open.
     lines: Mutex<Vec<Arc<Line>>>,
     /// How loud each speaker is, out of 100, by its name.
@@ -256,9 +255,16 @@ impl Air {
 
     /// Looks for speakers, unless it did so just now. Takes as long as `wait`. True when it looked.
     pub fn look(&self, wait: Duration) -> bool {
-        if !self.is_due() || self.looks.swap(true, Ordering::SeqCst) {
-            return false;
+        let Ok(_one) = self.looks.try_lock() else { return false };
+        let is_due = self.is_due();
+        if is_due {
+            self.ask(wait);
         }
+        is_due
+    }
+
+    /// Asks the network, whenever it was asked last. `looks` is held.
+    fn ask(&self, wait: Duration) {
         let found = ask_around(wait);
         // The one that plays stays in the list, also when its answer got lost.
         let open: Vec<Found> = lock(&self.lines).iter().filter(|line| line.is_open()).map(|line| line.to.clone()).collect();
@@ -271,8 +277,6 @@ impl Air {
         }
         drop(all);
         *lock(&self.looked) = Some(Instant::now());
-        self.looks.store(false, Ordering::SeqCst);
-        true
     }
 
     /// Tells it of a speaker without looking.
@@ -290,13 +294,18 @@ impl Air {
         speakers.map(|one| Listed { name: one.name + MARK, is_default: false, rate_now: Ok(RATE), offers: Ok(offers()) }).collect()
     }
 
-    /// The speaker of this name, as `listed` gives it, to play to. One that isn't known yet is looked for.
+    /// The speaker of this name, as `listed` gives it, to play to. One that isn't known is looked for, also when the last look was
+    /// just now: its answer to that one can have got lost, and without it the music would go to this computer's own output.
     pub fn open(self: &Arc<Self>, name: &str) -> Option<Speaker> {
         let called = name.strip_suffix(MARK)?;
         let known = || self.found().into_iter().find(|one| one.name == called && one.wont.is_none());
         let to = known().or_else(|| {
-            self.look(Duration::from_millis(1500));
-            known()
+            let _one = lock(&self.looks);
+            // A look that was under way may have found it.
+            known().or_else(|| {
+                self.ask(Duration::from_millis(1500));
+                known()
+            })
         })?;
         Some(Speaker { air: self.clone(), to, line: None })
     }
@@ -342,7 +351,8 @@ impl Air {
     fn line_to(&self, to: &Found) -> Result<Arc<Line>, String> {
         let mut lines = lock(&self.lines);
         lines.retain(|line| line.is_open());
-        if let Some(open) = lines.iter().find(|line| line.to == *to) {
+        // By its name: a second line to a speaker that has one would throw the first one out.
+        if let Some(open) = lines.iter().find(|line| line.to.name == to.name) {
             return Ok(open.clone());
         }
         let loud = lock(&self.loud).get(&to.name).copied().unwrap_or(FIRST_VOLUME);

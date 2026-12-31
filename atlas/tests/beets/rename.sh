@@ -31,19 +31,10 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml import -A $T/in/Old $T/in/Same1 $T/
 BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake \
 DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete DOCTOR_PY=/venv/bin/python ND_USER= \
 DOCTOR_ATLAS_URL=http://127.0.0.1:9 /venv/bin/python - "$T" <<'PY'
-import importlib.util, os, sys
+import os, sys
 T = sys.argv[1]
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 from mediafile import MediaFile
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 def album(name):
     return next(a for a in ld.LIB.albums() if a.album == name)
 def dirs(a):
@@ -80,15 +71,15 @@ check("an empty title is refused", ld.album_rename(aid, "   ", None)[0] == "Coul
 check("an album that's gone: a plain answer", ld.album_rename(99999, "X", None)[0] == "That album isn't in beets any more.")
 check("refusals count as refused in Atlas", all(m.startswith(ld.API_REFUSED) for m in ("Couldn't rename: x", "That album isn't in beets any more.")))
 
-# the disambig alone, through do_action (Atlas's API path); two albums called Same: beets brackets it in the folder
+# the disambig alone; two albums called Same: beets brackets it in the folder
 s1, s2 = sorted((a for a in ld.LIB.albums() if a.album == "Same"), key=lambda a: a.id)
-msg = ld.do_action({"op": "album_rename", "aid": str(s1.id), "disambig": "blue album"})
+msg = ld.album_rename(s1.id, None, "blue album")[0]
 s1 = ld.LIB.get_album(s1.id)
 check("disambig only: Doctor says so", msg.startswith("Renamed."), msg)
 check("disambig only: the title stays, the disambig is set", s1.album == "Same" and s1.albumdisambig == "blue album", (s1.album, s1.albumdisambig))
 check("disambig only: in the file's tags", MediaFile(os.fsdecode(next(iter(s1.items())).path)).albumdisambig == "blue album")
 check("disambig only: beets puts it in the folder name next to its twin", dirs(s1)[0].endswith("(2001) Same [blue album]"), dirs(s1))
-msg = ld.do_action({"op": "album_rename", "aid": str(s1.id), "disambig": ""})
+msg = ld.album_rename(s1.id, None, "")[0]
 check("disambig cleared", ld.LIB.get_album(s1.id).albumdisambig == "" and msg.startswith("Renamed"), msg)
 
 # a folder with music beets doesn't know: that file and the extras stay put, and Doctor says so
@@ -96,12 +87,12 @@ st = album("Stray")
 st_dir = dirs(st)[0]
 open(os.path.join(st_dir, "bonus.flac"), "w").close()
 open(os.path.join(st_dir, "notes.txt"), "w").close()
-msg = ld.do_action({"op": "album_rename", "aid": str(st.id), "title": "Stray Cats"})
+msg = ld.album_rename(st.id, "Stray Cats")[0]
 check("stray music: renamed, and Doctor names what stayed", msg.startswith("Renamed.") and "bonus.flac, notes.txt" in msg, msg)
 check("stray music: the old folder keeps them", sorted(os.listdir(st_dir)) == ["bonus.flac", "notes.txt"], os.listdir(st_dir))
 check("stray music: the album moved", dirs(ld.LIB.get_album(st.id))[0].endswith("(2001) Stray Cats"))
-msg = ld.do_action({"op": "album_rename", "aid": str(st.id), "title": "--Stray", "disambig": "-x"})
+msg = ld.album_rename(st.id, "--Stray", "-x")[0]
 st = ld.LIB.get_album(st.id)
 check("a name that starts with a dash is a name, not an option", (st.album, st.albumdisambig) == ("--Stray", "-x"), (msg, st.album, st.albumdisambig))
-sys.exit(1 if bad else 0)
+done()
 PY

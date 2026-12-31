@@ -30,6 +30,7 @@ def load(name):
 # What the modules reach through D(), which is __main__: here, this file.
 DATA_DIR, AUDIO = os.path.join(TMP, "data"), {".flac", ".mp3", ".m4a"}
 fsize = os.path.getsize
+sys.path.insert(0, os.path.join(ROOT, "doctor"))      # the Inbox reads a title the way the intake says
 intake, inbox = load("doctor_intake"), load("doctor_inbox")
 TAGS = {}
 inbox.song_tags = lambda path: dict({"artist": "", "album": "", "title": "", "total": 0, "years": [], "rg": ""}, **TAGS.get(os.path.basename(path), {}))
@@ -195,6 +196,76 @@ check("  and a later one of that name is one of its own", look() == 1 and len(in
 inbox.BUNDLE = False
 put("t/5 Five.flac", title="Five")
 check("DOCTOR_BUNDLE=0 switches it off", look() == 0)
+
+# ---- What goes back to the Inbox (restore_library_batch, run_undo), and one folder that can't be looked up
+print("Back to the Inbox")
+clear()
+LIB_DIR, TRASH, GONE, ASKED = os.path.join(TMP, "library"), os.path.join(TMP, "trash"), set(), []
+invalidate = nd_rescan_async = lambda: None
+
+
+class LIB:
+    @staticmethod
+    def get_album(aid):
+        return None if aid in GONE else object()
+
+
+def made(*path):
+    path = os.path.join(TMP, *path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("song")
+    return path
+
+
+batch = os.path.join(TRASH, "old copy")
+for disc in ("Disc 1", "Disc 2"):
+    made("library", "Album", disc, "01 - Intro.flac")
+    made("trash", "old copy", "Album", disc, "01 - Intro.flac")
+inbox.restore_library_batch(batch, {"label": "Album"})
+check("two songs of one name from two discs both stay songs", files() == ["Album/01 - Intro (2).flac", "Album/01 - Intro.flac"], files())
+clear()
+
+
+def unimports(args, timeout):
+    """The helper: an album that is still in the library goes into the folder that is named."""
+    ASKED.append(args[1])
+    if int(args[1]) in GONE:
+        return {"error": "That album isn't in the beets library any more."}
+    if args[1] in BUSY:
+        return {"error": "The library is busy."}
+    GONE.add(int(args[1]))
+    made("review", os.path.basename(args[2]), args[1] + ".flac")
+    return {"ok": True}
+
+
+def undo(*albums):
+    inbox.history_save([{"id": "h", "at": 1, "name": "Two albums", "albums": [{"albumId": a, "album": "Album %d" % a} for a in albums], "leftovers": None, "replaced": None}])
+    return lambda: inbox.run_undo({"hid": "h"})
+
+
+inbox.helper, BUSY = unimports, set()
+GONE.add(12)
+again = undo(11, 12, 13)
+said = again()
+check("an album of the import that was trashed since doesn't keep the others from going back", files() == ["Two albums (3)/13.flac", "Two albums/11.flac"]
+      and said.startswith("Back in the Inbox: Two albums, Two albums (3). Couldn't undo Album 12:"), (said, files()))
+check("  and then it is undone", again() == "That import was already undone.")
+clear()
+ASKED.clear()
+BUSY.add("22")
+again = undo(21, 22)
+check("one that can't go back for now stops it", again() == "Couldn't undo Album 22: The library is busy." and files() == ["Two albums/21.flac"], files())
+BUSY.clear()
+check("  and the next Undo goes on from there", again() == "Back in the Inbox: Two albums, Two albums (2)." and ASKED == ["21", "22", "22"], ASKED)
+check("with nothing left to put back, it says why", undo(12)() == "Couldn't undo Album 12: That album isn't in the beets library any more.")
+clear()
+made("review", os.fsdecode(b"caf\xe9"), "1.flac")
+inbox._st["list"] = (0, None)
+odd = inbox.entries()[0]
+inbox.helper = lambda args, timeout: {"ok": True, "albums": [], "path": args[1]}
+inbox.do_lookup(odd, None)
+check("a folder whose name is no proper text can be looked up", inbox.lookup_of(odd)["result"]["path"] == odd["path"], odd)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("\n%s" % ("all fine" if not bad else "%d FAILED" % bad))

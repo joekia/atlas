@@ -167,12 +167,7 @@ async function openEnds(slot, side, { from, to }, pick) {
   if (shutEnds) shutEnds();
   if (was) return;
   const other = side === "from" ? to : from, own = side === "from" ? from : to;
-  const menu = el("div", "menu chain-menu"), field = el("input", "field"), list = el("div", "chain-list");
-  field.type = "text";
-  field.placeholder = "Type a name";
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.setAttribute("aria-label", "Type a name");
+  const menu = el("div", "menu chain-menu"), field = textField("Type a name", { placeholder: "Type a name" }), list = el("div", "chain-list");
   menu.append(field, list);
   slot.append(menu);
   const key = slot.querySelector(".chain-pick");
@@ -262,8 +257,7 @@ function chainBand() {
 
 // On an artist's page, beside whom they are connected with: with whom else?
 function chainKey(artist) {
-  const line = el("div", "line"), key = press("ma-btn", () => go({ kind: "chain", id: chainId({ from: artist.id }), pick: true }));
-  key.textContent = "With anyone else";
+  const line = el("div", "line"), key = press("ma-btn", () => go({ kind: "chain", id: chainId({ from: artist.id }), pick: true }), "With anyone else");
   line.append(key);
   return line;
 }

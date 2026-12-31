@@ -164,6 +164,22 @@ fn a_song_plays_the_next_one_follows_and_the_news_says_so() {
     assert_eq!(home.ask("player_press", json!({"what": "stand"})).unwrap()["player"]["goes"], false);
 }
 
+/// The Tauri app loads its pages again to show an update.
+#[test]
+fn a_page_that_is_loaded_again_hears_who_is_signed_in_and_navidrome_is_not_asked() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let places = Places { settings: folder.0.join("settings"), cache: folder.0.join("cache"), client: "Atlas".to_string(), version: "0.4".to_string() };
+    let home = Home::with_pages(places, Box::new(Chain::default()), true, Box::new(|_, _| {}));
+    let who = signs_in(&home, &navidrome);
+    let pings = || navidrome.calls().iter().filter(|call| call.path == "/rest/ping").count();
+    let before = pings();
+    home.saved_first(Duration::from_secs(60));
+    assert_eq!((home.ask("session", json!({})).unwrap(), pings()), (who.clone(), before));
+    home.saved_first(Duration::ZERO);
+    assert_eq!(home.ask("session", json!({})).unwrap()["user"], who["user"]);
+    assert!(pings() > before, "once that time is over Navidrome is asked as ever");
+}
+
 #[test]
 fn nothing_is_reported_and_nothing_changed_until_that_is_switched_on() {
     let (folder, navidrome) = (Folder::new(), navidrome());

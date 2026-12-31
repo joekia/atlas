@@ -6,12 +6,13 @@ Joey, Dec 23: "Let's do all of the ideas.md after we get the main roadmap down, 
 
 ## Where it stands
 
-- **Releasing: ON since Dec 24, 2026.** The main roadmap is done (update 36). The timer on the NAS looks every hour and puts out the next ready release on a Friday from 10:00, but not on a month's last Friday from Jan 29, 2027 on. Off with `python3 tools/release.py --off`, on again with `--on`, how it stands with `--state`.
+- **Releasing: ON since Dec 24, 2026.** The main roadmap is done (update 36). The timer on the NAS looks every hour and puts out the next ready release on a Friday from 10:00, but not on a month's last Friday from Jan 29, 2027 on. When Joey wants one sooner, `--now` sends it on any day, and the Friday less than 4 days after has none. Off with `python3 tools/release.py --off`, on again with `--on`, how it stands with `--state`.
 - **Building: started Dec 23.** Joey: "You can start the ideas here while we continue the roadmap. The roadmap should be finished before friday, with the way things are going." It is all in worktrees under `~/atlas-ideas/`, on branches named `ideas/...`. This folder and its `main` get nothing but this plan.
 - The Roadmap tab has 17 ideas, releases 1 to 17. One that is in leaves the list by itself (`STEPS` in `app/ui/roadmap.js`).
 - **Out:** release 1, You and this song, on Friday, Dec 25, 2026 (updates 44 and 45). The timer did it by itself, in 20 minutes. Not seen on a Mac by the session that built it.
 - **Ready:** releases 2 to 11, each on its branch under `ideas/`. Each was looked at by agents that did not build it, and passed every check on the NAS on the `main` of its day. None of 2 to 11 was seen on a Mac. Their Atlas parts are on the NAS: `plmemory1` (release 3, keeps earlier versions since Dec 23), `moments1` (8) and `way1` (10). `tools/release.py --state` has the list and the next day.
-- **To do before their Fridays:** nothing for `main` as it was with update 66 (Dec 26, 2026): 2 to 11 were fitted to it, checked one by one and called ready again. `main` moves on, so each is laid beside it once more in the days before its Friday. The English lyrics come next. What is not out by a Friday goes out with the idea.
+- **Sooner than its Friday:** release 2, On this day. Joey, Dec 28, 2026: "Implement On This Day during the refresh", the start of the new week on Tuesday, Dec 29, 11 PM. Friday, Jan 1 sends none, and release 3 stays on Jan 8.
+- **To do before their Fridays:** `main` moves on, so each is laid beside it once more in the days before its Friday. Releases 3 to 11 do not fit on `main` since update 72 (Dec 27, 2026): they are to be fitted and called ready again, from 3 up.
 - **Built outside the Fridays:** How it sounds, under how it is written (it was release 18). Joey asked for it directly on Dec 25, 2026, through the main chat. It is in `main` as 5eae92b.
 - **Waiting:** releases 12 to 17, until the Swift version has caught up (Joey, Dec 24, 2026). None was started.
 - **One idea in each release.** Joey, Dec 23, asked whether a release has a few ideas in it or one: "One at a time".
@@ -57,7 +58,7 @@ An idea can move. A swap costs nothing until its release has started.
 
 ## What each idea needs
 
-**Engine** is the Rust side. Every release has some, so every release needs a new app built. GitHub's Mac does that, not Joey (see "Hands off"). **Page** is `app/ui`. **Atlas** is a release of the web app on the NAS, by its own loop. All of them come after the main roadmap; "leans on" names the part of it, or the idea, that it stands on.
+**Engine** is the Rust side. Every release has some, so every release needs a new app built. The NAS does that, for Windows, not Joey (see "Hands off"). **Page** is `app/ui`. **Atlas** is a release of the web app on the NAS, by its own loop. All of them come after the main roadmap; "leans on" names the part of it, or the idea, that it stands on.
 
 ### Release 1: You and this song
 
@@ -280,7 +281,7 @@ A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/rel
 2. merges the next ready branch with the newest `main` in a worktree of its own, and runs every check there;
 3. writes the release into the changelog, `app/ui/changes.js`, as the newest update: a Friday is a drop like any other (Joey, Dec 25, 2026). What was gathered there goes out with it, and the idea leads: the drop has its name, and its line comes first. An idea's own branch leaves `changes.js` alone;
 4. moves `main` on only when all of the checks pass, and only when no other session has loose files there that are in the way. Otherwise it looks again every hour until the evening;
-5. publishes with `publish.py --release N --github`: GitHub's Mac builds the app, the NAS checks and signs it, and ATLAS takes it the next time it is closed. Pages and app go as one update with one number;
+5. publishes with `publish.py --release N`: the NAS builds the app for Windows, checks and signs it, and ATLAS takes it the next time it is closed. Pages and app go as one update with one number. It does not wait for a GO, as everything else does (`hub/WORKFLOW.md`). An idea reaches the Mac with the updates of the Swift version;
 6. writes down what it did (`tools/release.py --state`).
 
 **A check that fails has a second go.** Some of them measure time, and a busy NAS is late. A part of the page checks is run again by itself, and one in which the test browser gets stuck is ended and begun anew. What fails twice counts.
@@ -291,9 +292,7 @@ A timer on the NAS, as `tools/mirror.py` has one. It runs a new tool, `tools/rel
 
 **After the NAS has restarted** the timer comes back by itself, without a sign-in. Set up on Dec 24, 2026, with Joey's yes: lingering is on for the user `agent`, and a Post Init command in TrueNAS turns it on again after an update. What it does and how to undo it is at the top of `tools/release.py`. The NAS has not been restarted since, so look at `--state` and `systemctl --user list-timers` after the first restart.
 
-**GitHub's Mac** built six versions that went out on Dec 21 and 22 (updates 2 to 17), each between 1 and 50 minutes after it was asked for. On the evening of Dec 22 Joey went back to building on the Mac, "until we start spacing out development". These releases are spaced out. When GitHub has no Mac free, nothing goes out and the timer asks again the next day.
-
-**When GitHub builds no app at all,** because its free minutes for the month are used up, the release waits: nothing may cost money. `--state` then says to ask Joey, who can build it on the Mac. Only on their yes: `tools/publish.py` sends the pages and prints the one command for the Mac, and once the app is there, `tools/release.py --by-hand` has the next idea go on.
+**When the NAS cannot build the app for Windows,** nothing goes out. `--state` says why, and the timer tries it again every hour. GitHub's Mac is not asked any more (since Dec 27, 2026).
 
 ### Hands off
 

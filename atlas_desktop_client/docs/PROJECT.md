@@ -547,7 +547,7 @@ Also planned, from Feishin's and Cider's feature lists: a queue sidebar; queue s
 
 ### Phase 1, as it is being built (started Dec 11)
 
-**Where the code is.** `app/` is the Tauri app: a small Rust program (`app/src/main.rs`) that opens the window and answers the pages' commands, and the pages themselves in `app/ui/` (plain HTML, CSS and JavaScript, no build step). Rust code that needs no window goes where the NAS can test it, not into `app/`: the NAS cannot run `cargo test` on anything that depends on Tauri.
+**Where the code is.** `app/` is the Tauri app: a small Rust program (`app/src/main.rs`) that opens the window and passes the pages' commands to `shared/`, which the Swift app runs on too, and the pages themselves in `app/ui/` (plain HTML, CSS and JavaScript, no build step). Rust code that needs no window goes where the NAS can test it, not into `app/`: the NAS cannot run `cargo test` on anything that depends on Tauri.
 
 **What the NAS can and can't do with it.**
 

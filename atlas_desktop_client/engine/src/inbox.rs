@@ -7,7 +7,7 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -40,7 +40,16 @@ const LOSSLESS: [&str; 8] = ["flac", "wav", "aif", "aiff", "alac", "ape", "wv", 
 pub struct Inbox {
     /// What Doctor gives a page to send back with everything it is to do. It has another one after each start.
     token: Mutex<Option<String>>,
-    slow: Mutex<Option<Slow>>,
+    slow: Mutex<Kept>,
+}
+
+/// What seldom changes, and how often something was pressed: what was asked for before a press is old after it.
+#[derive(Default)]
+struct Kept {
+    pressed: u64,
+    slow: Option<Slow>,
+    /// The bundles as Atlas told them last (`Bundle`). While it does not answer, a folder still belongs where it did.
+    bundles: Json,
 }
 
 /// What seldom changes, with when it was asked for, and what the Inbox was like then.
@@ -50,6 +59,14 @@ struct Slow {
     past: Value,
     bin: Value,
     albums: Vec<Album>,
+}
+
+impl Slow {
+    fn tell(&self, all: &mut Json) {
+        all["past"] = self.past["imports"].clone();
+        all["bin"] = self.bin["batches"].clone();
+        all["albums"] = self.albums.iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect();
+    }
 }
 
 impl Inbox {
@@ -66,7 +83,8 @@ impl Inbox {
         if let (Err(why), Err(_)) = (&inbox, &soulseek) {
             return Err(why.clone());
         }
-        let mut all = json!({"searches": searches.unwrap_or_default()["searches"], "wants": wants.unwrap_or_default()["items"]});
+        let bundles = self.bundles(wants.as_ref().ok());
+        let mut all = json!({"searches": searches.unwrap_or_default()["searches"], "wants": wants.unwrap_or_default()["items"], "bundles": bundles});
         match inbox {
             Ok(inbox) => {
                 let mark = json!([inbox["recent"], inbox["counts"]]).to_string();
@@ -82,32 +100,69 @@ impl Inbox {
         Ok(all)
     }
 
+    /// The bundles in what Atlas answered, or the last it told when it did not or does not know yet. Null until it did.
+    fn bundles(&self, wants: Option<&Value>) -> Json {
+        let mut kept = self.kept();
+        if let Some(wants) = wants {
+            // An older Atlas says nothing of bundles: there are none then. One that has just started says null until it knows.
+            match wants.get("bundles") {
+                Some(Value::Null) => (),
+                told => kept.bundles = told.and_then(Value::as_array).cloned().unwrap_or_default().into(),
+            }
+        }
+        kept.bundles.clone()
+    }
+
+    /// How many albums wait in the Inbox for somebody to look: `{waiting, ready}`. What Doctor is still at does not count, and
+    /// a bundle counts as one.
+    pub fn count(&self, server: &Server) -> Result<Json, String> {
+        let (inbox, wants) = thread::scope(|all| {
+            let wants = all.spawn(|| Who::Atlas.asked(server, "/api/wants", PATIENCE).ok().filter(|(status, _)| *status == 200).map(|(_, wants)| wants));
+            (Who::Doctor.asked(server, "/api/inbox", PATIENCE), wants.join().ok().flatten())
+        });
+        let bundles = self.bundles(wants.as_ref());
+        let (status, inbox) = inbox?;
+        if status != 200 { Err(Who::Doctor.refused(status, &inbox)) } else { Ok(counted(&inbox, &Bundle::all(&bundles, &inbox))) }
+    }
+
     /// Adds what was imported and what was thrown out.
     fn slowly(&self, server: &Server, mark: String, of: &dyn Fn(Who, &str) -> Result<Value, String>, all: &mut Json) {
-        let mut slow = self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !slow.as_ref().is_some_and(|slow| slow.mark == mark && slow.asked.elapsed() < SLOW) {
+        // Never held while somebody is asked: whatever is pressed meanwhile would wait for the answers.
+        let mut kept = self.kept();
+        if !kept.slow.as_ref().is_some_and(|slow| slow.mark == mark && slow.asked.elapsed() < SLOW) {
+            let pressed = kept.pressed;
+            drop(kept);
             let (past, bin) = (of(Who::Doctor, "/api/inbox/history"), of(Who::Doctor, "/api/bin"));
             let albums = server.albums(AlbumOrder::Newest, NEWEST, 0).unwrap_or_default();
-            *slow = Some(Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums });
+            let slow = Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums };
+            slow.tell(all);
+            kept = self.kept();
+            if kept.pressed == pressed {
+                kept.slow = Some(slow);
+            }
+        } else if let Some(slow) = &kept.slow {
+            slow.tell(all);
         }
-        if let Some(slow) = slow.as_ref() {
-            all["past"] = slow.past["imports"].clone();
-            all["bin"] = slow.bin["batches"].clone();
-            all["albums"] = slow.albums.iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect();
-        }
+    }
+
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Has Doctor do something. `what` says what under `act`:
     ///
     /// - `import`: `key`, `picks` (`{number of the album in the folder: id of the release, "asis" or "skip"}`), `dup` ("replace",
-    ///   "keep", "merge" or "skip") and `replace`, the numbers of the albums that the page said would go
+    ///   "keep", "merge" or "skip"), `replace`, the numbers of the albums that the page said would go, and with "merge" `same`, the
+    ///   files that are the song that was asked about (`ask` of `review`)
     /// - `ready`: `keys`, folders that need no look
+    /// - `bundle`: `keys`, folders of one bundle (`told`). Doctor takes those that can go in without a look, and says why it
+    ///   left the others
     /// - `look`: `key`, and in `words` a link to the release, "Artist - Album", or nothing to look the same way again
     /// - `out`: `keys`, to the trash. `out-file`: `key` and `file`
     /// - `apart`: `key`, a folder Doctor put together from several downloads. Each song goes back to the folder it came in
     /// - `undo`: an import, by its `id`. `restore`: something in the trash, by its `id`
     ///
-    /// Comes back with Doctor's own words: `{said}`.
+    /// Comes back with Doctor's own words, and for a bundle with what was left: `{said}`.
     pub fn tell(&self, server: &Server, what: &Json) -> Result<Json, String> {
         let mut body = match what["act"].as_str().unwrap_or_default() {
             "import" => {
@@ -117,9 +172,13 @@ impl Inbox {
                 if body["dup"] == "replace" {
                     body["replace"] = what["replace"].as_array().cloned().unwrap_or_default().into();
                 }
+                if let Some(same) = what["same"].as_array().filter(|same| body["dup"] == "merge" && !same.is_empty()) {
+                    body["same"] = same.clone().into();
+                }
                 body
             }
             "ready" => json!({"op": "inbox_import_best", "keys": what["keys"]}),
+            "bundle" => json!({"op": "inbox_import_bundle", "keys": what["keys"]}),
             "look" => looked_for(what),
             "out" => json!({"op": "inbox_trash", "keys": what["keys"]}),
             "out-file" => json!({"op": "inbox_trash_file", "key": what["key"], "rel": what["file"]}),
@@ -129,25 +188,44 @@ impl Inbox {
             _ => return Err("The Inbox does not know how to do that.".to_string()),
         };
         let answer = have_doctor(server, &self.token, &mut body);
-        *self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        answer.map(|answer| json!({"said": text(&answer["msg"])}))
+        let mut kept = self.kept();
+        kept.pressed += 1;
+        kept.slow = None;
+        drop(kept);
+        answer.map(|answer| json!({"said": in_a_line([Some(text(&answer["msg"]).to_string()), what_was_left(&answer["left"])])}))
     }
+}
+
+/// Why Doctor left folders of a bundle alone, when it did: "Left: 1 needs a look, 2 are in your library already".
+fn what_was_left(left: &Value) -> Option<String> {
+    let many = |whys: &[&str]| left.as_array().into_iter().flatten().filter(|one| one["why"].as_str().is_some_and(|why| whys.contains(&why))).count();
+    let words = [(many(&["look"]), "needs a look", "need a look"), (many(&["here"]), "is in your library already", "are in your library already"), (many(&["waits"]), "is not checked yet", "are not checked yet"), (many(&["gone"]), "is not in the Inbox any more", "are not in the Inbox any more")];
+    let words: Vec<String> = words.into_iter().filter(|(many, ..)| *many > 0).map(|(many, one, more)| format!("{many} {}", if many == 1 { one } else { more })).collect();
+    (!words.is_empty()).then(|| format!("Left: {}", words.join(", ")))
 }
 
 /// Has Doctor do what is in `body`, and comes back with its answer. `token` is what it gives a page to send back with
 /// everything it is to do: it is asked for when there is none, and it goes in the body here.
 pub(crate) fn have_doctor(server: &Server, token: &Mutex<Option<String>>, body: &mut Json) -> Result<Value, String> {
+    // Only read or written, never held while Doctor is at work: one thing that takes long would hold up all that is pressed after it.
+    let kept = || token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // It may have started again since it gave its token. Then it did nothing, and says so.
-    let mut token = token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     for again in [true, false] {
-        if token.is_none() {
-            let (status, state) = Who::Doctor.asked(server, "/api/state", LONG)?;
-            *token = state["token"].as_str().filter(|_| status == 200).map(str::to_string);
-        }
-        body["token"] = token.clone().ok_or("Library Doctor answered, but not with what is needed to have it do something.")?.into();
+        let had = kept().clone();
+        let mine = match had {
+            Some(mine) => mine,
+            None => {
+                let (status, state) = Who::Doctor.asked(server, "/api/state", LONG)?;
+                let new = state["token"].as_str().filter(|_| status == 200).ok_or("Library Doctor answered, but not with what is needed to have it do something.")?.to_string();
+                *kept() = Some(new.clone());
+                new
+            }
+        };
+        body["token"] = mine.as_str().into();
         let (status, answer) = Who::Doctor.sent(server, "/api/action", body, LONG)?;
         if status == 409 && answer["stale"] == true {
-            *token = None;
+            // Another press may have been given the new one already.
+            kept().take_if(|kept| *kept == mine);
             if again {
                 continue;
             }
@@ -191,16 +269,66 @@ fn looked_for(what: &Json) -> Json {
     body
 }
 
-/// How many albums wait in the Inbox for somebody to look: `{waiting, ready}`. What Doctor is still at does not count.
-pub fn count(server: &Server) -> Result<Json, String> {
-    let (status, inbox) = Who::Doctor.asked(server, "/api/inbox", PATIENCE)?;
-    if status != 200 { Err(Who::Doctor.refused(status, &inbox)) } else { Ok(counted(&inbox)) }
+fn counted(inbox: &Value, bundles: &[Bundle]) -> Json {
+    let waits = |one: &Value| matches!(one["state"].as_str(), Some("ready" | "dupe" | "look" | "nomatch" | "error")) && !is_busy(&one["job"]);
+    let some: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().filter(|one| waits(one) && whose_bundle(bundles, one).is_none()).collect();
+    let bundled = bundles.iter().filter(|bundle| bundle.folders.iter().any(|one| waits(one)));
+    let ready = bundles.iter().filter(|bundle| !bundle.can_go_in().is_empty()).count();
+    json!({"waiting": some.len() + bundled.count(), "ready": some.iter().filter(|one| one["state"] == "ready").count() + ready})
 }
 
-fn counted(inbox: &Value) -> Json {
-    let waits = |one: &&Value| matches!(one["state"].as_str(), Some("ready" | "dupe" | "look" | "nomatch" | "error")) && !is_busy(&one["job"]);
-    let some: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().filter(waits).collect();
-    json!({"waiting": some.len(), "ready": some.iter().filter(|one| one["state"] == "ready").count()})
+/// What "Get all" of a playlist asked for, as Atlas tells it (`bundles` of `api/wants`), with the folders of it that wait in
+/// the Inbox. Atlas and Doctor answer at different moments: a folder only one of them knows of is not in it.
+struct Bundle<'a> {
+    told: &'a Value,
+    folders: Vec<&'a Value>,
+}
+
+impl<'a> Bundle<'a> {
+    /// A folder that is in two of them belongs to the first. A bundle with no folder of its own and nothing on its way is
+    /// left out. So is each one while Doctor is too old to say which folders can go in (`single`): they stand by themselves then.
+    fn all(told: &'a Value, inbox: &'a Value) -> Vec<Bundle<'a>> {
+        let items: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().collect();
+        if items.iter().any(|one| one.get("single").is_none()) {
+            return Vec::new();
+        }
+        let mut taken: Vec<&Value> = Vec::new();
+        let of_one = |told: &'a Value| {
+            let keys: Vec<&Value> = told["keys"].as_array().into_iter().flatten().collect();
+            let folders: Vec<&Value> = items.iter().copied().filter(|one| keys.contains(&&one["key"]) && !taken.contains(&&one["key"])).collect();
+            taken.extend(folders.iter().map(|one| &one["key"]));
+            Bundle { told, folders }
+        };
+        told.as_array().into_iter().flatten().filter(|one| one["id"].is_string()).map(of_one).filter(|one| !one.folders.is_empty() || number(&one.told["coming"]) > 0).collect()
+    }
+
+    fn many(&self, singles: &[&str]) -> usize {
+        self.folders.iter().filter(|one| !is_busy(&one["job"]) && one["single"].as_str().is_some_and(|single| singles.contains(&single))).count()
+    }
+
+    /// The folders that need no look: the song comes in as it is, or joins the album that is there.
+    fn can_go_in(&self) -> Vec<&'a Value> {
+        self.folders.iter().filter(|one| !is_busy(&one["job"]) && matches!(one["single"].as_str(), Some("ready" | "merge"))).map(|one| &one["key"]).collect()
+    }
+
+    fn tell(&self) -> Json {
+        let (of, coming, failed) = (number(&self.told["of"]), number(&self.told["coming"]), number(&self.told["failed"]));
+        // In the library or in the Inbox: all that is neither on its way nor given up.
+        let here = of.saturating_sub(coming + failed);
+        let look = self.many(&["look", "here"]) as u64;
+        let some = |many: u64, words: String| (many > 0).then_some(words);
+        let words = in_a_line([Some(format!("{here} of {of} here")), some(coming, format!("{coming} on {} way", if coming == 1 { "its" } else { "their" })), some(look, format!("{look} {} a look", if look == 1 { "needs" } else { "need" })), some(failed, format!("{failed} not found"))]);
+        let jobs = |state: fn(&Value) -> bool| self.folders.iter().filter(|one| state(&one["job"]) && one["job"]["op"] == "import").count();
+        let (busy, failed) = (jobs(is_busy), jobs(|job| !is_busy(job) && !a_job(job).1.is_empty()));
+        json!({
+            "id": self.told["id"], "name": self.told["name"], "list": self.told["nd"], "words": words, "keys": self.can_go_in(), "folders": self.folders.iter().map(|one| &one["key"]).collect::<Vec<_>>(),
+            "doing": if busy > 0 { format!("Importing {busy}") } else { String::new() }, "failed": if failed > 0 { format!("{} didn't go in", songs(failed as u64)) } else { String::new() },
+        })
+    }
+}
+
+fn whose_bundle<'b>(bundles: &'b [Bundle], folder: &Value) -> Option<&'b Bundle<'b>> {
+    bundles.iter().find(|bundle| bundle.folders.iter().any(|one| one["key"] == folder["key"]))
 }
 
 fn is_busy(job: &Value) -> bool {
@@ -208,12 +336,19 @@ fn is_busy(job: &Value) -> bool {
 }
 
 /// The Inbox page, out of what `Inbox::ask` came back with:
-/// `{waiting, ready, about, count, moving, came, out, days, searches, soulseek, inbox_why, busy}`.
+/// `{waiting, ready, about, count, bundles, moving, came, out, days, searches, soulseek, inbox_why, busy}`.
 ///
 /// `waiting` is each folder in the Inbox, the last one that came first: `{key, title, artist, folder, sleeve, state, words,
 /// facts, percent, doing, failed}`. `state` is Doctor's, and `words` what it comes down to. Before them stand the downloads
 /// that Doctor has not checked yet, with the state "coming": nothing can be done with those. `ready` has the keys of those
 /// that need no look, `about` says how many there are of each kind, and `count` is the number for the tab.
+///
+/// `bundles` is what "Get all" of a playlist asked for, until all of it is in: `{id, name, list, words, keys, folders, doing,
+/// failed}`. `list` is Navidrome's id of the playlist, for its cover, or null. `folders` are the keys of its folders in `waiting`, and
+/// `keys` those of them that can go in now, all with one press (`bundle` of `Inbox::tell`). Each of its folders has the
+/// bundle's id as `bundle`, and is neither in `ready` nor in `about`: its card says how it stands. `into` says which album its
+/// song goes into, in words: "Into Low Orbit · 2019", or "Best match: …" where that is not settled. `bundles` is missing while Atlas
+/// has not told of any since the start: then each folder stands by itself.
 ///
 /// `moving` is what is on its way: `{user, dir, title, artist, sleeve, want, state, words, facts, percent, files}`,
 /// and what came in the last minutes. When deepcrate gets it for the wishlist, `want` is its place there, and it goes
@@ -228,7 +363,9 @@ pub fn told(all: &Json, now: Now) -> Json {
     let inbox = &all["inbox"];
     let mut items: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().collect();
     items.sort_by_key(|one| Reverse(one["changed"].as_f64().unwrap_or(0.0) as i64));
-    let ready: Vec<&Value> = items.iter().filter(|one| one["state"] == "ready" && !is_busy(&one["job"])).map(|one| &one["key"]).collect();
+    let bundles = Bundle::all(&all["bundles"], inbox);
+    let alone: Vec<&Value> = items.iter().copied().filter(|one| whose_bundle(&bundles, one).is_none()).collect();
+    let ready: Vec<&Value> = alone.iter().filter(|one| one["state"] == "ready" && !is_busy(&one["job"])).map(|one| &one["key"]).collect();
 
     let downloads = || all["soulseek"]["downloads"].as_array().into_iter().flatten();
     let is_done = |one: &&Value| one["state"] == "done";
@@ -239,9 +376,9 @@ pub fn told(all: &Json, now: Now) -> Json {
     // its way, and is told of there.
     let is_moving = |one: &Value| downloads().any(|other| other["folder"] == one["name"] && matches!(other["state"].as_str(), Some("active" | "queued")));
     let coming: Vec<&Value> = inbox["coming"].as_array().into_iter().flatten().filter(|one| !is_moving(one)).collect();
-    let waiting: Vec<Json> = coming.iter().map(|one| a_coming(one, now)).chain(items.iter().map(|one| a_folder(one, now))).collect();
+    let waiting: Vec<Json> = coming.iter().map(|one| a_coming(one, now)).chain(items.iter().map(|one| a_folder(one, whose_bundle(&bundles, one), now))).collect();
     let unchecked = coming.iter().filter(|one| one["state"] != "failed").count();
-    let mut about = how_they_stand(&items);
+    let mut about = how_they_stand(&alone);
     if unchecked > 0 {
         about.push(format!("{unchecked} being checked"));
     }
@@ -289,7 +426,7 @@ pub fn told(all: &Json, now: Now) -> Json {
         || !back.jobs.is_empty()
         || searches.iter().any(|one| one["running"] == true);
     json!({
-        "waiting": waiting, "ready": ready, "about": about, "count": inbox.is_object().then(|| counted(inbox)), "moving": moving, "came": came, "out": out,
+        "waiting": waiting, "ready": ready, "about": about, "count": inbox.is_object().then(|| counted(inbox, &bundles)), "bundles": all["bundles"].is_array().then(|| bundles.iter().map(Bundle::tell).collect::<Vec<_>>()), "moving": moving, "came": came, "out": out,
         "days": inbox.is_object().then(|| whole(&inbox["trashDays"]).max(1)), "searches": all["searches"].is_array().then_some(searches), "soulseek": {"on": on, "words": soulseek, "gone": !all["soulseek"].is_object()},
         "inbox_why": all["inbox_why"], "busy": busy,
     })
@@ -339,15 +476,26 @@ fn a_coming(one: &Value, now: Now) -> Json {
     })
 }
 
-/// A folder in the Inbox, with what beets makes of it.
-fn a_folder(one: &Value, now: Now) -> Json {
+/// A folder in the Inbox, with what beets makes of it. One of a bundle was asked for as a song: the rest of its album is not
+/// missing, so how alike it is says nothing, and Doctor says how the song itself stands (`single`).
+fn a_folder(one: &Value, bundle: Option<&Bundle>, now: Now) -> Json {
     let best: Vec<&Value> = one["best"].as_array().into_iter().flatten().collect();
     let first = best.first().filter(|first| first["none"] != true);
     let more = best.len().saturating_sub(1);
     let sum = |name: &str| best.iter().map(|one| number(&one[name])).sum::<u64>();
     let percent = best.iter().map(|one| number(&one["pct"])).min().filter(|_| first.is_some());
     let (missing, astray) = (sum("missing"), sum("misplaced"));
+    let single = bundle.and_then(|_| one["single"].as_str());
+    // Which album its song goes into is Doctor's to say. It is not always the one beets likes best.
+    let goes = Some(&one["into"]).filter(|goes| bundle.is_some() && goes["album"].is_string());
     let words = match one["state"].as_str().unwrap_or_default() {
+        _ if single.is_some() => match single.unwrap_or_default() {
+            "ready" => "Ready",
+            "merge" => "Joins the album you have",
+            "here" => "In your library already",
+            _ => "Needs a look",
+        }
+        .to_string(),
         "ready" => "Ready".to_string(),
         "dupe" => "You have this already".to_string(),
         "nomatch" => "Nobody knows this release".to_string(),
@@ -358,18 +506,32 @@ fn a_folder(one: &Value, now: Now) -> Json {
         _ if astray > 0 => format!("{astray} {} on the wrong track", if astray == 1 { "file is" } else { "files are" }),
         _ => "Needs a look".to_string(),
     };
+    // In a bundle a folder goes by the song that was asked for, and says which album that goes into.
+    let song = bundle.and_then(|_| one["song"].as_str());
     let title = match first {
+        _ if song.is_some() => song.unwrap_or_default().to_string(),
         Some(first) if more > 0 => format!("{} and {more} more", text(&first["album"])),
         Some(first) => text(&first["album"]).to_string(),
         None => text(&one["name"]).to_string(),
     };
-    let year = first.map(|first| number(&first["year"])).filter(|year| *year > 0).map(|year| year.to_string());
+    let year_of = |album: &Value| Some(number(&album["year"])).filter(|year| *year > 0).map(|year| year.to_string());
+    let of = goes.or(first.copied());
+    let into = of.filter(|album| bundle.is_some() && album["album"].is_string()).map(|album| {
+        let how = match goes {
+            Some(_) if single == Some("here") => "On",
+            Some(_) => "Into",
+            None => "Best match:",
+        };
+        format!("{how} {}", in_a_line([Some(text(&album["album"]).to_string()), year_of(album)]))
+    });
+    let year = first.filter(|_| bundle.is_none()).and_then(|first| year_of(first));
     let together = Some(put_together(one)).filter(|many| *many > 1).map(|many| format!("{many} downloads in one"));
-    let facts = [year, Some(songs(number(&one["files"]))), together, quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
+    let facts = [year, song.is_none().then(|| songs(number(&one["files"]))), together, quality(&one["quality"]), Some(size(number(&one["size"]))), Some(in_words(&now.since(whole(&one["changed"]))))];
     let (doing, failed) = a_job(&one["job"]);
     json!({
-        "key": one["key"], "title": title, "artist": first.map(|first| first["artist"].clone()), "folder": one["name"], "sleeve": first.and_then(|first| first["rg"].as_str()).filter(|id| is_an_id(id)),
-        "state": one["state"], "words": words, "facts": in_a_line(facts), "percent": percent, "doing": doing, "failed": failed,
+        "key": one["key"], "title": title, "artist": of.map(|album| album["artist"].clone()), "into": into, "folder": one["name"], "sleeve": of.and_then(|album| album["rg"].as_str()).filter(|id| is_an_id(id)),
+        "state": one["state"], "words": words, "facts": in_a_line(facts), "percent": percent.filter(|_| bundle.is_none()), "doing": doing, "failed": failed,
+        "bundle": bundle.map(|bundle| &bundle.told["id"]),
     })
 }
 
@@ -508,20 +670,22 @@ fn an_import(one: &Value, album: Option<String>, doing: bool, failed: String, no
     })
 }
 
-/// Navidrome's id for an album that was imported, once it has it. It may add which edition it is behind the name. With
-/// `strictly`, the year has to be the same too.
+/// Navidrome's id for an album of the library, once it has it. It may add which edition it is behind the name. With
+/// `strictly`, the year has to be the same too. Of two that are the same in all that, it is the one with as many songs, where
+/// that is known.
 pub(crate) fn in_navidrome(albums: &Value, this: &Value, strictly: bool) -> Option<String> {
     let (title, artist, year) = (text(&this["album"]).to_lowercase(), text(&this["albumartist"]).to_lowercase(), number(&this["year"]));
     let is_it = |name: &str| name == title || name.strip_prefix(&title).is_some_and(|rest| rest.starts_with(" (") || rest.starts_with(" ["));
-    let mut same: Vec<(bool, usize, &str)> = (albums.as_array()?.iter())
+    let as_many = |album: &Value| number(&this["tracks"]) == number(&album["songs"]);
+    let mut same: Vec<(bool, bool, usize, &str)> = (albums.as_array()?.iter())
         .filter(|_| !title.is_empty())
         .filter(|album| text(&album["artist"]).to_lowercase() == artist)
-        .filter_map(|album| Some((number(&album["year"]) != year, album["name"].as_str()?.to_lowercase(), album["id"].as_str()?)))
-        .filter(|(another_year, name, _)| is_it(name) && !(strictly && *another_year))
-        .map(|(another_year, name, id)| (another_year, name.len(), id))
+        .filter_map(|album| Some((number(&album["year"]) != year, !as_many(album), album["name"].as_str()?.to_lowercase(), album["id"].as_str()?)))
+        .filter(|(another_year, _, name, _)| is_it(name) && !(strictly && *another_year))
+        .map(|(another_year, not_as_many, name, id)| (another_year, not_as_many, name.len(), id))
         .collect();
     same.sort_unstable();
-    same.first().map(|(_, _, id)| id.to_string())
+    same.first().map(|(.., id)| id.to_string())
 }
 
 /// Starts a search on Soulseek, for `words` as they were typed, or for a `title` by an `artist`: `{id, words}`. The same
@@ -662,16 +826,22 @@ fn said(answer: Value) -> Result<Json, String> {
 }
 
 /// A folder of the Inbox to look at closely:
-/// `{key, folder, facts, doing, failed, why, searched, waits, albums, files}`.
+/// `{key, folder, facts, doing, failed, ask, why, searched, waits, albums, files}`.
 ///
 /// `albums` has one for each album in the folder: `{n, name, options, first, songs}`. An option is a release it may be:
 /// `{id, title, artist, sleeve, percent, facts, notes, spotify, tracks, others, have, dup}`, and the last one, "asis", is the files
 /// as they are. `tracks` are `{at, title, time, file, id, off, astray, gone}`: the song of the release, and the file that
 /// stands for it, if there is one. `others` are the files that are on none. `have` is what the library has of it:
-/// `{id, title, artist, facts, more}`, where `more` is true for one with more songs than come in, and `dup` what is best done with that (`in_the_library`). While Doctor is still at it,
-/// `waits` is true and nothing can be imported. `together` is how many downloads Doctor put together in it, 0 when it came as it
+/// `{id, title, artist, facts, more, has, whole, album}`, where `more` is true for one with more songs than come in, `has` says what of
+/// the folder is on it already ("" for nothing), `whole` is true when that is all of it, so that nothing is missing to add, `album` is
+/// Navidrome's id for it, to open it (null while it has none), and `dup` what is best done with that (`in_the_library`): "here" when
+/// it has it all, and the folder can go to the trash. `ask` is what Doctor wants to know since songs could not be added to the
+/// album: `{id, says}` for each file that is as long as a track of it, under another name; the import is sent again with a yes (`same` in `tell`). `library` gives Navidrome's
+/// albums, as `Fixes::albums` has them, and is only asked when something of it is here. While Doctor is still at it,
+/// `waits` is true and nothing can be imported. `busy` is true while Doctor has the folder in hand or in line: only then can no file
+/// of it, nor the folder, be thrown out. `together` is how many downloads Doctor put together in it, 0 when it came as it
 /// is. `key` is the folder's own: one that went into another is answered for by that one. Once the folder is not there any more, all that comes back is `{gone: true}`.
-pub fn review(server: &Server, key: &str) -> Result<Json, String> {
+pub fn review(server: &Server, key: &str, library: impl FnOnce() -> Json) -> Result<Json, String> {
     if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Ok(json!({"gone": true}));
     }
@@ -682,7 +852,11 @@ pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     if status != 200 {
         return Err(Who::Doctor.refused(status, &one));
     }
-    let albums: Vec<Json> = one["lookup"]["albums"].as_array().into_iter().flatten().map(an_album).collect();
+    let looked_up: Vec<&Value> = one["lookup"]["albums"].as_array().into_iter().flatten().collect();
+    let is_here = |of: &Value| of.as_array().is_some_and(|all| !all.is_empty());
+    let some_are = looked_up.iter().any(|album| is_here(&album["asisDups"]) || album["candidates"].as_array().into_iter().flatten().any(|one| is_here(&one["dups"])));
+    let library = if some_are { library() } else { Json::Null };
+    let albums: Vec<Json> = looked_up.into_iter().map(|album| an_album(album, &library)).collect();
     let (doing, failed) = a_job(&one["job"]);
     let looking = one["looking"] == true || one["stale"] == true || (one["lookup"].is_null() && one["error"].is_null());
     let searched = &one["searched"];
@@ -693,15 +867,23 @@ pub fn review(server: &Server, key: &str) -> Result<Json, String> {
     Ok(json!({
         "key": one["key"], "folder": one["name"], "facts": in_a_line(facts), "together": Some(put_together(&one)).filter(|many| *many > 1).unwrap_or(0),
         "doing": if doing.is_empty() && looking { "Being looked up".to_string() } else { doing }, "failed": failed, "why": one["error"], "searched": words,
-        "waits": looking || is_busy(&one["job"]), "albums": albums, "files": files,
+        "ask": one["ask"].as_array().into_iter().flatten().map(a_question).collect::<Vec<_>>(), "waits": looking || is_busy(&one["job"]), "busy": is_busy(&one["job"]), "albums": albums, "files": files,
     }))
 }
 
-fn an_album(album: &Value) -> Json {
+/// What Doctor could not tell when it was to add the folder's songs to the album: `{id, says}`. A yes sends the `id`s back.
+fn a_question(one: &Value) -> Json {
+    let like = &one["is"];
+    let place = number(&like["medium_index"]).max(if like["medium_index"].is_null() { number(&like["index"]) } else { 0 });
+    let there = if one["here"] == true { " Your album has that one, so this file would go to the trash." } else { "" };
+    json!({"id": one["rel"], "says": format!("“{}” ({}) is as long as track {place}, “{}” ({}).{there}", text(&one["title"]), time(number(&one["length"])), text(&like["title"]), time(number(&like["length"])))})
+}
+
+fn an_album(album: &Value, library: &Json) -> Json {
     let tags = &album["tags"];
     let files: Vec<&Value> = album["files"].as_array().into_iter().flatten().collect();
-    let mut options: Vec<Json> = album["candidates"].as_array().into_iter().flatten().map(|one| a_release(one, files.len() as u64)).collect();
-    let (have, dup) = in_the_library(&album["asisDups"], files.len() as u64);
+    let mut options: Vec<Json> = album["candidates"].as_array().into_iter().flatten().map(|one| a_release(one, &files, library)).collect();
+    let (have, dup) = in_the_library(&album["asisDups"], &files, library);
     let tracks: Vec<Json> = (files.iter())
         .map(|file| json!({"at": file["track"].as_u64().filter(|at| *at > 0).map(|at| at.to_string()), "title": file["title"], "time": time(number(&file["length"])), "file": file["file"], "id": file["rel"], "off": "", "astray": "", "gone": file["gone"] == true}))
         .collect();
@@ -713,7 +895,7 @@ fn an_album(album: &Value) -> Json {
 }
 
 /// A release the files may be, track by track.
-fn a_release(one: &Value, files: u64) -> Json {
+fn a_release(one: &Value, files: &[&Value], library: &Json) -> Json {
     let info = &one["info"];
     let discs = number(&info["mediums"]) > 1;
     let at = |track: &Value| {
@@ -751,7 +933,7 @@ fn a_release(one: &Value, files: u64) -> Json {
         notes.push(format!("{astray} on the wrong track"));
     }
     notes.extend(one["penalties"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|what| !what.contains("tracks")).take(3).map(|what| format!("{} differs", what.replace('_', " "))));
-    let (have, dup) = in_the_library(&one["dups"], files);
+    let (have, dup) = in_the_library(&one["dups"], files, library);
     json!({
         "id": info["id"], "title": info["album"], "artist": info["artist"], "sleeve": info["releasegroup_id"].as_str().filter(|id| is_an_id(id)), "percent": number(&one["pct"]), "facts": facts, "notes": notes,
         "spotify": spotify, "tracks": tracks, "others": others, "have": have, "dup": dup,
@@ -760,21 +942,39 @@ fn a_release(one: &Value, files: u64) -> Json {
 
 /// The copies that are in the library already, and what is best done with them when this many files come in. A part of an
 /// album is to join it. Doctor can't have it join one of two copies, so then all of them stay.
-fn in_the_library(all: &Value, files: u64) -> (Vec<Json>, &'static str) {
+fn in_the_library(all: &Value, files: &[&Value], library: &Json) -> (Vec<Json>, &'static str) {
+    let all: Vec<&Value> = all.as_array().into_iter().flatten().collect();
+    // Doctor says which of the files a copy has already, also where its titles are written in signs ("D ☰ ☰ P $ P Λ C E").
+    let left = files.iter().filter(|file| file["gone"] != true).count();
+    let of_them = |one: &Value| one["there"].as_array().map_or(0, Vec::len);
+    let has_all = |one: &Value| left > 0 && of_them(one) >= left;
+    let has = |one: &Value| match of_them(one) {
+        0 => String::new(),
+        _ if !has_all(one) => format!("It has {} of these {left} songs already", of_them(one)),
+        1 => {
+            let there = &one["there"][0];
+            let (disc, place) = (number(&there["disc"]), number(&there["track"]));
+            format!("It has this song already: {}", in_a_line([Some(if disc > 1 { format!("{disc}-{place}") } else { place.to_string() }), there["title"].as_str().map(str::to_string), Some(time(number(&there["length"])))]))
+        }
+        _ => "It has all of these songs already".to_string(),
+    };
+    let files = files.len() as u64;
+    // With two of one name, the year says which is which.
+    let is_one_of_two = |this: &Value| all.iter().filter(|one| one["album"] == this["album"] && one["albumartist"] == this["albumartist"]).count() > 1;
     let one = |one: &Value| {
         let year = Some(number(&one["year"])).filter(|year| *year > 0).map(|year| year.to_string());
         let facts = in_a_line([year, Some(songs(number(&one["tracks"]))), quality(one)]);
-        json!({"id": one["id"], "title": one["album"], "artist": one["albumartist"], "facts": facts, "more": number(&one["tracks"]) > files})
+        json!({"id": one["id"], "title": one["album"], "artist": one["albumartist"], "facts": facts, "more": number(&one["tracks"]) > files, "has": has(one), "whole": has_all(one), "album": in_navidrome(library, one, is_one_of_two(one))})
     };
-    let all: Vec<&Value> = all.as_array().into_iter().flatten().collect();
     let is_a_part = all.iter().any(|one| number(&one["tracks"]) > files);
     let dup = match all.len() {
         0 => "skip",
         _ if !is_a_part => "replace",
+        _ if all.iter().any(|one| has_all(one)) => "here",
         1 => "merge",
         _ => "keep",
     };
-    (all.into_iter().map(one).collect(), dup)
+    (all.iter().copied().map(one).collect(), dup)
 }
 
 // ---- Words for numbers
@@ -907,10 +1107,29 @@ mod tests {
 
     #[test]
     fn what_is_best_done_with_a_copy() {
-        let best = |had: &[u64], files: u64| in_the_library(&had.iter().map(|tracks| json!({"id": 1, "tracks": tracks})).collect(), files).1;
+        let best = |had: &[u64], files: usize| in_the_library(&had.iter().map(|tracks| json!({"id": 1, "tracks": tracks})).collect(), &vec![&Json::Null; files], &Json::Null).1;
         assert_eq!([best(&[], 10), best(&[10], 10), best(&[8], 10), best(&[12], 10)], ["skip", "replace", "replace", "merge"]);
         // It could be a part of either.
         assert_eq!([best(&[12, 12], 10), best(&[12, 3], 10), best(&[10, 9], 10)], ["keep", "keep", "replace"]);
+    }
+
+    #[test]
+    fn nothing_is_added_to_a_copy_that_has_it_all() {
+        let there = |many: usize| vec![json!({"title": "D ☰ ☰ P $ P Λ C E", "disc": 1, "track": 8, "length": 137.2, "rel": "a.flac"}); many];
+        let says = |tracks: u64, many: usize, files: &[Json]| {
+            let (have, dup) = in_the_library(&json!([{"id": 1, "tracks": tracks, "there": there(many)}]), &files.iter().collect::<Vec<_>>(), &Json::Null);
+            (dup, have[0]["whole"] == true, have[0]["has"].as_str().unwrap().to_string())
+        };
+        let (file, gone) = (json!({"rel": "a.flac"}), json!({"rel": "b.flac", "gone": true}));
+        assert_eq!(says(15, 1, &[file.clone()]), ("here", true, "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17".to_string()));
+        assert_eq!(says(15, 1, &[file.clone(), gone]), ("here", true, "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17".to_string()));
+        assert_eq!(says(15, 1, &[file.clone(), file.clone()]), ("merge", false, "It has 1 of these 2 songs already".to_string()));
+        assert_eq!(says(15, 2, &[file.clone(), file.clone()]), ("here", true, "It has all of these songs already".to_string()));
+        assert_eq!(says(15, 0, &[file.clone()]), ("merge", false, String::new()));
+        // One that is no part of anything takes the other's place, as ever.
+        assert_eq!(says(1, 1, &[file]).0, "replace");
+        // A Doctor that says nothing of it yet.
+        assert_eq!(in_the_library(&json!([{"id": 1, "tracks": 15}]), &[&json!({})], &Json::Null).1, "merge");
     }
 
     #[test]
@@ -921,6 +1140,25 @@ mod tests {
         // Nothing but signs is still what it is called.
         assert_eq!(words_of("!!! !!!"), "!!! !!!");
         assert_eq!(words_of("-dash -away"), "dash away");
+    }
+
+    #[test]
+    fn a_copy_that_is_here_is_found_in_navidrome() {
+        let album = |id: &str, name: &str, artist: &str, year: u64, songs: u64| json!({"id": id, "name": name, "artist": artist, "year": year, "songs": songs});
+        let library = json!([
+            album("k-12", "Isola", "Kent", 1997, 12), album("k-11", "Isola", "Kent", 1997, 11), album("w-94", "Weezer", "Weezer", 1994, 10), album("w-01", "Weezer", "Weezer", 2001, 10),
+            album("signs", "( )", "Sigur Rós", 2002, 8), album("other", "Low Tide", "Somebody Else", 2021, 9), album("deluxe", "Low Tide (Deluxe)", "Mira Vale", 2021, 14), album("plain", "Low Tide", "Mira Vale", 2020, 9),
+        ]);
+        let had = |title: &str, artist: &str, year: u64, songs: u64| json!({"id": 1, "album": title, "albumartist": artist, "year": year, "tracks": songs});
+        let opens = |all: &[Json]| in_the_library(&all.into(), &[&Json::Null], &library).0.iter().map(|one| one["album"].as_str().unwrap_or("none").to_string()).collect::<Vec<_>>();
+        // Two of one name and one year are told apart by how many songs they have, and two of one name by the year.
+        assert_eq!(opens(&[had("Isola", "Kent", 1997, 11), had("Isola", "Kent", 1997, 12)]), ["k-11", "k-12"]);
+        assert_eq!(opens(&[had("Weezer", "Weezer", 2001, 10), had("Weezer", "Weezer", 1994, 10), had("Weezer", "Weezer", 2016, 10)]), ["w-01", "w-94", "none"]);
+        assert_eq!(opens(&[had("( )", "Sigur Rós", 2002, 8)]), ["signs"]);
+        // One that is alone in its name is found with another year too, but never one by somebody else.
+        assert_eq!(opens(&[had("Low Tide", "Mira Vale", 2020, 9)]), ["plain"]);
+        assert_eq!(opens(&[had("Low Tide", "Mira Vale", 1999, 9)]), ["plain"]);
+        assert_eq!(opens(&[had("Low Tide", "Nobody", 2021, 9)]), ["none"]);
     }
 
     #[test]

@@ -9,7 +9,6 @@
   const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
   const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
   const lerp = (a, b, t) => a + (b - a) * t;
-  A.smooth = smooth;
 
   /* Colour layers. Each maps a track to a palette slot; palettes are small so drawing can batch. */
   const famPal = db.families.map(([, hex]) => hexRgb(hex));
@@ -438,7 +437,6 @@
         flyTo({ tx: x, ty: y, tz: z }, Math.max(1, Math.min(10, 0.8 / Math.max(0.05, r))));
       },
       resetView() { flyTo({ tx: 0, ty: 0, tz: 0 }, 1, 0.9); },
-      zoomLevel: () => cam.zoom,
       redraw() { dirty = true; },
       destroy() {
         stopFlight();

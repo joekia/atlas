@@ -5,14 +5,17 @@
 // Read last in the head of each page, so that nothing is ever on show in the wrong look.
 "use strict";
 
-const REFRESH = "design-refresh";
-const refreshOn = (() => {
+// What was chosen on this computer and kept (keepChoice in library.js), or `or` where nothing is kept or nothing can be.
+const keptChoice = (name, or = null) => {
   try {
-    return localStorage.getItem(REFRESH) === "on";
+    return localStorage.getItem(name) || or;
   } catch (unused) {
-    return false;
+    return or;
   }
-})();
+};
+
+const REFRESH = "design-refresh";
+const refreshOn = keptChoice(REFRESH) === "on";
 if (refreshOn) {
   const sheet = document.createElement("link");
   sheet.rel = "stylesheet";
@@ -21,6 +24,10 @@ if (refreshOn) {
   sheet.setAttribute("blocking", "render");
   document.head.append(sheet);
   document.documentElement.classList.add("is-refresh");
+  // A page comes in once. A stylesheet would play it again each time that Now playing or the Settings shut over it.
+  document.addEventListener("animationend", ({ animationName, target }) => {
+    if (/-(enter|reveal|arrive)$/.test(animationName) && target.closest("#view")) target.classList.add("has-come");
+  });
 }
 
 // Opens the window's page anew in the other look, as when ATLAS is started. The song plays on: the engine is on the Rust side.

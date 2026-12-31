@@ -14,10 +14,14 @@ const FIX_NAMES = 4, FIX_COPIES = 4;
 function fixHear(words, album, song, from, wrong, file = null) {
   const hear = trayIcon("play", words, async () => {
     hear.disabled = true;
+    const mine = (playsAsked += 1);
     try {
       const found = await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title, ...(file && { new: file }) } });
-      farBack();
-      took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
+      // Not when something else was asked to play meanwhile.
+      if (mine === playsAsked) {
+        farBack();
+        took(await tauri.core.invoke("queue_hear", { song: found, seconds: from }));
+      }
     } catch (why) {
       wrong(String(why));
     }
@@ -81,8 +85,7 @@ function fixRepair(album, song, keyFor, wrong) {
       const more = press("link", () => {
         all = true;
         draw(now);
-      });
-      more.textContent = `and ${copies.length - first.length} more`;
+      }, `and ${copies.length - first.length} more`);
       parts.push(more);
     }
     parts.push(...hear.map((one) => hearRow(one, now)));
@@ -104,8 +107,7 @@ function fixNames(names) {
   const line = el("p", "small fix-names"), first = names.slice(0, names.length > FIX_NAMES + 1 ? FIX_NAMES : names.length);
   line.append(first.join(", "));
   if (first.length < names.length) {
-    const more = press("link", () => line.replaceChildren(names.join(", ")));
-    more.textContent = `and ${names.length - first.length} more`;
+    const more = press("link", () => line.replaceChildren(names.join(", ")), `and ${names.length - first.length} more`);
     line.append(" ", more);
   }
   return line;

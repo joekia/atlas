@@ -1,12 +1,13 @@
 //! ATLAS Connect in the Swift app: this device beside the others (`audio_probe::connect`). It is asked by the names "connect",
-//! "connect_send", "connect_here", "connect_there" and "connect_name", and tells "connect" when the list changed.
+//! "connect_send", "connect_here", "connect_there", "connect_name" and "connect_app", and tells "connect" when
+//! the list changed, and "bring" when a phone asks this Mac for the new ATLAS.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use audio_probe::connect::{self, Connect};
 use audio_probe::system::Press;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 use crate::home::{Here, Home};
 
@@ -17,6 +18,14 @@ impl connect::House for Here {
         self.0.tell("connect", &news);
     }
 
+    fn brings(&self, to: &str) -> Result<(), String> {
+        if self.0.with_pages {
+            return Err("This ATLAS doesn't know that yet.".to_string());
+        }
+        self.0.tell("bring", &json!({"to": to}));
+        Ok(())
+    }
+
     fn video_takes(&self, press: Press) -> bool {
         let Some(words) = press.for_video().filter(|_| self.0.watches.load(Ordering::SeqCst)) else { return false };
         self.0.tell("video-press", &words);
@@ -25,10 +34,10 @@ impl connect::House for Here {
 }
 
 impl Home {
-    /// Has this device seen by the others from now on. `kind` is `mac`, `iphone` or `ipad`, `computer` the name it has until it is
+    /// Has this device seen by the others from now on. `kind` is `mac`, `windows`, `iphone` or `ipad`, `computer` the name it has until it is
     /// given another one. An app that does not call this stays by itself.
     pub fn connect(&self, kind: &str, computer: &str) -> Result<(), String> {
-        let kind = ["mac", "iphone", "ipad"].into_iter().find(|known| *known == kind).ok_or("Connect does not know this kind of device.")?;
+        let kind = ["mac", "windows", "iphone", "ipad"].into_iter().find(|known| *known == kind).ok_or("Connect does not know this kind of device.")?;
         let connect = Connect::new(self.playing.clone(), &self.parts.places.settings.join("connect.json"), kind, computer)?;
         if self.connect.set(connect.clone()).is_ok() {
             connect.start();
@@ -50,5 +59,9 @@ impl Home {
     /// Whether a music video is on show: it then takes what another device presses.
     pub fn video_on(&self, on: bool) {
         self.parts.watches.store(on, Ordering::SeqCst);
+    }
+
+    pub fn is_video_on(&self) -> bool {
+        self.parts.watches.load(Ordering::SeqCst)
     }
 }

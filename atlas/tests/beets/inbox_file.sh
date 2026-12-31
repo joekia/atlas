@@ -23,19 +23,10 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake \
 DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete DOCTOR_PY=/venv/bin/python ND_USER= \
 /venv/bin/python - "$T" <<'PY'
-import importlib.util, json, os, sys, threading, time, urllib.request, urllib.error
+import json, os, sys, threading, time, urllib.request, urllib.error
 T = sys.argv[1]
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 inbox = ld.inbox
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 
 R = os.path.join(T, "review")
 A = os.path.join(R, "Album")
@@ -101,8 +92,7 @@ check("  the page marks it gone until beets looks again", ex["gone"] is True and
       and fl["rel"] == "01 - Song.flac" and it["stale"] is True, (ex, fl, it["stale"]))
 check("  beets looks the folder up again first, with the same release", key in inbox._st["prio"]
       and inbox._st["search"].get(key) == {"id": MBID}, (inbox._st["prio"], inbox._st["search"]))
-check("  the form route answers with the message too", ld.do_action({"op": "inbox_trash_file", "key": key, "rel": "01 - Song.mp3"})
-      .startswith("That file isn't"))
+check("  pressed twice: a plain answer", inbox.trash_file_action({"key": key, "rel": "01 - Song.mp3"})[0].startswith("That file isn't"))
 
 msg = inbox.run_restore({"bid": undo["id"]})
 check("Undo: back in its folder, same name", msg == "Back in the Inbox: Album/01 - Song.mp3" and os.path.exists(os.path.join(A, "01 - Song.mp3")), msg)
@@ -126,5 +116,5 @@ check("the folder went since (imported or trashed): no Other in the Inbox", not 
 msg = inbox.restore_batch(bid)
 check("  restoring the file brings it back in a folder with the old name", os.path.exists(os.path.join(R, "Other", "01.flac")), (msg, files()))
 srv.shutdown()
-sys.exit(1 if bad else 0)
+done()
 PY

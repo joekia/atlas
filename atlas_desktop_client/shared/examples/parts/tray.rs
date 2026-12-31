@@ -21,6 +21,33 @@ pub struct Tray {
     looking: bool,
     nth: usize,
     fixes: Fixes,
+    /// What "Get all" of a playlist asked for (`bundles` of `api/wants`). None is there unless `PRETEND_BUNDLES` says how many
+    /// folders the second one has.
+    bundles: Vec<Json>,
+}
+
+/// Two bundles and their folders. The first has one of each kind, the second so many that are all ready.
+fn bundled(many: usize) -> (Vec<Json>, Vec<Json>) {
+    let song = |nth: usize, title: &str, artist: &str, state: &str, single: Json| {
+        let album = ["First Light", "The Long Way Round", "Harbour"][nth % 3];
+        // Where Doctor puts it is not always what beets likes best: 401 goes on its album, not on its single.
+        let into = match single.as_str() {
+            Some("look") | None => Json::Null,
+            Some(_) => json!({"album": if nth == 401 { "Night Harbour" } else { album }, "artist": artist, "year": 2019, "rg": id(nth % 40)}),
+        };
+        folder(nth, artist, title, state, 5 + nth as i64, json!({"into": into, "files": 1, "size": 34_000_000, "single": single, "song": title, "best": [{"n": 0, "pct": 32, "id": id(300 + nth), "album": album, "artist": artist, "year": 2019, "missing": 9, "misplaced": 0, "rg": id(nth % 40), "dups": 0}]}))
+    };
+    let first = vec![
+        song(401, "Harbour Lines", "Juniper Static", "look", json!("ready")), song(402, "High Water", "Mira Vale", "dupe", json!("merge")), song(403, "A Night at the Old Observatory, Live", "Kite Season", "look", json!("look")),
+        song(404, "Low Tide", "Mira Vale", "dupe", json!("here")), song(405, "Two Rivers", "Rook", "waiting", Json::Null),
+    ];
+    let second: Vec<Json> = (0..many).map(|nth| song(500 + nth, ["Slow Harbour", "Lantern Year", "Field Notes", "Undertow"][nth % 4], ["Fathom", "Rook", "Dovetail"][nth % 3], "look", json!("ready"))).collect();
+    let keys = |all: &[Json]| all.iter().map(|one| one["key"].clone()).collect::<Vec<_>>();
+    let mut bundles = vec![json!({"id": "pl-1", "name": "Night drive", "nd": "p-1", "of": 12, "came": 2, "coming": 4, "failed": 1, "keys": keys(&first)})];
+    if many > 0 {
+        bundles.push(json!({"id": "pl-2", "name": "Songs from every place we ever lived", "nd": null, "of": many, "came": 0, "coming": 0, "failed": 0, "keys": keys(&second)}));
+    }
+    (bundles, first.into_iter().chain(second).collect())
 }
 
 pub fn now() -> i64 {
@@ -52,7 +79,7 @@ pub fn with(mut one: Json, more: Json) -> Json {
 
 fn folder(nth: usize, artist: &str, title: &str, state: &str, minutes: i64, more: Json) -> Json {
     let best = if matches!(state, "nomatch" | "waiting") { Json::Null } else { json!([{"n": 0, "pct": 98, "id": id(300 + nth), "album": title, "artist": artist, "year": 2019, "missing": 0, "misplaced": 0, "rg": id(nth), "dups": u8::from(state == "dupe")}]) };
-    with(json!({"key": format!("k{nth}"), "name": format!("{artist} - {title} [FLAC]"), "files": 10, "size": 412_000_000_u64, "changed": now() - minutes * 60, "state": state, "best": best, "quality": {"format": "FLAC", "bitdepth": 24, "samplerate": 96_000}, "error": null, "job": null, "looking": false}), more)
+    with(json!({"key": format!("k{nth}"), "name": format!("{artist} - {title} [FLAC]"), "files": 10, "single": null, "size": 412_000_000_u64, "changed": now() - minutes * 60, "state": state, "best": best, "quality": {"format": "FLAC", "bitdepth": 24, "samplerate": 96_000}, "error": null, "job": null, "looking": false}), more)
 }
 
 fn file(nth: usize, state: &str, more: Json) -> Json {
@@ -97,8 +124,8 @@ impl Tray {
         let queued = |many: usize, first: u64| (1..=many).map(|nth| file(nth, "queued", json!({"place": first + nth as u64}))).collect::<Vec<_>>();
         let moving = vec![file(1, "done", json!({})), file(2, "done", json!({})), file(3, "active", json!({"speed": 2_400_000})), file(4, "queued", json!({"place": 3}))];
         let some = vec![file(1, "done", json!({})), file(2, "failed", json!({"why": "timed out"})), file(3, "failed", json!({"why": "timed out"}))];
-        Tray {
-            items: vec![
+        let (bundles, more) = std::env::var("PRETEND_BUNDLES").ok().and_then(|many| many.parse().ok()).map(bundled).unwrap_or_default();
+        let mut items = vec![
                 folder(1, "Mira Vale", "High Water", "ready", 12, json!({})),
                 folder(2, "Cold Atlas", "Attic Tapes", "ready", 47, json!({"bundle": {"downloads": 3, "songs": 10, "from": ["a", "b", "c"]}})),
                 folder(3, "Fathom", "Crossings", "dupe", 130, json!({})),
@@ -106,7 +133,13 @@ impl Tray {
                 folder(5, "Nobody", "Tape 4", "nomatch", 1500, json!({"name": "unknown tape 4 (1994)", "quality": {"format": "MP3", "bitrate": 320_000}})),
                 folder(6, "Rook", "Belfry", "waiting", 1600, json!({})),
                 folder(7, "Lowlight", "Night Service", "look", 3000, json!({"job": {"op": "import", "state": "failed", "msg": "Error: beets stopped part way."}})),
-            ],
+                // The library here has this one (al-1), so its name on the page of the folder opens it. It does not have "Crossings".
+                folder(8, "Mira Vale", "Low Tide", "dupe", 3200, json!({})),
+        ];
+        items.extend(more);
+        Tray {
+            items,
+            bundles,
             past: vec![
                 past("h-1", 60, "Mira Vale", "Low Tide", 2021, json!({})),
                 past("h-2", 1700, "Northern Relay", "Signals from the Coast", 2018, json!({"replaced": "l:was", "dup": "replace"})),
@@ -193,6 +226,20 @@ impl Tray {
                 keys.iter().for_each(|key| self.import(key, "skip"));
                 said(&if keys.len() == 1 { "Importing 1 album…".to_string() } else { format!("Importing {} albums…", keys.len()) })
             }
+            // Each goes in if it still can: the others are left, with why.
+            "inbox_import_bundle" => {
+                let why = |key: &Json| match self.items.iter().find(|one| one["key"] == *key) {
+                    None => Some("gone"),
+                    Some(one) if one["single"] == "ready" || one["single"] == "merge" => None,
+                    Some(one) => Some(if one["single"].is_null() { "waits" } else if one["single"] == "here" { "here" } else { "look" }),
+                };
+                let (left, started): (Vec<_>, Vec<_>) = keys.iter().map(|key| (key.clone(), why(key))).partition(|(_, why)| why.is_some());
+                let (left, started): (Vec<Json>, Vec<Json>) = (left.into_iter().map(|(key, why)| json!({"key": key, "why": why})).collect(), started.into_iter().map(|(key, _)| key).collect());
+                started.iter().for_each(|key| self.import(key, "skip"));
+                self.bundles.iter_mut().for_each(|one| one["keys"].as_array_mut().unwrap().retain(|key| !started.contains(key)));
+                self.bundles.retain(|one| one["coming"] != 0 || one["keys"].as_array().is_some_and(|keys| !keys.is_empty()));
+                Reply::json(&json!({"ok": true, "msg": format!("Importing {}.", if started.len() == 1 { "1 song".to_string() } else { format!("{} songs", started.len()) }), "started": started, "left": left}).to_string())
+            }
             "inbox_trash" => {
                 for key in keys {
                     if let Some(at) = self.items.iter().position(|one| one["key"] == key) {
@@ -230,6 +277,8 @@ impl Tray {
                     let mut gone = one["gone"].as_array().cloned().unwrap_or_default();
                     gone.push(sent["rel"].clone());
                     one["gone"] = gone.into();
+                    // Doctor looks the folder up again.
+                    one["until"] = (now() + 6).into();
                 }
                 said("Moved it to the trash.")
             }
@@ -262,14 +311,17 @@ impl Tray {
             let info = with(json!({"id": id(nth), "album": best["album"].as_str().unwrap_or("Tape 4"), "artist": best["artist"].as_str().unwrap_or("Nobody"), "year": 2019, "label": "Harbour", "country": "GB", "media": "CD", "albumdisambig": null, "mediums": 1, "releasegroup_id": best["rg"], "source": "MusicBrainz"}), more);
             json!({"pct": pct, "missing": missing, "misplaced": u8::from(astray), "penalties": if pct < 90 { json!(["year", "label"]) } else { json!([]) }, "dups": dups, "info": info, "rows": rows, "extra": if pct < 80 { json!([extra]) } else { json!([]) }})
         };
-        let had = if one["state"] == "dupe" { json!([{"id": 460, "albumartist": best["artist"], "album": best["album"], "year": 2019, "tracks": 12, "format": "MP3", "bitrate": 320_000}]) } else { json!([]) };
+        // With PRETEND_BUNDLES: the album has "Low Tide" (k404) under a title in signs, and Doctor asks about "High Water" (k402).
+        let there = if one["single"] == "here" { json!([{"title": "L☰W T1DE", "disc": 1, "track": 8, "length": 179, "rel": "01 Song 1.flac"}]) } else { json!([]) };
+        let ask = if one["single"] == "merge" { json!([{"id": "t3", "rel": "01 Song 1.flac", "title": one["song"], "length": 179, "is": {"title": "Flood Season", "medium": 1, "medium_index": 3, "length": 180}, "here": false}]) } else { json!([]) };
+        let had = if one["state"] == "dupe" { json!([{"id": 460, "albumartist": best["artist"], "album": best["album"], "year": 2019, "tracks": 12, "format": "MP3", "bitrate": 320_000, "there": there}]) } else { json!([]) };
         let candidates = if one["state"] == "nomatch" { json!([]) } else {
             json!([release(300, best["pct"].as_u64().unwrap_or(98), best["missing"].as_u64().unwrap_or(0) as usize, false, json!({}), had.clone()), release(301, 86, 2, true, json!({"albumdisambig": "Deluxe", "year": 2020}), had.clone()),
                 release(302, 71, 0, false, json!({"id": "2noRn2Aes5aoNVsU6iWThc", "source": "Spotify", "releasegroup_id": null, "label": null, "country": null}), json!([]))])
         };
         let all: Vec<Json> = (1..=files).map(|nth| json!({"rel": format!("{nth:02} Song {nth}.flac"), "size": 34_000_000, "audio": true})).chain([json!({"rel": "cover.jpg", "size": 400_000, "audio": false}), json!({"rel": "notes.txt", "size": 1200, "audio": false})]).collect();
         let lookup = if one["state"] == "waiting" { Json::Null } else { json!({"albums": [{"n": 0, "dir": ".", "tags": {"artist": best["artist"], "album": best["album"]}, "files": (1..=files).map(on_disk).collect::<Vec<_>>(), "asisDups": had, "candidates": candidates}]}) };
-        Some(json!({"key": key, "name": one["name"], "files": files, "size": one["size"], "changed": one["changed"], "error": one["error"], "stale": false, "searched": one["searched"], "job": one["job"], "looking": false, "bundle": one["bundle"], "all": all, "lookup": lookup}))
+        Some(json!({"key": key, "name": one["name"], "files": files, "size": one["size"], "changed": one["changed"], "error": one["error"], "stale": one["until"].as_i64().is_some_and(|until| now() < until), "searched": one["searched"], "job": one["job"], "looking": false, "bundle": one["bundle"], "ask": ask, "all": all, "lookup": lookup}))
     }
 
     fn soulseek(&mut self, sent: &Json) -> Reply {
@@ -391,7 +443,7 @@ impl Tray {
                 told(json!({"ok": true, "id": id, "q": one["q"], "done": one["done"], "people": one["people"], "results": results}))
             }
             (false, "/atlas/api/slskd") => Some(self.soulseek(&sent())),
-            (true, "/atlas/api/wants") => told(json!({"items": self.wants, "deepcrate": {"on": true, "paused": false}})),
+            (true, "/atlas/api/wants") => told(json!({"items": self.wants, "bundles": self.bundles, "deepcrate": {"on": true, "paused": false}})),
             (false, "/atlas/api/wants") if sent()["ref"].is_string() => {
                 self.fixes.unwant(sent()["ref"].as_str()?);
                 Some(Reply::json(r#"{"ok":true,"removed":1}"#))

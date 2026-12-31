@@ -3,7 +3,7 @@
    Wishlist page both use it) and the cover that flies from a result into the list. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
-  const plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
+  const { plural } = A;
   const SVG = {
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',

@@ -492,14 +492,15 @@ On the card and on each row, also by right-click. Title "More · <song>". In thi
 | Words | Sign | When |
 |---|---|---|
 | Play next | playNext | the song comes after the next one (not for the next, the one that plays, or those before it) |
+| Add to a playlist | listAdd | connected |
 | Watch the video | video | it has one |
 | Go to the album | albums | `album_id` |
 | Go to the artist | artists | `artist_id` |
-| Add to a playlist | listAdd | connected |
+| Song radio | radio | connected |
 | Take out of the queue | out | always, also for the one that plays |
 
 - Least width 190, padding 6, surface-1, border 1 line-strong. Rows 40 high, padding 0 12, gap 12, Plex Sans 14, #f0f1f3; sign 16 in ink-muted; hover or focus: fill #ffffff14, sign ink.
-- Stands at the key's left, 6 under it; 6 above it when it would come within 8 of the bar; at least 8 from the window's edges (edit.js:34-40). A right-click opens it at the row's dots too, not at the pointer.
+- Stands at the key's left, 6 under it; 6 above it when it would come within 8 of the bar; at least 8 from the window's edges (edit.js:34-40). A right-click opens it at the pointer (since Dec 30, 2026), above it when there is no room under it.
 - In: .16s ease-out from 4 higher and clear (edit.css:39-43). Out: at once.
 - First row has the focus. Up, Down (round), Home, End, Space, Return; Esc and Tab close it. Closes on a press elsewhere, scrolling, resizing, or the same key again (17-19, 54-71).
 

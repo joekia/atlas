@@ -259,6 +259,11 @@ impl Player {
         self.waits.is_some() || self.engine.goes() || self.other.goes()
     }
 
+    /// A player has the song, and it stands because somebody pressed Pause.
+    pub fn is_paused(&self) -> bool {
+        if self.engine.song.is_empty() { self.other.holds() && !self.other.on && !self.other.over && !self.other.failed && !self.line.wrong } else { self.engine.stands == Stands::Paused }
+    }
+
     /// Where the sound is, in seconds.
     pub fn at(&self) -> f64 {
         if self.waits.is_some() || self.resume > 0.0 {
@@ -795,6 +800,15 @@ impl Player {
         Vec::new()
     }
 
+    /// The engine's song is still on its way, and is to begin at another place than `was`. See `Playing::opens_at`.
+    pub fn opens_at(&mut self, was: f64, seconds: f64) -> Vec<Do> {
+        if self.waits.is_some() || self.engine.song.is_empty() || self.engine.stands != Stands::Opening || self.engine.at != was || !seconds.is_finite() {
+            return Vec::new();
+        }
+        self.engine.at = seconds.max(0.0);
+        vec![Do::Jump(self.engine.at)]
+    }
+
     /// The switch in the settings: who plays from now on. A song that goes is started again by the other of the two.
     pub fn switch(&mut self, here: &Here, by_engine: bool) -> Vec<Do> {
         let mut todo = Vec::new();
@@ -883,7 +897,7 @@ impl Player {
     /// - `song`: the current song as the queue has it, or null, and `serial`, its number there
     /// - `goes`: whether the sound goes or is about to, `moves`: whether it comes out right now, `opening`: whether the
     ///   engine is still getting the song ready, `settles`: whether the song waits for another one to follow it. Nothing is
-    ///   fetched for it until then, and its cover is not either
+    ///   fetched for it until then, and its cover is not either. `arrives`: whether the song is on its way, in either player
     /// - `at`, `length`: where in how long a song, in seconds, `can_jump`: whether the slider can be moved
     /// - `sound`: the id of the song that is in a player, `by`: "engine", "other" or null, `play`: another number for each play
     /// - `signal`, `keys`, `mix`: what the bar says (`bar`), `volume`: `{percent, words}`
@@ -912,6 +926,7 @@ impl Player {
             "moves": self.waits.is_none() && if self.engine.song.is_empty() { self.other.goes() && self.other.moves } else { self.engine.stands == Stands::Playing },
             "opening": self.waits.is_some() || self.engine.stands == Stands::Opening,
             "settles": self.waits.is_some(),
+            "arrives": self.waits.is_some() || self.engine.stands == Stands::Opening || self.other.goes() && !self.other.ready,
             "at": self.at(),
             "length": length,
             "can_jump": length > 0.0 && (self.waits.is_some() || self.other.holds() || self.engine.lives()),

@@ -1,9 +1,7 @@
 /* The devices (connect.js): each in a card, the one you hear or control on top, and where the sound of this PC goes in rows. */
-.side-devices .queue-box, .side-devices .words-box, #page:not(.side-devices) .devices-box { display: none; }
-.devices-box { gap: 12px; min-height: 0; padding: 14px 16px 0; }
-.side > .devices-box { flex: 1 1 0; margin-bottom: 14px; }
+.devices-box { gap: 12px; }
 .devices-box > .queue-name { line-height: 32px; }
-.devices { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 0 16px 14px; }
+.devices { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 0 16px 28px; }
 .devices p, .device-top h3 { margin: 0; }
 .device-card { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #ffffff2e; color: #fff; }
 .device-card + .device-card { margin-top: var(--space-2); }
@@ -54,8 +52,5 @@ button.device-take:focus-visible { outline: 1px solid var(--ink); outline-offset
 /* Its key on the bar, with the name of the device that is controlled under it, as wide as three keys. How loud that one is
    stays with it. */
 .device-place { position: relative; display: flex; }
-.device-place[hidden] { display: none; }
 #device-held { position: absolute; top: calc(100% + 2px); left: -100%; width: 300%; font: 10px/12px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .dial.is-elsewhere { opacity: .35; pointer-events: none; }
-@media (max-width: 900px) { .side > .devices-box { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; }
-  .on-map .side > .devices-box { flex: 1 1 0; height: auto; margin-bottom: 14px; } }

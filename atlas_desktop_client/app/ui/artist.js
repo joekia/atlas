@@ -364,20 +364,7 @@ async function artistPlace(place, have) {
         keys.querySelectorAll("button").forEach((key) => (key.disabled = false));
       }
     };
-    for (const [icon, label, act] of [
-      ["play", "Play", (all) => playSongs(all, 0, from)],
-      ["shuffle", "Shuffle", async (all) => {
-        await playSongs(all, Math.floor(Math.random() * all.length), from);
-        setShuffle(true);
-      }],
-      ["playLast", "Play Last", (all) => addToQueue(all, false)],
-    ]) {
-      const key = press("ma-icon", withSongs(act));
-      buttonIcon(key, icon, `${label} · ${artist.name}`);
-      key.classList.toggle("is-main", icon === "play");
-      keys.append(key);
-    }
-    keys.append(loveKey("artist", artist), picksKey(worn));
+    keys.append(...playKeys(artist.name, from, withSongs), loveKey("artist", artist), picksKey(worn));
     hero.append(keys);
   }
 
@@ -394,15 +381,7 @@ async function artistPlace(place, have) {
       head.append(el("h3", "", set.label), el("span", "ma-data", set.albums.length));
     }
     if (at === 0 && artist.albums.length > 1) {
-      const orders = el("div", "line");
-      for (const [one, label] of [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]]) {
-        // Another order takes this one's place. Back does not walk through orders.
-        const pick = press("ma-btn", () => go({ kind: "artist", id: place.id, order: one }, false));
-        pick.textContent = label;
-        pick.classList.toggle("is-on", one === order);
-        orders.append(pick);
-      }
-      head.append(orders);
+      head.append(orderKeys([["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "A to Z"]], order, { kind: "artist", id: place.id }));
     }
     const grid = el("div", "grid");
     grid.append(...set.albums.map((album) => albumCard(album, false)));

@@ -382,6 +382,10 @@ fn samples_are_written_as_they_are() {
 #[test]
 #[ignore = "needs tools/nas-try-airplay.sh"]
 fn to_a_real_receiver() {
+    // Its answer got lost: nobody has the time to answer here. It is found all the same when it is to be played to.
+    let air = Arc::new(Air::default());
+    assert!(air.look(Duration::ZERO) && air.found().is_empty() && !air.is_due());
+    assert!(air.open(&format!("Pretend Kitchen{MARK}")).is_some(), "the music would go to the computer's own output");
     let air = Arc::new(Air::default());
     assert!(air.look(Duration::from_secs(4)));
     println!("found: {:?}", air.found());

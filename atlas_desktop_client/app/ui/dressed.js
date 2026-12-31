@@ -6,15 +6,9 @@
 // too. Read after app.js and before library.js, whose functions it uses once something is on show.
 "use strict";
 
-let nowPlain = false;
+let nowPlain = keptChoice("now-look") === "plain";
 // Whether an artist's logo stands in the place of their name. Switched on in Settings.
-let nowLogo = false;
-try {
-  nowPlain = localStorage.getItem("now-look") === "plain";
-  nowLogo = localStorage.getItem("now-logo") === "on";
-} catch (unused) {
-  // Nothing is kept here. It is dressed, then.
-}
+let nowLogo = keptChoice("now-logo") === "on";
 
 // The last artists that played, by id: an artist's look is found by all of their albums.
 const nowArtists = new Map();
@@ -372,8 +366,7 @@ async function nowWords(song, artist, look, dressed) {
   words.append(head);
   if (!song) return words;
   const link = (name, place) => {
-    const key = press("bar-link", () => goTo(place));
-    key.textContent = name;
+    const key = press("bar-link", () => goTo(place), name);
     key.disabled = !place.id;
     return key;
   };
@@ -435,13 +428,14 @@ async function nowLook(song) {
   return { artist, look: await artistLook(artist) };
 }
 
-// Where the song leads, and who made it (Joey, Dec 28, 2026: "where there's a meatball menu icon for album/artist/song
-// credits"). The credits' own key on the bar is not there meanwhile (side.js).
+// Where the song leads, a playlist for it (Joey, Dec 29, 2026: "Add to playlist should be in this submenu"), and who made it
+// (Dec 28, 2026: "where there's a meatball menu icon for album/artist/song credits"). The credits' own key on the bar is not there meanwhile (side.js).
 function nowMenu() {
   const song = nowFor, rows = [];
   if (!song) return;
   if (song.artist_id) rows.push(["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]);
   if (song.album_id) rows.push(["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]);
+  if (lineUp) rows.push(["listAdd", "Add to playlist", () => addToPlaylist([song])]);
   rows.push(["credits", peopleOnShow() ? "Close Song credits" : "Song credits", () => byId("toggle-people").click()]);
   openEdit(byId("now-more"), `"${song.title || "No title"}"`, rows);
 }
@@ -453,8 +447,7 @@ function drawNowKey(song) {
   const key = byId("now-look");
   key.hidden = !song;
   buttonIcon(key, "look", nowPlain ? "Dress it in the artist's look" : "The artist's look is on. Press to have it plain");
-  key.classList.toggle("is-on", !nowPlain);
-  key.setAttribute("aria-pressed", String(!nowPlain));
+  lightKey(key, !nowPlain);
 }
 
 // Draws the song, and dresses the view for it. Called for the same song again it changes only what is not as it was:

@@ -18,7 +18,7 @@ The tests are in `engine/tests/player.rs`, `playing.rs`, `queue.rs`, `lyrics.rs`
 
 ## Joining it up
 
-1. Give `playing.rs` a `House`: where the queue, the store, the songs and the connection are, what to do when the queue changed, and where news goes. Today's is `Here` in `app/src/main.rs`.
+1. Give `playing.rs` a `House`: where the queue, the store, the songs and the connection are, what to do when the queue changed, and where news goes. The one all versions have is `Here` in `shared/src/home.rs`.
 2. `Playing::new(house, deck, heard)`, then `start()`.
 3. A press goes to `key` by its name, or to `press`. `shuffle_on`, `love` and `love_song` wait for the network: call them off the main thread. Every change of the queue goes through `change`.
 4. After signing in with a queue of the last run: `brought_back()`. When nobody is signed in any more: `quiet()`.

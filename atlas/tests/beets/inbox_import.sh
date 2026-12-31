@@ -42,19 +42,10 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review \
 DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete \
 DOCTOR_PY=/venv/bin/python ND_USER= /venv/bin/python - "$T" <<'PY'
-import importlib.util, os, sys
+import os, sys
 T = sys.argv[1]
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 inbox = ld.inbox
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 
 LOOKUPS = {}
 def entry(key):
@@ -96,5 +87,5 @@ check("two albums imported, neither in the old copy's folder: nothing is guessed
 check("one album imported to a new folder (another year): it gets the one cover",
       inbox.carry_covers(batch[0]["id"], [{"dir": o1}]) == 1 and os.path.exists(os.path.join(o1, "cover.webp")))
 check("a batch that's gone: nothing happens", inbox.carry_covers("l:not there", [{"dir": d2}]) == 0 and not os.path.exists(cov))
-sys.exit(1 if bad else 0)
+done()
 PY

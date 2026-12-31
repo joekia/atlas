@@ -11,6 +11,7 @@
    In the claude.ai prototype it runs on a made-up inbox built from the sample library and changes nothing real. */
 (function () {
   const A = window.Atlas, db = A.db, S = db.S, esc = A.esc;
+  const { human } = A;
   const R = window.AtlasReal;
   const DAY = 86400;
   const ICON = {
@@ -20,7 +21,6 @@
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
     back: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
   };
-  const human = (n) => { n = Math.max(0, +n || 0); for (const u of ['B', 'KB', 'MB', 'GB', 'TB']) { if (n < 1024 || u === 'TB') return (u === 'B' || u === 'KB' ? Math.round(n) : n.toFixed(1)) + ' ' + u; n /= 1024; } return ''; };
   const ago = (t) => { if (!t) return ''; const s = Date.now() / 1000 - t; if (s < 90) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < DAY) return Math.round(s / 3600) + ' h ago'; return Math.round(s / DAY) + ' days ago'; };
   // where an album you already have lives: its Atlas page, or (if Atlas hasn't built since it arrived) its folder
   const libPath = (d) => { const p = String(d.path || ''); const i = p.indexOf('/library/'); return i >= 0 ? p.slice(i + 9) : p; };
@@ -180,8 +180,16 @@
       a.files.map((f) => `<tr ${f.gone ? 'data-gone' : ''}><td class="num">${f.track || ''}</td><td>${esc(f.title || '')}</td><td>${esc(f.artist || '')}</td><td>${fileName(f)}</td><td class="num">${f.gone ? '' : A.dur(f.length)}</td><td class="ibx__x">${fileBin(f)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
+  // A copy that has every song of the folder already (`there`, from Doctor): then there is nothing to merge into it.
+  const allThere = (a, d) => d.there?.length > 0 && d.there.length >= a.files.filter((f) => !f.gone).length;
   // A folder with fewer songs than the copy you have is a part of that album: merge it by default, don't replace.
-  const dupDefault = (a, dups) => (a.files.length < Math.max(...dups.map((d) => d.tracks || 0)) ? 'merge' : 'replace');
+  const dupDefault = (a, dups) => (a.files.length >= Math.max(...dups.map((d) => d.tracks || 0)) ? 'replace' : dups.some((d) => allThere(a, d)) ? 'skip' : 'merge');
+  const thereNote = (a, d) => (!d.there?.length ? '' : `<small>${!allThere(a, d) ? `${d.there.length} of the ${a.files.length} songs in this folder are on it already.`
+    : `${d.there.length === 1 ? 'This song is' : `All ${d.there.length} songs are`} on it already${d.there.length === 1 ? `: ${d.there[0].track}. ${esc(d.there[0].title)}, ${A.dur(d.there[0].length)}` : ''}. The folder can go to the trash.`}</small>`);
+  // What the last merge has to ask: a file as long as the track it would go on, under another name (I.ask, from Doctor).
+  const askBlock = (key, I) => (!I.ask?.length ? '' : `<div class="ibx__dup"><h3>Is it the same song?</h3>
+      <ul class="ibx__have">${I.ask.map((q) => `<li><b>${esc(q.title)}</b> (${A.dur(q.length)}) is as long as ${q.is.medium_index || q.is.index}. <b>${esc(q.is.title)}</b> (${A.dur(q.is.length)}).${q.here ? ' Your album has that one, so the file would go to the trash.' : ''}</li>`).join('')}</ul>
+      <button class="btn" type="button" data-act="same" data-key="${key}" ${I.job && (I.job.state === 'queued' || I.job.state === 'running') ? 'disabled' : ''}>Yes, ${I.ask.length > 1 ? 'the same songs' : 'the same song'}</button></div>`);
   // Replace with more than one album to go: each is named with its year and number of songs, and nothing is sent without
   // a yes (Dec 22: the whole 1994 "Weezer" went to the trash with one song of the 2001 one). Doctor refuses it too.
   const allDups = (lists) => [...new Map(lists.flat().map((d) => [d.id, d])).values()];
@@ -190,14 +198,13 @@
   // (end of replaceAsk: tests/inbox_replace.js reads the code above)
   function dupBlock(key, a, dups) {
     if (!dups?.length) return '';
-    const cur = st.dup[key] || dupDefault(a, dups);
-    const d0 = dups[0];
-    const txt = dups.length > 1 ? Object.assign({}, DUP_TXT, { replace: [`Replace all ${dups.length} copies you have`, DUP_TXT.replace[1]] }) : DUP_TXT;
+    const nothing = dups.some((d) => allThere(a, d)), cur = (!(nothing && st.dup[key] === 'merge') && st.dup[key]) || dupDefault(a, dups);
+    const txt = Object.assign({}, DUP_TXT, dups.length > 1 ? { replace: [`Replace all ${dups.length} copies you have`, DUP_TXT.replace[1]] } : {});
+    if (nothing) delete txt.merge;
     return `<div class="ibx__dup"><h3>You already have this album</h3>
-      <ul class="ibx__have">${dups.map((d) => `<li>${db.album['a' + d.id] ? `<a class="link" href="#album-a${d.id}"><b>${esc(d.albumartist)} — ${esc(d.album)}</b></a>` : `<b>${esc(d.albumartist)} — ${esc(d.album)}</b>`}${d.year ? ' · ' + d.year : ''} · ${d.tracks} tracks${d.format ? ' · ' + esc(qual(d)) : ''}${d.path ? `<small class="ibx__where">Library / ${esc(libPath(d))}</small>` : ''}</li>`).join('')}</ul>
+      <ul class="ibx__have">${dups.map((d) => `<li>${db.album['a' + d.id] ? `<a class="link" href="#album-a${d.id}"><b>${esc(d.albumartist)} — ${esc(d.album)}</b></a>` : `<b>${esc(d.albumartist)} — ${esc(d.album)}</b>`}${d.year ? ' · ' + d.year : ''} · ${d.tracks} tracks${d.format ? ' · ' + esc(qual(d)) : ''}${d.path ? `<small class="ibx__where">Library / ${esc(libPath(d))}</small>` : ''}${thereNote(a, d)}</li>`).join('')}</ul>
       <div class="ibx__dupopts" role="radiogroup" aria-label="What to do with the copy you have">${Object.entries(txt).map(([id, [t, s]]) =>
-        `<label class="ibx__opt" data-on="${cur === id}"><input type="radio" name="dup-${key}" value="${id}" data-dup="${key}" ${cur === id ? 'checked' : ''}><span><b>${t}</b><small>${s}</small></span></label>`).join('')}</div>
-      ${d0 ? '' : ''}</div>`;
+        `<label class="ibx__opt" data-on="${cur === id}"><input type="radio" name="dup-${key}" value="${id}" data-dup="${key}" ${cur === id ? 'checked' : ''}><span><b>${t}</b><small>${s}</small></span></label>`).join('')}</div></div>`;
   }
 
   function editBlock(key, a, c) {
@@ -242,6 +249,7 @@
         ${searchBlock(key, I)}</section>
       <section class="ibx__sec"><h3>${c ? 'Track by track' : 'The files'}</h3>${c ? oddNote(c) + trackTable(c) : asisTable(a)}</section>
       ${dupBlock(key, a, dups)}
+      ${askBlock(key, I)}
       ${editBlock(key, a, c)}
       ${actsBlock(key, I, a)}
       ${filesBlock(I)}`;
@@ -394,7 +402,7 @@
           return;
         }
         if (a === 'trash-sel') { const keys = [...st.sel]; st.sel.clear(); after(act('inbox_trash', { keys }), `Moving ${keys.length} to the trash…`); return; }
-        if (a === 'import') {
+        if (a === 'import' || a === 'same') {
           const I = st.item[key]; if (!I?.lookup) return;
           const albums = I.lookup.albums || [];
           const choice = albums.map((x) => `${x.n}=${st.pick[key + ':' + x.n] ?? (x.candidates[0]?.info.id || 'asis')}`);
@@ -402,11 +410,11 @@
           const withDup = albums.find((x) => dupsOf(x).length);
           const edits = st.open[key + ':edit'] || {};
           const set = Object.entries(edits).filter(([k, v]) => k !== '_open' && String(v).trim() !== '').map(([k, v]) => `${k}=${String(v).trim()}`);
-          const dup = withDup ? st.dup[key] || dupDefault(withDup, dupsOf(withDup)) : 'skip';
+          const dup = a === 'same' ? 'merge' : withDup ? st.dup[key] || dupDefault(withDup, dupsOf(withDup)) : 'skip';
           const old = dup === 'replace' ? allDups(albums.map(dupsOf)) : [];
           const ask = replaceAsk(old, st.list?.trashDays || 14);
           if (ask && !confirm(ask)) return;
-          after(act('inbox_import', Object.assign({ key, choice, dup, set }, old.length ? { replace: old.map((d) => d.id) } : {})), 'Importing…');
+          after(act('inbox_import', Object.assign({ key, choice, dup, set }, old.length ? { replace: old.map((d) => d.id) } : {}, a === 'same' ? { same: I.ask.map((q) => q.rel) } : {})), 'Importing…');
           return;
         }
         if (a === 'restore') { after(act('bin_restore', { id: b.dataset.id }), 'Restoring…'); return; }

@@ -10,6 +10,7 @@
 //! - `connect_send` (`send`): one press for one device, `{to, do, ...}`. Answers when it was done there.
 //! - `connect_here` (`here`): this device takes over from another. Answers once sound comes out here.
 //! - `connect_there` (`there`): the other way round.
+//! - `connect_app` (`says`): what this device says of its own ATLAS, or, on a Mac, of the one it can bring to a phone.
 //! - `connect_name` (`rename`): what this device is called. An empty name brings the computer's own back.
 //!
 //! What goes wrong is a sentence for the page, and only ever comes as the answer to a press. Without Atlas everything plays
@@ -29,6 +30,7 @@ use serde_json::{Value as Json, json};
 use crate::atlas::{self, Who};
 use crate::browse;
 use crate::playing::{self, Playing};
+use crate::shelf::put;
 use crate::subsonic::{Server, SongOrder, new_salt};
 use crate::system::Press;
 
@@ -49,9 +51,14 @@ const SLEPT: Duration = Duration::from_secs(5);
 const ANEW: Duration = Duration::from_secs(3);
 /// How long a press may take on the other device, and a queue that is handed over.
 const PRESS: Duration = Duration::from_secs(5);
-const QUEUE: Duration = Duration::from_secs(12);
-/// How long a song may take until it is heard.
+const QUEUE: Duration = Duration::from_secs(PATIENT + 5);
+/// How long a song may take until it is heard once it is here, and how long until it is here. One that Navidrome makes small
+/// comes whole before it can begin, which takes a while on a slow line.
 const SOUND: Duration = Duration::from_secs(10);
+const PATIENT: u64 = 90;
+const ARRIVES: Duration = Duration::from_secs(PATIENT);
+/// Between two times that a song which is still on its way is put where the other device is by now.
+const PUTS: Duration = Duration::from_millis(500);
 /// The most songs of a queue that Atlas takes.
 const SONGS: usize = 5000;
 /// So many songs are asked for one by one. For more, the list of the whole library is read.
@@ -66,6 +73,10 @@ const TAKES: [&str; 9] = ["play", "pause", "next", "previous", "seek", "repeat",
 pub trait House: playing::House + Send + 'static {
     /// The list changed.
     fn connected(&self, news: Json);
+    /// The device with this id asks for the new ATLAS that this one has for it (`Connect::says`).
+    fn brings(&self, _to: &str) -> Result<(), String> {
+        Err("This ATLAS doesn't know that yet.".to_string())
+    }
     /// A music video is on show and takes this press. The song stands still under it, and is to stay so.
     fn video_takes(&self, _press: Press) -> bool {
         false
@@ -100,11 +111,7 @@ impl Own {
     }
 
     fn keep(&self) -> Result<(), String> {
-        let beside = self.file.with_extension("new");
-        self.file.parent().map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(&beside, json!({"id": self.id, "name": self.name}).to_string()))
-            .and_then(|()| fs::rename(&beside, &self.file))
-            .map_err(|why| format!("The name could not be kept: {why}."))
+        put(&self.file, json!({"id": self.id, "name": self.name}).to_string().as_bytes()).map_err(|why| format!("The name could not be kept: {why}."))
     }
 
     fn called(&self) -> &str {
@@ -139,6 +146,8 @@ struct Held {
     /// Whether Atlas answers.
     on: bool,
     said: Option<Said>,
+    /// What this device says of its ATLAS. Atlas passes it on and does not read it.
+    app: Json,
     /// The stamp of the songs that Atlas has.
     songs: String,
     /// How often Atlas was told something.
@@ -147,6 +156,15 @@ struct Held {
     noted: String,
     /// When a question was opened anew, or will be.
     anew: Option<Instant>,
+    brought: Option<Brought>,
+}
+
+/// A song that came here from a device that plays on until it is heard here.
+struct Brought {
+    from: String,
+    song: Json,
+    /// Whether somebody still waits for it (`is_heard`). What is heard later on is for `takes_over_late`.
+    waits: bool,
 }
 
 /// See the top of this file.
@@ -159,6 +177,9 @@ pub struct Connect<T: House> {
     over: AtomicBool,
     /// The number of the question that counts. One that was asked before has gone nowhere, and its answer is dropped.
     turn: AtomicU64,
+    /// `SOUND` and `ARRIVES`, in milliseconds.
+    sound: AtomicU64,
+    arrives: AtomicU64,
 }
 
 impl<T: House> Connect<T> {
@@ -168,10 +189,17 @@ impl<T: House> Connect<T> {
             own: Own::open(file, kind, computer)?,
             boot: String::new(), rev: 0, after: 0, did: 0, refused: String::new(),
             devices: Vec::new(), heard: Instant::now(), on: false,
-            said: None, songs: String::new(), told: 0, noted: String::new(), anew: None,
+            said: None, app: Json::Null, songs: String::new(), told: 0, noted: String::new(), anew: None,
+                brought: None,
         };
         let run = new_salt().map_err(|why| why.to_string())?;
-        Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false), turn: AtomicU64::new(0) }))
+        Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false), turn: AtomicU64::new(0), sound: AtomicU64::new(SOUND.as_millis() as u64), arrives: AtomicU64::new(ARRIVES.as_millis() as u64) }))
+    }
+
+    /// Another patience than `SOUND` and `ARRIVES`. For the tests.
+    pub fn patient(&self, sound: Duration, arrives: Duration) {
+        self.sound.store(sound.as_millis() as u64, Ordering::SeqCst);
+        self.arrives.store(arrives.as_millis() as u64, Ordering::SeqCst);
     }
 
     /// Listens to Atlas and tells it what plays from now on, on two threads, for as long as somebody has this.
@@ -296,8 +324,12 @@ impl<T: House> Connect<T> {
         let has = song["id"].is_string();
         let text = |what: &Json| what.as_str().unwrap_or_default().to_string();
         let held = self.held();
-        let now = json!({
-            "device": held.own.id, "name": held.own.called(), "kind": held.own.kind, "takes": if has { &TAKES[..] } else { &["load"] },
+        let mut takes = if has { TAKES.to_vec() } else { vec!["load"] };
+        if held.app["brings"].is_object() && held.app["phones"].is_object() {
+            takes.push("bring");
+        }
+        let mut now = json!({
+            "device": held.own.id, "name": held.own.called(), "kind": held.own.kind, "takes": takes,
             "playing": has && shown["goes"] == true, "at": (shown["at"].as_f64().unwrap_or(0.0).max(0.0) * 10.0).round() / 10.0,
             "volume": shown["volume"]["percent"], "repeat": repeat, "shuffle": shuffle, "sound": if has { text(&shown["signal"]["format"]) } else { String::new() },
             "song": has.then(|| json!({"id": song["id"], "title": text(&song["title"]), "artist": text(&song["artist"]), "album": text(&song["album"]),
@@ -305,6 +337,10 @@ impl<T: House> Connect<T> {
             "queue": (of > 0).then(|| json!({"stamp": stamp, "index": index, "of": of})), "from": from,
             "did": did, "said": refused,
         });
+        // One that has nothing to say of it reports as before.
+        if !held.app.is_null() {
+            now["app"] = held.app.clone();
+        }
         (now, has && shown["moves"] == true)
     }
 
@@ -313,6 +349,7 @@ impl<T: House> Connect<T> {
         let Some(server) = self.server() else { return Duration::from_secs(1) };
         let (mut now, moves) = self.now();
         let when = Instant::now();
+        self.takes_over_late(&now, moves);
         let at = now["at"].as_f64().unwrap_or(0.0);
         let stamp = now["queue"]["stamp"].as_str().unwrap_or_default().to_string();
         let mut words = now.clone();
@@ -462,6 +499,7 @@ impl<T: House> Connect<T> {
             }),
             "jump" => return self.did(number, self.jumps(command)),
             "load" => return self.loads(server, command, number),
+            "bring" => return self.did(number, self.playing.house().brings(command["from"].as_str().unwrap_or_default())),
             _ => return self.did(number, Err("This ATLAS doesn't know that yet.".to_string())),
         };
         let done = if self.playing.house().video_takes(press) { Ok(()) } else { self.playing.from_afar(press) };
@@ -496,8 +534,15 @@ impl<T: House> Connect<T> {
         match taken {
             // The sound is waited for beside it: Pause is to work meanwhile.
             Ok(()) if goes => {
-                let this = self.clone();
-                thread::spawn(move || this.did(number, this.is_heard()));
+                let (this, from) = (self.clone(), command["from"].as_str().unwrap_or_default().to_string());
+                thread::spawn(move || {
+                    let heard = this.brings(&from, true);
+                    // It counts as taken over, and the other one pauses by itself.
+                    if heard.is_ok() {
+                        this.held().brought = None;
+                    }
+                    this.did(number, heard.map(drop));
+                });
             }
             other => self.did(number, other),
         }
@@ -514,6 +559,12 @@ impl<T: House> Connect<T> {
         let mut devices = vec![mine];
         devices.extend(held.devices.iter().filter(|device| device["device"] != held.own.id.as_str()).map(|device| moved_on(device, since)));
         json!({"me": held.own.id, "name": held.own.called(), "on": held.on, "devices": devices})
+    }
+
+    /// What this device says of its ATLAS from now on: a small object, or null for nothing. With `brings` in it this device
+    /// knows of a new ATLAS for others, and with `phones` too it installs it, and takes the press "bring".
+    pub fn says(&self, app: Json) {
+        self.held().app = app;
     }
 
     /// Gives this device a name, or with an empty one the computer's own.
@@ -558,8 +609,42 @@ impl<T: House> Connect<T> {
         let (asked, goes) = (Instant::now(), theirs["playing"] == true);
         let at = || theirs["at"].as_f64().unwrap_or(0.0) + if goes { theirs["age"].as_f64().unwrap_or(0.0) / 1000.0 + asked.elapsed().as_secs_f64() } else { 0.0 };
         self.takes(&server, &theirs, &theirs["from"], at, true)?;
-        self.is_heard()?;
-        if goes { self.send(&json!({"to": device, "do": "pause"})) } else { Ok(()) }
+        if self.brings(device, goes)? && goes { self.send(&json!({"to": device, "do": "pause"})) } else { Ok(()) }
+    }
+
+    /// Waits for what came from this device (`is_heard`). When it is not heard for now and that device plays on, this keeps in
+    /// mind that the two are not to play at once.
+    fn brings(&self, from: &str, goes: bool) -> Result<bool, String> {
+        let song = self.playing.stands()["song"]["id"].clone();
+        self.held().brought = goes.then(|| Brought { from: from.to_string(), song, waits: true });
+        let heard = self.is_heard(from);
+        let mut held = self.held();
+        if heard == Ok(true) {
+            held.brought = None;
+        } else if let Some(brought) = &mut held.brought {
+            brought.waits = false;
+        }
+        heard
+    }
+
+    /// The song that nobody waits for any more is heard after all: the device it came from is told to pause, if it still plays.
+    /// Another song that was put on here since has nothing to do with that device.
+    fn takes_over_late(self: &Arc<Self>, now: &Json, moves: bool) {
+        let mut held = self.held();
+        let Some(brought) = held.brought.as_ref().filter(|brought| !brought.waits) else { return };
+        let is_it = brought.song == now["song"]["id"];
+        if is_it && !moves {
+            return;
+        }
+        let from = held.brought.take().map(|brought| brought.from).unwrap_or_default();
+        if is_it && held.device(&from).is_some_and(|device| device["here"] == true && device["playing"] == true) {
+            let this = self.clone();
+            thread::spawn(move || {
+                if let Err(why) = this.send(&json!({"to": from, "do": "pause"})) {
+                    this.playing.note(&format!("connect: the device the song came from could not be paused. {why}"));
+                }
+            });
+        }
     }
 
     /// Another device takes over from this one, and this one pauses once it plays there.
@@ -593,21 +678,68 @@ impl<T: House> Connect<T> {
         self.playing.takes_over(&json!(lined), before, place, theirs["repeat"].as_str().unwrap_or("off"), at(), goes)
     }
 
-    /// Waits until the song is heard, or the one that somebody went on to meanwhile.
-    fn is_heard(&self) -> Result<(), String> {
+    /// Waits until the song is heard, or the one that somebody went on to meanwhile. While it is still on its way the music goes
+    /// on over there (`from`), so it is to begin where that is by then. False when somebody pressed Pause here and left it at
+    /// that, or put on another song that is not heard yet: that one is never paused, and nothing is said about it here.
+    fn is_heard(&self, from: &str) -> Result<bool, String> {
+        let (sound, arrives) = (Duration::from_millis(self.sound.load(Ordering::SeqCst)), Duration::from_millis(self.arrives.load(Ordering::SeqCst)));
         let asked = Instant::now();
-        while asked.elapsed() < SOUND {
-            let shown = self.playing.stands();
-            if shown["moves"] == true {
-                return Ok(());
+        let (mut arrived, mut went, mut put) = (asked, asked, asked);
+        let shown = self.playing.stands();
+        let (mut song, mut at, mut is_another) = (shown["song"]["id"].clone(), shown["at"].as_f64().unwrap_or(0.0), false);
+        loop {
+            let (shown, is_paused) = (self.playing.stands(), self.playing.is_paused());
+            if shown["song"]["id"] != song {
+                (song, is_another) = (shown["song"]["id"].clone(), true);
+                (arrived, went) = (Instant::now(), Instant::now());
+                if let Some(brought) = &mut self.held().brought {
+                    brought.song = song.clone();
+                }
             }
-            if shown["goes"] == false && asked.elapsed() > Duration::from_millis(500) {
-                let why = shown["says"]["words"].as_str().filter(|words| !words.is_empty());
-                return Err(why.unwrap_or("The song didn't start.").to_string());
+            if shown["moves"] == true {
+                return Ok(true);
+            }
+            let opens = shown["arrives"] == true;
+            if opens || is_paused {
+                arrived = Instant::now();
+            }
+            if !is_paused {
+                went = Instant::now();
+            } else if went.elapsed() >= sound {
+                return Ok(false);
+            }
+            let stands = shown["goes"] == false && !is_paused && asked.elapsed() > Duration::from_millis(500);
+            let late = asked.elapsed() >= arrives;
+            if stands || late || arrived.elapsed() >= sound {
+                if is_another {
+                    return Ok(false);
+                }
+                let how = if stands { "and the player stands" } else if opens { "and the song is not here yet" } else { "though the song is here" };
+                self.playing.note(&format!("connect: no sound came of it in {:.1} s, {how}", asked.elapsed().as_secs_f64()));
+                if shown["goes"] == true && !is_paused {
+                    // It is not to begin by itself later on: it plays over there still.
+                    let _ = self.playing.from_afar(Press::Pause);
+                }
+                if late && opens && !is_paused {
+                    return Err("The song takes too long to arrive.".to_string());
+                }
+                return Err(shown["says"]["words"].as_str().filter(|words| !words.is_empty()).unwrap_or("The song didn't start.").to_string());
+            }
+            if opens && put.elapsed() >= PUTS {
+                put = Instant::now();
+                if let Some(now) = self.stands_at(from, &song).filter(|now| self.playing.opens_at(at, *now)) {
+                    at = now;
+                }
             }
             thread::sleep(Duration::from_millis(50));
         }
-        Err("The song didn't start.".to_string())
+    }
+
+    /// Where another device is by now in this song. None when it plays another one, or is gone.
+    fn stands_at(&self, device: &str, song: &Json) -> Option<f64> {
+        let held = self.held();
+        let theirs = held.device(device).filter(|theirs| theirs["here"] == true && theirs["song"]["id"] == *song)?;
+        moved_on(theirs, held.heard.elapsed())["at"].as_f64()
     }
 }
 
@@ -644,6 +776,10 @@ fn cover_of(song: &Json) -> Json {
 fn barely(now: &Json) -> Json {
     let mut now = now.clone();
     (now["from"], now["sound"]) = (Json::Null, "".into());
+    // An Atlas from before there was one.
+    if let Some(fields) = now.as_object_mut() {
+        fields.remove("app");
+    }
     if now["song"].is_object() {
         (now["song"]["cover"], now["song"]["albumId"]) = (Json::Null, Json::Null);
     }
@@ -706,7 +842,7 @@ fn songs_of(server: &Arc<Server>, ids: &[&str]) -> Result<HashMap<String, Json>,
     let mut wrong = None;
     if wanted.len() <= ONE_BY_ONE {
         for some in wanted.chunks(AT_ONCE) {
-            for came in at_once(some, |id| browse::song(server, id)) {
+            for came in browse::at_once(some, |id| browse::song(server, id), broke_off) {
                 match came {
                     Ok(song) => drop(songs.insert(song["id"].as_str().unwrap_or_default().to_string(), song)),
                     Err(why) => wrong = Some(why),
@@ -718,7 +854,7 @@ fn songs_of(server: &Arc<Server>, ids: &[&str]) -> Result<HashMap<String, Json>,
         while songs.len() < wanted.len() {
             let pages: Vec<usize> = (0..AT_ONCE).map(|page| from + page * PAGE).collect();
             let mut is_last = false;
-            for came in at_once(&pages, |from| server.songs(SongOrder::ByTitle, PAGE, *from).map_err(browse::in_words)) {
+            for came in browse::at_once(&pages, |from| server.songs(SongOrder::ByTitle, PAGE, *from).map_err(browse::in_words), broke_off) {
                 let page = came?;
                 is_last |= page.taken < PAGE;
                 for song in page.songs.iter().filter(|song| wanted.binary_search(&song.id.as_str()).is_ok()) {
@@ -737,10 +873,6 @@ fn songs_of(server: &Arc<Server>, ids: &[&str]) -> Result<HashMap<String, Json>,
     }
 }
 
-fn at_once<A: Sync, R: Send>(what: &[A], ask: impl Fn(&A) -> Result<R, String> + Sync) -> Vec<Result<R, String>> {
-    let ask = &ask;
-    thread::scope(|scope| {
-        let asked: Vec<_> = what.iter().map(|one| scope.spawn(move || ask(one))).collect();
-        asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err("Asking for a song broke off.".to_string()))).collect()
-    })
+fn broke_off<T>() -> Result<T, String> {
+    Err("Asking for a song broke off.".to_string())
 }

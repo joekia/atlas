@@ -141,8 +141,16 @@ impl Lists {
                     }
                     ("POST", "tracks", _) => list.songs.extend(body()["ids"].as_array()?.iter().filter_map(|id| Some(id.as_str()?.to_string()))),
                     ("DELETE", "tracks", _) => {
-                        let at = named("id").parse::<usize>().ok().filter(|at| (1..=list.songs.len()).contains(at))?;
-                        list.songs.remove(at - 1);
+                        // Any number of places, all counted as they stand before.
+                        let out: Vec<usize> = call.query.iter().filter(|(key, _)| key == "id").filter_map(|(_, at)| at.parse().ok()).collect();
+                        if out.is_empty() || !out.iter().all(|at| (1..=list.songs.len()).contains(at)) {
+                            return None;
+                        }
+                        let mut at = 0;
+                        list.songs.retain(|_| {
+                            at += 1;
+                            !out.contains(&at)
+                        });
                     }
                     ("PUT", "tracks", Some(from)) if (1..=list.songs.len()).contains(&from) => {
                         let to: usize = body()["insert_before"].as_str()?.parse().ok()?;

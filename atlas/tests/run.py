@@ -34,7 +34,7 @@
    (tests/test_way.py; tests/way_sound.py has the numbers, from there too), and how lyrics in another script sound
    (tests/test_readings.py), finding a song by a line of its words (tests/test_words.py), and
    repairing one song (tests/test_repair_api.py; tests/navidrome/repair.sh does the swap with a real Navidrome),
-   ATLAS Connect (tests/test_connect.py),
+   ATLAS Connect (tests/test_connect.py), what the desktop app's backup gets and never gets (tests/test_backup.py),
    English under foreign lyrics (tests/test_english_lyrics.py), and an artist's best known songs
    (tests/test_topsongs.py).
 6. The deploy tools, end to end on a fake NAS (tests/test_deploy.py).
@@ -128,6 +128,7 @@ else:
 
 for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Which albums the Inbox calls copies, and what Replace may put in the trash", "test_inbox_copies.py"),
+                    ("Which songs of a playlist's Get all may go in with one press", "test_getall.py"),
                     ("Songs of one album that came one by one are one import, and can be taken apart", "test_bundles.py"),
                     ("Doctor's \"It's fine\" and its Undo", "test_fine.py"),
                     ("The wishlist follows each download (fake deepcrate)", "test_wishlist.py"),
@@ -165,6 +166,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("Finding a song by a line of its words, with Navidrome's ids", "test_words.py"),
                     ("Repairing one song: the search, the one file, how it stands (fake slskd)", "test_repair_api.py"),
                     ("ATLAS Connect: which device plays what, and commands between them", "test_connect.py"),
+                    ("ATLAS Backup: what is handed out, and that no sign-in ever is", "test_backup.py"),
                     ("English under foreign lyrics: which songs, what a player is told, the translator's helper (a made-up model)", "test_english_lyrics.py")):
     step(title)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", test)], cwd=ROOT)

@@ -14,6 +14,7 @@
 const NEWS_PLACES = {
   orbits: () => go({ kind: "orbits" }),
   explore: () => go({ kind: "explore" }),
+  thisday: () => showThisDay(),
   albums: () => go({ kind: "albums", order: "newest" }),
   songs: () => go({ kind: "songs", order: "title" }),
   artists: () => go({ kind: "artists" }),
@@ -40,13 +41,7 @@ const NEWS_READY = { pressed: 1500, byItself: 6000 };
 // The highest release that was shown, or null when none ever was. A page that takes this one's place is told it too
 // (updates.js), so where nothing can be kept the screen still does not come back in the same run.
 let newsSeen = (() => {
-  let kept = null;
-  try {
-    kept = localStorage.getItem("news-seen");
-  } catch (unused) {
-    // Nothing can be kept here.
-  }
-  const known = [kept, cameFrom?.news?.seen].filter((one) => one !== null && one !== undefined && Number.isFinite(Number(one)));
+  const known = [keptChoice("news-seen"), cameFrom?.news?.seen].filter((one) => one !== null && one !== undefined && Number.isFinite(Number(one)));
   return known.length ? Math.max(...known.map(Number)) : null;
 })();
 // What is on show, the newest first, and which of them.
@@ -111,8 +106,7 @@ function newsThing(one, things) {
   const thing = el("article", "news-thing"), words = el("div", "news-words"), where = el("div", "news-where"), show = press("ma-btn", () => {
     shutNews();
     NEWS_PLACES[one.go]();
-  });
-  show.textContent = "Show me";
+  }, "Show me");
   where.append(el("p", "ma-label", "Where it is"), el("p", "body", one.where));
   // A long name is set smaller, and so is one with a long word in it: no word is broken (news.css).
   const name = el("h2", one.name.length > 26 ? "is-long" : "", one.name), face = getComputedStyle(document.documentElement).getPropertyValue("--font-display");
@@ -147,8 +141,7 @@ function drawNewsFoot() {
   }
   const keys = el("div", "news-keys"), next = press("ma-btn is-on", nextNews);
   if (several) {
-    const before = press("ma-btn", () => turnNews(newsAt - 1));
-    before.textContent = "Back";
+    const before = press("ma-btn", () => turnNews(newsAt - 1), "Back");
     keys.append(before);
   }
   keys.append(next);

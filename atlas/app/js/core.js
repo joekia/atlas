@@ -7,6 +7,8 @@
   const $$ = (A.$$ = (s, el = document) => [...el.querySelectorAll(s)]);
   const esc = (A.esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   A.fmtN = (n) => Number(n || 0).toLocaleString('en-US');
+  A.plural = (n, one, many = one + 's') => `${A.fmtN(n)} ${n === 1 ? one : many}`;
+  A.human = (n) => { n = Math.max(0, +n || 0); for (const u of ['B', 'KB', 'MB', 'GB', 'TB']) { if (n < 1024 || u === 'TB') return (u === 'B' || u === 'KB' ? Math.round(n) : n.toFixed(1)) + ' ' + u; n /= 1024; } return ''; };
   A.dur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; };
   A.hours = (s) => Math.round((s || 0) / 360) / 10;
   A.yr = (y) => (y ? ` · ${y}` : '');

@@ -67,20 +67,11 @@ BEETSDIR=$T /venv/bin/beet -c $T/config.yaml ls >/dev/null 2>&1
 PATH=/usr/local/bin:/usr/bin:/bin BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review DOCTOR_INBOX_SETTLE=0 \
 DOCTOR_INBOX_TRASH=$T/inbox-trash DOCTOR_INTAKE=$T/intake DOCTOR_QUARANTINE=$T/quarantine DOCTOR_SLSKD_DONE=$T/complete \
 DOCTOR_PY=/venv/bin/python ND_USER= /venv/bin/python - "$T" <<'PY'
-import importlib.util, json, os, shutil, sys, threading, urllib.request, http.server
+import json, os, shutil, sys, threading, urllib.request, http.server
 T = sys.argv[1]
 ID = "11111111-1111-4111-8111-111111111111"
-sys.path.insert(0, "/doctor")
-spec = importlib.util.spec_from_file_location("library_doctor", "/doctor/library_doctor.py")
-ld = importlib.util.module_from_spec(spec)
-sys.modules["__main__"] = ld          # the inbox and intake reach Doctor through __main__
-spec.loader.exec_module(ld)
+from doctor_here import check, done, ld
 inbox, R = ld.inbox, os.path.join(T, "review")
-bad = 0
-def check(name, ok, detail=""):
-    global bad
-    bad += not ok
-    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  " + str(detail)))
 def files():
     return sorted(os.path.relpath(os.path.join(r, f), R) for r, _, fs in os.walk(R) for f in fs)
 def look():
@@ -151,5 +142,6 @@ msg = inbox.run_import({"key": key, "choices": ["0=" + ID], "dup": "merge"})
 check("merged into the album you have: the two that are on it go in", songs() == [("Drukqs", ID, ["Song 1", "Song 2", "Song 3", "Song 5", "Song 7"])], (msg, songs()))
 check("  the third stays in the Inbox, and it says so", "1 stayed in the Inbox" in msg and "half speed" in msg
       and [f for f in files() if f.startswith(NAME) and f.endswith(".flac")] != [], (msg, files()))
-sys.exit(1 if bad else 0)
+check("  and the history names it, for the wishlist", inbox.history()[-1]["stayed"] == ["Song 6 half speed alternative version"], inbox.history()[-1])
+done()
 PY

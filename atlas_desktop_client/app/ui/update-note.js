@@ -8,13 +8,7 @@
 
 const SHUT_UPDATE = "atlas-update-shut";
 const versionWords = (one) => [one?.version, one?.number && `${updates.canary ? "Canary" : "Update"} ${one.number}`].filter(Boolean).join(" · ") || "Unknown";
-const updateSentAway = () => {
-  try {
-    return Number(localStorage.getItem(SHUT_UPDATE)) || 0;
-  } catch (unused) {
-    return 0;
-  }
-};
+const updateSentAway = () => Number(keptChoice(SHUT_UPDATE)) || 0;
 const updateReady = () => updates?.ready || null;
 
 function drawUpdateNote() {
@@ -30,11 +24,7 @@ function drawUpdateNote() {
 
 function shutUpdateNote() {
   byId("bar-update").classList.remove("is-on");
-  try {
-    localStorage.setItem(SHUT_UPDATE, String(updateReady()?.number || 0));
-  } catch (unused) {
-    // It comes back the next time, then.
-  }
+  keepChoice(SHUT_UPDATE, String(updateReady()?.number || 0));
 }
 
 // The moving ground of the panel (Joey, Dec 29, 2026, with a clip of flowing strokes): a grid of short strokes, each with a dot at

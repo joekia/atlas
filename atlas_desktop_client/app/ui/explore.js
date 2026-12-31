@@ -1,5 +1,6 @@
-// Explore: the first page. The daily mix up front, then a few albums: picked for the day, played last, added
-// last, played most. What is in the mix is decided by the Rust side (engine/src/daily.rs), once a day.
+// Explore: the first page. The daily mix up front, then what was played on this day in other years (thisday.js), then a
+// few albums: picked for the day, played last, added last, played most. What is in the mix is decided by the Rust side
+// (engine/src/daily.rs), once a day.
 //
 // Read after app.js and before library.js, whose functions it uses once things are pressed.
 "use strict";
@@ -51,8 +52,7 @@ function mixHead(page, whole) {
   const seconds = songs.reduce((sum, song) => sum + (song.seconds || 0), 0);
   const open = () => go({ kind: "mix" }), title = el("h2", "display-m", whole || !songs.length ? "Daily mix" : "");
   if (!title.textContent) {
-    const name = press("open-name", open);
-    name.textContent = "Daily mix";
+    const name = press("open-name", open, "Daily mix");
     title.append(name);
   }
   about.append(el("p", "ma-label", day), title);
@@ -80,7 +80,11 @@ function mixHead(page, whole) {
 }
 
 async function explorePlace(place, have) {
-  const got = await atHand(place, { day: today(), again: false }, have);
+  // Asked for beside it, and not waited for.
+  const thisDay = thisDayCard(place), on = today();
+  const got = await atHand(place, { day: on, again: false }, have);
+  // Only now: a new day whose answer failed is asked for again (thisday.js).
+  place.askedOn = on;
   if (got.same) {
     return null;
   }
@@ -96,6 +100,10 @@ async function explorePlace(place, have) {
     }
   }
   nodes.push(...pair);
+  // It is there before the albums, unless the listens still have to come from Atlas. Then it goes to the end, where it
+  // pushes nothing away when it comes, and stays there until Explore is left and opened again (`thisDayUp`).
+  if (place.day !== got.page.day) Object.assign(place, { day: got.page.day, thisDayLast: thisDay.hidden });
+  nodes.splice(place.thisDayLast ? nodes.length : 2, 0, thisDay);
   return { title: "Explore", nodes, empty: "", marks: [got.mark], saved: got.saved };
 }
 
@@ -107,7 +115,7 @@ async function mixPlace(place, have) {
   const songs = got.page.mix;
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
-    rows.append(songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromMix(songs))));
+    rows.append(numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromMix(songs))));
   });
   return { title: "Daily mix", nodes: [mixHead(got.page, true), rows], empty: "", marks: [got.mark] };
 }

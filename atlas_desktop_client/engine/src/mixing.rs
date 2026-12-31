@@ -8,7 +8,6 @@
 //! the mix is worked out, never on the thread that plays. Without an answer the songs are mixed by ear alone, or not at
 //! all.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -19,7 +18,7 @@ use crate::deck::{Follower, Mixes, Pair};
 use crate::media::Desk;
 use crate::mix::Hints;
 use crate::queue::Queue;
-use crate::smart::{Facts, Key};
+use crate::smart::{Facts, key_of};
 use crate::subsonic::Server;
 use crate::{atlas, lyrics};
 
@@ -71,16 +70,12 @@ fn hints(has: &impl Has, server: &Server, (now, next): &(String, String), (one, 
     if key.0.is_none() || key.1.is_none() {
         // Asked once: from then on the queue has them.
         if !has.queue(|queue| queue.has_keys()) && let Ok(keys) = atlas::keys(server) {
-            key = (key_of(&keys, now), key_of(&keys, next));
+            key = (key_of(keys.get(now)), key_of(keys.get(next)));
             has.queue(|queue| queue.set_keys(keys));
         }
     }
     let sung = |id: &str| lyrics::words(server, id).ok().and_then(|page| sung(&page));
     Hints { bpm: (one.bpm, other.bpm), key, sung: (sung(now).map(|(_, over)| over), sung(next).map(|(comes, _)| comes)) }
-}
-
-fn key_of(keys: &BTreeMap<String, String>, id: &str) -> Option<Key> {
-    Key::read(keys.get(id)?.split(' ').next()?)
 }
 
 /// When the first word of a song comes and the last one is over, in seconds. None when its words have no times, or when
