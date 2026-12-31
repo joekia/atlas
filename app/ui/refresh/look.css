@@ -125,7 +125,7 @@
 .track.is-picked::before { border-radius: var(--round-xs); }
 .several-bar { border-radius: var(--round-l); }
 .several-key { border-radius: var(--round-field); }
-.photo { border-radius: var(--round-m); }
+.photo, .face, .chain-line > .artist-card { border-radius: var(--round-m); }
 .photo-letter { border-bottom-right-radius: var(--round-s); }
 
 /* Keys and chips. */

@@ -2683,7 +2683,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       const thing = document.querySelector(one), box = thing.getBoundingClientRect();
       return { one, least, colour: getComputedStyle(thing).color, x: Math.round(box.x), y: Math.round(box.y), w: Math.max(1, Math.round(box.width)), h: Math.max(1, Math.round(box.height)) };
     }), words);
-    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; transition: none !important; }" + bare }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
+    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > * > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; transition: none !important; }" + bare }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
     const picture = (await page.screenshot()).toString("base64");
     await page.evaluate(() => byId("bare").remove());
     return page.evaluate(async ({ picture, spots, sleeve }) => {
