@@ -31,7 +31,7 @@ const CHANGES = [
       "iPhone: The queue pulls Now playing down once it is at its top, and a swipe from the left edge is not taken by a song's row any more.",
       "A music video opened again goes on where you left it, also when it is another cut than the song.",
       "In the new look, slide along the keys that stand together: a drop of glass goes with your finger or the mouse, and where you let go is pressed. Let go beside them and nothing is. It works on the tabs, on the keys of the player, on the tabs of the Inbox, Settings and Playlists, on the tools of Playlists, and on a setting with several keys.",
-      "The Inbox: a title written in signs, like \"D ☰ ☰ P $ P Λ C E\", is known as the song it is. A song your album has already is named on the page of the download, and nothing is offered to add. When it is not sure, it asks you whether it is the same song. This needs the next Atlas install on the NAS.",
+      "The Inbox: a title written in signs, like \"D ☰ ☰ P $ P Λ C E\", is known as the song it is. A song your album has already is named on the page of the download, and nothing is offered to add. When it is not sure, it asks you whether it is the same song.",
       "On this day, on Explore under the daily mix: what you played on today's date in other years, a row for each. Press one to hear that day again, in the order you played it.",
       "Get all on a playlist: its songs stand on one card in the Inbox, with one Import for all that are ready. The card says how many are here, on their way, in need of a look and not found. Its cover opens the playlist."
     ],
