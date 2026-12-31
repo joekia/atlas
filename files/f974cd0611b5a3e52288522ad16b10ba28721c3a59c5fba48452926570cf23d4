@@ -109,6 +109,24 @@
 .device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .want-over, .wish-out, .log { border-radius: var(--round-m); }
 .frame, .fav-band, .past-band, .road-screen, .road-view { border-radius: var(--round-l); }
 .month, .fav-band, .past-band, .road-screen, .queue-now, .device-card { overflow: hidden; }
+/* What lies in a round box, or behind one, ends where that box does. */
+.side > :is(.people-box, .yours-box, .devices-box) { overflow: clip; }
+.tray-bundle { border-radius: var(--collection-radius); overflow: hidden; }
+.tray-bundle .tray-card { border-radius: 0; }
+.import-cover, .wish-sleeve, .mix-covers { border-radius: var(--round-m); }
+:is(.import-cover.is-four, .mix-covers) .cover { border-radius: 0; }
+/* A row with only a line under it: the fill is round, the line stays straight. As a border it would curl up at both ends. */
+:is(.track, .name, .want-row, .picks-own .queue-out) { border-image: linear-gradient(var(--line) 0 0) 0 0 1; }
+.track:is(.is-before, .is-after), .link { border-radius: 0; }
+/* Picked rows that follow one another are one piece, round at its ends only. */
+.tracks .track.is-picked { border-radius: 0; }
+.tracks :is(.track.is-picked:first-child, :not(.is-picked) + .track.is-picked) { border-top-left-radius: var(--round-m); border-top-right-radius: var(--round-m); }
+.tracks .track.is-picked:not(:has(+ .is-picked)) { border-bottom-left-radius: var(--round-m); border-bottom-right-radius: var(--round-m); }
+.track.is-picked::before { border-radius: var(--round-xs); }
+.several-bar { border-radius: var(--round-l); }
+.several-key { border-radius: var(--round-field); }
+.photo, .face, .chain-line > .artist-card { border-radius: var(--round-m); }
+.photo-letter { border-bottom-right-radius: var(--round-s); }
 
 /* Keys and chips. */
 .ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare { border-radius: var(--round-s); }
@@ -434,7 +452,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 .album-head:has(> .edit-cover) { gap: var(--space-6); grid-template-columns: var(--playlist-art) minmax(0, 1fr); }
 .edit-cover :is(.cover, .edit-over) { border-radius: var(--round-l); }
 .album-head:has(> .edit-cover) .display-m { font-size: var(--playlist-title); }
-.album-head:has(> .edit-cover) + .tracks .track { border-radius: var(--round-m); }
+:where(.album-head:has(> .edit-cover) + .tracks) .track { border-radius: var(--round-m); }
 @container (max-width: 620px) {
   .month { --month-art: var(--month-small); }
   .month-in { padding-left: var(--space-4); }
@@ -599,7 +617,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   border-radius: calc(var(--collection-radius) - var(--queue-pad) - var(--space-2));
 }
 .queue-now .queue-title { font-size: var(--space-4); }
-.queue-far { height: var(--queue-line); }
+.queue-far { right: var(--collection-radius); left: var(--collection-radius); height: var(--queue-line); }
 .queue { margin: 0 calc(-1 * var(--queue-pad)) 0 0; padding-right: var(--space-4); }
 .queue > .queue-part { padding: var(--space-3) 0 var(--space-2); }
 .queue-part-words { gap: var(--space-1); }
@@ -632,7 +650,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 #words button:is(:focus-visible, :hover) { background: rgb(255 255 255 / .07); }
 #now-follow { margin-inline: var(--space-1); }
 @media (prefers-reduced-motion: no-preference) {
-  .wish-tabs::before { transition: transform var(--travel); }
+  .wish-tabs::before { transition: transform var(--travel), opacity var(--press); }
   :is(.month, .pins, .fav-band, .fav-artist, .tray) .box-light { transition: opacity var(--travel); }
   :is(.list-spot, .fav-columns, .fav-song, .month-play, .month-open) .cover,
   .pin .mini, .list-spot .mini {
@@ -847,4 +865,44 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 }
 @keyframes refresh-arrive {
   from { opacity: 0; translate: 0 var(--space-2); }
+}
+
+/* Sliding across a group of keys (app/ui/slide.js). A piece of glass goes
+   with the pointer and takes the place of the group's own light. How much of
+   it a key has is --near, from 0 to 1. */
+:root { --slide-grows: .14; --glass-rim: rgb(255 255 255 / .18); --glass-shine: rgb(255 255 255 / .38); }
+.top nav, .bar-side, .wish-tabs, .set-among, #view > .release-actions:has([data-sign=listAdd]) {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.top nav.is-slid::after, #bar .bar-side.is-slid::before, .wish-tabs.is-slid:not(#settings-tabs)::before, #settings-tabs.is-slid::after {
+  opacity: 0;
+  transition: opacity var(--press);
+}
+.is-slid :is(button, .ma-icon):not(#toggle-pop) {
+  color: color-mix(in srgb, var(--ink) calc(100% * var(--near, 0)), var(--ink-muted)) !important;
+  background-color: transparent !important;
+  scale: calc(1 + var(--slide-grows) * var(--near, 0)) !important;
+  transition: none !important;
+}
+.is-slid button svg { translate: none !important; }
+#slide-glass {
+  position: fixed;
+  z-index: 70;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(rgb(255 255 255 / .1), rgb(255 255 255 / .02) 50%, rgb(255 255 255 / .07));
+  box-shadow: inset 0 0 0 var(--rule) var(--glass-rim), inset 0 1px 1px var(--glass-shine), inset 0 -1px 1px var(--glass-rim), 0 6px 20px rgb(0 0 0 / .36);
+  transition: opacity var(--detail-fade), visibility var(--detail-fade);
+}
+#slide-glass.is-there { opacity: 1; visibility: visible; }
+#slide-glass.lands { transition: opacity var(--detail-fade), visibility var(--detail-fade), transform var(--detail-fade) var(--settle); }
+@media (prefers-reduced-motion: reduce) {
+  :root { --slide-grows: 0; }
+  #slide-glass, #slide-glass.lands { transition: none; }
 }
