@@ -13,7 +13,7 @@ struct ThisDay: Decodable, Equatable, Sendable {
         var who: [String], mostly: Bool, others: Int
         var covers: [String]
         /// How many different songs of it can be played.
-        var songs: Int?
+        var songs: Int
         var id: Int { day }
 
         /// "Nirvana", "Mostly Nirvana", or "Nirvana, Deftones, Tricky", and " and 12 more".
@@ -28,10 +28,10 @@ struct ThisDay: Decodable, Equatable, Sendable {
     var behind: Bool
     /// Every year since the first listen, oldest first, for the cover. `cover`: none where nothing of that day is in the library.
     struct Dot: Decodable, Equatable, Sendable { var year: Int; var cover: String?; var heard: Bool }
-    var dots: [Dot]?
+    var dots: [Dot]
 
     var dial: DayDial {
-        DayDial(title: "On this day", day: today, dots: (dots ?? ((years.last?.year ?? 0) - 2...(years.first?.year ?? 0)).map { year in let one = years.first { $0.year == year }; return Dot(year: year, cover: one?.covers.first, heard: one != nil) }).map { .init(cover: $0.cover, isFull: $0.heard, words: String($0.year)) }, rests: 1.6, moves: 0.7, standsOnLast: true)
+        DayDial(title: "On this day", day: today, dots: dots.map { .init(cover: $0.cover, isFull: $0.heard, words: String($0.year)) }, rests: 1.6, moves: 0.7, standsOnLast: true)
     }
     /// "31 Dec // 5 years".
     var facts: [String] { [Self.short(today), plural(years.count, "year", "years")] }

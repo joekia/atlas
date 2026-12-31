@@ -37,6 +37,8 @@ import Testing
     /// In the smallest window, with the queue open: at rest, and with the pointer over a song.
     @Test(.mouse) func theKeysComeInTheTimesPlace() async throws {
         let app = try await app(), stage = Stage(app, size: CGSize(width: 901, height: 700))
+        // Where the real pointer is not: over the window it would count, and not the one that is made up here.
+        if NSEvent.mouseLocation.x < 901 { stage.window.setFrameOrigin(CGPoint(x: 901, y: 0)) }
         app.library.go(.playlist("p-1"))
         try await until("the page") { app.library.here?.place == .playlist("p-1") && app.library.here?.isDrawn == true }
         if !app.sideIsOpen { app.press(.queue) }

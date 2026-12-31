@@ -2,7 +2,7 @@ import QuartzCore
 import SwiftUI
 
 // The covers of Daily mix and On this day (Joey, Dec 31, 2026: "C looks good"): the app's icon, large, with covers for its dots.
-// Every measure is one of the draft's 880 to a side (`hub/daily-covers-draft/draw.py`), and Windows draws from the same ones.
+// Every measure is one of the draft's 880 to a side (`docs/DIAL.md`), and Windows draws from the same ones.
 
 /// What such a cover shows. The dots come from the engine, so that every device has the same.
 struct DayDial: Equatable, Sendable {
@@ -44,6 +44,8 @@ struct DayDial: Equatable, Sendable {
     }
     /// How large a dot is. More than eleven stand closer, and are smaller.
     var wide: Double { dots.count < 2 ? 56 : min(56, 0.55 * Self.far * 248 * .pi / 180 / Double(dots.count - 1)) }
+    /// How large letters are where one point is so many of the 880: never smaller than 9 points.
+    static func letters(_ size: Double, _ one: Double) -> Double { max(size, 9 / one) }
     /// How much of a dot is under the pointer, from 0 to 1.
     static func near(_ dot: Int, _ at: Double) -> Double { exp(-pow(Double(dot) - at, 2) / 0.45) }
 }
@@ -85,7 +87,8 @@ struct DayCover: View {
         func write(_ words: String, _ face: Face, _ size: Double, _ apart: Double, _ ink: Color, _ at: CGPoint, _ anchor: UnitPoint) {
             pen.draw(Text(words).font(face.font(size)).tracking(apart).foregroundStyle(ink), at: at, anchor: anchor)
         }
-        write(dial.date, .mono, 24, 3, Color(0xaaa8a2), CGPoint(x: 66, y: 78), .leading)
+        let small = DayDial.letters(24, one)
+        write(dial.date, .mono, small, small / 8, Color(0xaaa8a2), CGPoint(x: 66, y: 62 + 0.66 * small), .leading)
         icon(&pen, CGPoint(x: DayDial.side - 104, y: 86), 40, ink)
         write(dial.title.uppercased(), .display, 132, 5, ink, CGPoint(x: DayDial.middle.x + 2.5, y: 766), .center)
         if !dial.dots.isEmpty, dial.stops.isEmpty {
@@ -342,8 +345,10 @@ final class TurningView: SeenView {
             }
             for layer in [words, wereWords] {
                 layer.contentsScale = sharp
-                layer.bounds = CGRect(x: 0, y: 0, width: 300 * one, height: 44 * one)
-                layer.position = CGPoint(x: middle.x + 2 * one, y: middle.y + 220 * one)
+                // As high as the letters, from the ring down.
+                let high = 1.4 * DayDial.letters(30, one)
+                layer.bounds = CGRect(x: 0, y: 0, width: 400 * one, height: high * one)
+                layer.position = CGPoint(x: middle.x + 2 * one, y: (608 + high / 2) * one)
             }
             words.string = written(at)
         }
@@ -354,8 +359,8 @@ final class TurningView: SeenView {
     private func size(_ near: Double) -> Double { (1 + 0.75 * near) / 1.75 }
     private func edge(_ near: Double) -> Double { (70 + 185 * near) / 255 }
     private func written(_ nth: Int) -> NSAttributedString {
-        let one = bounds.width / DayDial.side
-        return NSAttributedString(string: dial?.dots.indices.contains(nth) == true ? dial!.dots[nth].words : "", attributes: [.font: Face.mono.ct(30 * one), .kern: 4 * one, .foregroundColor: Self.ink(1)])
+        let one = bounds.width / DayDial.side, size = DayDial.letters(30, one) * one
+        return NSAttributedString(string: dial?.dots.indices.contains(nth) == true ? dial!.dots[nth].words : "", attributes: [.font: Face.mono.ct(size), .kern: 0.13 * size, .foregroundColor: Self.ink(1)])
     }
 
     // MARK: Its way

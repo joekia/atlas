@@ -56,7 +56,7 @@ struct ThisDayView: View {
     var body: some View {
         let library = app.library, thisDay = library.thisDay
         if let told = thisDay.told, thisDay.isShown {
-            let all = thisDay.allSongs, some = told.years.reduce(0) { $0 + ($1.songs ?? $1.here) }
+            let all = thisDay.allSongs, some = told.years.reduce(0) { $0 + $1.songs }
             Beside(gap: 16) {
                 DayCover(app: app, dial: told.dial).frame(width: window.isSmall ? min(360, cards.room) : 240)
                 VStack(alignment: .leading, spacing: 8) {

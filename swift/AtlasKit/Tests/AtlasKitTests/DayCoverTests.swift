@@ -26,7 +26,7 @@ import Testing
         var albums: [String] = []
         for song in mix.mix { if let album = song.album_id, !albums.contains(album) { albums.append(album) } }
         #expect(dial.dots.count == min(11, albums.count) && dial.stops.count == dial.dots.count && dial.dots.first?.words == "01 / \(dial.dots.count)")
-        #expect(mix.dots?.map(\.album) == albums.prefix(11).map(Optional.some))
+        #expect(mix.dots.map(\.album) == albums.prefix(11).map(Optional.some))
         try await until("the years") { app.library.thisDay.isShown }
         let told = try #require(app.library.thisDay.told), years = told.dial, year = Calendar.current.component(.year, from: .now)
         // Every year up to the last one. Those with nothing are hollow, and the pointer passes them and one that is not in the library.

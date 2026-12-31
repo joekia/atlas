@@ -6,7 +6,7 @@ import Testing
 struct MixWordsTests {
     private func mix(_ songs: [(artist: String, album: String, cover: String)]) throws -> ExplorePage {
         let told = songs.enumerated().map { at, song in ["id": "s\(at)", "title": "Song \(at)", "artist": song.artist, "album_id": song.album, "cover": song.cover] }
-        let data = try JSONSerialization.data(withJSONObject: ["day": "2026-12-16", "mix": told, "albums": [], "rows": []])
+        let data = try JSONSerialization.data(withJSONObject: ["day": "2026-12-16", "mix": told, "albums": [], "rows": [], "dots": []])
         return try JSONDecoder().decode(ExplorePage.self, from: data)
     }
 

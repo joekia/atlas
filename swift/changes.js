@@ -22,6 +22,8 @@ const CHANGES = [
       "Mac: When an update is ready, a note at the bottom left says so. Press it for the new version and the current one, and Update, which closes ATLAS and opens it again.",
       "The iPhone and iPad say when there is a newer ATLAS, with a note at the foot. A Mac with Xcode can also install it on them over Wi-Fi: that is off until you switch it on, in Settings under Updates.",
       "ATLAS Canary has a switch for the new look, in Settings under Canary: the tabs, the player bar, the covers and every page in the new design. It is off until you switch it on.",
+      "Daily mix and On this day have covers that move: ATLAS's own dial, with the day's albums or the years around it. They stand first in Playlists, under Made for you, and on Explore. While one of them plays, a small dial in the player shows how far you are.",
+      "On this day has a page of its own, with every year and its songs. Play all of them, or keep them as a playlist.",
       "Multi-select: pick several songs in any list and do one thing with all of them: Play next, Add to queue, Add to a playlist, or take them out of the playlist. Taken out by mistake? Undo puts them back where they were.",
       "Mac: Pull over songs to pick them. Command and a click adds one, Shift and a click picks all up to there, Command A picks the whole list, Delete takes them out of the playlist, and Escape lets go.",
       "Right-click a song in any list for all you can do with it, on the Mac and on an iPad with a mouse. The queue's menu opens at the pointer too.",
@@ -42,6 +44,7 @@ const CHANGES = [
       "Get all on a playlist: its songs stand on one card in the Inbox, with one Import for all that are ready. The card says how many are here, on their way, in need of a look and not found. Its cover opens the playlist."
     ],
     "better": [
+      "The colors behind the Daily mix, Favorites and the days in History no longer zoom in. They fade in where they are, also while a page is loading.",
       "Mac and iPad: song names have room in a narrow window with the queue open. The artist stands under the name there.",
       "The keys on a person's page no longer run off its edge in a small window or on an iPhone.",
       "The new look: no more square grounds and lines behind round corners, one grey beside Orbits, and the last line of a side panel fades instead of being cut.",

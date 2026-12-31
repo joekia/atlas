@@ -1,9 +1,14 @@
 # ATLAS in Swift: how it stands
 
-Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 30, 2026.
+Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: Dec 31, 2026.
 
 ## Where it is
 
+- **Dec 31, noon: the covers of the Daily mix and On this day, and no more zoom** (for Mac Canary 22):
+  - **The zoom of the colours** (Joey): the round corner of the new look grew with the light from nothing. The light has its size from the start now and only fades (`Look/BoxLight.swift`, `LightTests`).
+  - **The covers** (Joey: "C looks good"), drawn by `docs/DIAL.md` as on Windows: `Look/DayCover.swift`. First in Playlists under "Made for you", on their pages, on Explore, and small in the player bar and the queue. A move is handed to the system whole, so a busy app does not make it stutter. They stand still with Reduce Motion and out of sight. Measured on the Mac: 0.7% of one core while one turns, nothing measurable at rest.
+  - **On this day has a page** (`Past/ThisDayCard.swift`): each year with its songs, each once. The key of a year plays that day as it was heard.
+  - Looked at in both looks on the Mac, and in the new look on the simulators of the iPhone and the iPad mini. How smooth it is on a real iPhone, only Joey's shows.
 - **Dec 31, 00:50: song names in narrow lists** (after Mac Canary 20). At 901 wide with the queue open a name in a playlist had no room at all, as on Windows. Now, with Windows' own two widths (`Cards.isTight`, 780 and 620): the artist stands under the name, the time gives way to the small keys, and the format goes at 620. Missing songs, an album's songs, a person's songs and the steps between two artists do the same. `NarrowTests` draws the rows without a window, so it runs with the screen locked. Packed as `d14a696`, out as Mac Canary 21.
 - **After Canary 21:** the keys on a person's page wrap where a photo leaves them no room (901 wide with the queue open, and on an iPhone). "How are these two connected?" stayed in its page already. `windows-home` (`aa6b53b`) is in.
 - **Dec 30, 23:50: `main` at update 77 (`6a573b7`) is in, after Mac Canary 20.** One change of ours with it: the faces in the credits, on a person's page and between two artists are round in the new look, as on Windows. Looked at on the iPad's simulator. Tests that look at a window fail while the Mac's screen is locked.
