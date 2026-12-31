@@ -139,6 +139,7 @@ struct FaceView: View {
         }
         .frame(width: size, height: size)
         .clipped()
+        .rounded(.card)
         .task(id: photo) {
             guard let photo else { return picture = nil }
             let path = "/face/\(photo)"

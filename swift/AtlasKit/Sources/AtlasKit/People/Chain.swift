@@ -330,10 +330,10 @@ private struct Between: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Button { one.place.map { app.library.go($0) } } label: { MemberFace(app: app, one: one, size: size, ground: Color(0x17181b)).background(palette.ground, in: .rect(cornerRadius: one.artist == nil ? 0 : Refresh.corner(0, .card), style: .continuous)).contentShape(.rect) }
+        Button { one.place.map { app.library.go($0) } } label: { MemberFace(app: app, one: one, size: size, ground: Color(0x17181b)).background(palette.ground, in: .rect(cornerRadius: Refresh.corner(0, .card), style: .continuous)).contentShape(.rect) }
             .buttonStyle(Plain()).disabled(one.place == nil).hand(one.place != nil)
             .onHover { hovered = $0 }
-            .overlay { if hovered, one.place != nil { if Refresh.isOn, one.artist != nil { RoundedRectangle(cornerRadius: Refresh.round(.card), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
+            .overlay { if hovered, one.place != nil { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.card), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
             .help(name(one.name)).accessibilityLabel(name(one.name))
     }
 }

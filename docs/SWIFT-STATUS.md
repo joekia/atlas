@@ -4,6 +4,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## Where it is
 
+- **Dec 30, 23:50: `main` at update 77 (`6a573b7`) is in, after Mac Canary 20.** One change of ours with it: the faces in the credits, on a person's page and between two artists are round in the new look, as on Windows. Looked at on the iPad's simulator. The Mac's screen was locked, so 19 of the 336 tests could not see their windows and failed: **run all of them again with the screen on before the next pack.**
 - **Dec 30, the evening: several songs at once, the menus, the covers, the Dock, and the corners of the new look** (for Mac Canary 20):
   - **Picking several songs** (`Lists/Handful.swift`), one to one with Windows, in every list of songs but the queue. With the mouse: pull over rows, Command-click, Shift-click, Command A, Delete, Escape. With a finger: hold, then tap others or pull over them. The number of a song still moves it, and moves all that are picked when it is one of them. A bar over the player does one thing with all, and "3 songs taken out" has an Undo. The engine's part (`playlist_take`, `playlist_back`, `playlist_places`) came from the app session.
   - **The menu of a song** opens under the other button of the mouse, with Control and a click, and at the three dots. On an iPad with a mouse it was not tried: the simulator has no second button.
