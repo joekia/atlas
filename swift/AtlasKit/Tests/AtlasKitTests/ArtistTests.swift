@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -38,14 +37,6 @@ struct ArtistNameTests {
 struct ArtistTests {
     let server = try! Server()
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     private func open(_ id: String) async throws -> (app: AppModel, artist: ArtistPage) {
         #expect(try await bench.signIn(server).signed_in)
@@ -132,4 +123,3 @@ struct ArtistTests {
         try await until("the film again") { film() != nil }
     }
 }
-#endif

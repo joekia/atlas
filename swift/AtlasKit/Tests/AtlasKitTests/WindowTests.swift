@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -73,4 +72,3 @@ struct WindowTests {
         #expect(twice == 1); #expect(pressed.count == 1)
     }
 }
-#endif

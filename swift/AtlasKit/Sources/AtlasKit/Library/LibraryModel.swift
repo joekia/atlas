@@ -7,9 +7,11 @@ final class OpenPage: Identifiable {
     /// How one got here: a page comes from that side on the iPhone and the iPad.
     enum Comes { case tab, deeper, back, stays }
     @ObservationIgnored var comes = Comes.tab
+    /// Its parts came in once (`Arrives`).
+    @ObservationIgnored var hasCome = false
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), map, later
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), thisDay(ThisDayModel), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), map
     }
 
     /// A page of two artists that are drawn learns who they are.
@@ -48,7 +50,13 @@ final class OpenPage: Identifiable {
     @ObservationIgnored var isDrawn = false
     @ObservationIgnored var isStale = false
     /// Explore is for one day.
-    @ObservationIgnored let day = ExplorePage.today()
+    @ObservationIgnored var day = ExplorePage.today()
+    /// What was played on this day came after Explore was drawn: it stands at the end of it, where it pushes nothing away.
+    var thisDayIsLast = false
+    /// Show me led here: whoever wants to be shown it waits for it, so it may push the albums down.
+    @ObservationIgnored var waitsForThisDay = false
+    /// Where it stands on the page, for Show me.
+    @ObservationIgnored var thisDayAt: ClosedRange<Double>?
     @ObservationIgnored var asks = 0
     var asksMore = false
     /// The places on the wishlist of all that was put there with one key, for its Undo.
@@ -78,6 +86,7 @@ final class OpenPage: Identifiable {
         case .album(let page): page.tracks
         case .artist: top?.all.compactMap(\.song) ?? []
         case .mix(let page): page.mix
+        case .thisDay(let model): model.allSongs
         case .favorites(let page): page.songs
         case .list(let page): page.tracks
         case .lists(let page): page.monthSongs ?? []
@@ -148,7 +157,13 @@ final class LibraryModel {
     let asks = Asks()
     /// What waits, wherever the app is.
     let trays: TrayModel
+    /// What was played on today's date in other years.
+    let thisDay: ThisDayModel
+    /// The mix of the day, for its cover on Playlists.
+    var mixOfDay: ExplorePage?
     let carry = Carry()
+    /// The songs that are picked on the page.
+    let handful = Handful()
     /// How many pages somebody waits for.
     private var asked = 0
     var isAsking: Bool { asked > 0 }
@@ -180,17 +195,33 @@ final class LibraryModel {
         (self.engine, self.player, self.covers) = (engine, player, covers)
         fonts = OwnFonts(engine: engine)
         trays = TrayModel(engine: engine)
+        thisDay = ThisDayModel(engine: engine, player: player)
         shows = UserDefaults.standard.stringArray(forKey: "shows").map(Set.init) ?? Shows.atFirst
         showsAudiomuse = UserDefaults.standard.string(forKey: "audiomuse-playlists") != "hidden"
         showsMonths = UserDefaults.standard.string(forKey: "months") != "hidden"
         showsMissing = UserDefaults.standard.string(forKey: "absent-songs") != "hidden"
         showsPhotos = UserDefaults.standard.object(forKey: "artist-photos") as? Bool ?? true
+        thisDay.isUp = { [weak self] in self?.line.up ?? false }
+        thisDay.came = { [weak self] in
+            guard let self, !noThisDay.isEmpty else { return }
+            if said.words == noThisDay { say("") }
+            noThisDay = ""
+        }
+        for turn in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(forName: turn, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.dayTurned() } }
+        }
         player.follows.append { [weak self] player in
             guard let self, let song = player.song, let loved = song.loved, isLoved(song.id, song.loved) != loved else { return }
             loves[song.id] = loved
             lovesChanged()
         }
     }
+
+    /// The day it is where the person is.
+    var today: String { thisDay.today }
+    /// What Show me said of a date with nothing. It goes when the card comes after all.
+    @ObservationIgnored var noThisDay = ""
+    @ObservationIgnored var turning: Task<Void, Never>?
 
     // MARK: Going
 
@@ -219,6 +250,7 @@ final class LibraryModel {
             if keep { Keyboard.endsTyping() }
             #endif
         }
+        if place == .explore { next.thisDayIsLast = !thisDay.opens() }
         if keep, let here, here.isDrawn { trail.append(here) }
         next.comes = !keep ? .stays : place.tab?.place == place ? .tab : .deeper
         here = next
@@ -227,7 +259,14 @@ final class LibraryModel {
     }
 
     private func keeps(_ place: Place) -> OpenPage? {
-        guard let was = kept[place], was.content != nil, place != .explore || was.day == ExplorePage.today() else { return nil }
+        guard let was = kept[place], was.content != nil, place != .explore || was.day == today else { return nil }
+        if case .history(let past)? = was.content {
+            // Only all of it, and as a page of its own: what is typed or pressed there changes the page that is there for Back too.
+            guard let whole = past.whole() else { return nil }
+            let next = was.again()
+            next.content = .history(whole)
+            return next
+        }
         guard case .tray(let box)? = was.content else { return was.again() }
         // The Inbox keeps itself up to date. The one that is there for Back stays as it is.
         guard !trail.contains(where: { $0 === was }), was !== here else { return nil }
@@ -261,9 +300,11 @@ final class LibraryModel {
         here?.asks += 1
         was.scroll = ScrollPosition(y: was.scrolled)
         was.comes = .back
+        // Nobody sees the page now, so a card that came late goes to its own place.
+        if was.place == .explore, thisDay.opens() { was.thisDayIsLast = false }
         here = was
         if case .search(let words) = was.place { typed = words } else { typed = "" }
-        say("")
+        say(was.empty)
         markFiles()
         if was.isStale {
             was.isStale = false
@@ -292,8 +333,66 @@ final class LibraryModel {
 
     /// What is kept for Back is asked for again once it is on show.
     func stale(_ places: (Place) -> Bool) {
+        changes += 1
         for was in trail where places(was.place) { was.isStale = true }
         kept = kept.filter { !places($0.key) }
+        for place in [Place.library, .explore, .favorites, .playlists] where places(place) { copyIsOld.insert(place) }
+    }
+
+    /// What this device has of a page, for the first look at it since the start: it stands there at once, and Navidrome is asked
+    /// behind it. Not after a change made here: that is not in the copy.
+    private func atHand(_ page: OpenPage) async -> Made? {
+        guard line.up, page.place.isAtHand, !copyIsOld.contains(page.place.tab?.place ?? page.place) else { return nil }
+        let day = today
+        let about: Json = switch page.place {
+        case .explore: ["day": .text(day), "again": false, "have": nil, "saved": true]
+        case .playlists, .folder: ["audiomuse": .yes(showsAudiomuse), "have": nil, "saved": true]
+        default: ["have": nil, "saved": true]
+        }
+        let had: Made?
+        switch page.place {
+        case .library: had = (try? await engine.ask("library", about, as: Marked<LibraryPage>?.self)).flatMap { got in got?.page.map { made($0, got?.mark) } }
+        case .explore:
+            had = (try? await engine.ask("explore", about, as: Marked<ExplorePage>?.self)).flatMap { got in got?.page.map { Made(title: "Explore", content: .explore($0), marks: [got?.mark]) } }
+            if had != nil { (page.thisDayIsLast, page.day) = (!page.waitsForThisDay && !thisDay.hasRoom, day) }
+        case .favorites: had = (try? await engine.ask("favorites", about, as: Marked<FavoritesPage>?.self)).flatMap { got in got?.page.map { made($0, got?.mark) } }
+        case .playlists, .folder:
+            let got = try? await engine.ask("playlists", about, as: Marked<ListsPage>?.self)
+            // Without its mark: the playlists are asked for whole, with the songs of the month.
+            had = if let told = got?.page { try? await made(told, in: page.place, nil, saved: true) } else { nil }
+        default: had = nil
+        }
+        // An empty copy says that nothing is there, which nobody knows yet.
+        return had?.empty == "" ? had : nil
+    }
+    /// Tabs whose copy on this device is from before a change that was made here.
+    @ObservationIgnored private var copyIsOld: Set<Place> = []
+    /// How many changes were made here. An answer that was asked for before the last one may not know of it.
+    @ObservationIgnored private var changes = 0
+
+    private func made(_ told: LibraryPage, _ mark: String?) -> Made {
+        let isEmpty = told.albums.newest.isEmpty && told.artists.often.isEmpty && told.songs.most.isEmpty
+        return Made(content: .library(told), empty: isEmpty ? "Navidrome lists no music yet." : "", marks: [mark])
+    }
+
+    private func made(_ told: FavoritesPage, _ mark: String?) -> Made {
+        Made(title: "Favorites", content: .favorites(told), empty: told.isEmpty ? "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page." : "", marks: [mark])
+    }
+
+    /// The playlists, or what is in one folder of them.
+    private func made(_ told: ListsPage, in place: Place, _ mark: String?, saved: Bool = false) async throws(Because) -> Made {
+        var told = told, inside: String?
+        if case .folder(let id) = place { inside = id }
+        if let inside, !told.folders.contains(where: { $0.id == inside }) { throw Because(why: told.why ?? "That folder isn't there any more.") }
+        if inside == nil {
+            ownLists = told.lists.count
+            if saved, showsMonths, let list = told.thisMonth, list.songs > 0 {
+                // From this device too, or left out until Navidrome answers.
+                told.monthSongs = (try? await engine.ask("playlist", ["id": .text(list.id), "have": nil, "saved": true], as: Marked<ListPage>?.self))??.page?.tracks
+            } else if showsMonths { told.monthSongs = if let list = told.thisMonth, list.songs > 0 { try await engine.ask("playlist", ["id": .text(list.id), "have": nil], as: Marked<ListPage>.self).page?.tracks ?? [] } else { [] } }
+        }
+        let isEmpty = inside == nil ? told.lists.isEmpty && told.folders.isEmpty : !told.folders.contains { $0.parent == inside } && !told.lists.contains { $0.folder == inside }
+        return Made(title: inside == nil ? "Playlists · \(told.lists.count)" : "Folder", content: .lists(told), empty: !isEmpty ? "" : inside == nil ? "There is no playlist yet." : "Nothing in this folder yet. Drag a playlist onto it, or make one here.", marks: [mark])
     }
 
     /// A switch has changed what the playlists show. They are asked for whole, now or once one comes back to them: by its mark
@@ -314,6 +413,8 @@ final class LibraryModel {
     /// The first page of the app, or all of it again after another sign-in.
     func open() {
         (trail, kept, moved) = ([], [:], [])
+        thisDay.forget()
+        mixOfDay = nil
         here = nil
         go(Self.home)
         askKeys()
@@ -339,16 +440,34 @@ final class LibraryModel {
             asksMap(again)
             return Task {}
         }
-        let mine = page.asks, have = again ? page.marks : []
+        let mine = page.asks, before = changes
+        var have = again ? page.marks : []
         if !quiet { asked += 1 }
         // Only on an empty page. Over one that is there the words would push all of it down, and let it jump back.
         if !quiet, page.content == nil { say(line.up ? page.place.waits : "Opening saved copy.") }
         return Task {
             defer { if !quiet { asked -= 1 } }
+            var again = again
+            if !again, page.content == nil, let had = await atHand(page) {
+                guard mine == page.asks, page === here else { return }
+                (page.title, page.content, page.empty, page.marks, page.isDrawn) = (had.title, had.content, "", had.marks.compactMap(\.self), true)
+                if case .library = had.content, showsPhotos { askPhotos() }
+                (again, have) = (true, page.marks)
+                say("")
+                markFiles()
+            }
             do throws(Because) {
                 let made = try await make(page, have: have)
-                guard mine == page.asks, page === here else { return }
+                // Only the tab's own page is what the copy is of, not one playlist.
+                if page.place.isAtHand, before == changes { copyIsOld.remove(page.place.tab?.place ?? page.place) }
+                guard mine == page.asks else { return }
+                guard page === here else {
+                    // It is there for Back, as it was before this answer.
+                    if made != nil { page.isStale = true }
+                    return
+                }
                 page.isDrawn = true
+                if made == nil, page.place.stays { kept[page.place] = page }
                 guard let made else { return say(page.empty) }
                 (page.title, page.content, page.empty, page.marks) = (made.title, made.content, made.empty, made.marks.compactMap(\.self))
                 if made.story != nil { page.story = made.story }
@@ -358,7 +477,8 @@ final class LibraryModel {
                 markFiles()
             } catch {
                 if again { engine.note("page: asked again for \(page.place.kind), and it failed: \(error.why)") }
-                guard mine == page.asks, page === here else { return }
+                guard mine == page.asks else { return }
+                guard page === here else { return page.isStale = true }
                 // What was left on show is not what was asked for now.
                 if !again { (page.title, page.content) = ("", nil) }
                 say(error.why, wrong: true)
@@ -373,9 +493,7 @@ final class LibraryModel {
         case .library:
             if showsPhotos { askPhotos() }
             let got: Marked<LibraryPage> = try await engine.ask("library", ["have": had])
-            guard let told = got.page else { return nil }
-            let isEmpty = told.albums.newest.isEmpty && told.artists.often.isEmpty && told.songs.most.isEmpty
-            return Made(content: .library(told), empty: isEmpty ? "Navidrome lists no music yet." : "", marks: [got.mark])
+            return got.page.map { made($0, got.mark) }
         case .albums(let order):
             let got: Marked<AlbumsPage> = have.isEmpty ? try await engine.ask("albums", ["order": .text(order), "from": 0]) : try await engine.ask("albums_again", ["order": .text(order), "have": .list(have.map(Json.text))])
             guard let told = got.page else { return nil }
@@ -397,9 +515,7 @@ final class LibraryModel {
                 Task {
                     // One that can't be had leaves the page as it is.
                     let told = await engine.tried("album_story", ["id": .text(id)], as: Story?.self, or: "What there is to read about an album:")
-                    let late = story.isLate
-                    story.is(told ?? nil)
-                    if late, let told { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = told } }
+                    if story.is(told ?? nil), let told { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = told } }
                 }
             }
             let got: Marked<AlbumPage> = try await engine.ask("album", ["id": .text(id), "have": had])
@@ -411,22 +527,17 @@ final class LibraryModel {
             let looked = Later<Dressed>(), told = Later<Story?>()
             Task {
                 let look = await engine.tried("artist_look", artist.whose, as: Look?.self, or: "The look of an artist's page:")
-                let dressed = await dressed(look ?? nil), late = looked.isLate
-                looked.is(dressed)
-                if late { wear(dressed, on: page) }
+                let dressed = await dressed(look ?? nil)
+                if looked.is(dressed) { wear(dressed, on: page) }
             }
             Task {
                 let story = await engine.tried("artist_story", ["name": .text(artist.name ?? ""), "albums": .list(artist.albums.map { .text($0.id) })], as: Story?.self, or: "What there is to read about \(artist.name ?? "an artist"):")
-                let late = told.isLate
-                told.is(story ?? nil)
-                if late, let story { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = story } }
+                if told.is(story ?? nil), let story { withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.32)) { page.story = story } }
             }
             let watched = Later<[Clip]>()
             Task {
-                guard let all = await engine.tried("artist_videos", ["id": .text(artist.id)], as: [Clip].self, or: "The music videos of an artist:") else { return watched.is(page.clips) }
-                let late = watched.isLate
-                watched.is(all)
-                if late, all != page.clips { withAnimation(.easeOut(duration: 0.5)) { page.clips = all } }
+                guard let all = await engine.tried("artist_videos", ["id": .text(artist.id)], as: [Clip].self, or: "The music videos of an artist:") else { watched.is(page.clips); return }
+                if watched.is(all), all != page.clips { withAnimation(.easeOut(duration: 0.5)) { page.clips = all } }
             }
             Task {
                 // Without Atlas the page is as it was.
@@ -444,26 +555,39 @@ final class LibraryModel {
             guard let told = got.page else { return nil }
             return Made(title: "Credits", content: .person(told), empty: told.albums.isEmpty ? "None of their songs are in the library any more." : "", marks: [got.mark])
         case .explore, .mix:
-            let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": false, "have": had])
+            let day = today
+            if page.place == .explore {
+                Task {
+                    await thisDay.ask()
+                    if page === here { _ = await looksForListens() }
+                }
+            }
+            let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(day), "again": false, "have": had])
+            // On another day it gets its place anew.
+            if page.place == .explore, page.content == nil || page.day != day { page.thisDayIsLast = !page.waitsForThisDay && !thisDay.hasRoom }
+            page.day = day
             if page.place == .explore { askPair(for: page) }
             guard let told = got.page else { return nil }
+            mixOfDay = told
             return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])
+        case .thisDay:
+            let why = await thisDay.ask()
+            guard why.isEmpty else { throw Because(why: why) }
+            page.day = today
+            Task {
+                await thisDay.getSongs()
+                if page === here { markFiles() }
+            }
+            Task { if page === here { _ = await looksForListens() } }
+            return Made(title: "On this day", content: .thisDay(thisDay), empty: thisDay.isShown ? "" : "You played nothing on \(ThisDay.name(of: thisDay.clock())) in other years.")
         case .favorites, .loved:
             let got: Marked<FavoritesPage> = try await engine.ask("favorites", ["have": had])
-            guard let told = got.page else { return nil }
-            return Made(title: "Favorites", content: .favorites(told), empty: told.isEmpty ? "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page." : "", marks: [got.mark])
+            return got.page.map { made($0, got.mark) }
         case .playlists, .folder:
+            if page.place == .playlists { Task { await madeForYou() } }
             let got: Marked<ListsPage> = try await engine.ask("playlists", ["audiomuse": .yes(showsAudiomuse), "have": had])
-            guard var told = got.page else { return nil }
-            var inside: String?
-            if case .folder(let id) = page.place { inside = id }
-            if let inside, !told.folders.contains(where: { $0.id == inside }) { throw Because(why: told.why ?? "That folder isn't there any more.") }
-            if inside == nil {
-                ownLists = told.lists.count
-                if showsMonths { told.monthSongs = if let list = told.thisMonth, list.songs > 0 { try await engine.ask("playlist", ["id": .text(list.id), "have": nil], as: Marked<ListPage>.self).page?.tracks ?? [] } else { [] } }
-            }
-            let isEmpty = inside == nil ? told.lists.isEmpty && told.folders.isEmpty : !told.folders.contains { $0.parent == inside } && !told.lists.contains { $0.folder == inside }
-            return Made(title: inside == nil ? "Playlists · \(told.lists.count)" : "Folder", content: .lists(told), empty: !isEmpty ? "" : inside == nil ? "There is no playlist yet." : "Nothing in this folder yet. Drag a playlist onto it, or make one here.", marks: [got.mark])
+            guard let told = got.page else { return nil }
+            return try await made(told, in: page.place, got.mark)
         case .playlist(let id):
             let got: Marked<ListPage> = try await engine.ask("playlist", ["id": .text(id), "have": had])
             guard let told = got.page else { return nil }
@@ -506,7 +630,7 @@ final class LibraryModel {
             Task { await ask(chain) }
             return Made(title: Chain.name, content: .chain(chain))
         case .history(let words):
-            Task { looksForListens() }
+            Task { _ = await looksForListens() }
             if case .history(let history)? = page.content {
                 Task { await ask(history) }
                 return nil
@@ -551,8 +675,7 @@ final class LibraryModel {
             let lines = await (early ?? askLines(words, for: page)).within(early == nil ? .milliseconds(400) : until - .now)
             let none = told.artists.isEmpty && told.albums.isEmpty && told.songs.isEmpty && lines?.lists.isEmpty != false
             return Made(title: told.words.isEmpty ? "Search" : "Search · \(told.words)", content: .search(told), lines: lines, empty: !none ? "" : told.words.isEmpty ? "Type something to search for." : "Nothing found for \"\(told.words)\".", marks: [got.mark])
-        default:
-            return Made(content: .later, empty: "This page is not in this version yet.")
+        case .orbits: return Made(content: .map)
         }
     }
 
@@ -573,7 +696,8 @@ final class LibraryModel {
         let dressed = await dressed(look)
         guard isLast() else { return }
         wear(dressed, on: page)
-        for was in trail where was.place == .favorites { (was.isStale, was.dressed[artist.id]) = (true, nil) }
+        for was in trail where was.place == .favorites { was.isStale = true }
+        for was in trail + [kept[.favorites]].compactMap(\.self) where was.place == .favorites { was.dressed[artist.id] = nil }
         // Their photo on the cards may be another now.
         guard !photos.isEmpty else { return }
         photosAt = nil
@@ -588,20 +712,25 @@ final class LibraryModel {
         guard let page = here, !page.asksMore else { return }
         let albums = artist.kinds(order).flatMap(\.albums)
         let from = Lineup.From(kind: "artist", id: artist.id, name: artist.name, cover: albums.first?.cover)
-        page.asksMore = true
         say("Getting the songs of \(name(artist.name)).")
+        asksMore(page) { [self] () async throws(Because) in
+            let songs = try await songs(of: albums)
+            if page === here { say("") }
+            guard !songs.isEmpty else { return }
+            switch how {
+            case .play: play(songs, at: 0, from: from)
+            case .last: add(songs, next: false)
+            case .shuffle: shuffle(songs, from: from)
+            }
+        }
+    }
+
+    /// Asks for more on a page, one thing at a time. A refusal is said there.
+    private func asksMore(_ page: OpenPage, _ act: @escaping () async throws(Because) -> Void) {
+        page.asksMore = true
         Task {
             defer { page.asksMore = false }
-            do throws(Because) {
-                let songs = try await songs(of: albums)
-                if page === here { say("") }
-                guard !songs.isEmpty else { return }
-                switch how {
-                case .play: play(songs, at: 0, from: from)
-                case .last: add(songs, next: false)
-                case .shuffle: shuffle(songs, from: from)
-                }
-            } catch { if page === here { say(error.why, wrong: true) } }
+            do throws(Because) { try await act() } catch { if page === here { say(error.why, wrong: true) } }
         }
     }
 
@@ -614,16 +743,13 @@ final class LibraryModel {
     /// Makes another mix for today, and shows it.
     func anotherMix() {
         guard let page = here, !page.asksMore else { return }
-        page.asksMore = true
         say("Making another mix.")
-        Task {
-            defer { page.asksMore = false }
-            do throws(Because) {
-                let _: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(ExplorePage.today()), "again": true, "have": nil])
-                // Explore may lie under the mix's own page. It shows the new mix when it comes back.
-                for was in trail where [.explore, .mix].contains(was.place) { was.isStale = true }
-                if page === here { refresh() } else { page.isStale = true }
-            } catch { if page === here { say(error.why, wrong: true) } }
+        asksMore(page) { [self] () async throws(Because) in
+            let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(today), "again": true, "have": nil])
+            if let told = got.page { mixOfDay = told }
+            // Explore may lie under the mix's own page. It shows the new mix when it comes back.
+            for was in trail where [.explore, .mix].contains(was.place) { was.isStale = true }
+            if page === here { refresh() } else { page.isStale = true }
         }
     }
 
@@ -678,9 +804,7 @@ final class LibraryModel {
             var found = FoundLines()
             do throws(Because) { found = try await engine.ask("search_lines", ["words": .text(words), "all": nil]) } catch { found.why = error.why }
             if !found.why.isEmpty { engine.note("lyrics: \(found.why)") }
-            let late = later.isLate
-            later.is(found)
-            guard late, mine == page.asks else { return }
+            guard later.is(found), mine == page.asks else { return }
             page.lines = found
             guard !found.lists.isEmpty else { return }
             page.empty = ""
@@ -694,16 +818,12 @@ final class LibraryModel {
     /// Every song of one of the two lists. The other one stays as it is.
     func allLines(_ which: FoundLines.Which) {
         guard let page = here, let few = page.lines, !page.asksMore else { return }
-        page.asksMore = true
         let mine = page.asks
-        Task {
-            defer { page.asksMore = false }
-            do throws(Because) {
-                let all: FoundLines = try await engine.ask("search_lines", ["words": .text(few.words), "all": .text(which.rawValue)])
-                guard mine == page.asks, let list = all[which], !list.songs.isEmpty else { return }
-                page.lines?[which] = list
-                markFiles()
-            } catch { if page === here { say(error.why, wrong: true) } }
+        asksMore(page) { [self] () async throws(Because) in
+            let all: FoundLines = try await engine.ask("search_lines", ["words": .text(few.words), "all": .text(which.rawValue)])
+            guard mine == page.asks, let list = all[which], !list.songs.isEmpty else { return }
+            page.lines?[which] = list
+            markFiles()
         }
     }
 
@@ -718,30 +838,25 @@ final class LibraryModel {
         go(.inbox)
     }
 
-
     /// The next part of a long list. A refusal is said above it, and More can be pressed again.
     func more() {
         guard let page = here, page.isDrawn, !page.asksMore else { return }
-        page.asksMore = true
         let mine = page.asks
-        Task {
-            defer { page.asksMore = false }
-            do throws(Because) {
-                switch (page.place, page.content) {
-                case (.albums(let order), .albums(_, let next?)):
-                    let got: Marked<AlbumsPage> = try await engine.ask("albums", ["order": .text(order), "from": .number(Double(next))])
-                    guard mine == page.asks, case .albums(let had, _) = page.content, let told = got.page else { return }
-                    page.content = .albums(had + told.albums, next: told.next)
-                    if let mark = got.mark { page.marks.append(mark) }
-                case (.songs(let order), .songs(_, let next?)):
-                    let got: Marked<SongsPage> = try await engine.ask("songs", ["order": .text(order), "from": .number(Double(next)), "have": nil])
-                    guard mine == page.asks, case .songs(let had, _) = page.content, let told = got.page else { return }
-                    page.content = .songs(had + told.songs, next: told.next)
-                default: return
-                }
-                if page === here { say("") }
-                markFiles()
-            } catch { if page === here { say(error.why, wrong: true) } }
+        asksMore(page) { [self] () async throws(Because) in
+            switch (page.place, page.content) {
+            case (.albums(let order), .albums(_, let next?)):
+                let got: Marked<AlbumsPage> = try await engine.ask("albums", ["order": .text(order), "from": .number(Double(next))])
+                guard mine == page.asks, case .albums(let had, _) = page.content, let told = got.page else { return }
+                page.content = .albums(had + told.albums, next: told.next)
+                if let mark = got.mark { page.marks.append(mark) }
+            case (.songs(let order), .songs(_, let next?)):
+                let got: Marked<SongsPage> = try await engine.ask("songs", ["order": .text(order), "from": .number(Double(next)), "have": nil])
+                guard mine == page.asks, case .songs(let had, _) = page.content, let told = got.page else { return }
+                page.content = .songs(had + told.songs, next: told.next)
+            default: return
+            }
+            if page === here { say("") }
+            markFiles()
         }
     }
 
@@ -803,8 +918,12 @@ final class LibraryModel {
     }
 
     /// Right after the current song, or at the end.
-    func add(_ songs: [Song], next: Bool) {
-        Task { if await adds(songs, next: next) { say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").") } }
+    func add(_ songs: [Song], next: Bool) { Task { await adds(saying: songs, next: next) } }
+    @discardableResult func adds(saying songs: [Song], next: Bool) async -> Bool {
+        let some = await added(songs, next: next), all = plural(songs.count, "song", "songs")
+        guard some > 0 else { return false }
+        say("\(some < songs.count ? "\(some) of \(all)" : all) added to the queue\(next ? ", to play next" : "").\(some < songs.count ? " The others need a connection." : "")")
+        return true
     }
 
     /// The same for a row that was pulled aside. One sign and two words over the foot say it, for a moment.
@@ -815,13 +934,13 @@ final class LibraryModel {
     var queued: Queued?
 
     /// The same, and whether they were.
-    func adds(_ songs: [Song], next: Bool) async -> Bool {
+    func adds(_ songs: [Song], next: Bool) async -> Bool { await added(songs, next: next) > 0 }
+    /// How many went in. Without a line only those on this device do.
+    private func added(_ songs: [Song], next: Bool) async -> Int {
         let songs = line.up ? songs : await savedSongs(songs)
-        guard !songs.isEmpty else { return false }
-        return await player.ask("queue_add", ["songs": .of(songs), "next": .yes(next)])
+        guard !songs.isEmpty, await player.ask("queue_add", ["songs": .of(songs), "next": .yes(next)]) else { return 0 }
+        return songs.count
     }
-
-    /// Comes with the playlists.
 
     private func savedSongs(_ songs: [Song]) async -> [Song] {
         let ids: [String] = (try? await engine.ask("available", ["ids": .list(songs.map { .text($0.id) })])) ?? []
@@ -865,7 +984,7 @@ final class LibraryModel {
     /// The songs at the side that are not in the queue.
     @ObservationIgnored var besides: () -> [String] = { [] }
     /// Has Atlas look for what was listened to since.
-    @ObservationIgnored var looksForListens: () -> Void = {}
+    @ObservationIgnored var looksForListens: () async -> Bool = { false }
     /// The connection is back.
     @ObservationIgnored var returned: () -> Void = {}
 
@@ -940,7 +1059,11 @@ final class LibraryModel {
 final class Later<Value: Sendable> {
     private var value: Value?
     private(set) var isLate = false
-    func `is`(_ value: Value) { self.value = value }
+    /// Tells whether it came too late.
+    @discardableResult func `is`(_ value: Value) -> Bool {
+        self.value = value
+        return isLate
+    }
     func within(_ time: Duration) async -> Value? {
         let until = ContinuousClock.now + time
         while value == nil, ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(10)) }

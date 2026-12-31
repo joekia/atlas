@@ -4,8 +4,7 @@ import Testing
 
 /// What moves with the song is moved beside SwiftUI (`SongSteps`).
 @MainActor @Suite struct SongStepsTests {
-    let bench: Bench
-    init() throws { bench = try Bench() }
+    let bench = Bench()
 
     private func tell(_ player: Player, _ turn: Int, at: Double, length: Double = 200) throws {
         var shown = Shown()
@@ -62,12 +61,8 @@ import Testing
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine)
         await app.start()
-        let song: Song = try await bench.engine.ask("song", ["id": "s-1"])
+        let song = try await bench.song("s-1")
         #expect(await app.player.play([song], at: 0))
-        func until(_ what: String, _ isSo: () -> Bool) async throws {
-            let end = ContinuousClock.now + .seconds(10)
-            while !isSo() { try #require(ContinuousClock.now < end, "waited for \(what)"); try await Task.sleep(for: .milliseconds(10)) }
-        }
         try await until("the sound") { app.player.shown.moves && app.player.shown.can_jump }
         let stage = Stage(app), window = stage.window
         func find(_ view: NSView) -> WaveBars.Host? { view as? WaveBars.Host ?? view.subviews.lazy.compactMap(find).first }

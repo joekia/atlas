@@ -31,7 +31,10 @@ else
   else mkdir -p "$(dirname "$SOURCE")" && git worktree prune && git worktree add -q --detach "$SOURCE" "$COMMIT"; fi
   say "building $SHORT. The first time takes some minutes, after that it is quicker"
   LOG="$PWD/canary.noindex/log.txt"
-  { "$SOURCE/swift/build-engine.sh" && ATLAS_COMMIT="$COMMIT" "$SOURCE/swift/build-app.sh" --canary && ATLAS_COMMIT="$COMMIT" "$SOURCE/swift/build-app.sh"; } >"$LOG" 2>&1 \
+  # Canary brings the iPhone and iPad theirs (phone/). ATLAS does not yet: that waits for a GO.
+  PHONE="" IOS=""
+  if [ -x "$SOURCE/swift/phone/pack.sh" ]; then PHONE="$SOURCE/swift/build/phone.zip" IOS=--ios; fi
+  { "$SOURCE/swift/build-engine.sh" $IOS && { [ -z "$PHONE" ] || ATLAS_COMMIT="$COMMIT" "$SOURCE/swift/phone/pack.sh" "$PHONE"; } && ATLAS_PHONE="$PHONE" ATLAS_COMMIT="$COMMIT" "$SOURCE/swift/build-app.sh" --canary && ATLAS_COMMIT="$COMMIT" "$SOURCE/swift/build-app.sh"; } >"$LOG" 2>&1 \
     || { tail -5 "$LOG" >&2; stop "it could not be built. All is as it was. What went wrong is in $LOG"; }
   NEW="$SOURCE/swift/build/ATLAS Canary.app"
   [ "$(plutil -extract CFBundleIdentifier raw "$NEW/Contents/Info.plist")" = local.atlas.swift.canary ] || stop "what was built is not Canary. Nothing was changed"

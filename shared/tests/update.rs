@@ -58,7 +58,7 @@ fn an_app(at: &Path, identifier: &str, commit: &str, ends: i32) {
     fs::create_dir_all(inside.join("MacOS")).unwrap();
     fs::create_dir_all(inside.join("Resources")).unwrap();
     fs::write(inside.join("Resources/commit.txt"), format!("{commit}\n")).unwrap();
-    fs::write(inside.join("Info.plist"), format!(r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{identifier}</string><key>CFBundleExecutable</key><string>ATLAS</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#)).unwrap();
+    fs::write(inside.join("Info.plist"), format!(r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{identifier}</string><key>CFBundleExecutable</key><string>ATLAS</string><key>CFBundleShortVersionString</key><string>0.{}</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#, commit.trim_start_matches("c-"))).unwrap();
     let code = inside.join("one.c");
     fs::write(&code, format!("int main(void) {{ return {ends}; }}")).unwrap();
     run("/usr/bin/cc", &["-o", inside.join("MacOS/ATLAS").to_str().unwrap(), code.to_str().unwrap()]);
@@ -147,7 +147,8 @@ fn a_new_app_takes_this_ones_place_when_it_closes_and_gives_it_back_when_it_does
     let world = World::new("place");
     world.publish(1, "c-2", APP, "c-2", 0);
     let home = world.open();
-    until(&home, "app");
+    let told = until(&home, "app");
+    assert_eq!((&told["version"], &told["newest"]["number"], &told["commit"]), (&json!("0.2"), &json!(1), &json!("c-1")));
     assert_eq!(commit(&world.place()), "c-1", "nothing changes while the app is open");
     home.update_close(false);
     home.update_close(false);

@@ -60,6 +60,7 @@ final class MapModel: NSObject {
         setup.websiteDataStore = .nonPersistent()
         setup.setURLSchemeHandler(MapFiles(engine: engine), forURLScheme: "atlas")
         setup.userContentController.addScriptMessageHandler(MapEar(map: self), contentWorld: .page, name: "atlas")
+        setup.userContentController.addUserScript(WKUserScript(source: Self.forTheNewLook, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         #if !os(macOS)
         setup.userContentController.addUserScript(WKUserScript(source: Self.forTouch, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         #endif
@@ -75,6 +76,14 @@ final class MapModel: NSObject {
         load()
         return page
     }
+
+    /// The new look leaves the map as it is, and only its player bar is higher: `--deck` in refresh/look.css. A small window has a
+    /// foot of its own.
+    private static let forTheNewLook = """
+        document.head.insertAdjacentHTML('beforeend', `<style>@media (min-width: \(Int(CGSize.folds))px) { :root.new-look { --deck: clamp(96px, 12vh, 112px); } }</style>`);
+        """
+    /// Its keys stand clear of the bar, whichever look that has.
+    func wears() { run("document.documentElement.classList.toggle('new-look', \(Refresh.isOn)); document.querySelector('atlas-orbits')?.measure?.()") }
 
     #if !os(macOS)
     /// What today's map lacks on a touch screen. Its own files stay as they are.
@@ -322,6 +331,7 @@ final class MapModel: NSObject {
         switch what {
         case "ready":
             isReady = true
+            wears()
             hears = nil
             hear()
             if shows { shows(true, side: side) }

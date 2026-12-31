@@ -228,7 +228,7 @@ extension LibraryModel {
     /// Asks which songs fit now.
     func ask(_ editor: RuleEditor) async {
         editor.asked += 1
-        editor.waits = true
+        (editor.waits, editor.asks) = (true, false)
         let mine = editor.asked, rules = editor.rules.map(\.id)
         guard line.up else { return (editor.told, editor.isWrong) = ("Navidrome can't be reached. The songs come once it can.", false) }
         editor.asks = true
@@ -451,7 +451,8 @@ private struct RuleRow: View {
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
+        // Behind the row: the list of offers that opens from it lies over the line.
+        .background(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
         .padding(.bottom, 1)
     }
 
@@ -557,7 +558,7 @@ private struct Chip: View {
             }
             .padding(.horizontal, 12).frame(minHeight: 34)
             .background(palette.surface2)
-            .overlay { Rectangle().strokeBorder(hovered ? palette.ink : SmartLook.edge) }
+            .edged(.key, hovered ? palette.ink : SmartLook.edge)
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help("Take it out")
@@ -593,8 +594,8 @@ private struct RuleField: View {
             .padding(.horizontal, 13)
             .frame(width: wide, height: 34)
             .background(palette.surface2)
-            .overlay { Rectangle().strokeBorder(isRed ? palette.signal : hovered ? palette.ink : SmartLook.edge) }
-            .overlay { if spot == at { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+            .edged(.key, isRed ? palette.signal : hovered ? palette.ink : SmartLook.edge)
+            .overlay { if spot == at { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.key), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
             .onHover { hovered = $0 }
             .accessibilityLabel(label)
     }
@@ -623,7 +624,7 @@ private struct PickBox: View {
                 .frame(height: 34)
                 .background(palette.surface2)
                 .overlay(alignment: .trailing) { Path { $0.addLines([.zero, .init(x: 10, y: 0), .init(x: 5, y: 5)]) }.fill(palette.ink).frame(width: 10, height: 5).padding(.trailing, 12) }
-                .overlay { Rectangle().strokeBorder(hovered ? palette.ink : SmartLook.edge) }
+                .edged(.key, hovered ? palette.ink : SmartLook.edge)
                 .contentShape(.rect)
         }
         .menuStyle(.button).buttonStyle(Plain()).menuIndicator(.hidden)
@@ -695,8 +696,9 @@ private struct OffersMenu: View {
                 .padding(.vertical, 6)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .fadesOut()
             .frame(width: 318, height: min(312, Double(max(1, offers.count)) * 32 + 12))
-            .onChange(of: editor.at) { if let at = editor.at, offers.indices.contains(at) { reader.scrollTo(offers[at].id) } }
+            .onChange(of: editor.at) { if let at = editor.at, offers.indices.contains(at) { reader.scrollTo(offers[at].id, anchor: Refresh.now(nil, .center)) } }
         }
         .padding(1)
         .smartMenu()
@@ -727,5 +729,5 @@ private struct MenuLine: View {
 }
 
 private extension View {
-    func smartMenu() -> some View { background(Palette().surface1).overlay { Rectangle().strokeBorder(Palette.dressed.lineStrong) } }
+    func smartMenu() -> some View { background(Palette().surface1).edged(.card, Palette.dressed.lineStrong) }
 }

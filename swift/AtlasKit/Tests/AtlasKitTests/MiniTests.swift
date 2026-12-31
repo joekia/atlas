@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -13,14 +12,6 @@ struct MiniTests {
     /// A Mac's own screen, under its menu bar and above its Dock, and a second one to the left of it and higher up.
     private let own = CGRect(x: 0, y: 25, width: 1440, height: 800), second = CGRect(x: -1920, y: -400, width: 1920, height: 1055)
     private let strip = MiniPlace.Shape.strip.size, cover = MiniPlace.Shape.cover.size
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            guard Date.now.timeIntervalSince(began) < within else { throw Because(why: "\(what) did not come") }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     @Test func itOpensWhereItWasLeftAndOnAScreen() {
         let both = [own, second], gap = MiniPlace.gap
@@ -67,8 +58,7 @@ struct MiniTests {
         app.mini.level = stage.window.level
         app.mini.keeps = { _ in }
         await app.start()
-        var all: [Song] = []
-        for id in songs { all.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let all = try await bench.songs(songs)
         #expect(await app.player.play(all, at: 0))
         try await until("the music") { app.player.shown.goes }
         return (app, stage)
@@ -191,4 +181,3 @@ struct MiniTests {
         func windowDidResize(_ note: Notification) { heard += 1 }
     }
 }
-#endif

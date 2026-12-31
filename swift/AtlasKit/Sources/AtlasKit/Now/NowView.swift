@@ -53,7 +53,7 @@ struct NowSong<Beside: View>: View {
                     if app.watch.has(song), let song { NowWatchKey { Task { await app.watch.open(song, from: "now") } }.padding(14).transition(.opacity.animation(.easeOut(duration: 0.3))) }
                 }
             VStack(alignment: .leading, spacing: dressed ? clamp(8, 0.015 * window.height, 16) : 8) {
-                NowTitle(title: song.map { $0.title.flatMap { $0.isEmpty ? nil : $0 } ?? "No title" } ?? "Nothing is playing", dressed: dressed, width: high == nil ? width : width - 46, high: window.height, face: singer?.dressed.face ?? .own)
+                NowTitle(title: song.map { name($0.title, or: "No title") } ?? "Nothing is playing", dressed: dressed, width: high == nil ? width : width - 46, high: window.height, face: singer?.dressed.face ?? .own)
                 if let logo, let w = logo.1.w, let h = logo.1.h, w > 0, h > 0 {
                     let wide = w / h, long = min(0.5 * width, 0.046 * window.height * wide, 0.052 * window.height * wide.squareRoot())
                     Button { app.go(artist: song?.artist_id) } label: { Image(decorative: logo.0, scale: 1).renderingMode(logo.1.white == true ? .template : .original).resizable().interpolation(.high).frame(width: long, height: long / wide).foregroundStyle(.white) }
@@ -110,14 +110,6 @@ struct NowTitle: View {
         text.unicodeScalars.reduce(0) { all, one in
             all + (one.value < 0x250 ? 1 : (0x1100...0x11ff).contains(one.value) || (0x2e80...0x9fff).contains(one.value) || (0xac00...0xd7af).contains(one.value) || (0xf900...0xfaff).contains(one.value) || (0xff00...0xffef).contains(one.value) ? 2.3 : 1.6)
         }
-    }
-
-    /// A long title with a space in it stands on two lines, broken where the wider half is narrowest.
-    nonisolated static func parts(_ title: String, most: Double = 24) -> [String] {
-        guard letters(title) > most else { return [title] }
-        let words = title.split(separator: " ", omittingEmptySubsequences: false)
-        guard words.count > 1 else { return [title] }
-        return (1..<words.count).map { [words[..<$0].joined(separator: " "), words[$0...].joined(separator: " ")] }.min { a, b in a.map { letters($0) }.max()! < b.map { letters($0) }.max()! }!
     }
 
     nonisolated static func isForeign(_ title: String) -> Bool { title.unicodeScalars.contains { $0.value > 0x24f && !(0x2000...0x206f).contains($0.value) } }
@@ -261,6 +253,7 @@ private struct Glow: View {
         }
     }
 
+    nonisolated private static let pen = CIContext(options: [.workingColorSpace: NSNull()])
     /// A tenth of the size it has on the screen: a blur this wide has no more in it.
     @concurrent private static func blurred(_ picture: CGImage) async -> CGImage? {
         let (wide, high) = (168.0, 123.0), size = max(wide / Double(picture.width), high / Double(picture.height))
@@ -268,6 +261,6 @@ private struct Glow: View {
         let cut = small.cropped(to: CGRect(x: (small.extent.width - wide) / 2, y: (small.extent.height - high) / 2, width: wide, height: high))
         let made = cut.applyingGaussianBlur(sigma: 7.8).applyingFilter("CIColorControls", parameters: ["inputSaturation": 1.25]).applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0.8, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0.8, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: 0.8, w: 0)])
         // The sums are made on the numbers as the screen has them, as a web page does.
-        return CIContext(options: [.workingColorSpace: NSNull()]).createCGImage(made, from: cut.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return pen.createCGImage(made, from: cut.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
     }
 }

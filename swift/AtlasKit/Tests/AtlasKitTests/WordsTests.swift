@@ -6,7 +6,7 @@ import Testing
 /// The sums behind the words and the waveform, next to those of today's app.
 struct WordsTests {
     static func ui(_ name: String) throws -> String {
-        try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../app/ui/\(name)").standardized, encoding: .utf8)
+        try String(contentsOf: SameTests.pages.appending(path: name), encoding: .utf8)
     }
     static func part(_ text: String, _ from: String, _ to: String) -> String { String(text[text.range(of: from)!.lowerBound..<text.range(of: to)!.lowerBound]) }
 
@@ -71,9 +71,9 @@ struct WordsTests {
     }
 
     @Test func aLongTitleStandsOnTwoLines() {
-        #expect(NowTitle.parts("Paper Boats") == ["Paper Boats"])
-        #expect(NowTitle.parts("The Long Way Home From the Harbour") == ["The Long Way Home", "From the Harbour"])
-        #expect(NowTitle.parts("Supercalifragilisticexpialidocious") == ["Supercalifragilisticexpialidocious"])
+        #expect(NameFace.own.lines("Paper Boats", most: 24) == ["Paper Boats"])
+        #expect(NameFace.own.lines("The Long Way Home From the Harbour", most: 24) == ["The Long Way Home", "From the Harbour"])
+        #expect(NameFace.own.lines("Supercalifragilisticexpialidocious", most: 24) == ["Supercalifragilisticexpialidocious"])
     }
 
     /// The pieces of a row are as wide together as the row is set, and stand where they are drawn.

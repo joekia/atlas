@@ -16,10 +16,13 @@ final class AirPlay {
     private var wanted = false
     /// The speaker's name, where Apple's player says it.
     private(set) var speaker: String?
-    /// Another key for each time: a key remembers the speaker that was picked, and the next list is to begin with none.
-    fileprivate private(set) var round = 0
     /// Apple's key for its list. It is never seen: the row in Devices is pressed for it.
-    @ObservationIgnored fileprivate weak var key: AVRoutePickerView?
+    ///
+    /// There is one, and it is kept here: with each that is made Apple gives the player another way out, and that begins at this
+    /// Mac. A key of the row's own went with the panel, and the speaker with it. Only once the speaker is let go of is there
+    /// another, for another player: a key remembers the speaker that was picked, and the next list is to begin with none.
+    @ObservationIgnored fileprivate var key: AVRoutePickerView?
+    @ObservationIgnored private let tells = Tells()
     @ObservationIgnored private var listIsOpen = false
     @ObservationIgnored private var turns = false
     @ObservationIgnored private var looks: Task<Void, Never>?
@@ -32,6 +35,7 @@ final class AirPlay {
 
     init(player: Player, other: OtherPlayer) {
         (self.player, self.other) = (player, other)
+        tells.airPlay = self
         player.goesBy = { [weak self] in self?.signal($0) ?? $0 }
     }
     isolated deinit { looks?.cancel() }
@@ -41,8 +45,17 @@ final class AirPlay {
 
     /// Opens Apple's list. What plays goes on as it is until a speaker is picked.
     func pick() {
-        (key?.subviews.first as? NSButton)?.performClick(nil)
+        (theKey().subviews.first as? NSButton)?.performClick(nil)
         opened()
+    }
+
+    /// The key for the player there is now.
+    fileprivate func theKey() -> AVRoutePickerView {
+        if let key { return key }
+        let new = AVRoutePickerView()
+        (new.player, new.isRoutePickerButtonBordered, new.delegate) = (other.sound, false, tells)
+        key = new
+        return new
     }
 
     /// The song is made ready meanwhile, so that it goes over quickly.
@@ -113,7 +126,10 @@ final class AirPlay {
     private func letGo() async {
         await other.goes()
         (wanted, speaker) = (false, nil)
-        round += 1
+        let place = key?.superview as? Place
+        key?.removeFromSuperview()
+        key = nil
+        place?.take()
     }
 
     /// What the bar says of the sound's way.
@@ -139,27 +155,38 @@ final class AirPlay {
         return sound.isExternalPlaybackActive ? Route(name: nil) : nil
     }
 
-    struct Key: View {
+    /// Where the key stands while Devices is open: Apple's list opens at it.
+    struct Key: NSViewRepresentable {
         let airPlay: AirPlay
-        var body: some View { Picker(airPlay: airPlay).id(airPlay.round) }
+        func makeNSView(context: Context) -> NSView { Place(airPlay) }
+        func updateNSView(_ place: NSView, context: Context) {}
     }
 
-    private struct Picker: NSViewRepresentable {
-        let airPlay: AirPlay
-        @MainActor final class Tells: NSObject, @preconcurrency AVRoutePickerViewDelegate {
-            weak var airPlay: AirPlay?
-            func routePickerViewWillBeginPresentingRoutes(_ view: AVRoutePickerView) { airPlay?.opened() }
-            func routePickerViewDidEndPresentingRoutes(_ view: AVRoutePickerView) { airPlay?.shut() }
+    fileprivate final class Place: NSView {
+        private weak var airPlay: AirPlay?
+        init(_ airPlay: AirPlay) {
+            self.airPlay = airPlay
+            super.init(frame: .zero)
         }
-        func makeCoordinator() -> Tells { Tells() }
-        func makeNSView(context: Context) -> AVRoutePickerView {
-            let key = AVRoutePickerView()
-            context.coordinator.airPlay = airPlay
-            (key.player, key.isRoutePickerButtonBordered, key.delegate) = (airPlay.other.sound, false, context.coordinator)
-            airPlay.key = key
-            return key
+        required init?(coder: NSCoder) { nil }
+
+        /// The panel that is drawn last has it: one that goes may still stand for a moment.
+        override func viewDidMoveToWindow() { if window != nil { take() } }
+        override func layout() {
+            super.layout()
+            if let key = airPlay?.key, key.superview === self { key.frame = bounds }
         }
-        func updateNSView(_ key: AVRoutePickerView, context: Context) {}
+        func take() {
+            guard window != nil, let key = airPlay?.theKey() else { return }
+            addSubview(key)
+            key.frame = bounds
+        }
+    }
+
+    private final class Tells: NSObject, @preconcurrency AVRoutePickerViewDelegate {
+        weak var airPlay: AirPlay?
+        @MainActor func routePickerViewWillBeginPresentingRoutes(_ view: AVRoutePickerView) { airPlay?.opened() }
+        @MainActor func routePickerViewDidEndPresentingRoutes(_ view: AVRoutePickerView) { airPlay?.shut() }
     }
 }
 #endif

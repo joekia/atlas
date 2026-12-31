@@ -85,6 +85,8 @@ final class WatchModel {
         var slow = 0.7
         /// A song that has only just begun has its video from the beginning, with the opening it may have.
         var fresh = 3.0
+        /// How soon it is asked again where the song is in the video, while Atlas has not compared them yet.
+        var learns = 3.0
     }
     @ObservationIgnored var times = Times()
 
@@ -107,8 +109,6 @@ final class WatchModel {
     private(set) var asksWrong = false
     /// The light beside it.
     private(set) var light: CGImage?
-    /// What went wrong, for the record.
-    @ObservationIgnored private(set) var record: [String] = []
 
     let film: WatchFilm
     @ObservationIgnored let spots = Spots()
@@ -150,10 +150,7 @@ final class WatchModel {
     }
 
     @ObservationIgnored var writes: (String) -> Void = { _ in }
-    private func note(_ words: String) {
-        record = record.suffix(99) + [words]
-        writes(words)
-    }
+    private func note(_ words: String) { writes(words) }
 
     // MARK: Which songs have one
 
@@ -205,6 +202,7 @@ final class WatchModel {
         dress()
         load(at: on?.theirs == true ? Self.place(ofSong: place, in: video, fresh: times.fresh) : nil)
         wake()
+        if video.at == nil, on?.theirs == true { learns(song, video) }
         // The next picture has it at its beginning. From there it grows.
         try? await Task.sleep(for: .milliseconds(16))
         guard on != nil, !closing else { return }
@@ -219,6 +217,21 @@ final class WatchModel {
         let asks = Later<Video?>()
         Task { asks.is(await engine.tried("video_of", ["id": .text(song.id)], as: Video?.self, or: "videos: where it is in the song") ?? nil) }
         return await asks.within(.seconds(1.5)) ?? nil
+    }
+
+    /// Atlas may still be comparing the two when the video opens. Its answer counts too when it comes later: the song goes on where
+    /// the video was, once that is closed.
+    private func learns(_ song: Song, _ video: Video) {
+        Task { [weak self] in
+            for _ in 0..<40 {
+                guard let wait = self?.times.learns else { return }
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, on?.song == song, on?.video.name == video.name, !closing else { return }
+                guard let now = await compared(song), now.name == video.name, now.at != nil else { continue }
+                if on?.song == song, on?.video.name == video.name, !closing { on?.video.at = now.at }
+                return
+            }
+        }
     }
 
     /// Takes it off. `over` when it was seen to its end.
@@ -281,9 +294,10 @@ final class WatchModel {
         while Date.now < until, !player.shown.goes || player.shown.opening { try? await Task.sleep(for: .milliseconds(15)) }
     }
 
-    /// Where a video begins for a song that is this far, in seconds. None for the beginning.
-    static func place(ofSong at: Double, in video: Video, fresh: Double) -> Double {
-        guard at >= fresh, let to = video.place(ofSong: at), to <= (video.seconds ?? .infinity) - 5 else { return 0 }
+    /// Where a video begins for a song that is this far, in seconds. None when that is not known, or the song has only begun: it
+    /// goes on where it was left then, or begins.
+    static func place(ofSong at: Double, in video: Video, fresh: Double) -> Double? {
+        guard at >= fresh, let to = video.place(ofSong: at), to <= (video.seconds ?? .infinity) - 5 else { return nil }
         return to
     }
 
@@ -439,7 +453,7 @@ final class WatchModel {
         let at = film.at
         Task {
             let why = await trouble()
-            guard on?.video == video, !closing else { return }
+            guard on?.video.name == video.name, !closing else { return }
             note("video: FAILED at \(clock(at)): \(why ?? fault ?? "no reason given")")
             say(why ?? "This video can't be played here.", [.init(words: "Try again") { self.load(at: at) }, closes])
         }

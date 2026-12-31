@@ -19,8 +19,11 @@ struct Swipe: Equatable {
         return over <= 0 ? finger : (finger < 0 ? -1 : 1) * (last + 40 * (1 - exp(-over / 90)))
     }
 
-    /// Sideways, and not from the very edge, where the way back is.
-    static func isMeant(_ speed: CGPoint, from x: Double, in wide: Double) -> Bool { abs(speed.x) > 1.4 * abs(speed.y) && x > 20 && x < wide - 20 }
+    /// How far in from the left edge the way back begins. An iPad is held with more of the hand, and its pages begin further in.
+    static func edge(_ isSmall: Bool) -> Double { isSmall ? 20 : 44 }
+
+    /// Sideways, and not begun at the very edge, where the way back is.
+    static func isMeant(_ speed: CGPoint, from x: Double, in wide: Double, isSmall: Bool = true) -> Bool { abs(speed.x) > 1.4 * abs(speed.y) && x > edge(isSmall) && x < wide - 20 }
 }
 
 extension View {
@@ -148,7 +151,7 @@ private struct SwipedOut: ViewModifier {
     }
 }
 
-/// At the left edge: a finger from there inwards goes back to the page before, as everywhere on an iPhone.
+/// At the left edge: a finger from there inwards goes back to the page before, as everywhere on an iPhone. An iPad has `WindowPull`.
 struct BackPull: View {
     let app: AppModel
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -203,7 +206,8 @@ private struct SidePull: UIGestureRecognizerRepresentable {
         func gestureRecognizerShouldBegin(_ pull: UIGestureRecognizer) -> Bool {
             guard let pull = pull as? UIPanGestureRecognizer, let window = pull.view?.window else { return false }
             if atEdge { let speed = pull.velocity(in: window); return speed.x > abs(speed.y) }
-            return Swipe.isMeant(pull.velocity(in: window), from: pull.location(in: window).x, in: window.bounds.width)
+            // Where the finger came down: by now it may be well past the edge that it began at.
+            return Swipe.isMeant(pull.velocity(in: window), from: pull.location(in: window).x - pull.translation(in: window).x, in: window.bounds.width, isSmall: window.bounds.size.isSmall)
         }
     }
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Hand { Hand(atEdge: atEdge) }

@@ -87,18 +87,10 @@ struct MissingTold: View {
         HStack(spacing: 16) {
             Text(page.gotAll.map { "\(plural($0.count, "song", "songs")) went on your wishlist." } ?? "\(plural(many, "song is", "songs are")) not here yet. Each goes in its place once it is in your library.").small().foregroundStyle(palette.inkMuted)
             if up, page.gotAll != nil {
-                BracketKey(words: "Undo", can: !asks) { once { await app.library.wantNone(on: page) } }
+                BracketKey(words: "Undo", can: !asks) { $asks.during { await app.library.wantNone(on: page) } }
             } else if up, missing.open > 1 {
-                BracketKey(words: missing.open == many ? "Get all \(many)" : "Get the other \(missing.open)", can: !asks) { once { await app.library.wantAll(missing, on: page) } }
+                BracketKey(words: missing.open == many ? "Get all \(many)" : "Get the other \(missing.open)", can: !asks) { $asks.during { await app.library.wantAll(missing, on: page) } }
             }
-        }
-    }
-
-    private func once(_ act: @escaping () async -> Void) {
-        asks = true
-        Task {
-            await act()
-            asks = false
         }
     }
 }
@@ -109,6 +101,7 @@ struct MissingRow: View {
     @State private var asks = false
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
+    @Environment(\.cards) private var cards
 
     var body: some View {
         let library = app.library, title = name(one.title, or: "No title")
@@ -116,6 +109,7 @@ struct MissingRow: View {
             if window.isSmall {
                 HStack(spacing: 12) {
                     Color.clear.frame(width: 28, height: 1)
+                    empty(44)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).bodyText().lineLimit(1).opacity(0.5)
                         Text(one.artist ?? "").small().foregroundStyle(palette.ink).lineLimit(1).opacity(0.5)
@@ -125,9 +119,26 @@ struct MissingRow: View {
                     keys
                 }
                 .padding(.vertical, 6)
+            } else if cards.isTight {
+                // As the songs around it (`SongRow`).
+                Columns(gap: 8) {
+                    Color.clear.frame(width: 28, height: 1)
+                    empty(40)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).bodyText().lineLimit(1).help(title)
+                        if let artist = one.artist, !artist.isEmpty { Text(artist).small().foregroundStyle(palette.ink).lineLimit(1) }
+                    }
+                    .opacity(0.5).frame(maxWidth: .infinity, alignment: .leading).share(1)
+                    HStack(spacing: 8) {
+                        if !one.stands.isEmpty || !one.line.isEmpty { state }
+                        keys
+                    }
+                    .most(0.55 * cards.room)
+                }
             } else {
                 Columns(gap: 12) {
                     Color.clear.frame(width: 28, height: 1)
+                    empty(40)
                     Text(title).bodyText().lineLimit(1).opacity(0.5).frame(maxWidth: .infinity, alignment: .leading).share(2).help(title)
                     Text([one.artist, one.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).small().foregroundStyle(palette.ink).lineLimit(1).opacity(0.5).frame(maxWidth: .infinity, alignment: .leading).share(1)
                     HStack(spacing: 8) {
@@ -139,11 +150,26 @@ struct MissingRow: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(minHeight: 44)
+        // As high as the songs around it.
+        .frame(minHeight: 56)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
         .overlay(alignment: .bottomLeading) { if let far = one.far { GeometryReader { room in Rectangle().fill(palette.ink).frame(width: room.size.width * far) }.frame(height: 1).offset(y: 1) } }
         .padding(.bottom, 1)
         .accessibilityElement(children: .contain)
+        .besideHandful(app, one.wanted ?? one.retry ?? "\(title) \(one.artist ?? "")") { does }
+    }
+
+    /// The place of its cover.
+    private func empty(_ side: Double) -> some View { Color.clear.frame(width: side, height: side).edged(.small, palette.line).accessibilityHidden(true) }
+
+    /// The same as its keys do.
+    private var does: [PopMenu.Row] {
+        let library = app.library
+        guard library.line.up else { return [] }
+        var rows: [PopMenu.Row] = []
+        if one.retry != nil { rows.append(.init("again", "Have deepcrate look once more") { $asks.during { await library.wantAgain(one) } }) }
+        if one.wanted != nil { rows.append(.init("wanted", "Take it off your wishlist") { $asks.during { await library.unwant(one) } }) } else if one.line.isEmpty { rows.append(.init("want", "Get it") { $asks.during { await library.want(one) } }) }
+        return rows
     }
 
     /// How far it is.
@@ -163,20 +189,12 @@ struct MissingRow: View {
         if library.line.up {
             if one.retry != nil { sign("again", "Have deepcrate look once more · \(title)") { await library.wantAgain(one) } }
             if one.wanted != nil { sign("wanted", "Take it off your wishlist · \(title)") { await library.unwant(one) } } else if one.line.isEmpty {
-                BracketKey(words: "Get it", can: !asks, high: 28) { once { await library.want(one) } }.help("Put it on your wishlist, where deepcrate looks for it").accessibilityLabel("Get it · \(title)")
+                BracketKey(words: "Get it", can: !asks, high: 28) { $asks.during { await library.want(one) } }.help("Put it on your wishlist, where deepcrate looks for it").accessibilityLabel("Get it · \(title)")
             }
         }
     }
 
     private func sign(_ sign: String, _ words: String, _ act: @escaping () async -> Void) -> some View {
-        SignKey(sign: sign, words: words, can: !asks, size: CGSize(width: 32, height: 32), icon: 14, rests: palette.ink, rim: .clear) { once(act) }
-    }
-
-    private func once(_ act: @escaping () async -> Void) {
-        asks = true
-        Task {
-            await act()
-            asks = false
-        }
+        SignKey(sign: sign, words: words, can: !asks, size: CGSize(width: 32, height: 32), icon: 14, rests: palette.ink, rim: .clear) { $asks.during(act) }
     }
 }

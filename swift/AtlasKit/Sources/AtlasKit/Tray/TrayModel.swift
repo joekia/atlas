@@ -14,6 +14,8 @@ final class TrayModel {
     /// The place on the wishlist of a release whose bookmark was pressed, on every page that shows it. Empty when it was
     /// taken off.
     var wanted: [String: String] = [:]
+    /// The same for a song that is known by nothing but its names (`Release.names`).
+    var wantedByName: [String: String] = [:]
     /// How long what is thrown out can be put back, in days.
     @ObservationIgnored var days = 14
     /// The number on the app's own icon.
@@ -246,13 +248,14 @@ final class TrayPage {
 
     func take(_ page: TrayTold) {
         var page = page
-        if pointed == "waiting", let was = tray { page.waiting = Self.steady(page.waiting, was.waiting) }
+        if pointed == "waiting", let was = tray { (page.waiting, page.bundles) = (Self.steady(page.waiting, was.waiting), page.bundles.map { Self.steady($0, was.bundles ?? []) }) }
         if pointed == "moving", let was = tray { page.moving = Self.steady(page.moving, was.moving) }
         if pointed == "came", let was = tray { page.came = Self.steady(page.came, was.came) }
         if pointed == "out", let was = tray { page.out = Self.steady(page.out, was.out) }
         // When one of the two does not answer, what it said last stays.
         if let was = tray {
-            if page.inbox_why != nil { (page.waiting, page.ready, page.about, page.came, page.out) = (was.waiting, was.ready, was.about, was.came, was.out) }
+            if page.inbox_why != nil { (page.waiting, page.ready, page.about, page.came, page.out, page.bundles) = (was.waiting, was.ready, was.about, was.came, was.out, was.bundles) }
+            if page.bundles == nil { page.bundles = was.bundles }
             if page.soulseek.gone { page.moving = was.moving }
             if page.searches == nil { page.searches = was.searches }
         }
@@ -262,6 +265,11 @@ final class TrayPage {
             guard went[row, default: ""] != failed ?? "" else { continue }
             went[row] = failed ?? ""
             said.says(row, failed, isWrong: true)
+        }
+        // "Importing 2" stands on the card by then. What Doctor left, and why, stays until the next press.
+        for one in page.bundles ?? [] where one.isBusy {
+            guard let note = said.notes["bundle \(one.id)"], !note.isWrong else { continue }
+            said.says("bundle \(one.id)", note.words.range(of: "Left: ").map { String(note.words[$0.lowerBound...]) })
         }
         tray = page
         if page.inbox_why == nil {
@@ -369,6 +377,9 @@ extension LibraryModel {
 
     func importReady(_ page: TrayPage, _ keys: [String], row: String) async { await tray(page, row, "inbox_tell", ["what": ["act": "ready", "keys": .list(keys.map(Json.text))]]) }
 
+    /// Has all of a bundle that needs no look go in, or one song of it. Doctor says what it left.
+    func importBundle(_ page: TrayPage, _ keys: [String], row: String) async { await tray(page, row, "inbox_tell", ["what": ["act": "bundle", "keys": .list(keys.map(Json.text))]]) }
+
     func sureToThrowOut(_ what: String?) async -> Bool {
         await asks.sure("\(name(what)) goes to the trash and stays there for \(trays.days) days. Until then it can be put back.", words: "Throw it out", warning: "Throw it out?")
     }
@@ -403,10 +414,10 @@ extension LibraryModel {
         do throws(Because) {
             if let place = place(of: one) {
                 _ = try await engine.ask("want_remove", ["id": .text(place)], as: Json.self)
-                if let id = one.id { trays.wanted[id] = "" }
+                keep("", of: one)
             } else {
                 let placed: Placed = try await engine.ask("want_add", ["what": one.asWanted(source)])
-                if let id = one.id { trays.wanted[id] = placed.id }
+                keep(placed.id, of: one)
             }
             await wishesChanged()
         } catch { say(error.why, wrong: true) }
@@ -414,17 +425,33 @@ extension LibraryModel {
 
     /// Its place on the wishlist, as every page knows it now.
     func place(of one: Release) -> String? {
-        let place = one.id.flatMap { trays.wanted[$0] } ?? one.wanted
+        let place = (one.id.map { trays.wanted[$0] } ?? trays.wantedByName[one.names]) ?? one.wanted
         return place.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// Leaves a release out from now on, or no longer. Its card stays until the tab is left.
-    func leave(out one: Release, _ on: Bool, _ page: TrayPage) async {
+    private func keep(_ place: String, of one: Release) {
+        if let id = one.id { trays.wanted[id] = place }
+        if one.kind == "song" { trays.wantedByName[one.names] = place }
+    }
+
+    /// Asks which of these songs are on the wishlist. They are on show already.
+    @discardableResult func askWanted(_ songs: [Release]) async -> Bool {
+        guard !songs.isEmpty, let told: [String?] = await engine.tried("wanted_songs", ["songs": .list(songs.map { ["artist": .text($0.artist ?? ""), "title": .text($0.title ?? "")] })], or: "history: which songs are on the wishlist is not known."), told.count == songs.count else { return false }
+        for (one, place) in zip(songs, told) { trays.wantedByName[one.names] = place ?? "" }
+        return true
+    }
+
+    /// Leaves a release out from now on, or no longer, and tells whether that was done. Its card stays until the tab is left.
+    @discardableResult func leave(out one: Release, _ on: Bool, _ page: TrayPage) async -> Bool {
         let what: Json = ["id": one.id.map(Json.text) ?? .none, "artist": .text(one.artist ?? ""), "title": .text(one.title ?? "")]
         do throws(Because) {
             _ = try await engine.ask("release_ignore", ["what": what, "on": .yes(on)], as: Json.self)
             withAnimation(.easeOut(duration: 0.16)) { page.leave(out: one, on) }
-        } catch { say(error.why, wrong: true) }
+            return true
+        } catch {
+            say(error.why, wrong: true)
+            return false
+        }
     }
 
     func lookForReleases(_ page: TrayPage) async {
@@ -438,10 +465,12 @@ extension LibraryModel {
                 _ = try await engine.ask("want_remove", ["id": .text(place)], as: Json.self)
                 page.place(row.id, nil)
                 if let id = row.one.sleeve { trays.wanted[id] = "" }
+                if row.one.kind == "song" { trays.wantedByName[Release.names(row.one.artist, row.one.title)] = "" }
             } else {
                 let placed: Placed = try await engine.ask("want_add", ["what": row.one.again])
                 page.place(row.id, placed.id)
                 if let id = row.one.sleeve { trays.wanted[id] = placed.id }
+                if row.one.kind == "song" { trays.wantedByName[Release.names(row.one.artist, row.one.title)] = placed.id }
             }
         }
     }

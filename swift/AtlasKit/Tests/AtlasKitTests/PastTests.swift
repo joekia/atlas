@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -8,20 +7,11 @@ import Testing
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func signedIn(playing ids: [String] = ["s-1", "s-2", "s-5"]) async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine)
         await app.start()
-        var songs: [Song] = []
-        for id in ids { songs.append(try await bench.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await bench.songs(ids)
         if !songs.isEmpty { #expect(await app.player.play(songs, at: 0)) }
         return app
     }
@@ -185,6 +175,27 @@ import Testing
         #expect(QueuePlan.place(player.lineup.from) == .history(session.date))
     }
 
+    /// Joey, Dec 30, 2026: "Give an option to add the song (Bookmark glyph)".
+    @Test func aSongThatIsNotHereGoesOnTheWishlist() async throws {
+        bench.engine.report(true)
+        let (app, history) = try await history(), library = app.library
+        let songs = history.sessions.flatMap(\.songs), missing = songs.compactMap(\.missing)
+        #expect(missing.count == songs.count { $0.id == nil } && missing.contains { $0.of?.isEmpty == false }, "the album goes along")
+        // The pretend server has other songs by some of these names in a playlist.
+        let one = try #require(missing.first { ["Half Light", "Weathervane", "Anchor", "Untitled"].contains($0.title) })
+        let others = missing.filter { $0.names != one.names }
+        #expect(await library.askWanted(missing) && library.place(of: one) == nil)
+        await library.want(one, source: "stats")
+        let place = try #require(library.place(of: one))
+        // Another start knows nothing of it, and learns it for all of them with one question.
+        let again = AppModel(engine: bench.engine).library
+        #expect(again.place(of: one) == nil)
+        #expect(await again.askWanted(missing) && again.place(of: one) == place && others.allSatisfy { again.place(of: $0) == nil })
+        await again.want(one, source: "stats")
+        #expect(again.place(of: one) == nil)
+        #expect(await library.askWanted(missing) && library.place(of: one) == nil)
+    }
+
     @Test func comingBackItIsAsItWas() async throws {
         let (app, history) = try await history("this year"), library = app.library
         library.write("last year", in: history)
@@ -194,6 +205,26 @@ import Testing
         library.back()
         guard case .history(let same)? = library.here?.content else { throw Because(why: "no history") }
         #expect(same === history && history.typed == "last year")
+    }
+
+    /// Its key goes to all of it, whatever was looked for there before, and no two pages change each other.
+    @Test func itsKeyGoesToAllOfIt() async throws {
+        let (app, first) = try await history(), library = app.library
+        library.go(.library)
+        try await until("the library") { library.here?.place == .library && library.here?.isDrawn == true }
+        library.go(.history())
+        guard case .history(let second)? = library.here?.content else { throw Because(why: "it is not there with the press") }
+        #expect(second !== first && second.page?.listens == first.page?.listens && !second.sessions.isEmpty)
+        await library.refreshed()
+        library.write("this year", in: second)
+        try await answer(second) { second.date == "this year" }
+        #expect(first.words.isEmpty)
+        library.go(.history())
+        try await until("all of it") { library.here?.place == .history("") && library.here?.isDrawn == true }
+        guard case .history(let third)? = library.here?.content else { throw Because(why: "no history") }
+        #expect(third !== second && third.words.isEmpty && third.typed.isEmpty)
+        library.back()
+        #expect(library.here?.place == .history("this year"))
     }
 
     @Test func daysHaveTheirNames() {
@@ -226,4 +257,3 @@ import Testing
         #expect(app.yours.shown.past?.first == "Today")
     }
 }
-#endif

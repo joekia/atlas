@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Testing
 @testable import AtlasKit
@@ -15,6 +14,8 @@ struct MixWordsTests {
         let page = try mix([("Ada", "a", "1"), ("Bo", "b", "2"), ("Ada", "a", "1"), ("Cy", "c", ""), ("Di", "d", "4"), ("Ed", "e", "5"), ("Fay", "f", "6")])
         #expect(page.date == "Wednesday, December 16")
         #expect(page.artists == "Ada, Bo, Cy, Di and more")
+        // A page that an older version kept has no dots of its own: they are its albums then.
+        #expect(page.dial.stops.count == 5 && page.dial.dots.map(\.cover) == ["1", "2", "4", "5", "6"] && page.dial.dots.last?.words == "05 / 05")
         #expect(Covers.once(page.mix) == ["1", "2", "4", "5"], "Each album once, and one without a cover not at all.")
         #expect(try mix([("Ada", "a", "1"), ("Bo", "b", "2")]).artists == "Ada, Bo")
     }
@@ -39,14 +40,6 @@ struct ExploreTests {
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func open(_ place: Place) async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
         let app = AppModel(engine: bench.engine)
@@ -54,11 +47,6 @@ struct ExploreTests {
         _ = try await bench.engine.ask("autoplay_set", ["on": false, "strength": 70]) as Json
         try await show(place, app)
         return app
-    }
-
-    private func show(_ place: Place, _ app: AppModel) async throws {
-        app.library.go(place)
-        try await until("the page") { app.library.here?.place == place && app.library.here?.isDrawn == true }
     }
 
     private func mix(_ app: AppModel) -> [String] {
@@ -113,4 +101,3 @@ struct ExploreTests {
         #expect(page.dressed[artist.id]?.albums.isEmpty == false)
     }
 }
-#endif
