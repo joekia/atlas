@@ -355,7 +355,11 @@ fn atlas_may_be_started_again_or_know_nothing_of_it() {
         thread::sleep(Duration::from_millis(10));
     }
     pc.stands_still();
-    mac.connect.send(&json!({"to": pc.me(), "do": "play"})).unwrap();
+    // Atlas may know the PC a moment before the Mac has heard of it.
+    while let Err(why) = mac.connect.send(&json!({"to": pc.me(), "do": "play"})) {
+        assert!(began.elapsed() < Duration::from_secs(10), "{why}");
+        thread::sleep(Duration::from_millis(10));
+    }
     // One from before all this: the music plays as ever, and the list says that nobody is there to ask.
     atlas.change(|desk| (desk.old, desk.rev) = (true, 99));
     let began = Instant::now();
