@@ -1640,8 +1640,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await page.click(on, { button: "right" });
       is(`on the player bar it is the song's menu too: ${what}`, (await says()) === "Add to a playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
       if (on === "#title") {
+        await page.waitForTimeout(250);
         await shot(page, "queue-menu-bar");
-        is("it stands over the bar", await page.evaluate(() => { const menu = document.querySelector(".edit-menu").getBoundingClientRect(); return menu.left >= 8 && menu.top >= 8 && menu.bottom <= innerHeight; }));
+        is("it stands above the bar, whole", await page.evaluate(() => { const menu = document.querySelector(".edit-menu").getBoundingClientRect(); return menu.left >= 8 && menu.top >= 8 && menu.bottom <= byId("bar").getBoundingClientRect().top; }));
       }
       await page.keyboard.press("Escape");
     }
