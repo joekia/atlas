@@ -608,7 +608,7 @@ impl Home {
                 browse::unless_had(self.inbox.ask(server).map(|all| inbox::told(&all, day)), have)
             }
             "inbox_count" => self.inbox.count(server),
-            "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?, || self.fixes.albums(server)), have),
+            "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?, || self.fixes.albums(server, fixes::ALBUMS_NOW)), have),
             "inbox_tell" => self.inbox.tell(server, &with.get("what")?),
             "fixes" => {
                 let day = day()?;

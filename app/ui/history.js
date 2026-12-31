@@ -369,10 +369,14 @@ function pastSession(one) {
     head.append(key);
   }
   const rows = one.songs.map((song, nth) => ({ song, nth })), found = some ? rows.filter(({ song }) => song.hit) : rows;
+  // Unfolded, the rows that are there stay the ones they are: a new one has its cover and its bookmark only after a moment.
+  const made = new Map();
   const row = ({ song, nth }) => {
-    const made = pastRow(song, song.time, "", () => play(nth));
-    made.classList.toggle("is-around", some && !song.hit);
-    return made;
+    if (!made.has(nth)) {
+      made.set(nth, pastRow(song, song.time, "", () => play(nth)));
+      made.get(nth).classList.toggle("is-around", some && !song.hit);
+    }
+    return made.get(nth);
   };
   // One or two more are as well shown as folded away.
   const first = rows.length <= found.length + 2 && rows.length <= PAST_ROWS + 2 ? rows : found.length > PAST_ROWS + 2 ? found.slice(0, PAST_ROWS) : found;

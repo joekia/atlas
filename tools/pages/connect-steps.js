@@ -183,5 +183,15 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a page that is loaded again has the panel open again", await until(() => byId("devices-box").checkVisibility()));
   await page.click("#toggle-devices");
   is("its key puts the queue back", await until(() => byId("queue-box").checkVisibility() && !byId("devices-box").checkVisibility()));
+
+  // Where the scripts take a while to be read, nothing asks one that is not there yet.
+  const wrong = [];
+  page.on("pageerror", (why) => wrong.push(why.message));
+  await page.route("**/side.js", async (route) => {
+    await wait(900);
+    await route.fallback();
+  });
+  await page.reload();
+  is("while the page is still being read nothing goes wrong", await until(() => document.readyState === "complete" && !byId("top").hidden) && !wrong.length);
   await page.close();
 };

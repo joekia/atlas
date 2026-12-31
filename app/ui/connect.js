@@ -401,11 +401,13 @@ function connectDevices() {
       tookFar(payload);
     });
   }
-  scriptsRead().then(askFar);
-  // The other device tells where its song is only when that changes by more than the time does.
-  setInterval(() => {
-    const held = farHeld();
-    if (held && farGoes(farShown(held))) drawTime();
-    else if (devicesOnShow()) drawDeviceTime();
-  }, 250);
+  scriptsRead().then(() => {
+    askFar();
+    // The other device tells where its song is only when that changes by more than the time does.
+    setInterval(() => {
+      const held = farHeld();
+      if (held && farGoes(farShown(held))) drawTime();
+      else if (devicesOnShow()) drawDeviceTime();
+    }, 250);
+  });
 }
