@@ -34,6 +34,8 @@ const COUNTED: Duration = Duration::from_secs(600);
 const BEGINS: Duration = Duration::from_secs(20);
 /// How long Navidrome's list of albums is used again, how many come at once, and how often it is asked for more.
 const ALBUMS: Duration = Duration::from_secs(300);
+/// The same for the page of a download: an import there makes an album come, or go for another one.
+pub const ALBUMS_NOW: Duration = Duration::from_secs(5);
 const AT_ONCE: usize = 500;
 const PAGES: usize = 40;
 /// How many rows a part has at most, and how many things of the trash.
@@ -74,7 +76,7 @@ impl Fixes {
         let after = Some(inbox["recent"].to_string());
         let began = held(&self.began).is_some_and(|at| at.elapsed() < BEGINS);
         let state = self.state(server, after, |found, after| found.asked.elapsed() < if began || found.state["run"]["running"] == true { RUNNING } else { FRESH } && (found.after.is_none() || found.after == *after))?;
-        let albums = if state["albums"].as_object().is_some_and(|albums| !albums.is_empty()) { self.albums(server) } else { json!([]) };
+        let albums = if state["albums"].as_object().is_some_and(|albums| !albums.is_empty()) { self.albums(server, ALBUMS) } else { json!([]) };
         Ok(json!({"state": state, "bin": bin["batches"], "inbox": inbox, "albums": albums, "began": began, "repairs": repairs}))
     }
 
@@ -98,11 +100,11 @@ impl Fixes {
         Ok(state)
     }
 
-    /// Every album Navidrome has. Without an answer they stay the ones they were, or there are none: then a card has no
-    /// cover and does not open. `inbox::review` finds in it what of a folder is here already.
-    pub fn albums(&self, server: &Server) -> Json {
+    /// Every album Navidrome has, as of no longer than `good` ago. Without an answer they stay the ones they were, or there are
+    /// none: then a card has no cover and does not open. `inbox::review` finds in it what of a folder is here already.
+    pub fn albums(&self, server: &Server, good: Duration) -> Json {
         let mut kept = held(&self.albums);
-        if let Some((_, albums)) = kept.as_ref().filter(|(asked, _)| asked.elapsed() < ALBUMS) {
+        if let Some((_, albums)) = kept.as_ref().filter(|(asked, _)| asked.elapsed() < good) {
             return albums.clone();
         }
         let mut all = Vec::new();
