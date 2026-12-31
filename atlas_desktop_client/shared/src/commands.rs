@@ -1,5 +1,8 @@
-//! Everything a screen can ask, by the names the pages of the Tauri app use. Each name does here what the function of that
-//! name does in `app/src/main.rs`, where it is described.
+//! Everything a screen can ask, by the names the pages of the Tauri app use. What comes back is described in the engine, at the
+//! function that is called for it.
+//!
+//! What a page puts on show comes as `{mark, page}`. A page that has something on show sends that mark back as `have` when it asks
+//! again, and is told `{same: true}` when the answer has not changed.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -10,7 +13,7 @@ use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
-    absent, atlas, awake, browse, credits, daily, days, downloads, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, photos, picks, pins, playlists,
+    absent, airplay, atlas, awake, browse, credits, daily, days, downloads, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, photos, picks, pins, playlists,
     radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
@@ -20,21 +23,22 @@ use crate::home::{Home, listed, lock, now, seed};
 
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
-    "about", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "chain", "chain_ends", "connect", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
-    "folder_rename", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
+    "about", "airplay_volume", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
+    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
-    "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add",
-    "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_put", "playlist_remove", "playlist_rename", "playlists", "queue", "queue_add", "queue_clear",
+    "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
+    "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_places", "playlist_put", "playlist_remove", "playlist_rename", "playlist_take", "playlists", "queue", "queue_add", "queue_clear",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
-    "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs",
-    "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "update", "update_check", "update_key", "vibe", "vibe_ready", "video_of", "video_songs",
-    "video_trouble", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
+    "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs", "sound_alone",
+    "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "this_day", "this_day_songs", "vibe", "vibe_ready", "video_beside", "video_of", "video_songs",
+    "video_trouble", "video_wrong", "wanted_songs", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
 ];
 
-/// What the Tauri app answers to and this does not: a window's own affair, or bytes, which go another way.
+/// What the Tauri app answers itself: a window's own affair, or bytes, which go another way.
 pub const ELSEWHERE: &[(&str, &str)] = &[
     ("badge", "the number on the Dock's icon is the version's to set"),
+    ("backup_pick", "the system's own panel for a folder, which the version opens"),
     ("cover_bytes", "`Home::media` gives the bytes"),
     ("pick_bytes", "`Home::media` gives the bytes"),
     ("pick_file", "`Home::keep_pick` takes the bytes"),
@@ -46,28 +50,25 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("mini_turn", "a window"),
     ("room_whole", "a window"),
     ("video_shown", "a window; `Home::video_over` is the engine's part of it"),
-    ("video_beside", "`video_of` tells the places too, and Across the room looks at them four times a second (`Video.place`)"),
     ("window_drag", "a window"),
     ("window_row", "a window"),
     ("window_key", "a window, on Windows"),
     ("window_keys", "a window, on Windows"),
     ("window_snaps", "a window, on Windows"),
-    ("sound_alone", "exclusive mode, which only Windows has"),
     ("window_twice", "a window"),
     ("update_alive", "`Home::update_alive`"),
     ("update_restart", "`Home::update_close`, when the app has closed what it has open"),
     ("update_show", "pages, which only the Tauri app has"),
 ];
 
-/// Answered here and not by the Tauri app, which has no downloads, and no top songs on an artist's page: they are for a phone. When it gets one of these too,
-/// it goes from this list.
-pub const FIRST_HERE: [&str; 5] = ["artist_top", "download_add", "download_remove", "download_way", "downloads"];
+/// Answered here too, for the Swift app. The Tauri app brings its pages up to date as well, and answers these itself (`app/src/update.rs`).
+pub const UPDATES: [&str; 3] = ["update", "update_check", "update_key"];
 
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.
 pub const WRITES: &[&str] = &[
     "fixes_tell", "folder_delete", "folder_make", "folder_move", "folder_rename", "history_look", "imports_back", "imports_bring", "imports_delete", "inbox_tell", "love", "love_mark", "love_song",
-    "month_make", "playlist_add", "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_put", "playlist_remove", "playlist_rename", "release_ignore", "releases_look",
+    "month_make", "playlist_add", "playlist_back", "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_places", "playlist_put", "playlist_remove", "playlist_rename", "playlist_take", "release_ignore", "releases_look",
     "rules_save", "soulseek_change", "soulseek_clear", "soulseek_search", "soulseek_take", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove",
 ];
 
@@ -99,7 +100,7 @@ impl Home {
         if WRITES.contains(&what) && !self.parts.reports.load(Ordering::SeqCst) {
             return Err(LEAVES_IT.to_string());
         }
-        if !NAMES.contains(&what) {
+        if !NAMES.contains(&what) && !UPDATES.contains(&what) {
             return Err(format!("Nothing here is called \"{what}\"."));
         }
         self.of_the_player(what, &With(with))
@@ -114,6 +115,7 @@ impl Home {
             "update_check" => Ok(self.update_check()),
             "update_key" => self.update_key(&with.text("key")?),
             "queue" => Ok(self.playing.told()),
+            // These songs take the queue's place, and the one at `at` plays. `from` says where they come from: `{kind, id, name, cover}`.
             "queue_play" => {
                 let (songs, at, from) = (with.get::<Json>("songs")?, with.get("at")?, with.get::<Json>("from")?);
                 change(&|queue| {
@@ -132,16 +134,20 @@ impl Home {
                     Ok(then)
                 })
             }
+            // The song at `at` then stands at `to`, counted with it taken out.
             "queue_move" => {
                 let (at, to) = (with.get("at")?, with.get("to")?);
                 change(&|queue| queue.shift(at, to))
             }
+            // Every song after the current one. `queue_undo_clear` brings them back.
             "queue_clear_rest" => change(&Queue::clear_rest),
             "queue_undo_clear" => change(&Queue::undo_clear),
+            // The sound stops at the end of the song that plays `minutes` from now, or of this one with 0. Null switches it off.
             "queue_sleep" => {
                 let minutes = with.get("minutes")?;
                 change(&|queue| queue.sleep(minutes, now().as_secs()))
             }
+            // Right after the current one (`next`), or at the end.
             "queue_add" => {
                 let (songs, next) = (with.get::<Json>("songs")?, with.get("next")?);
                 change(&|queue| queue.add(&songs, next))
@@ -155,8 +161,10 @@ impl Home {
                 change(&|queue| queue.remove(at))
             }
             "queue_clear" => change(&|queue| Ok(queue.clear())),
+            // The song counts as played to its end: its video was.
             "queue_ended" => change(&|queue| Ok(queue.ended())),
             "queue_hear" => self.playing.hear(&with.get("song")?, with.get("seconds")?),
+            // Songs go over into each other, or no longer, from the one that plays now on.
             "queue_mix" => {
                 let on = with.get("on")?;
                 self.keep("mix.json", &mixing::keep(on));
@@ -165,26 +173,67 @@ impl Home {
                     Ok(Then::Stay)
                 })
             }
-            "player_press" => {
-                let (what, to) = (with.text("what")?, with.get::<Option<f64>>("to")?);
-                let news = self.playing.key(&what, to)?;
-                if let ("volume", Some(percent)) = (what.as_str(), to) {
-                    // Rounded as the engine does it.
-                    self.loud.store(percent.clamp(0.0, 100.0).round() as u32, Ordering::SeqCst);
-                }
-                Ok(news)
-            }
+            "player_press" => self.playing.key(&with.text("what")?, with.get("to")?),
+            // Without `on` it is the other of the two. The first time it asks Atlas for the songs' keys.
             "player_shuffle" => match with.get("on")? {
                 Some(on) => self.playing.press(Press::Shuffle(on)),
                 None => self.playing.shuffle_on(),
             },
             "player_other" => Ok(self.playing.other_says(&with.get::<Said>("said")?)),
-            "player_switch" => Ok(self.playing.switch(with.get("engine")?)),
+            // With `at` the song goes on there. Without it, it begins anew.
+            "player_switch" => Ok(match with.get::<Option<f64>>("at")? {
+                Some(at) => self.playing.switch_at(with.get("engine")?, at),
+                None => self.playing.switch(with.get("engine")?),
+            }),
             "player_lines" => Ok(self.playing.lines(with.get("since")?)),
             "love" => self.playing.love(),
             "love_song" => self.playing.love_song(&with.text("id")?, with.get("on")?),
             _ => self.of_this_computer(what, with),
         }
+    }
+
+    /// The sound output devices, and which one the engine would play to.
+    fn devices(&self) -> Json {
+        let chosen = lock(&self.parts.chosen).0.clone();
+        sound::devices(listed(), chosen.as_deref())
+    }
+
+    /// The same for a screen, with what only Windows has.
+    fn sound_out(&self) -> Json {
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+        let mut told = self.devices();
+        #[cfg(target_os = "windows")]
+        {
+            told["alone"] = lock(&self.parts.chosen).1.into();
+            // The speakers of the house take a second to answer. A page that is told so asks once more.
+            let due = airplay::air().is_due();
+            told["looks"] = due.into();
+            if due {
+                std::thread::spawn(|| airplay::air().look(std::time::Duration::from_millis(1500)));
+            }
+            if let Some(name) = told["plays_to"].as_str().filter(|name| name.ends_with(airplay::MARK)) {
+                told["speaker"]["volume"] = airplay::air().volume(name).into();
+            }
+        }
+        told
+    }
+
+    fn keep_chosen(&self) {
+        let (name, alone) = lock(&self.parts.chosen).clone();
+        self.keep("sound-out.json", &sound::keep(name.as_deref(), alone));
+    }
+
+    /// The output the engine plays to, or would.
+    fn plays_to(&self) -> Option<String> {
+        self.devices()["plays_to"].as_str().map(str::to_string)
+    }
+
+    fn backup_after(&self, done: Result<(), String>) -> Answer {
+        done.map(|()| self.backup.told())
+    }
+
+    fn headphones(&self) -> Json {
+        lock(&self.headphones).told(self.plays_to().as_deref())
     }
 
     /// Signing in, the settings, and what is known without asking Navidrome.
@@ -195,6 +244,7 @@ impl Home {
             "session" => Ok(self.session()),
             "sign_in" => self.sign_in(&with.text("address")?, &with.text("user")?, &with.text("password")?),
             "autoplay" => Ok(lock(&self.parts.auto).told()),
+            // `strength` is how much the fit counts, from 0 (any song) to 100 (a close fit). It is shuffle's too, from the next time.
             "autoplay_set" => {
                 let setting = Setting::new(with.get("on")?, with.get("strength")?);
                 *lock(&self.parts.auto) = setting;
@@ -204,17 +254,80 @@ impl Home {
                 Ok(setting.told())
             }
             "connect" => Ok(self.connected()?.list()),
+            // The network changed: what is asked of Atlas is asked anew.
+            "connect_again" => {
+                self.connected()?.again();
+                Ok(Json::Null)
+            }
+            "connect_app" => {
+                self.connected()?.says(with.get("app")?);
+                Ok(Json::Null)
+            }
             "connect_send" => yes(self.connected()?.send(&with.get("what")?)),
             "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
             "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
             "connect_name" => self.connected()?.rename(&with.text("name")?),
-            "sound_out" => Ok(sound::devices(listed(), lock(&self.parts.chosen).clone().as_deref())),
+            "sound_out" => Ok(self.sound_out()),
+            // Without a name it is the usual rule again.
             "sound_pick" => {
                 let name = with.get::<Option<String>>("name")?.filter(|name| !name.is_empty() && name.len() <= 500);
-                lock(&self.parts.chosen).clone_from(&name);
+                // A speaker of the house is reached first: when it can't be, nothing changes, and the error says why.
+                #[cfg(target_os = "windows")]
+                if let Some(speaker) = name.as_deref().filter(|name| name.ends_with(airplay::MARK)) {
+                    airplay::air().reach(speaker)?;
+                }
+                lock(&self.parts.chosen).0 = name;
+                // The song that plays goes on there from its place, without a gap.
+                self.deck.move_there();
+                self.keep_chosen();
+                Ok(self.sound_out())
+            }
+            // Windows' exclusive mode, from the next song on.
+            "sound_alone" => {
+                let on = with.get("on")?;
+                {
+                    let mut chosen = lock(&self.parts.chosen);
+                    chosen.1 = chosen.1.map(|_| on);
+                }
                 self.deck.chosen_anew();
-                self.keep("sound-out.json", &sound::keep(name.as_deref(), None));
-                Ok(sound::devices(listed(), name.as_deref()))
+                self.keep_chosen();
+                Ok(self.sound_out())
+            }
+            // How loud the speaker of the house is that is played to, out of 100. It is kept for each one by its name.
+            "airplay_volume" => {
+                let chosen = lock(&self.parts.chosen).0.clone().filter(|name| name.ends_with(airplay::MARK)).ok_or("No speaker is chosen.")?;
+                airplay::air().set_volume(&chosen, with.get("percent")?);
+                self.keep("airplay.json", &airplay::air().volumes());
+                Ok(Json::Null)
+            }
+            "headphones" => Ok(self.headphones()),
+            // For the output it plays to now, or for one that is named.
+            "headphones_pick" => {
+                let to = with.get::<Option<String>>("to")?;
+                let output = with.get::<Option<String>>("output")?.or_else(|| self.plays_to()).ok_or("There is no sound output to correct.")?;
+                let kept = {
+                    let mut chosen = lock(&self.headphones);
+                    chosen.pick(&output, to.as_deref())?;
+                    chosen.clone()
+                };
+                self.keep("headphones.json", &kept.text());
+                self.deck.correct(kept);
+                Ok(self.headphones())
+            }
+            // A copy of everything in a folder: `audio_probe::backup` says what is told.
+            "backup" => Ok(self.backup.told()),
+            "backup_folder" => self.backup_after(self.backup.choose(with.get::<Option<std::path::PathBuf>>("path")?.as_deref())),
+            "backup_videos" => self.backup_after(self.backup.with_videos(with.get("on")?)),
+            "backup_remind" => self.backup_after(self.backup.remind(with.get("on")?)),
+            "backup_later" => self.backup_after(self.backup.later()),
+            "backup_stop" => {
+                self.backup.stop();
+                Ok(self.backup.told())
+            }
+            // `checks`: every copy that is there is read again.
+            "backup_start" => {
+                let signed = self.parts.clone();
+                self.backup_after(self.backup.start(self.parts.desk.clone(), move || signed.server().ok(), with.get::<Option<bool>>("checks")?.unwrap_or_default()))
             }
             "room" => Ok(lock(&self.room).setting.told()),
             "room_set" => {
@@ -223,6 +336,7 @@ impl Home {
                 self.keep("room.json", &setting.keep());
                 Ok(setting.told())
             }
+            // Whether the picture for the whole screen is to "come", to "go" or to "stay" as it is. It keeps the screen on meanwhile.
             "room_ask" => {
                 // Whether the window is in front is the version's to know.
                 let machine = room::Machine { still: awake::still(), front: with.get("front")?, plugged: awake::plugged() };
@@ -275,10 +389,12 @@ impl Home {
                 }
                 page("library", &|| library::page(server))
             }
+            // The next ones, leaving out the first `from`. `order` is "newest", "name" or "artist".
             "albums" => {
                 let (order, from) = (with.text("order")?, with.get("from")?);
                 pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)).and_then(|all| browse::unless_had(Ok(all), None))
             }
+            // `have` is the marks of the pages it has, in order. When one has changed it is told the first page, to start again from.
             "albums_again" => {
                 let (order, have) = (with.text("order")?, with.get::<Vec<String>>("have")?);
                 browse::check_albums(&have, |from| pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)))
@@ -287,6 +403,7 @@ impl Home {
                 let id = with.text("id")?;
                 browse::unless_had(album(&id), have)
             }
+            // `order` is "title", "artist", "newest" or "plays".
             "songs" => {
                 let (order, from) = (with.text("order")?, with.get("from")?);
                 page(&format!("songs/{order}/{from}"), &|| browse::songs(server, &order, from))
@@ -296,6 +413,7 @@ impl Home {
             "search" => browse::unless_had(browse::search(server, &with.text("words")?), have),
             "search_lines" => Ok(lines::found(server, &with.text("words")?, with.get::<Option<String>>("all")?.as_deref())),
             "line" => Ok(browse::line(server)),
+            // Why a picture did not load: what an address is answered with, in a line.
             "look" => Ok(media::describe(&media::answer(server, &with.text("path")?, None)).into()),
             "downloads" => self.of_downloads(server, |_| Ok(())),
             "download_add" => self.of_downloads(server, |all| all.add(server, pages, with.get("kind")?, &with.text("id")?, &with.text("name")?)),
@@ -306,13 +424,14 @@ impl Home {
                 all.may_fetch(with.get("fetches")?);
                 Ok(())
             }),
+            // The ones that are here whole. Nothing is fetched to answer this.
             "available" => Ok(with.get::<Vec<String>>("ids")?.into_iter().filter(|id| desk.song_on_disk(server, id)).collect()),
             "lyrics" => {
-                let id = with.text("id")?;
-                pages.page(server, &format!("lyrics/{id}"), || lyrics::page(server, &id)).map(|read| lyrics::shown(&read))
+                lyrics::kept(pages, server, &with.text("id")?).map(|read| lyrics::shown(&read))
             }
             "waveform" => Ok(self.waveforms.of(desk, server, &with.text("id")?)),
             "orbit_library" => audio_probe::orbits::answer(pages, server, have, with.get("saved")?),
+            // `day` is today where the person is, like "2026-12-16". With `again` another mix is made for it.
             "explore" => {
                 let (day, again) = (with.text("day")?, with.get("again")?);
                 if with.get::<Option<bool>>("saved")? == Some(true) {
@@ -320,12 +439,14 @@ impl Home {
                 }
                 page("explore", &|| daily::page(server, &self.parts.places.settings.join("daily-mix.json"), &day, again, seed()))
             }
+            // The songs played most since `since` (seconds since 1970), when `month` ("2026-12") began where the person is.
             "month_played" => {
                 let (month, since) = (with.text("month")?, with.get("since")?);
                 browse::unless_had(pages.page(server, &format!("month/{month}"), || months::played(server, since)), None)
             }
             "month_make" => months::make(server, &with.text("month")?, &with.get::<Vec<String>>("songs")?),
             "vibe_ready" => vibe::ready(server),
+            // The songs that fit these words, without the parts in `off` and the songs in `seen`.
             "vibe" => vibe::songs(server, &with.text("words")?, &with.get::<Vec<String>>("off")?, &with.get::<Vec<String>>("seen")?),
             "favorites" => {
                 if with.get::<Option<bool>>("saved")? == Some(true) {
@@ -336,12 +457,15 @@ impl Home {
             "love_mark" => loved::mark(server, &with.text("kind")?, &with.text("id")?, with.get("on")?),
             "video_songs" => self.videos.songs(server),
             "video_of" => self.videos.of(server, &with.text("id")?),
+            // Where a song's video stands when the song is at `seconds`, or with `back` the other way round.
+            "video_beside" => self.videos.beside(server, &with.text("id")?, with.get("seconds")?, with.get("back")?),
             "artist_videos" => self.videos.of_artist(server, &with.text("id")?),
             "video_wrong" => self.videos.wrong(server, &with.text("id")?, &with.text("name")?, with.get("wrong")?),
             "moving_albums" => self.moving.albums(server),
             "moving_small" => self.moving.small(server, desk, &with.text("id")?).map(Json::from),
             "moving_cover" => self.moving.of(server, desk, &with.text("id")?).map(Json::from),
             "moving_anew" => self.moving.anew(server, desk, &with.text("file")?).map(Json::from),
+            // An artist's video. The answer comes once all of it is here to be played.
             "look_bring" => yes(self.looks.bring(server, desk, &with.text("file")?)),
             "artist_look" => self.artist_look(server, with),
             "artist_photos" => self.artist_photos(server),
@@ -373,6 +497,7 @@ impl Home {
         let songs = || with.get::<Vec<String>>("songs");
         let day = || Ok::<_, String>(wishes::Now { time: with.get("now")?, ahead: with.get("ahead")? });
         match what {
+            // Without `audiomuse` the ones AudioMuse made are left out.
             "playlists" => {
                 let (audiomuse, pins) = (with.get("audiomuse")?, self.pinned());
                 if with.get::<Option<bool>>("saved")? == Some(true) {
@@ -403,7 +528,11 @@ impl Home {
                 Ok(done)
             }
             "playlist_add" => playlists::add(server, &with.text("id")?, &songs()?),
-            "playlist_remove" => playlists::remove(server, &with.text("id")?, with.get("at")?, &with.text("song")?),
+            // One song, as the Mac's asks for it. With `playlist_take` it can be put back.
+            "playlist_remove" => playlists::take(server, &with.text("id")?, &[playlists::Placed { at: with.get("at")?, song: with.text("song")? }]),
+            "playlist_take" => playlists::take(server, &with.text("id")?, &with.get::<Vec<playlists::Placed>>("songs")?),
+            "playlist_back" => playlists::back(server, &with.text("id")?, &with.get::<Vec<playlists::Placed>>("songs")?),
+            "playlist_places" => playlists::places(server, &with.text("id")?, with.get("songs")?),
             "playlist_move" => playlists::shift(server, &with.text("id")?, with.get("at")?, &with.text("song")?, with.get("to")?),
             "playlist_cover" => playlists::cover(server, &with.text("id")?, with.get::<Option<Vec<u8>>>("picture")?.as_deref()),
             "playlist_put" => folders::put(server, &with.text("id")?, with.get::<Option<String>>("folder")?.as_deref()),
@@ -416,6 +545,7 @@ impl Home {
             "imports_bring" => imports::bring(server, &ids()?),
             "imports_delete" => imports::delete(server, &ids()?),
             "imports_back" => imports::put_back(server, &ids()?),
+            // With no id, what a new one starts from. The library is read meanwhile, for `rules_try`.
             "rules_open" => {
                 self.shelf.forget();
                 let (shelf, warm) = (self.shelf.clone(), server.clone());
@@ -443,6 +573,11 @@ impl Home {
                     None => self.history.songs(server, &with.get::<Option<Vec<String>>>("ids")?.unwrap_or_default(), &album),
                 }
             }
+            "this_day" => self.history.this_day(server, with.get("now")?, &days::Zone::new(with.get("zone")?)),
+            "this_day_songs" => {
+                let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), &album)
+            }
             "song_past" => {
                 let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);
                 let before = self.listens.before(&id);
@@ -461,10 +596,13 @@ impl Home {
                 let (id, name, albums) = (with.text("id")?, with.text("name")?, with.get::<Vec<String>>("albums")?);
                 pages.page(server, &format!("top/{id}"), || wishes::top(server, &self.credits, &name, &albums))
             }
+            "wanted_songs" => wishes::wanted(server, &with.get::<Vec<Json>>("songs")?),
             "want_add" => wishes::want(server, &with.get("what")?),
             "want_remove" => wishes::unwant(server, &with.text("id")?),
+            // All songs of an imported playlist that are not here, by Atlas's id for it. `want_none` takes them off again.
             "want_all" => absent::want_all(server, &with.text("list")?),
             "want_none" => absent::unwant_all(server, &ids()?),
+            // Kept from deepcrate, for somebody to find by hand, or given to it.
             "want_hand_over" => wishes::hand_over(server, &with.text("id")?, with.get("mine")?),
             "want_again" => wishes::try_again(server, &with.text("id")?),
             "release_ignore" => wishes::ignore(server, &with.get("what")?, with.get("on")?),
@@ -473,8 +611,8 @@ impl Home {
                 let day = day()?;
                 browse::unless_had(self.inbox.ask(server).map(|all| inbox::told(&all, day)), have)
             }
-            "inbox_count" => inbox::count(server),
-            "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?), have),
+            "inbox_count" => self.inbox.count(server),
+            "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?, || self.fixes.albums(server, fixes::ALBUMS_NOW)), have),
             "inbox_tell" => self.inbox.tell(server, &with.get("what")?),
             "fixes" => {
                 let day = day()?;
@@ -527,7 +665,11 @@ impl Home {
         static BRINGING: Mutex<()> = Mutex::new(());
         let mut all = self.parts.pages.page(server, "artist-photos", || photos::of_all(server, &self.looks))?;
         let files = photos::files(&all);
-        photos::picked(&mut all, &self.picks.all().unwrap_or_default());
+        let picks = self.picks.all().unwrap_or_else(|why| {
+            eprintln!("{why}");
+            Default::default()
+        });
+        photos::picked(&mut all, &picks);
         let (server, looks, desk) = (server.clone(), self.looks.clone(), self.parts.desk.clone());
         std::thread::spawn(move || {
             // One round at a time, and none without the line.
@@ -555,6 +697,7 @@ impl Home {
     }
 }
 
+/// `zone` says from when on the page's clock is how many minutes ahead of UTC.
 fn question(with: &With) -> Result<history::Question, String> {
     Ok(history::Question { typed: with.text("typed")?, now: with.get("now")?, zone: days::Zone::new(with.get("zone")?), year: with.get("year")? })
 }

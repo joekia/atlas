@@ -157,7 +157,13 @@
     days: 14, searches: [{ id: "sr-1", words: "tall houses paper lanterns", line: "Searching · 12 people so far", running: true }, { id: "sr-2", words: "mira vale", line: "48 people · yesterday", running: false }],
     came: many(7, (n) => ({ id: `h-${n}`, title: NAMES[n], artist: ARTISTS[n % 5], album: n === 1 ? null : `al-${n}`, words: n === 2 ? "In place of the copy you had" : "", day: n ? "Yesterday" : "4 minutes ago", undo: n !== 3, doing: "", failed: "" })),
     out: [{ id: "i:1", title: "Oskar Lind - Slow Signal (MP3)", words: "Thrown out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
-    soulseek: { on: true, words: "Signed in to Soulseek", gone: false }, inbox_why: null, busy: true,
+    soulseek: { on: true, words: "Signed in to Soulseek", gone: false }, inbox_why: null, busy: true, bundles: [],
+  };
+  // "Get all" of a playlist: `many` songs that are ready, one that needs a look and one that is here already.
+  window.fakeBundle = (many, id = "pl-1", more = {}) => {
+    const song = (n, words) => waits(n % NAMES.length, "look", words, { key: `${id}-${n}`, title: `Song ${n + 1}`, into: `${words === "Needs a look" ? "Best match:" : words.startsWith("In your") ? "On" : "Into"} Low Orbit · 2019`, facts: "FLAC · 34 MB · 5 minutes ago", percent: null, bundle: id });
+    const songs = [...Array.from({ length: many }, (_, n) => song(n, n === 1 ? "Joins the album you have" : "Ready")), song(many, "Needs a look"), song(many + 1, "In your library already")];
+    return { songs, bundle: { id, name: "Night drive", list: "p-1", words: `${many + 2} of ${many + 6} here · 4 on their way · 2 need a look`, keys: songs.slice(0, many).map((one) => one.key), folders: songs.map((one) => one.key), doing: "", failed: "", ...more } };
   };
   // What Doctor found wrong. A press changes it as it would, and `FAKE_FIXES` for a step.
   const fixKey = (words, act, more = {}) => ({ words, ...more, what: { act, ...more.what } });
@@ -198,25 +204,29 @@
   const mended = {};
   const trayPage = () => {
     const page = { ...tray, ...(window.FAKE_TRAY || {}) };
-    const ready = page.waiting.filter((one) => one.state === "ready" && !one.doing);
+    // What is in a bundle stands under it, and the bundle counts as one.
+    const alone = page.waiting.filter((one) => !one.bundle), bundles = page.bundles || [];
+    const ready = alone.filter((one) => one.state === "ready" && !one.doing);
     if (page.inbox_why) return { ...page, waiting: [], came: [], out: [], ready: [], count: null, days: null };
-    const those = page.waiting.filter((one) => !one.doing), of = (...states) => those.filter((one) => states.includes(one.state)).length;
-    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"], [page.waiting.filter((one) => one.state === "coming" && one.doing).length, "being checked"]];
-    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: page.waiting.filter((one) => !one.doing && !["waiting", "empty", "coming"].includes(one.state)).length, ready: ready.length } };
+    const those = alone.filter((one) => !one.doing), of = (...states) => those.filter((one) => states.includes(one.state)).length;
+    const about = [[of("ready"), "ready"], [of("dupe"), "you have already"], [of("look", "nomatch", "error"), of("look", "nomatch", "error") === 1 ? "needs a look" : "need a look"], [of("waiting"), "being looked up"], [alone.filter((one) => one.state === "coming" && one.doing).length, "being checked"]];
+    return { ...page, about: about.filter(([many]) => many).map((one) => one.join(" ")), ready: ready.map((one) => one.key), count: { waiting: alone.filter((one) => !one.doing && !["waiting", "empty", "coming"].includes(one.state)).length + bundles.filter((one) => one.folders.length && !one.doing).length, ready: ready.length + bundles.filter((one) => one.keys.length).length } };
   };
   const copy = (n, quality, more = {}) => ({ user: `peer${n}`, dir: `share\\Tall Houses\\${n}`, title: `Paper Lanterns${n % 3 ? "" : " (Deluxe Edition) [24-96]"}`, parent: "Tall Houses", quality, fine: quality.includes("24/"), facts: "11 songs · 42:10 · 412 MB", line: n % 4 ? "Free now · 2.1 MB/s" : "12 people in line · 640 KB/s",
     free: n % 4 > 0, state: null, songs: 11, files: 12, order: { quality: 40 - n, size: n, speed: (n * 7) % 40 }, list: many(11, (at) => ({ name: `${String(at + 1).padStart(2, "0")} Song ${at + 1}.flac`, size: "38 MB", time: "3:41" })), ...more });
   const foundPage = (id) => ({ id, words: "tall houses paper lanterns", line: "38 people answered", running: false, lossless: many(23, (n) => copy(n, n % 3 ? "FLAC 16/44.1" : "FLAC 24/96", n === 2 ? { state: "active" } : {})), lossy: many(6, (n) => copy(n + 30, n ? "MP3 320" : "M4A ~256")), ...(window.FAKE_FOUND || {}) });
   const reviewPage = (key) => {
-    const track = (at, more = {}) => ({ at: String(at), title: `Song ${at}`, time: "3:41", file: `0${at} Song ${at}.flac`, id: `CD/0${at}.flac`, off: "", astray: "", gone: false, ...more });
+    const track = (at, more = {}) => ({ at: String(at), title: `Song ${at}`, time: "3:41", file: `0${at} Song ${at}.flac`, id: `CD/0${at}.flac`, off: "", astray: "", ...more, gone: thrown.has(more.id || `CD/0${at}.flac`) });
     const option = (n, more = {}) => ({ id: `rel-${n}`, title: "Glass Harbour", artist: "The Quiet Hours", sleeve: `rg-${n + 2}`, percent: 91 - n * 9, facts: `20${n + 10} · Harbour Records · US · CD`, notes: [], spotify: false, tracks: many(6, (at) => track(at + 1)), others: [], have: [], dup: "skip", ...more });
-    const had = { id: 460, title: "Glass Harbour", artist: "The Quiet Hours", facts: "2011 · 10 songs · MP3 320", more: false };
-    return { key, folder: "The Quiet Hours - Glass Harbour [FLAC]", facts: "7 songs · FLAC 16/44.1 · 288 MB", doing: "", failed: "", why: null, searched: null, waits: false,
+    const had = { id: 460, title: "Glass Harbour", artist: "The Quiet Hours", facts: "2011 · 10 songs · MP3 320", more: false, has: "", whole: false, album: "al-4" };
+    return { key, folder: "The Quiet Hours - Glass Harbour [FLAC]", facts: "7 songs · FLAC 16/44.1 · 288 MB", doing: "", failed: "", ask: [], why: null, searched: null, waits: false, busy: false,
       albums: [{ n: 0, name: "Glass Harbour", songs: 7, first: "rel-1", options: [
-        option(1, { notes: ["1 song missing", "1 file not on it"], tracks: [track(1), track(2, { off: "11 s off" }), track(3, { astray: "A second copy of 1", file: "01 Song 1 (1).flac" }), track(4, { file: null, id: null }), track(5), track(6)], others: [{ file: "99 Bonus.flac", id: "CD/99.flac", time: "2:02", gone: false }], have: [had], dup: "replace" }),
-        option(2, { have: [had, { ...had, id: 461, title: "Glass Harbour (Live)", more: true }], dup: "keep" }), option(3, { spotify: true, sleeve: null }), { ...option(4), id: "asis", percent: null, sleeve: null, facts: "Keep what the files say of themselves", title: "Glass Harbour", tracks: many(7, (at) => track(at + 1)) },
-      ] }], files: many(9, (n) => ({ name: n < 7 ? `CD/0${n + 1} Song ${n + 1}.flac` : `scan${n}.jpg`, size: n < 7 ? "38 MB" : "2 MB", song: n < 7 })), ...(window.FAKE_REVIEW || {}) };
+        option(1, { notes: ["1 song missing", "1 file not on it"], tracks: [track(1), track(2, { off: "11 s off" }), track(3, { astray: "A second copy of 1", file: "01 Song 1 (1).flac" }), track(4, { file: null, id: null }), track(5), track(6)], others: [{ file: "99 Bonus.flac", id: "CD/99.flac", time: "2:02", gone: thrown.has("CD/99.flac") }], have: [had], dup: "replace" }),
+        option(2, { have: [had, { ...had, id: 461, title: "Glass Harbour (Live)", more: true, album: null }], dup: "keep" }), option(3, { spotify: true, sleeve: null }), { ...option(4), id: "asis", percent: null, sleeve: null, facts: "Keep what the files say of themselves", title: "Glass Harbour", tracks: many(7, (at) => track(at + 1)) },
+      ] }], files: many(9, (n) => ({ name: n < 7 ? `CD/0${n + 1} Song ${n + 1}.flac` : `scan${n}.jpg`, size: n < 7 ? "38 MB" : "2 MB", song: n < 7 })), ...thrownOut(), ...(window.FAKE_REVIEW || {}) };
   };
+  // Files thrown out of the folder one by one: Doctor looks it up again after each, for as long as a step likes.
+  const thrown = new Set(), thrownOut = () => (thrown.size ? { waits: true, doing: "Being looked up" } : {});
   const unlessHad = (page, have) => (have === JSON.stringify(page) ? { same: true } : { mark: JSON.stringify(page), page: JSON.parse(JSON.stringify(page)) });
   // The wishlist, and what came out: `FAKE_WISHES` changes it for a step. What is put on it or left out stays that way.
   const release = (n, more = {}) => ({ id: `rg-${n}`, title: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: n % 5 === 4 ? null : `ar-${n % 5}`, kind: "Album", type: "album", year: "2026", day: `December ${20 - (n % 19)}`, far: "", album: null, wanted: null, ...more });
@@ -241,6 +251,8 @@
   };
   // What was listened to, as the engine tells it, for a few ways to ask. It is always December 23, 2026 there. Every third
   // song and every fourth artist is not in the library. `FAKE_HEARD` changes the answer.
+  // `FAKE_WANTED` has those of them that are on the wishlist, by their titles.
+  window.FAKE_WANTED = { [song(5).title]: "w-heard" };
   const heard = (n, more = {}) => ({ ...(({ id, title, artist, album, album_id }) => ({ id, title, artist, album, album_id }))(song(n)), ...(n % 3 === 2 ? { id: null, album_id: null } : {}), ...more });
   const sitting = (n, hits) => {
     const day = 23 - Math.floor(n / 2), hour = n % 2 ? 9 : 10, long = n % 3 === 0 ? 14 : 4, songs = many(long, (nth) => heard(nth + n, { time: `${hour}:${String(10 + nth * 3).padStart(2, "0")} PM`, hit: hits ? nth % 5 === 1 : true }));
@@ -312,8 +324,10 @@
   };
   // What is loved: `FAKE_LOVED`, or by the numbers.
   const hearts = {};
-  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
-  const told = (list) => ({ id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
+  let lists = many(7, (n) => ({ id: `pl-${n}`, name: ["Late night", "Running", "Sunday", "Focus", "Electronic 2019", "A Rather Long Playlist Name For A Card", "Smart one"][n], fixed: n === 6, changed: 20261200 + [4, 20, 11, 28, 11, 2, 29][n], tracks: many(n === 3 ? 0 : 8 + n, (at) => ({ ...song(at + n), at: at + 1 })) }));
+  // `changed` is the day it was changed last: `turn` begins with it, as it does in Navidrome's.
+  let day = 20261230;
+  const told = (list) => ({ audiomuse: lists.indexOf(list) < (window.FAKE_AUDIOMUSE || 0), id: list.id, name: list.name, songs: list.tracks.length, counted: `${list.tracks.length} songs`, seconds: list.tracks.length * 240, cover: `pl-${list.id}`, turn: `${list.changed}T${turn}`, fixed: list.fixed, month: (window.FAKE_MONTHS || {})[list.id] || null });
   const inList = (id) => lists.find((list) => list.id === id);
   // `FAKE_ABSENT`: what the first playlist still misses, as `absent::told` has it.
   const absentIn = (id) => (window.FAKE_ABSENT && id === "pl-0" ? { absent: JSON.parse(JSON.stringify(window.FAKE_ABSENT)) } : {});
@@ -346,6 +360,16 @@
   window.FAKE_OFFERED = {
     groups: FIELDS.map(([words, fields]) => ({ words, fields: fields.map(([id, words, listed, ways]) => ({ id, words, from_list: Boolean(listed), ways: WAYS[ways].map(([id, words, takes]) => ({ id, words, takes })) })) })),
     orders: ORDERS.map(([id, words]) => ({ id, words })),
+  };
+  // The first answer has none of them yet, and says that they are looked for.
+  let speakersAsked = 0;
+  const withSpeakers = (told) => {
+    if (!window.FAKE_SPEAKERS) return told;
+    const looks = !speakersAsked++, chosen = window.FAKE_CHOSEN ?? null;
+    if (!looks) told.devices.push(...window.FAKE_SPEAKERS.map((name) => ({ name, said: `${name}. Play is heard there two seconds after the press.`, chosen: false })));
+    for (const one of told.devices) one.chosen = one.name === chosen;
+    if (chosen) told.said = `The engine would play to ${chosen}: it is the one chosen here. Play is heard there two seconds after the press.`;
+    return { ...told, looks, chosen, ...(chosen?.endsWith("(AirPlay)") && { speaker: { volume: 35 } }) };
   };
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
@@ -407,7 +431,11 @@
       (window.ASKED_WRONG ||= []).push([id, name, wrong]);
       return wrong ? (window.FAKE_OTHER_VIDEO ? clip(9) : null) : clip(Number(id.slice(2)));
     },
-    video_shown: ({ on }) => void (window.ASKED_SHOWN ||= []).push(on),
+    // Each time one comes or goes, and whether it goes on now.
+    video_shown: ({ on, goes }) => {
+      window.FILM_GOES = goes;
+      if ((window.ASKED_SHOWN ||= []).at(-1) !== on) window.ASKED_SHOWN.push(on);
+    },
     video_trouble: () => window.FAKE_TROUBLE || null,
     // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
     // `FAKE_MOVING_WAIT`: how long one takes to come, in ms. `FAKE_MOVING_BREAKS`: how many times it does not come.
@@ -480,8 +508,16 @@
     },
     inbox_count: () => trayPage().count,
     inbox_review: ({ key, have }) => unlessHad(window.FAKE_REVIEW === null ? { gone: true } : reviewPage(key), have),
-    inbox_tell: ({ what }) => {
+    inbox_tell: async ({ what }) => {
       if (window.FAKE_NO_TELL) throw window.FAKE_NO_TELL;
+      if (window.FAKE_HOLD) await window.FAKE_HOLD;
+      if (what.act === "out-file") thrown.add(what.file);
+      if (what.act === "bundle") {
+        const page = trayPage();
+        for (const one of page.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
+        for (const one of page.bundles) if (one.keys.some((key) => what.keys.includes(key))) [one.keys, one.doing, one.failed] = [[], `Importing ${what.keys.length}`, ""];
+        return { said: `Importing ${what.keys.length}… · Left: 1 needs a look, 1 is in your library already` };
+      }
       if (what.act === "ready") for (const one of tray.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
       if (what.act === "out") tray.waiting = tray.waiting.filter((one) => !what.keys.includes(one.key));
       if (what.act === "undo") Object.assign(tray.came.find((one) => one.id === what.id), { undo: false, doing: "Putting it back in the Inbox" });
@@ -562,10 +598,12 @@
       const page = wishlist(), mark = JSON.stringify(page);
       return have === mark ? { same: true } : { mark, page };
     },
+    wanted_songs: ({ songs }) => songs.map(({ title }) => window.FAKE_WANTED[title] || null),
     want_add: ({ what }) => {
       if (window.FAKE_NO_WANT) throw window.FAKE_NO_WANT;
       const rg = what.id || what.mbid, id = `w-new-${rg || what.title}`;
       if (rg) theirs.on[rg] = id;
+      else if (what.source === "stats") window.FAKE_WANTED[what.title] = id;
       theirs.off.delete(id);
       if (what.source === "playlists") putOn(window.FAKE_ABSENT.songs.find((one) => one.title === what.title), id);
       return { id };
@@ -574,6 +612,7 @@
       for (const [rg, wanted] of Object.entries(theirs.on)) {
         if (wanted === id) delete theirs.on[rg];
       }
+      for (const title of Object.keys(window.FAKE_WANTED)) if (window.FAKE_WANTED[title] === id) delete window.FAKE_WANTED[title];
       theirs.off.add(id);
       const away = window.FAKE_ABSENT && window.FAKE_ABSENT.songs.find((one) => one.wanted === id);
       if (away) putOn(away, null);
@@ -792,7 +831,7 @@
     },
     playlist: ({ id }) => ({ mark: JSON.stringify([inList(id), absentIn(id)]) + turn + pinned, page: { ...told(inList(id)), ...absentIn(id), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
     playlist_make: ({ name, songs }) => {
-      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
+      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, changed: (day += 1), tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
       return { id: lists[lists.length - 1].id, name };
     },
     playlist_rename: ({ id, name }) => ((inList(id).name = name), null),
@@ -802,12 +841,26 @@
       const fresh = songs.filter((one) => !list.tracks.some((had) => had.id === one));
       list.tracks.push(...fresh.map((one) => song(Number(one.slice(2)))));
       count(list);
+      if (fresh.length) list.changed = day += 1;
       return { added: fresh.length, had: songs.length - fresh.length };
     },
-    playlist_remove: ({ id, at }) => (inList(id).tracks.splice(at - 1, 1), count(inList(id)), null),
-    playlist_move: ({ id, at, to }) => {
+    playlist_take: ({ id, songs }) => {
+      const list = inList(id), out = songs.map(({ at, song }) => list.tracks.find((one) => one.at === at && one.id === song));
+      if (window.FAKE_CHANGED || out.includes(undefined)) throw "The playlist was changed from somewhere else meanwhile. Nothing was done. Refresh, then try again.";
+      list.tracks = list.tracks.filter((one) => !out.includes(one));
+      count(list);
+      return null;
+    },
+    playlist_back: ({ id, songs }) => {
       const list = inList(id);
-      list.tracks.splice(to - 1, 0, ...list.tracks.splice(at - 1, 1));
+      for (const { at, song: one } of [...songs].sort((a, b) => a.at - b.at)) list.tracks.splice(at - 1, 0, { ...song(Number(one.slice(2))) });
+      count(list);
+      return null;
+    },
+    playlist_places: ({ id, songs }) => {
+      const list = inList(id), moved = [...songs].sort((a, b) => a.to - b.to).map(({ at, to }) => [to, list.tracks[at - 1]]), rest = list.tracks.filter((one) => !moved.some(([, song]) => song === one));
+      for (const [to, song] of moved) rest.splice(to - 1, 0, song);
+      list.tracks = rest;
       count(list);
       return null;
     },
@@ -889,7 +942,7 @@
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_alone: ({ on }) => ({ ...answers.sound_out(), alone: (window.FAKE_ALONE = on) }),
-    sound_out: () => ({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    sound_out: () => withSpeakers({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
     queue_jump: ({ at }) => (goTo(at), answer()),
     queue_ended: () => (goTo(queue.at + 1), answer()),
     // The song from a place in it: the current one jumps there, another one is lined up and played.
@@ -949,6 +1002,33 @@
       return answers.update();
     },
     update_restart: () => null,
+    // The outputs again, with the speakers of the house: `FAKE_SPEAKERS`, which are there from the second time on.
+    sound_pick: ({ name }) => {
+      if (window.FAKE_UNREACHED) throw window.FAKE_UNREACHED;
+      window.FAKE_CHOSEN = name;
+      return answers.sound_out();
+    },
+    airplay_volume: () => null,
+    // The headphones whose sound can be corrected, and which are chosen for the one output there is.
+    headphones: () => {
+      const on = window.FAKE_CORRECTED || null, can = [["airpods-max", "AirPods Max"], ["dt-770-pro-x", "DT 770 Pro X"]].map(([id, name]) => ({ id, name, fits: false }));
+      return { output: "Scarlett Solo", on, can, said: on ? `Scarlett Solo is corrected for the ${can.find((one) => one.id === on).name}. That is not bit-perfect.` : "Off. Choose the headphones that are plugged into Scarlett Solo." };
+    },
+    headphones_pick: ({ to }) => { window.FAKE_CORRECTED = to; return answers.headphones(); },
+    // The backup: `FAKE_BACKUP` is laid over one that has no folder yet. `FAKE_BACKUP_REFUSES` is why a press comes to nothing.
+    backup: () => ({ folder: null, last: null, parts: [], runs: null, wrong: null, videos: false, remind: true, due: false, ...window.FAKE_BACKUP }),
+    ...Object.fromEntries([
+      ["pick", () => ({ folder: { path: "E:\\", place: "E:\\ATLAS Backup", name: "Samsung T7 (E:)", here: true, free_bytes: 12e11 } })],
+      ["start", ({ checks }) => ({ due: false, runs: { what: checks ? "checks" : "looks", name: "", done: 0, of: 0, bytes_done: 0, bytes_of: 0, seconds_left: null } })],
+      ["stop", () => ({ runs: null })],
+      ["later", () => ({ due: false })],
+      ["videos", ({ on }) => ({ videos: on })],
+      ["remind", ({ on }) => ({ remind: on })],
+    ].map(([name, does]) => [`backup_${name}`, (given) => {
+      if (window.FAKE_BACKUP_REFUSES) throw window.FAKE_BACKUP_REFUSES;
+      window.FAKE_BACKUP = { ...window.FAKE_BACKUP, ...does(given || {}) };
+      return answers.backup();
+    }])),
     // Your devices: `FAKE_FAR_LIST`, or Atlas was never reached. A press is refused with the words in `FAKE_FAR_REFUSES`, and
     // answered once `FAKE_FAR_WAITS` is over.
     connect: () => window.FAKE_FAR_LIST || { me: "pc", name: "This PC", on: false, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }] },
@@ -957,6 +1037,7 @@
       if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
       return null;
     },
+    connect_again: () => null,
     connect_here: async () => {
       await window.FAKE_FAR_WAITS;
       if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;

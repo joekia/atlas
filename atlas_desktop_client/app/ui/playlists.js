@@ -52,13 +52,7 @@ function boxKey(words, onPress, type = "button") {
 // Asks for a name. null when the box was put away.
 function askName(title, value, words) {
   const form = el("form", "ask-part");
-  const field = el("input", "field");
-  field.type = "text";
-  field.maxLength = 200;
-  field.value = value;
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.setAttribute("aria-label", title);
+  const field = textField(title, { maxLength: 200, value });
   const keys = el("div", "line");
   keys.append(boxKey(words, null, "submit"), boxKey("Cancel", () => answerWith(null)));
   form.append(el("p", "ma-label", title), field, keys);
@@ -139,37 +133,38 @@ async function newPlaylist(folder) {
   }
 }
 
-// Asks which playlist these songs go to, and puts them in.
+// The playlist last added to stands on top (Joey, Dec 29, 2026). Navidrome only says when a playlist was last changed, which
+// is what `turn` is made of: a new name or cover counts too. AudioMuse's are made anew by themselves, so they come after all
+// the others. The Mac, iPhone and iPad go by the same.
+const lastAddedTo = (lists) => [...lists].sort((a, b) => Boolean(a.audiomuse) - Boolean(b.audiomuse) || (a.turn < b.turn) - (a.turn > b.turn));
+
+// Asks which playlist these songs go to, and puts them in. True when that was done.
 async function addToPlaylist(songs) {
   let lists;
   try {
-    lists = (await askPlaylists()).page.lists.filter((list) => !list.fixed);
+    lists = lastAddedTo((await askPlaylists()).page.lists.filter((list) => !list.fixed));
   } catch (why) {
     said("library-said", String(why), true);
     return;
   }
   const ids = songs.map((song) => song.id);
   const part = el("div", "ask-part");
-  const rows = el("div", "ask-list");
+  const rows = el("div", "ask-list has-covers");
+  // Each row is made once, so that no cover is loaded again while something is typed.
+  const rowOf = new Map(lists.map((list) => {
+    const row = press("name", () => answerWith({ id: list.id, name: list.name }));
+    row.append(coverImage(list.cover, list.turn), el("span", "name-text", list.name || "No name"), el("span", "ma-data", list.songs));
+    return [list, row];
+  }));
   const draw = (words) => {
     const wanted = words.trim().toLowerCase();
     const found = lists.filter((list) => list.name.toLowerCase().includes(wanted));
-    rows.replaceChildren(...found.map((list) => {
-      const row = press("name", () => answerWith({ id: list.id, name: list.name }));
-      row.append(el("span", "name-text", list.name || "No name"), el("span", "ma-data", list.songs));
-      return row;
-    }));
+    rows.replaceChildren(...found.map((list) => rowOf.get(list)));
     make.textContent = words.trim() ? `New: ${words.trim()}` : "New playlist";
     make.disabled = !words.trim();
   };
   const form = el("form", "line");
-  const field = el("input", "field");
-  field.type = "text";
-  field.maxLength = 200;
-  field.placeholder = "Find one, or name a new one";
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.setAttribute("aria-label", field.placeholder);
+  const field = textField("Find one, or name a new one", { maxLength: 200, placeholder: "Find one, or name a new one" });
   field.addEventListener("input", () => draw(field.value));
   const make = boxKey("New playlist", () => answerWith({ make: field.value }));
   make.classList.add("ask-make");
@@ -199,7 +194,7 @@ async function addToPlaylist(songs) {
     if (made) {
       said("library-said", `${plural(ids.length, "song", "songs")} added to the new playlist ${made.name}.`, false);
     }
-    return;
+    return Boolean(made);
   }
   const done = await changeList("playlist_add", { id: answer.id, songs: ids });
   if (done) {
@@ -207,6 +202,7 @@ async function addToPlaylist(songs) {
     const added = done.added ? `${plural(done.added, "song", "songs")} added to ${answer.name}.` : `Nothing new for ${answer.name}:`;
     said("library-said", [added, had].filter(Boolean).join(" "), false);
   }
+  return Boolean(done);
 }
 
 // ---- A playlist's cover
@@ -227,53 +223,51 @@ async function smallPicture(file) {
   return Array.from(new Uint8Array(await made.arrayBuffer()));
 }
 
-function chooseCover(id) {
-  const choose = el("input");
-  choose.type = "file";
-  choose.accept = "image/*";
-  choose.addEventListener("change", async () => {
-    const file = choose.files[0];
-    if (!file) {
-      return;
-    }
-    let picture;
-    try {
-      picture = await smallPicture(file);
-    } catch (why) {
-      said("library-said", "That file could not be read as a picture.", true);
-      note(`playlists: a cover could not be read. ${why}`);
-      return;
-    }
-    said("library-said", "Sending the cover to Navidrome.", false);
-    if ((await changeList("playlist_cover", { id, picture })) !== undefined) {
-      refresh();
-    }
-  });
-  choose.click();
+async function chooseCover(id) {
+  const file = await chooseFile("image/*");
+  let picture;
+  try {
+    picture = await smallPicture(file);
+  } catch (why) {
+    said("library-said", "That file could not be read as a picture.", true);
+    note(`playlists: a cover could not be read. ${why}`);
+    return;
+  }
+  said("library-said", "Sending the cover to Navidrome.", false);
+  if ((await changeList("playlist_cover", { id, picture })) !== undefined) refresh();
 }
 
 // ---- Moving songs
 
-// The song at `at` goes to the place `to`. Then the playlist is asked for again, and drawn as it is now.
-async function moveSong(list, song, to) {
-  if ((await changeList("playlist_move", { id: list.id, at: song.at, song: song.id, to })) === undefined) {
+// These songs go to other places: `ways` are `{at, song, to}`. Then the playlist is asked for again, and drawn as it is now.
+async function moveSongs(list, ways) {
+  if ((await changeList("playlist_places", { id: list.id, songs: ways })) === undefined) {
     return;
   }
-  carryKept(["playlist_move", { id: list.id, at: to, song: song.id, to: song.at }], list.id);
+  carryKept(["playlist_places", { id: list.id, songs: ways.map(({ at, song, to }) => ({ at: to, song, to: at })) }], list.id);
+  severalLetGo();
   await refresh();
-  const grip = view.querySelector(`.track[data-at="${to}"] .grip`);
+  const grip = view.querySelector(`.track[data-at="${ways[0].to}"] .grip`);
   if (grip) {
     grip.focus({ preventScroll: true });
   }
 }
 
-// The number at the front of a row is its handle: held and pulled up or down it moves the song. With the
+// What becomes of these rows in front of the one that is `to` among the `others`, or at the end: `ways` for moveSongs. Navidrome
+// counts songs whose file is away too, which are not among the rows.
+function waysOf(pile, others, to) {
+  const place = (row) => Number(row.dataset.at), before = to < others.length ? place(others[to]) : place(others[others.length - 1]) + 1;
+  const first = before - pile.filter((row) => place(row) < before).length;
+  return pile.map((row, nth) => ({ at: place(row), song: row.dataset.song, to: first + nth }));
+}
+
+// The number at the front of a row is its handle: held and pulled up or down it moves the song, and with it all that are
+// picked when it is one of them (several.js). With the
 // keyboard on it, the up and down arrows move the song by one.
 function makeGrip(row, list, songs, at) {
   const song = songs[at];
   row.dataset.at = song.at;
-  const grip = press("grip ma-data track-number", (event) => event.stopPropagation());
-  grip.textContent = at + 1;
+  const grip = press("grip ma-data track-number", (event) => event.stopPropagation(), at + 1);
   grip.title = "Pull to move";
   grip.setAttribute("aria-label", `${song.title}, number ${at + 1}. Up and down arrows move it`);
   row.querySelector(".track-number").replaceWith(grip);
@@ -283,7 +277,7 @@ function makeGrip(row, list, songs, at) {
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       if (other && !event.repeat) {
-        moveSong(list, song, other.at);
+        moveSongs(list, [{ at: song.at, song: song.id, to: other.at }]);
       }
     }
   });
@@ -295,21 +289,23 @@ function makeGrip(row, list, songs, at) {
     event.preventDefault();
     grip.setPointerCapture(event.pointerId);
     const rows = [...row.parentElement.querySelectorAll(".track")];
-    const hand = inHand(song.title || "No title", row.querySelector(".cover:not(video)") || songCover(song));
+    const pile = several.rows.has(row) ? severalPicked() : [row], others = rows.filter((other) => !pile.includes(other));
+    const hand = inHand(pile.length > 1 ? `${pile.length} songs` : song.title || "No title", row.querySelector(".cover:not(video)") || songCover(song));
     hand.follow(event);
-    // The place in the rows it would go to, from 0: in front of the first row whose middle is below the
-    // pointer. Its own row does not count.
-    let to = at;
+    // Where they would go: in front of the first row whose middle is below the pointer. Their own rows do not count.
+    let ways = [], pulled = false;
     const look = (pointer) => {
       hand.follow(pointer);
-      const others = rows.filter((other) => other !== row);
+      pulled = true;
+      if (!others.length) return;
       const after = others.findIndex((other) => {
         const where = other.getBoundingClientRect();
         return pointer.clientY < where.top + where.height / 2;
       });
-      to = after < 0 ? others.length : after;
+      const to = after < 0 ? others.length : after;
+      ways = waysOf(pile, others, to);
       rows.forEach((other) => other.classList.remove("is-before", "is-after"));
-      if (to !== at) {
+      if (ways.some((one) => one.at !== one.to)) {
         // The line where it would go in.
         if (to < others.length) {
           others[to].classList.add("is-before");
@@ -331,16 +327,16 @@ function makeGrip(row, list, songs, at) {
       grip.removeEventListener("pointercancel", off);
       unkey();
       hand.gone();
-      row.classList.remove("is-held");
-      rows.forEach((other) => other.classList.remove("is-before", "is-after"));
-      if (moved && to !== at) {
-        moveSong(list, song, songs[to].at);
+      if (pulled) several.spent = performance.now() + 60;
+      rows.forEach((other) => other.classList.remove("is-held", "is-before", "is-after"));
+      if (moved && ways.some((one) => one.at !== one.to)) {
+        moveSongs(list, ways);
       }
     };
     const up = () => end(true);
     const off = () => end(false);
     const unkey = voidsOnEscape(off);
-    row.classList.add("is-held");
+    pile.forEach((one) => one.classList.add("is-held"));
     grip.addEventListener("pointermove", look);
     grip.addEventListener("pointerup", up);
     grip.addEventListener("pointercancel", off);
@@ -444,16 +440,10 @@ function pinCard(list) {
   const words = el("span", "pin-words");
   words.append(el("span", "pin-name", list.name || "No name"), el("span", "ma-data", list.counted));
   open.append(coverImage(list.cover, list.turn), words);
-  const play = press("ma-icon is-main", async () => {
-    play.disabled = true;
-    try {
-      const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
-      if (songs.length) await playSongs(songs, 0, fromList(list));
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    play.disabled = !list.songs;
-  });
+  const play = press("ma-icon is-main", () => does(play, async () => {
+    const songs = (await tauri.core.invoke("playlist", { id: list.id, have: null })).page.tracks;
+    if (songs.length) await playSongs(songs, 0, fromList(list));
+  }).then(() => (play.disabled = !list.songs)));
   play.disabled = !list.songs;
   buttonIcon(play, "play", `Play · ${list.name || "No name"}`);
   card.append(open, editKey("mini", list.name || "No name", () => listEdits(list)), pinKey(list, true), play);
@@ -463,9 +453,9 @@ function pinCard(list) {
 }
 
 // The line above one kind of thing: its name, and how many there are.
-function kindHead(words, count) {
+function kindHead(words, count, ...more) {
   const head = el("div", "artist-kind");
-  head.append(el("h3", "", words), el("span", "ma-data", count));
+  head.append(el("h3", "", words), el("span", "ma-data", count), ...more);
   return head;
 }
 
@@ -547,8 +537,7 @@ async function playlistsPlace(place, have) {
     }
     const line = el("div", "line way");
     const step = (words, id) => {
-      const one = press("link", () => go({ kind: "playlists", id: id || undefined }));
-      one.textContent = words;
+      const one = press("link", () => go({ kind: "playlists", id: id || undefined }), words);
       one.dataset.folder = id || "";
       return one;
     };
@@ -647,14 +636,13 @@ async function playlistPlace(place, have) {
   head.append(editCover(largeCover(list.cover, list.turn), name, edits), about);
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
-    const row = songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromList(list)));
+    const row = numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromList(list)));
     if (!list.fixed) {
       makeGrip(row, list, songs, at);
-      const out = press("mini", async (event) => {
+      isSong(row, song, { list });
+      const out = press("mini", (event) => {
         event.stopPropagation();
-        if ((await changeList("playlist_remove", { id: list.id, at: song.at, song: song.id })) !== undefined) {
-          refresh();
-        }
+        severalOut([row]);
       });
       out.classList.add("online-only");
       out.textContent = "x";

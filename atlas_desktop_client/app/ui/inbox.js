@@ -20,13 +20,11 @@ const TRAY_COPIES = {
   merge: ["Add what is missing", "Add what is missing", (days) => `Only the songs your album lacks are added to it. The others go to the trash for ${days} days. This has no Undo.`],
   keep: ["Keep both", "Import beside it", () => "Both stay in your library."],
 };
+// A copy that has every song that comes in: nothing is missing to add, and the folder can go.
+const TRAY_HERE = "Nothing in this folder is new. It can go to the trash.";
 
 const trayClock = () => ({ now: Math.floor(Date.now() / 1000), ahead: -new Date().getTimezoneOffset() });
-const trayKey = (words, onPress, more = "") => {
-  const key = press(`ma-btn online-only ${more}`.trim(), onPress);
-  key.textContent = words;
-  return key;
-};
+const trayKey = (words, onPress, more = "") => press(`ma-btn online-only ${more}`.trim(), onPress, words);
 const trayIcon = (sign, words, onPress, more = "") => {
   const key = press(`ma-icon online-only ${more}`.trim(), onPress);
   buttonIcon(key, sign, words);
@@ -135,11 +133,8 @@ function findKey(one) {
 }
 
 function seekField(words) {
-  const form = el("form", "past-ask online-only"), field = el("input", "field"), key = el("button", "ma-icon");
-  Object.assign(field, { type: "text", maxLength: 200, value: words, placeholder: "Search Soulseek", autocomplete: "off", spellcheck: false });
-  field.setAttribute("autocapitalize", "off");
-  field.setAttribute("autocorrect", "off");
-  field.setAttribute("aria-label", "Search Soulseek");
+  const form = el("form", "past-ask online-only"), key = el("button", "ma-icon");
+  const field = textField("Search Soulseek", { maxLength: 200, value: words, placeholder: "Search Soulseek" });
   key.type = "submit";
   buttonIcon(key, "search", "Search Soulseek");
   form.append(field, key);
@@ -152,10 +147,10 @@ function seekField(words) {
 
 // ---- What stands on the Inbox
 
-// An album that waits: lit by its cover, with how it stands and what can be done.
+// An album that waits: lit by its cover, with how it stands and what can be done. In a bundle it is a row, without a light.
 function trayCard(first) {
   const card = el("article", "tray-card"), words = el("div", "tray-words"), state = el("p", "tray-state ma-label"), title = press("tray-title", () => look());
-  const artist = el("p", "tray-artist"), facts = el("p", "ma-data"), line = el("p", "small"), keys = el("div", "tray-keys");
+  const artist = el("p", "tray-artist"), into = el("p", "tray-into"), facts = el("p", "ma-data"), line = el("p", "small"), keys = el("div", "tray-keys");
   let one = first;
   const look = () => go({ kind: "review", id: one.key });
   const cover = press("tray-cover", look);
@@ -167,7 +162,7 @@ function trayCard(first) {
     if (await throwOut(one.title)) trayDoes(out, line, () => trayTell({ act: "out", keys: [one.key] }));
   }, "is-danger");
   keys.append(take, see, out);
-  words.append(state, title, artist, facts, line);
+  words.append(state, title, artist, into, facts, line);
   card.append(cover, words, keys);
   let lit;
   card.tell = (now) => {
@@ -176,14 +171,17 @@ function trayCard(first) {
       lit = one.sleeve;
       cover.replaceChildren(sleeveImage({ id: one.sleeve, title: one.title }, 500));
       card.querySelector(".box-light")?.remove();
-      if (lit) boxLight(card, [`sleeve:${lit}`]);
+      if (lit && !one.bundle) boxLight(card, [`sleeve:${lit}`]);
     }
     state.textContent = one.doing || [one.words, one.percent !== null && `${one.percent}%`].filter(Boolean).join(" · ");
-    card.classList.toggle("is-ready", one.state === "ready");
+    card.classList.toggle("is-ready", one.bundle ? one.goes : one.state === "ready");
     card.classList.toggle("is-doing", Boolean(one.doing) || one.state === "waiting");
     title.textContent = one.title;
     title.title = one.folder;
     tellText(artist, one.artist || "");
+    // The album a song of a bundle goes into (Joey, Dec 30, 2026: "Yes, show it").
+    tellText(into, one.into || "");
+    into.title = one.into || "";
     // A line ends between two of them, not within one.
     facts.textContent = one.facts.split(" · ").map((fact) => fact.replaceAll(" ", "\u00a0")).join(" · ");
     if (one.doing) tellText(line, "");
@@ -191,7 +189,7 @@ function trayCard(first) {
     nameKey(take, "Import", one.title);
     nameKey(see, "Look at it", one.title);
     nameKey(out, "Throw it out", one.title);
-    take.hidden = one.state !== "ready" || Boolean(one.doing);
+    take.hidden = one.state !== "ready" || Boolean(one.doing || one.bundle);
     // One that Doctor has not checked yet can't be opened, imported or thrown out.
     const early = one.state === "coming";
     see.hidden = Boolean(one.doing) || early || one.state === "empty";
@@ -199,6 +197,58 @@ function trayCard(first) {
     title.disabled = cover.disabled = early;
   };
   tellText(line, "");
+  return card;
+}
+
+// What "Get all" of a playlist asked for: one key takes in every song of it that needs no look. The folders are under it.
+function trayBundle(first) {
+  const card = el("article", "tray-bundle"), head = el("div", "tray-card"), words = el("div", "tray-words"), state = el("p", "tray-state ma-label"), facts = el("p", "ma-data");
+  const line = el("p", "small"), wrong = el("p", "small"), keys = el("div", "tray-keys"), songs = el("div", "tray-bundle-songs");
+  let one = first, lit;
+  const look = () => go({ kind: "playlist", id: one.list, name: one.name, cover: one.list });
+  const title = press("tray-title", look), cover = press("tray-cover", look);
+  cover.tabIndex = -1;
+  cover.setAttribute("aria-hidden", "true");
+  const take = trayKey("Import", () => trayDoes(take, line, () => trayTell({ act: "bundle", keys: one.keys })), "is-on");
+  const unfold = press("ma-btn", () => {
+    songs.hidden = !songs.hidden;
+    draw();
+  });
+  songs.hidden = true;
+  keys.append(take, unfold);
+  words.append(state, title, facts, line, wrong);
+  head.append(cover, words, keys);
+  card.append(head, songs);
+  const draw = () => {
+    unfold.textContent = songs.hidden ? "Show the songs" : "Hide the songs";
+    unfold.setAttribute("aria-expanded", String(!songs.hidden));
+    nameKey(unfold, unfold.textContent, one.name);
+    if (!songs.hidden) keepRows(songs, one.songs, (song) => song.key, trayCard, true);
+  };
+  card.tell = (now) => {
+    one = now;
+    const sleeve = (one.songs.find((song) => song.sleeve) || {}).sleeve, light = one.list || (sleeve ? `sleeve:${sleeve}` : "");
+    if (lit !== light) {
+      lit = light;
+      cover.replaceChildren(one.list ? coverImage(one.list) : sleeveImage({ id: sleeve, title: one.name }, 500));
+      head.querySelector(".box-light")?.remove();
+      if (lit) boxLight(head, [lit]);
+    }
+    state.textContent = one.doing || "Playlist";
+    head.classList.toggle("is-ready", one.keys.length > 0);
+    head.classList.toggle("is-doing", Boolean(one.doing));
+    title.textContent = one.name;
+    title.disabled = cover.disabled = !one.list;
+    facts.textContent = one.words.split(" · ").map((fact) => fact.replaceAll(" ", "\u00a0")).join(" · ");
+    trayWent(wrong, one.failed);
+    take.textContent = `Import ${one.keys.length}`;
+    take.hidden = !one.keys.length;
+    nameKey(take, take.textContent, one.name);
+    unfold.hidden = !one.songs.length;
+    songs.hidden ||= !one.songs.length;
+    draw();
+  };
+  for (const said of [line, wrong]) tellText(said, "");
   return card;
 }
 
@@ -322,16 +372,10 @@ function trayOut(first) {
 function seekChip(first) {
   const chip = el("div", "tray-chip"), open = press("tray-chip-open", () => go({ kind: "soulseek", id: one.id, words: one.words })), line = el("span", "ma-data"), name = el("span", "tray-chip-name");
   let one = first;
-  const off = trayIcon("out", "Forget this search", async () => {
-    off.disabled = true;
-    try {
-      await tauri.core.invoke("soulseek_clear", { what: one.id });
-      chip.remove();
-    } catch (why) {
-      said("library-said", String(why), true);
-    }
-    off.disabled = false;
-  });
+  const off = trayIcon("out", "Forget this search", () => does(off, async () => {
+    await tauri.core.invoke("soulseek_clear", { what: one.id });
+    chip.remove();
+  }));
   open.append(name, line);
   chip.append(open, off);
   chip.tell = (now) => {
@@ -446,8 +490,7 @@ function drawSeekPage(place) {
     const key = press("ma-btn", () => {
       seekSort = sort;
       drawLists();
-    });
-    key.textContent = words;
+    }, words);
     key.dataset.sort = sort;
     return key;
   }));
@@ -461,8 +504,7 @@ function drawSeekPage(place) {
     later = null;
     newer.hidden = true;
     for (const key of sorts.querySelectorAll("[data-sort]")) {
-      key.classList.toggle("is-on", key.dataset.sort === seekSort);
-      key.setAttribute("aria-pressed", String(key.dataset.sort === seekSort));
+      lightKey(key, key.dataset.sort === seekSort);
     }
     // Copies with a loss are folded as long as there is one without.
     const open = unfolded === null ? !page.lossless.length : unfolded;
@@ -514,13 +556,15 @@ function drawReviewPage(place) {
   // While something that was pressed is on its way to Doctor, nothing else can be: a page drawn anew must not bring the
   // key back.
   let atIt = false;
+  // One file after another can be thrown out, also while Doctor looks the folder up again: `goes` are on their way to the
+  // trash, `went` are there, until the page says so itself.
+  const goes = new Set(), went = new Set();
   const head = el("header", "tray-review-head"), cover = el("div", "tray-review-cover"), about = el("div", "tray-words");
   head.append(cover, about);
   const wrong = el("p", "small"), field = el("form", "past-ask online-only");
   tellText(wrong, "");
-  const words = el("input", "field"), lookUp = el("button", "ma-icon");
-  Object.assign(words, { type: "text", maxLength: 300, placeholder: "MusicBrainz link, or Artist - Album", autocomplete: "off", spellcheck: false });
-  words.setAttribute("aria-label", "Look it up by a MusicBrainz or Spotify link, or by artist and album");
+  const words = textField("Look it up by a MusicBrainz or Spotify link, or by artist and album", { maxLength: 300, placeholder: "MusicBrainz link, or Artist - Album" });
+  const lookUp = el("button", "ma-icon");
   lookUp.type = "submit";
   buttonIcon(lookUp, "search", "Look it up");
   field.append(words, lookUp);
@@ -541,23 +585,23 @@ function drawReviewPage(place) {
   const optionOf = (album) => album.options.find((one) => one.id === (picked[album.n] ?? album.first)) || album.options[0];
   // Every copy that is here of what is picked, each once.
   const haveOf = () => [...new Map(page.albums.flatMap((album) => optionOf(album).have).map((one) => [one.id, one])).values()];
-  // Doctor adds songs to an album only when there is one copy of it.
-  const canMerge = () => page.albums.every((album) => optionOf(album).have.length < 2);
+  // Doctor adds songs to an album only when there is one copy of it, and when it lacks one.
+  const canMerge = () => page.albums.every((album) => optionOf(album).have.length < 2) && !(page.albums.length && page.albums.every((album) => optionOf(album).have.some((one) => one.whole)));
   // What is best for each of them. When that is not the same for all, nothing is thrown out unless it is picked.
   const dupOf = () => {
     const best = [...new Set(page.albums.map((album) => optionOf(album).dup).filter((dup) => dup !== "skip"))];
     return copies || (best.length > 1 ? "keep" : best[0] || "skip");
   };
 
-  async function importIt(key) {
-    const have = haveOf(), dup = have.length ? dupOf() : "skip";
+  async function importIt(key, same = null) {
+    const have = haveOf(), dup = same ? "merge" : have.length ? dupOf() : "skip";
     const goes = dup === "replace" ? have : [];
     if (goes.length > 1) {
       const names = goes.map((one) => `${one.artist} · ${one.title} (${one.facts})`).join("\n");
       if (!(await askSure(`${plural(goes.length, "album", "albums")} you have go to the trash for ${trayDays} days:\n${names}`, "Replace them all", "Replace all of these?"))) return;
     }
     const picks = Object.fromEntries(page.albums.map((album) => [album.n, optionOf(album).id]));
-    does(key, { act: "import", picks, dup, replace: goes.map((one) => String(one.id)) });
+    does(key, { act: "import", picks, dup, replace: goes.map((one) => String(one.id)), ...(same && { same }) });
   }
 
   function options(album) {
@@ -569,8 +613,7 @@ function drawReviewPage(place) {
         picked[album.n] = one.id;
         draw();
       });
-      key.classList.toggle("is-on", one === chosen);
-      key.setAttribute("aria-pressed", String(one === chosen));
+      lightKey(key, one === chosen);
       const about = el("span", "tray-option-words"), notes = el("span", "tray-notes");
       about.append(el("span", "tray-option-name", one.id === "asis" ? "As it is" : [one.artist, one.title].filter(Boolean).join(" · ")), el("span", "ma-data", one.id === "asis" ? [one.facts, [one.artist, one.title].filter(Boolean).join(" · ")].filter(Boolean).join(": ") : one.facts));
       notes.append(...[one.spotify && "From Spotify", ...one.notes].filter(Boolean).map((note) => el("span", "tray-note", note)));
@@ -580,28 +623,43 @@ function drawReviewPage(place) {
     return box;
   }
 
+  // The name of a copy that is here. It opens the album, and Back comes back to this page as it was.
+  const copyName = (one, name) => (one.album ? press("link", () => go({ kind: "album", id: one.album }), name) : name);
+
   function copiesPart() {
     const have = haveOf(), part = el("section", "tray-part tray-copies"), head = el("div", "artist-kind"), box = el("div", "tray-ways");
     if (!have.length) return null;
     head.append(el("h3", "", "You have this already"));
     const dup = dupOf(), less = dup === "replace" && have.some((one) => one.more);
-    const say = el("p", less ? "small is-wrong" : "small", `${less ? "What you have has more songs than what comes in. " : ""}${TRAY_COPIES[dup][2](trayDays)}`);
+    const say = el("p", less ? "small is-wrong" : "small", `${less ? "What you have has more songs than what comes in. " : ""}${dup === "here" ? TRAY_HERE : TRAY_COPIES[dup][2](trayDays)}`);
     box.setAttribute("role", "group");
     box.append(...Object.entries(TRAY_COPIES).filter(([way]) => way !== "merge" || canMerge()).map(([way, [name]]) => {
       const key = press("ma-btn", () => {
         copies = way;
         draw();
-      });
-      key.textContent = way === "replace" && have.length > 1 ? `Replace all ${have.length}` : name;
-      key.classList.toggle("is-on", way === dup);
-      key.setAttribute("aria-pressed", String(way === dup));
+      }, way === "replace" && have.length > 1 ? `Replace all ${have.length}` : name);
+      lightKey(key, way === dup);
       return key;
     }));
     part.append(head, ...have.map((one) => {
       const line = el("p", "tray-have");
-      line.append(el("span", "tray-option-name", `${one.artist} · ${one.title}`), el("span", "ma-data", one.facts));
+      const name = el("span", "tray-option-name");
+      name.append(copyName(one, `${one.artist} · ${one.title}`));
+      line.append(name, el("span", "ma-data", one.facts), ...(one.has ? [el("span", "tray-has", one.has)] : []));
       return line;
     }), box, say);
+    return part;
+  }
+
+  // What Doctor could not tell when it was to add songs to the album.
+  function askPart() {
+    if (!page.ask || !page.ask.length || page.waits) return null;
+    const part = el("section", "tray-part tray-ask"), head = el("div", "artist-kind"), many = page.ask.length > 1, keys = el("div", "tray-ways");
+    head.append(el("h3", "", many ? "Are they the same songs?" : "Is it the same song?"));
+    const yes = trayKey(many ? "Yes, the same songs" : "Yes, the same song", () => importIt(yes, page.ask.map((one) => one.id)), "is-on");
+    yes.disabled = atIt || goes.size + went.size > 0;
+    keys.append(yes);
+    part.append(head, ...page.ask.map((one) => el("p", "small", one.says)), keys);
     return part;
   }
 
@@ -610,18 +668,24 @@ function drawReviewPage(place) {
     head.append(el("h3", "", one.id === "asis" ? "The files" : "Track by track"));
     const outKey = (file, name) => {
       const key = trayIcon("bin", `Throw this file out · ${name}`, async () => {
-        if (await throwOut(name)) does(key, { act: "out-file", file });
+        if (!(await throwOut(name)) || goes.has(file) || went.has(file)) return;
+        goes.add(file);
+        draw();
+        if (await trayDoes(key, wrong, () => trayTell({ key: page.key, act: "out-file", file }))) went.add(file);
+        goes.delete(file);
+        draw();
       }, "is-danger tray-file-out");
       return key;
     };
-    const row = (at, title, time, file, id, notes, gone) => {
+    const row = (at, title, time, file, id, notes, out) => {
+      const gone = out || went.has(id);
       const line = el("div", "tray-track"), name = el("span", "tray-track-file", gone ? "In the trash" : file || "Missing");
       line.classList.toggle("is-missing", !file || gone);
       line.classList.toggle("is-odd", notes.length > 0 && Boolean(file) && !gone);
       const song = el("span", "tray-track-title", title);
       song.append(...(gone ? [] : notes).map((note) => el("span", "tray-note", note)));
       line.append(el("span", "ma-data tray-track-at", at), song, el("span", "ma-data", time), name);
-      if (id && !gone && !page.waits && !atIt) line.append(outKey(id, file));
+      if (id && !gone && !goes.has(id) && !page.busy && !atIt) line.append(outKey(id, file));
       return line;
     };
     list.append(...one.tracks.map((track) => row(track.at, track.title || track.file, track.time, track.file, track.id, [track.astray, track.off].filter(Boolean), track.gone)),
@@ -632,8 +696,7 @@ function drawReviewPage(place) {
 
   function draw() {
     if (page.gone) {
-      const back = press("ma-btn", () => leave({ kind: "inbox" }));
-      back.textContent = "The Inbox";
+      const back = press("ma-btn", () => leave({ kind: "inbox" }), "The Inbox");
       root.replaceChildren(el("p", "body", "This folder is not in the Inbox any more."), back);
       return;
     }
@@ -647,25 +710,31 @@ function drawReviewPage(place) {
     // What the keyboard is at, or what is being typed, is so again once the page is drawn anew.
     const was = document.activeElement, spot = was === words && [words.selectionStart, words.selectionEnd];
     const nameOf = (key) => key.getAttribute("aria-label") || key.textContent, held = !spot && root.contains(was) && nameOf(was);
-    const take = trayKey(have.length ? TRAY_COPIES[dupOf()][1] : "Import", () => importIt(take), "is-on");
-    take.disabled = page.waits || !album || atIt;
-    const out = trayIcon("bin", "Throw the folder out", async () => {
-      if (await throwOut(page.folder)) does(out, { act: "out", keys: [page.key] });
-    }, "is-danger");
-    out.disabled = (page.waits && !page.why) || atIt;
-    keys.append(take, out);
+    const throwIt = async (key) => {
+      if (await throwOut(page.folder)) does(key, { act: "out", keys: [page.key] });
+    };
+    const out = trayIcon("bin", "Throw the folder out", () => throwIt(out), "is-danger");
+    // It is all in the library: then there is nothing to import, unless it is to take the other's place or stand beside it.
+    const here = have.length > 0 && dupOf() === "here", take = here ? trayKey("Throw it out", () => throwIt(take)) : trayKey(have.length ? TRAY_COPIES[dupOf()][1] : "Import", () => importIt(take), "is-on");
+    out.disabled = page.busy || atIt || goes.size > 0;
+    take.disabled = here ? out.disabled : page.waits || !album || atIt || goes.size + went.size > 0;
+    keys.append(take, ...(here ? [] : [out]));
     // Songs of one album that came one by one, put together by Doctor.
     let together = null;
     if (page.together) {
-      const apart = press("link online-only", () => does(apart, { act: "apart" }));
-      apart.textContent = "Take apart";
+      const apart = press("link online-only", () => does(apart, { act: "apart" }), "Take apart");
       apart.title = "Each song goes back to the folder it came in";
       apart.disabled = page.waits || atIt;
       together = el("p", "small tray-together", `Put together from ${page.together} downloads of this album. `);
       together.append(apart);
     }
+    const mine = have.map((copy) => {
+      const line = el("p", "ma-data tray-mine", "In your library: ");
+      line.append(copyName(copy, copy.title), ` · ${copy.facts}`);
+      return line;
+    });
     const state = el("p", "tray-state ma-label", page.doing || (one && one.percent !== null ? `${one.percent}% alike` : ""));
-    about.replaceChildren(state, el("h2", "tray-name", title), el("p", "tray-artist", (one && one.artist) || ""), el("p", "ma-data", page.facts), el("p", "ma-data", `Folder: ${page.folder}`), ...(together ? [together] : []), keys, wrong);
+    about.replaceChildren(state, el("h2", "tray-name", title), el("p", "tray-artist", (one && one.artist) || ""), el("p", "ma-data", page.facts), el("p", "ma-data", `Folder: ${page.folder}`), ...mine, ...(together ? [together] : []), keys, wrong);
     head.classList.toggle("is-doing", Boolean(page.doing));
     if (lit !== (sleeve || title)) {
       lit = sleeve || title;
@@ -675,16 +744,15 @@ function drawReviewPage(place) {
     }
     trayWent(wrong, page.failed);
     const parts = [head];
+    parts.push(askPart());
     if (page.albums.length > 1) {
       const tabs = el("div", "line");
       tabs.append(...page.albums.map((each, n) => {
         const key = press("ma-btn", () => {
           at = n;
           draw();
-        });
-        key.textContent = each.name || `Album ${n + 1}`;
-        key.classList.toggle("is-on", n === at);
-        key.setAttribute("aria-pressed", String(n === at));
+        }, each.name || `Album ${n + 1}`);
+        lightKey(key, n === at);
         return key;
       }));
       parts.push(tabs);
@@ -700,8 +768,7 @@ function drawReviewPage(place) {
       const all = el("section", "tray-part"), box = el("div", "tray-files"), top = el("div", "artist-kind"), line = el("div", "line"), key = press("ma-btn", () => {
         files = !files;
         draw();
-      });
-      key.textContent = files ? "Hide" : "Show";
+      }, files ? "Hide" : "Show");
       key.setAttribute("aria-expanded", String(files));
       line.append(key);
       top.append(el("h3", "", "All files"), el("span", "ma-data", page.files.length), line);
@@ -732,6 +799,7 @@ function drawReviewPage(place) {
     if (!page && now.searched) words.value = now.searched;
     // What a press was answered with is over once Doctor is done with it.
     if (page && page.waits && !now.waits) tellText(wrong, "");
+    if (!now.waits) went.clear();
     page = now;
     draw();
   };

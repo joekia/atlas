@@ -4,7 +4,7 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 
 ## Where it is
 
-- **Step 1, the bridge: done.** `shared/` holds what `app/src/main.rs` does for the pages, without a window. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
+- **Step 1, the bridge: done.** `shared/` answers what the pages ask, without a window. Since Dec 30 the Windows app runs on it too. `swift/bridge/` hands it to Swift with UniFFI, `swift/AtlasKit` is the Swift side.
 - **Step 2, the player bar and Now playing on the Mac: done, and measured.** The app is `swift/build/ATLAS.app`: sign-in, the bar, the words, Now playing with its colours, the queue at the side, the keys, the system's media controls, and a second player for what the engine does not play. Now playing has the artist's own font and logo too.
 - **Step 3, the rest of the Mac app: every screen is in,** built one by one from `docs/swift/screens.md`. Each was laid beside today's in pictures:
   - the top row with its tabs, Back, search and the Mac's own window buttons;
@@ -122,6 +122,18 @@ Built and tried on this Mac, and not switched on: nothing is published for it ye
 
 Its corners are a little round, 6 points on every device, matched to Joey's picture (`hub/refs/now-playing-cover-corner-dec-28.jpg`). A moving cover too. All other covers, and the picture for the whole screen, are as before. Seen on the Mac, and in the simulator on iPhone and iPad. On Joey's iPhone and iPad with the next build Joey asks for.
 
+## The run of Dec 28 (`hub/RUN-DEC-28.md`, up to 98% of the week)
+
+- **Row 1, the search on iPhone and iPad:** done (`b9cba45`). A touch beside the field takes the keyboard away. Before anything was found it opens nothing; with results it still presses what it touched. Back is there as soon as somebody types, and leaves the search and the keyboard in one press. Tried in the iPhone simulator, not on the iPad.
+- **Row 7, headphone correction:** done. Settings, Sound. Off until chosen, for each output on its own, heard at once. While it is off no sample is touched (tested). The bar says Corrected. AirPods Max and DT 770 Pro X, from AutoEq (MIT); the second by the measurement of its Limited Edition, because the plain one stands only in a request nobody took in. **AirPods Pro 3: no measurement there, so none is offered.** Costs 0.07% of a core at 44.1 kHz, 0.25% at 192. Seen in the iPhone simulator.
+- **Row 8, AirPlay on the Mac:** done as far as it can be without a speaker (`Connect/AirPlay.swift`). Apple's list steers only a player of Apple's own, so ATLAS goes over to its second player, at the same place, and only ATLAS goes to the speaker. Not bit-perfect, a short gap between songs, no mixing, no correction. Choosing an output of the Mac comes back to the engine. **Not tried with a speaker:** that would have been heard in the house.
+  - **The switch (Joey's recording of Dec 28: "There should be no gaps in playback when simply selecting the option").** Opening Apple's list changes nothing now. It only makes the song ready in Apple's player. Once a speaker is picked, that player runs beside the engine at the same place, unheard on this Mac, and then the engine lets go. Coming back is the same the other way round. Place, volume and pause stay, and the bar's label no longer flashes. In the test one of the two was always playing, and the time shown was off by 0.25 s at most. That is with a made-up pick and no speaker, so a speaker's own delay (about two seconds with AirPlay) is not in it.
+  - **How it knows of the pick:** the route of Apple's player (`AVPlayer.outputContext`) is in no header of Apple's. It is asked for only where it exists. If Apple takes it away, a pick is not noticed and the engine plays on. This is the first thing to look at when Joey tries a real speaker.
+- **Row 5, Backup:** built and joined with the engine (`AtlasKit/Backup/`, `engine/src/backup.rs`), in the words of `app/ui/backup.js`. A part of the Settings and a line in the Inbox, on the Mac only: iPhone and iPad have none. A test runs a whole backup from the pretend server into a folder of its own, compares the copies, and has a damaged one found and replaced. **Not tried:** a real library and a real drive. A real run says that Atlas has no part in it until Atlas's half is on the NAS; that release waits for Joey.
+- **Row 4:** nothing needed from here. Mac Canary 4 is `0348c8e`, which Joey said GO to; the app session brings it into ATLAS. It is out as Mac update 1. `238d0d9` was packed after it and can't go out: it had no entry of its own in the changelog. Mac update 2 (0.2.0) is packed as `92b5993`, for Canary only: the app session looks through it for Mac Canary 5. Not for ATLAS before Atlas's half of Backup is installed. The packed app was not started here. It is out as Mac Canary 5. The next one is `bbe942a`: Connect put right, and the AirPlay switch.
+- **iPhone and iPad:** Joey runs `swift/install-phone.sh`. Nothing was installed from here.
+- **Still open:** whether an album pressed here plays on the controlled device (asked), a place for a device's name.
+
 ## Song credits in the three dots (Dec 28)
 
 Joey: "Also move Song credits into the kebab menu", "meatball menu in now playing", "Add parity to the other apps […] no need for download on Mac/Windows."
@@ -137,11 +149,12 @@ See what each device plays, control it, and "Play here". Joey, Dec 28: "carry on
 - **Built on the Mac (Dec 28):** `AtlasKit/Connect/`. The key on the bar, the sheet, and the bar standing for another device: `ConnectModel.remote` is a second `Player` whose presses go to that device. A press shows at once and goes back when it is refused. Tried against a list made up by the tests, not with a second device.
 - **Joined to the shared part (Dec 28):** `engine/src/connect.rs` from branch `connect`, asked through `shared/src/connect.rs`. Two whole apps on one pretend Atlas are a test (`ConnectTests.twoAppsOnOneAtlas`): one sees the other, pauses it, skips, and takes its queue over. A press is seen on the other side in about a quarter of a second there. Not tried: the real Atlas, a real second device, and the sound itself.
 - **Atlas's side is live (Dec 28, Atlas 0.6.76).** The Canary with Devices is `718b8cc`, with update 74 in it. Joey, Dec 28: "Publish it". It is out as Mac Canary 2, on the Mac's Canary channel only (Mac Canary 1 was `460f3e9`). It arrives once Joey's GitHub key is in Canary's Settings. Seen so far: the real Atlas answers from this Mac. No app has talked to it yet. The key on the bar comes once Atlas has answered. Windows has its screen in Canary 6. A real PC and a real Mac have not been tried together.
+- **Stuck on an old song, and songs that never came (Joey, Dec 28): put right.** Navidrome's cover of a song on a disc is `dc-<album>:1`. Atlas takes no colon and refused the whole report, and the engine counted it as told. Now such a cover is the album's, and a report that is refused is sent again with less, with the reason in the Log. After sleep, on another network, or on a line that went dead, a new question is asked at once (`connect_again`, from the Mac, iPhone and iPad). Measured by the app session with two real players and Atlas's own half: a song change is there after about 0.25 s. **Not tried:** a real Mac that sleeps, a real iPhone that changes networks.
 - **How it behaves:** the volume wheel rests while another device is controlled. Music that is put on here brings the bar back to this Mac. That goes for Song radio, a song heard from a lyric line and one from Fixes too (Dec 28), as on Windows. The media keys and the mini player stay with this Mac.
 - **iPhone and iPad (Dec 28, Joey: "Pass new version for iPhone"):** the key stands on Now playing, the sheet comes up over it, and Now playing and the foot stand for the device that is controlled. On an iPad held upright it is a sheet too: the side place stands at the end of the page there. Tried with two simulators on one pretend Atlas, muted: the iPhone paused the iPad, skipped, and took its queue over. Not tried: real devices, and what Apple's list (AirPlay, Bluetooth) does.
 - **While another device is controlled on the iPhone** the words, the queue, who made it and the heart rest: they are looked at on that device. An iPhone that sleeps with nothing playing is away to the others, as the protocol says.
-- **Open:** whether an album pressed here plays on the device that is controlled (asked). AirPlay on the Mac. A place to change a device's name: an iPhone is called "iPhone" until then, iOS tells an app no more.
-- **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac it has to be tried first whether the engine can follow it. None on Windows.
+- **Open:** whether an album pressed here plays on the device that is controlled (asked). A place to change a device's name: an iPhone is called "iPhone" until then, iOS tells an app no more.
+- **AirPlay:** iPhone and iPad only through Apple's own list. On the Mac through Apple's player (the run of Dec 28). On Windows the engine has its own, `engine/src/airplay.rs`.
 - **The protocol** is `docs/connect.md` in the atlas repository.
 
 ## The numbers
@@ -237,18 +250,23 @@ To measure again: `swift/build-app.sh --trial`, `swift/compare/build-today.sh`, 
 
 ## For the engine
 
+- **Dec 28:** `correct.rs`, headphone correction (`a308596`, `1aa8f5e`), and its two commands in `shared/` (`8d0aecd`). Passed to the app session, which brings it to Windows.
+- **Dec 28, Connect** (`abd3a44`): merged into `backup` by the app session, and out in Windows Canary 10 (their word).
+- **Dec 28, a switch that keeps the place** (`45ff1b3`, `engine/` and `shared/`): `player_switch` takes `at`, `Player::switch_at`, and `other_goes_by_the_cube`, which only the Swift app asks for. Today's app and Windows never send `at`, so nothing changes there.
+- **Dec 28, tests only:** `engine/tests/backup.rs` (`1871527`): one test counted a file twice on a Mac's disk, and a new one for accents written in two ways. `shared/examples/parts/backup.rs` (`225c4df`): the pretend server's part for a backup.
+
 - `engine/tests/common/atlas.rs`: the pretend Atlas out of `tests/connect.rs`, unchanged, so that `shared/` can use it (Dec 28). Tests only.
 
 **Downloads, commit `6bb818d`** (`engine/` and `shared/` only). Not for `main` before Joey's GO on update 72 or before Friday's release is out.
 
 - `subsonic.rs`: `Server::small` fetches a song as Opus at 320, whole; one without its last page is refused.
 - `media.rs`: a second folder for downloads, and `come_small`. As long as nobody calls it, every song is the file as it is: today's app plays as before. The whole file and the small one have names of their own, and a song goes the way it began until it is over.
-- `downloads.rs`: the list and the fetching. Commands `downloads`, `download_add`, `download_remove`, `download_way`, which today's app does not have (`FIRST_HERE`).
+- `downloads.rs`: the list and the fetching. Commands `downloads`, `download_add`, `download_remove`, `download_way`, which today's app does not ask for.
 - Seven tests in `engine/tests/downloads.rs`, among them that neither file is ever served for the other. All 1003 pass on this Mac. Not run here: the Windows build and its trial.
 
 **What a song's line says before it sounds, commit `c210d0b`** (`engine/` only). `Desk::comes_small`, `bar::signal_small`, and four lines in `playing.rs`. Where nobody chose a way, as in today's app, nothing changes. Goes with the downloads.
 
-**An artist's best known songs, commit `bab5696`** (`engine/` only; the command `artist_top` is in `shared/`, among `FIRST_HERE`). `wishes::top` and one test. Today's app does not ask for it.
+**An artist's best known songs, commit `bab5696`** (`engine/` only; the command `artist_top` is in `shared/`). `wishes::top` and one test. Today's app does not ask for it.
 
 **Plays without a connection, commit `1e07322`** (`engine/` only; `shared/` switches it on). `Listens::keep_in`, `may_send`, `send_kept`, `Server::last_played`, `days::moment`, and four tests. Today's app never calls `keep_in`, so it does as before: a listen that can't be told is tried again while its song plays, and is lost after that.
 
@@ -259,7 +277,7 @@ To know:
 - `engine/src/moving.rs`: when songs are skipped while Atlas is slow to say which covers move, an older question may be the last to set `newest`. The cover on show is then refused and comes 20 seconds later. Rare, and the same in today's app. A number taken at the start of `of()` and `anew()` would solve it.
 - Two small faults that today's app has too, repaired in this one: the heart on the mini player does not change during a music video, and closing the large window in full screen puts it away after 1.2 seconds even if it was asked back meanwhile (`windows_go`).
 
-- `app/src/main.rs` and `shared/` now say the same thing twice. That was chosen so that the two sessions do not get in each other's way. A test (`shared/tests/same_commands.rs`) fails when a command is added to one of them only, or takes other words. Today's app could use `shared/` later.
+- **Since Dec 30 `app/src/main.rs` runs on `shared/`** (`Home::with_pages`), so a change in `shared/` changes Windows too. What only Windows has is there behind `cfg(target_os = "windows")`: exclusive mode and ATLAS's own AirPlay. A test (`shared/tests/same_commands.rs`) fails when a page asks for a name that neither answers, or both.
 - `history_look` has Atlas check for new listens and then fetches the list. On the iPhone and the iPad that command is refused with the other ones that ask Atlas to do something, so the list is not fetched anew there either. A way to fetch without the check would solve that. Not urgent.
 
 ## Decided along the way

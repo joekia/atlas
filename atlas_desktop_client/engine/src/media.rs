@@ -53,6 +53,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::account::sentence;
 use crate::ahead::Held;
 use crate::kept::{self, Disk, Stored};
 use crate::reader::{Follower, SongReader};
@@ -728,23 +729,6 @@ impl Desk {
                 shelf.drop_kept(&name);
             }
         }
-        drop(shelf);
-        self.came.notify_all();
-    }
-
-    /// Puts every kept song away, and stops the fetching. For when someone signs out.
-    pub fn forget_songs(&self) {
-        let mut shelf = self.shelf();
-        shelf.songs.clear();
-        shelf.current = None;
-        shelf.next = None;
-        shelf.ways.clear();
-        // Downloads stay: they are there again for whoever signs in anew, and nobody else can name them.
-        // The songs on disk belong to whoever was signed in, too.
-        if let Some(disk) = shelf.disk.as_mut() {
-            disk.clear();
-        }
-        shelf.checked.clear();
         drop(shelf);
         self.came.notify_all();
     }
@@ -1497,15 +1481,10 @@ fn failed(why: &SubsonicError) -> Answer {
 }
 
 fn refuse(status: u16, why: &str) -> Answer {
-    let stop = if why.ends_with(['.', '?', '!']) { "" } else { "." };
-    let mut sentence = why.to_string();
-    if let Some(first) = sentence.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
     Answer {
         status,
         headers: vec![("Content-Type", "text/plain; charset=utf-8".to_string()), ("Cache-Control", "no-store".to_string())],
-        body: format!("{sentence}{stop}").into_bytes(),
+        body: sentence(why).into_bytes(),
     }
 }
 

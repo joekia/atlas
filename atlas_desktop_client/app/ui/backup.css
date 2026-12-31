@@ -1,0 +1,15 @@
+/* ATLAS Backup (backup.js): what stands under its row in the Settings, and the line in the Inbox. */
+#set-backup-folder .set-what { white-space: pre-line; overflow-wrap: anywhere; }
+.backup-more { grid-column: 1 / -1; max-width: 640px; margin-top: var(--space-1); }
+.backup-line { height: 2px; background: var(--line); }
+.backup-line span { display: block; width: 0; height: 100%; background: var(--ink); transition: width .6s linear; }
+.backup-far { margin: var(--space-2) 0 var(--space-3); color: var(--ink-muted); }
+.backup-part { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: var(--space-3); padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 18px; color: var(--ink); }
+.backup-part .ma-data:nth-child(2) { color: var(--ink-muted); }
+.backup-part .is-wrong { color: var(--signal); }
+.set-note { margin: 0; padding: 13px 0 0; border-top: 1px solid var(--line); color: var(--ink-muted); }
+.backup-due { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--line-strong); }
+.backup-due > div { flex: 1; min-width: 0; }
+.backup-due .small { margin: 1px 0 0; }
+@media (prefers-reduced-motion: reduce) { .backup-line span { transition: none; } }
+@container settings (max-width: 560px) { .backup-part { grid-template-columns: 110px minmax(0, 1fr) auto; } }

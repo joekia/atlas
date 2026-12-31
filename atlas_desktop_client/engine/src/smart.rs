@@ -184,6 +184,19 @@ pub fn next_to_mix(offered: &[Facts], recent: &[Facts], strength: u32, luck: &mu
     pick(offered, recent, strength, if strength > 0 { MIXES_COUNTS } else { 1.0 }, luck)
 }
 
+/// The key of a song by what Atlas says of it: "F#m 11A", the name first.
+pub fn key_of(said: Option<&String>) -> Option<Key> {
+    Key::read(said?.split(' ').next()?)
+}
+
+/// The next number in the run that luck goes by (xorshift).
+pub(crate) fn roll(luck: &mut u64) -> u64 {
+    *luck ^= *luck << 13;
+    *luck ^= *luck >> 7;
+    *luck ^= *luck << 17;
+    *luck
+}
+
 fn pick(offered: &[Facts], recent: &[Facts], strength: u32, mixed: f64, luck: &mut u64) -> Option<usize> {
     if offered.is_empty() {
         return None;
@@ -193,10 +206,7 @@ fn pick(offered: &[Facts], recent: &[Facts], strength: u32, mixed: f64, luck: &m
     let sooner = |song: &Facts| if mixed > 1.0 && recent.last().is_some_and(|last| mixes(last, song)) { mixed } else { 1.0 };
     let shares: Vec<f64> = offered.iter().map(|song| fit_after(recent, song).max(0.02).powf(power) * sooner(song)).collect();
     let all: f64 = shares.iter().sum();
-    *luck ^= *luck << 13;
-    *luck ^= *luck >> 7;
-    *luck ^= *luck << 17;
-    let mut drawn = (*luck >> 11) as f64 / (1u64 << 53) as f64 * all;
+    let mut drawn = (roll(luck) >> 11) as f64 / (1u64 << 53) as f64 * all;
     for (at, share) in shares.iter().enumerate() {
         if drawn < *share {
             return Some(at);

@@ -3,7 +3,6 @@
 .picks { position: fixed; z-index: 5; right: var(--edge); top: calc(var(--header) + 14px); max-height: calc(100vh - var(--header) - var(--deck) - 34px); width: 340px; box-sizing: border-box;
   overflow-y: auto; overscroll-behavior: none; display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-4); background: #0b0b0b; border: 1px solid #ffffff40; outline: none;
   --ink-muted: #b9b8b4; --line: #ffffff26; --line-strong: #ffffff59; }
-.picks[hidden] { display: none; }
 .picks > * { flex: none; }
 .picks-head { justify-content: space-between; }
 .picks-title { font: 700 28px/1 var(--font-display); text-transform: uppercase; margin: 0; }

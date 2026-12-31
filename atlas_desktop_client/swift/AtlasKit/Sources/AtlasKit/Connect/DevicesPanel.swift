@@ -23,7 +23,7 @@ struct DevicesPanel: View {
                 else if connect.others.isEmpty { Text("ATLAS on your other devices shows here once it is open there.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 10) }
                 #if os(macOS)
                 head("Sound of this Mac")
-                SoundRows(settings: app.settings)
+                SoundRows(settings: app.settings, airPlay: app.airPlay)
                 #else
                 head("Sound of \(Self.here.replacingOccurrences(of: "T", with: "t", options: .anchored))")
                 Row(sign: "airplay", name: "AirPlay and Bluetooth…") { Text("Opens Apple's own list") } end: { if let name = SoundRoute.shared.name { Text(name).data().foregroundStyle(palette.ink).lineLimit(1).frame(maxWidth: 130, alignment: .trailing) } }
@@ -228,17 +228,32 @@ private struct OwnRow: View {
 /// What this Mac can play through. The same choice as in Settings.
 private struct SoundRows: View {
     let settings: SettingsModel
+    let airPlay: AirPlay?
     @Environment(\.palette) private var palette
     var body: some View {
+        let isAway = airPlay?.isOn == true
         let devices = settings.sound.devices, isPicked = devices.contains(where: \.chosen)
         row("What the system plays through", sign: "speaker", on: !isPicked, name: nil)
         ForEach(devices, id: \.name) { row($0.name, sign: "box", on: $0.chosen, name: $0.name) }
-        if !settings.sound.said.isEmpty { Text(settings.sound.said).small().foregroundStyle(settings.sound.wrong ? palette.signal : palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }
+        if let airPlay {
+            Row(sign: "airplay", name: "AirPlay…", help: "Opens Apple's list of speakers", press: { airPlay.pick() }) { Text(isAway ? airPlay.speaker ?? "Only for ATLAS" : "HomePods and others, only for ATLAS") } end: { if isAway { inUse } }
+                .background { AirPlay.Key(airPlay: airPlay).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        if isAway {
+            Text("Through Apple's player, so not bit-perfect, and with a short gap between songs. Press an output above to come back.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+        } else if !settings.sound.said.isEmpty { Text(settings.sound.said).small().foregroundStyle(settings.sound.wrong ? palette.signal : palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }
     }
 
     private func row(_ words: String, sign: String, on: Bool, name: String?) -> some View {
-        Row(sign: sign, name: words, help: on ? "" : "Play through this", press: on ? nil : { settings.pick(sound: name) }) { EmptyView() } end: { if on { Text("in use").data().foregroundStyle(palette.ink) } }
+        let isAway = airPlay?.isOn == true, inUse = on && !isAway
+        return Row(sign: sign, name: words, help: inUse ? "" : "Play through this", press: inUse ? nil : {
+            // The output first, so that the engine begins there and not on the one before.
+            if !on { settings.pick(sound: name) }
+            airPlay?.leave()
+        }) { EmptyView() } end: { if inUse { self.inUse } }
     }
+
+    private var inUse: some View { Text("in use").data().foregroundStyle(palette.ink) }
 }
 #endif
 

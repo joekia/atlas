@@ -82,11 +82,68 @@ function el(tag, className, text) {
 }
 
 // A button that is not a bracket button: a name, an album, a song.
-function press(className, onPress) {
-  const made = el("button", className);
+function press(className, onPress, text) {
+  const made = el("button", className, text);
   made.type = "button";
   made.addEventListener("click", onPress);
   return made;
+}
+
+// A key that is one of several, or that switches something: whether it is the one, for the eye and for a screen reader.
+function lightKey(key, on) {
+  key.classList.toggle("is-on", Boolean(on));
+  key.setAttribute("aria-pressed", String(Boolean(on)));
+}
+
+// The orders a list can be in, a key for each. Another order takes this page's place: Back does not walk through orders.
+function orderKeys(orders, now, place) {
+  const line = el("div", "line");
+  for (const [order, label] of orders) {
+    const key = press("ma-btn", () => go({ ...place, order }, false), label);
+    key.classList.toggle("is-on", order === now);
+    line.append(key);
+  }
+  return line;
+}
+
+// A field to type in. `more` is what else it has: a placeholder, a value, the most it takes.
+function textField(label, more, className = "field") {
+  const field = Object.assign(el("input", className), { type: "text", autocomplete: "off", spellcheck: false }, more);
+  field.setAttribute("autocapitalize", "off");
+  field.setAttribute("autocorrect", "off");
+  field.setAttribute("aria-label", label);
+  return field;
+}
+
+// Everything of one kind, on show and on the pages that are kept for Back.
+const everywhere = (selector) => [view, ...drawn().flatMap((was) => was.nodes || [])].flatMap((node) => [...node.querySelectorAll(selector)]);
+
+// What a press asks for: the key rests until it is done. A refusal is said, and nothing changes.
+async function does(key, act) {
+  key.disabled = true;
+  try {
+    await act();
+  } catch (why) {
+    said("library-said", String(why), true);
+  }
+  key.disabled = false;
+}
+
+// Play, Shuffle and Play Last for the songs of `name`. `pressed` turns what a key does with
+// songs into what its press does.
+function playKeys(name, from, pressed) {
+  return [
+    ["play", "Play", (all) => playSongs(all, 0, from)],
+    ["shuffle", "Shuffle", async (all) => {
+      await playSongs(all, Math.floor(Math.random() * all.length), from);
+      setShuffle(true);
+    }],
+    ["playLast", "Play Last", (all) => addToQueue(all, false)],
+  ].map(([icon, label, act]) => {
+    const key = press(`ma-icon${icon === "play" ? " is-main" : ""}`, pressed(act));
+    buttonIcon(key, icon, `${label} · ${name}`);
+    return key;
+  });
 }
 
 // Puts the keyboard on something it does not stop at by itself, so that the next Tab goes on from there.
@@ -222,6 +279,13 @@ function asking() {
   };
 }
 
+// A press on the row plays the song, and so does its menu (several.js).
+function pressPlays(row, song, play, about) {
+  const plays = () => (!lineUp && !savedIds.has(song.id) ? said("library-said", "This song needs a connection.", false) : play());
+  row.addEventListener("click", plays);
+  isSong(row, song, { play: plays, ...about });
+}
+
 // One song in a list: its number (or none), title, who, its heart, what kind of file, how long, and four small
 // keys that add it to the queue or to a playlist, or play songs like it. Pressing the row anywhere else does `play`. The title is a button, so the row
 // can be reached and pressed from the keyboard.
@@ -230,13 +294,7 @@ function songRow(song, number, who, play) {
   // The id lets the player mark this row while the song plays.
   row.dataset.song = song.id;
   markFiles();
-  row.addEventListener("click", () => {
-    if (!lineUp && !savedIds.has(song.id)) {
-      said("library-said", "This song needs a connection.", false);
-      return;
-    }
-    play();
-  });
+  pressPlays(row, song, play);
   const title = el("button", "track-title", song.title || "No title");
   title.type = "button";
   const next = press("mini", (event) => {
@@ -284,6 +342,14 @@ function songOfAny(song, play) {
   return row;
 }
 
+// The same with its number in front of the cover, where the order counts: in playlists and in the daily mix (Joey, Dec 30, 2026).
+function numberedSong(song, number, who, play) {
+  const row = songRow(song, number, who, play);
+  row.classList.add("has-cover", "has-number");
+  row.firstElementChild.after(songCover(song));
+  return row;
+}
+
 // What a list can show beside a name. Each is switched on and off in the menu under Show, which has the lists of
 // the page it is opened on and no others. The choice is kept for the next time the app is opened. Everything is in the page from the start, and the stylesheet
 // shows what is switched on, so a switch draws nothing again.
@@ -308,12 +374,7 @@ try {
 }
 
 // AudioMuse's playlists are left out by the Rust side, so that the folders count right: this switch asks again.
-let audiomuseShown = true;
-try {
-  audiomuseShown = localStorage.getItem("audiomuse-playlists") !== "hidden";
-} catch (unused) {
-  // Nothing can be kept here: they are shown.
-}
+let audiomuseShown = keptChoice("audiomuse-playlists") !== "hidden";
 
 function keepChoice(name, value) {
   try {
@@ -502,17 +563,9 @@ const places = {
   artist: (place, have) => artistPlace(place, have),
 
   async albums(place, have) {
-    const orders = el("div", "line");
-    for (const [order, label] of [["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]]) {
-      // Another order takes this one's place. Back does not walk through orders.
-      const pick = press("ma-btn", () => go({ kind: "albums", order }, false));
-      pick.textContent = label;
-      pick.classList.toggle("is-on", order === place.order);
-      orders.append(pick);
-    }
+    const orders = orderKeys([["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]], place.order, { kind: "albums" });
     const grid = el("div", "grid");
-    const more = press("ma-btn", () => page(false));
-    more.textContent = "More";
+    const more = press("ma-btn", () => page(false), "More");
     let next = 0;
     // The marks of the pages of albums in this grid, one for each. More adds to it.
     const marks = [];
@@ -565,13 +618,7 @@ const places = {
 
   // Every song, so many at a time. Pressing one lines up the songs on show and starts there.
   async songs(place, have) {
-    const orders = el("div", "line");
-    for (const [order, label] of [["title", "A to Z"], ["artist", "By artist"], ["newest", "Added last"], ["plays", "Most played"]]) {
-      const pick = press("ma-btn", () => go({ kind: "songs", order }, false));
-      pick.textContent = label;
-      pick.classList.toggle("is-on", order === place.order);
-      orders.append(pick);
-    }
+    const orders = orderKeys([["title", "A to Z"], ["artist", "By artist"], ["newest", "Added last"], ["plays", "Most played"]], place.order, { kind: "songs" });
     const rows = el("div", "tracks");
     const songs = [];
     let next = 0;
@@ -598,8 +645,7 @@ const places = {
         }
       }
       more.disabled = false;
-    });
-    more.textContent = "More";
+    }, "More");
     const got = await tauri.core.invoke("songs", { order: place.order, from: 0, have: have ? have[0] : null });
     if (got.same) {
       return null;
@@ -621,9 +667,7 @@ const places = {
     about.append(el("h2", "display-m", album.name || "No name"));
     if (album.artist) {
       if (album.artist_id) {
-        const by = press("link", () => go({ kind: "artist", id: album.artist_id }));
-        by.textContent = album.artist;
-        about.append(by);
+        about.append(press("link", () => go({ kind: "artist", id: album.artist_id }), album.artist));
       } else {
         about.append(el("p", "body", album.artist));
       }
@@ -633,21 +677,13 @@ const places = {
     const songs = songsOf(album);
     const from = { kind: "album", id: album.id, name: album.name, cover: album.cover };
     if (songs.length) {
-      const keys = el("div", "line release-actions");
-      for (const [icon, label, onPress] of [
+      about.append(signKeys([
         ["play", "Play", () => playSongs(songs, 0, from)],
         ["playNext", "Play Next", () => addToQueue(songs, true)],
         ["playLast", "Play Last", () => addToQueue(songs, false)],
-        ["listAdd", "Add to playlist", () => addToPlaylist(songs)],
-      ]) {
-        const key = press("ma-icon", onPress);
-        buttonIcon(key, icon, label);
-        if (icon === "listAdd") key.classList.add("online-only");
-        if (icon === "play") key.classList.add("is-main");
-        if (icon === "listAdd") keys.append(loveKey("album", album));
-        keys.append(key);
-      }
-      about.append(keys);
+        loveKey("album", album),
+        ["listAdd", "Add to playlist", () => addToPlaylist(songs), "online"],
+      ]));
     }
     const head = el("div", "album-head release");
     const sleeve = el("div", "release-cover");
@@ -687,13 +723,7 @@ const places = {
     const found = got.page, lines = await (asked || foundLines(place.words.trim(), late));
     const nodes = [];
     if (found.artists.length) {
-      const names = el("div", "names");
-      for (const artist of found.artists) {
-        const row = press("name", () => go({ kind: "artist", id: artist.id }));
-        row.append(el("span", "name-text", artist.name || "No name"), el("span", "ma-data", artist.albums));
-        names.append(row);
-      }
-      nodes.push(foundLabel("Artists", found.artists.length, found.more.artists), names);
+      nodes.push(foundLabel("Artists", found.artists.length, found.more.artists), artistNames([{ letter: "", artists: found.artists }])[1]);
     }
     if (found.albums.length) {
       const grid = el("div", "grid");
@@ -715,8 +745,7 @@ const places = {
     const empty = nodes.length || lines.box.querySelector(".track") ? "" : found.words ? `Nothing found for "${found.words}".` : "Type something to search for.";
     nodes.push(lines.box);
     if (found.words) {
-      const further = press("ma-btn online-only", () => soulseekFor({ words: found.words }));
-      further.textContent = "Search Soulseek for it";
+      const further = press("ma-btn online-only", () => soulseekFor({ words: found.words }), "Search Soulseek for it");
       nodes.push(further);
     }
     return { title: found.words ? `Search · ${found.words}` : "Search", nodes, empty, marks: [got.mark] };
@@ -958,7 +987,8 @@ async function refresh(quiet = false, lit = !quiet) {
     // What was kept of this same place is old now.
     for (const old of drawn()) if (old.place === place && old.nodes) Object.assign(old, { nodes: made.nodes, title: made.title });
     // The keyboard stays where it was when that is still there, and otherwise in the page: not at the top of the window.
-    if (held && on !== document.activeElement && view.contains(on)) on.focus({ preventScroll: true });
+    // What had it only in passing (focusOn) has given up its place for it on the way, in Windows' web view.
+    if (held && on !== document.activeElement && view.contains(on)) on.tabIndex < 0 && !on.hasAttribute("tabindex") ? focusOn(on) : on.focus({ preventScroll: true });
     if (held && !view.contains(document.activeElement)) focusOn(view);
     said("library-said", made.empty, false);
     place.marks = made.marks;
@@ -1022,6 +1052,7 @@ function refreshLibrary() {
 function drawBack() {
   keepPicks();
   closeEdit();
+  severalOver();
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;

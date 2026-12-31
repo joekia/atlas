@@ -10,6 +10,8 @@
 mod common;
 #[path = "../../engine/tests/common/atlas.rs"]
 mod atlas;
+#[path = "parts/backup.rs"]
+mod backup;
 #[path = "parts/brought.rs"]
 mod brought;
 #[path = "parts/moves.rs"]
@@ -32,6 +34,7 @@ mod videos;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use common::{FakeNavidrome, Reply, noise};
@@ -217,7 +220,7 @@ fn lyrics(id: &str) -> Json {
 
 /// What Atlas answers for the Japanese lines: how they sound, and what they mean.
 fn line_told(line: &str) -> Option<(&'static str, &'static str)> {
-    [("夜の窓に", "yoru no mado ni", "At the window at night"), ("雨が降る", "ame ga furu", "the rain comes down"), ("きみの声が", "kimi no koe ga", "your voice"), ("まだ残る", "mada nokoru", "is still here"), ("遠い駅で", "tooi eki de", "At a station far away"), ("灯りが消える", "akari ga kieru", "the lights go out")]
+    [("夜の窓に", "yoru no mado ni", "At the window at night"), ("雨が降る", "ame ga furu", "the rain comes down"), ("きみの声が", "kimi no koe ga", "your voice"), ("まだ残る", "mada nokoru", "is still here, long after the last train has left the platform and the rain has gone"), ("遠い駅で", "tooi eki de", "At a station far away"), ("灯りが消える", "akari ga kieru", "the lights go out")]
         .into_iter()
         .find(|told| told.0 == line)
         .map(|told| (told.1, told.2))
@@ -241,12 +244,13 @@ fn main() {
     let videos = videos::Videos::new();
     // How long each answer takes, but for songs and covers: as a real server that has to think.
     let waits = std::time::Duration::from_millis(std::env::var("PRETEND_WAIT").ok().and_then(|ms| ms.parse().ok()).unwrap_or(0));
+    let english_waits = AtomicUsize::new(std::env::var("PRETEND_ENGLISH_WAITS").ok().and_then(|times| times.parse().ok()).unwrap_or(0));
     let server = FakeNavidrome::start_with_open_lines(move |call| {
         if !["/rest/stream", "/rest/getCoverArt"].contains(&call.path.as_str()) {
             std::thread::sleep(waits);
         }
         // First: one that takes long keeps nobody else waiting.
-        if let Some(reply) = connect.answer(call).or_else(|| moves.answer(call, &files)).or_else(|| videos.answer(call, &files)) {
+        if let Some(reply) = connect.answer(call).or_else(|| moves.answer(call, &files)).or_else(|| videos.answer(call, &files)).or_else(|| backup::answer(call, &files)) {
             return reply;
         }
         let id = call.param("id").unwrap_or("");
@@ -413,7 +417,12 @@ fn main() {
             }
             "/atlas/api/english" => {
                 let told: Vec<Json> = lines(&asked()).iter().map(|line| line.as_str().and_then(line_told).map_or(Json::Null, |told| told.1.into())).collect();
-                Reply::json(&if told.iter().all(Json::is_null) { json!({"of": "en", "state": "none"}) } else { json!({"of": "ja", "state": "made", "by": "a model", "lines": told}) }.to_string())
+                let is_foreign = told.iter().any(|line| !line.is_null());
+                // To see it come later: so many times it is still to be made.
+                if is_foreign && english_waits.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+                    return Reply::json(r#"{"of": "ja", "state": "waiting", "lines": []}"#);
+                }
+                Reply::json(&if !is_foreign { json!({"of": "en", "state": "none"}) } else { json!({"of": "ja", "state": "made", "by": "a model", "lines": told}) }.to_string())
             }
             // What is found in the lyrics: every song has a line, and one sings in Japanese and is found by its sound.
             "/atlas/api/lyrics/search" => {

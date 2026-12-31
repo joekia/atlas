@@ -6,14 +6,13 @@
 //! A song starts a moment before its line.
 
 use std::ops::Range;
-use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::atlas::Who;
 use crate::browse::{self, Json};
-use crate::subsonic::Server;
+use crate::subsonic::{self, Server};
 
 const PATIENCE: Duration = Duration::from_secs(8);
 /// How many songs of a list are shown at first, and how many Navidrome is asked for at once.
@@ -34,7 +33,7 @@ pub fn found(server: &Server, words: &str, all: Option<&str>) -> Json {
         let list = |name: &str, of: &Value| if all.is_none_or(|all| all == name) { a_list(server, of, &words, all.is_some()) } else { Value::Null };
         json!({"words": words, "why": why, "sung": list("sung", lists), "english": list("english", &lists["english"])})
     };
-    match Who::Atlas.asked(server, &format!("/api/lyrics/search?by=nd&english=1&q={}", in_an_address(&words)), PATIENCE) {
+    match Who::Atlas.asked(server, &format!("/api/lyrics/search?by=nd&english=1&q={}", subsonic::written_out(&words)), PATIENCE) {
         Ok((200, lists)) => answer("", &lists),
         // Too little to look for. The other lists of a search say nothing of it either.
         Ok((400, _)) => answer("", &Value::Null),
@@ -58,10 +57,7 @@ fn a_list(server: &Server, of: &Value, words: &str, all: bool) -> Json {
     let shown = if all { lines.len() } else { FIRST.min(lines.len()) };
     let mut songs = Vec::new();
     for some in lines[..shown].chunks(AT_ONCE) {
-        let whole: Vec<Option<Json>> = thread::scope(|scope| {
-            let asked: Vec<_> = some.iter().map(|one| scope.spawn(|| browse::song(server, one["id"].as_str().unwrap_or_default()).ok())).collect();
-            asked.into_iter().map(|one| one.join().unwrap_or_default()).collect()
-        });
+        let whole = browse::at_once(some, |one| browse::song(server, one["id"].as_str().unwrap_or_default()).ok(), || None);
         // One that Navidrome does not have any more is left out.
         songs.extend(some.iter().zip(whole).filter_map(|(one, song)| Some(a_line(one, song?, words))));
     }
@@ -76,11 +72,6 @@ fn a_line(one: &Value, song: Json, words: &str) -> Json {
     let sound = by_sound.then(|| pieces(text("sound"), words, true));
     let english = in_english.then(|| pieces(text("english"), words, false));
     json!({"song": song, "line": line, "sound": sound, "english": english, "from": one["at"].as_f64().map(|at| (at - BEFORE).max(0.0))})
-}
-
-/// Text as it can stand in an address after `=`.
-fn in_an_address(text: &str) -> String {
-    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
 // ---- What was looked for, in the line
@@ -227,6 +218,6 @@ mod tests {
 
     #[test]
     fn words_are_put_into_an_address() {
-        assert_eq!(in_an_address("a b&c=é"), "a%20b%26c%3D%C3%A9");
+        assert_eq!(subsonic::written_out("a b&c=é"), "a%20b%26c%3D%C3%A9");
     }
 }

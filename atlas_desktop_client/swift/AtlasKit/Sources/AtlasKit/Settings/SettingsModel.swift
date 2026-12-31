@@ -13,6 +13,14 @@ final class SettingsModel {
         var lines: [String]?
     }
 
+    /// What the sound is corrected for on the output it goes to now (`engine/src/correct.rs`).
+    struct Headphones: Decodable, Equatable {
+        struct Pair: Decodable, Equatable { let id: String, name: String, fits: Bool }
+        var output: String?, on: String?
+        var can: [Pair] = []
+        var said = ""
+    }
+
     /// None while they are shut.
     private(set) var tab: Tab?
     var isOpen: Bool { tab != nil }
@@ -24,6 +32,7 @@ final class SettingsModel {
     private(set) var dropsAreOpen = false
     var showsAllDrops = false
     private(set) var sound = SoundOut()
+    private(set) var headphones = Headphones()
     /// The part that is at the top, for the list at the left.
     private(set) var marked: String?
     var scroll = ScrollPosition(edge: .top)
@@ -82,11 +91,13 @@ final class SettingsModel {
                 sound = SoundOut(said: "The sound output devices could not be asked for: \(error.why)", wrong: true)
                 record.note("sound out: FAILED, \(error.why)")
             }
+            await askHeadphones()
             asks = false
         }
     }
 
-    /// Chooses the device the engine plays to, or with no name goes back to the usual rule. It holds from the next song on.
+    /// Chooses the device the engine plays to, or with no name goes back to the usual rule. The song that plays goes on there from its
+    /// place, playing or paused.
     func pick(sound name: String?) {
         guard !asks else { return }
         asks = true
@@ -94,10 +105,28 @@ final class SettingsModel {
         Task {
             do throws(Because) {
                 took(try await engine.ask("sound_pick", ["name": name.map(Json.text) ?? .none]))
-                if player.shown.by == "engine", player.shown.can_jump { sound.said += " The song that plays now stays where it is. The next one goes there." }
             } catch {
                 (sound.said, sound.wrong) = ("The device could not be chosen: \(error.why)", true)
                 record.note("sound out: FAILED to choose, \(error.why)")
+            }
+            await askHeadphones()
+            asks = false
+        }
+    }
+
+    private func askHeadphones() async {
+        do throws(Because) { headphones = try await engine.ask("headphones") } catch { headphones = Headphones(said: "It could not be asked for: \(error.why)") }
+    }
+
+    /// Chooses the headphones that hang on this output, or none. It is heard at once, and holds for this output only.
+    func correct(for id: String?) {
+        guard !asks, id != headphones.on, let output = headphones.output else { return }
+        asks = true
+        record.note("headphones: \(id ?? "none") for \(output)")
+        Task {
+            do throws(Because) { headphones = try await engine.ask("headphones_pick", ["output": .text(output), "to": id.map(Json.text) ?? .none]) } catch {
+                headphones.said = "It could not be chosen: \(error.why)"
+                record.note("headphones: FAILED to choose, \(error.why)")
             }
             asks = false
         }
@@ -138,6 +167,14 @@ struct Setting: Identifiable {
     /// It can't be set now, or does nothing.
     var off: @MainActor () -> Bool = { false }
 
+    /// What stands under its words.
+    var under: (@MainActor () -> AnyView)?
+    func with(_ under: @escaping @MainActor () -> AnyView) -> Setting {
+        var one = self
+        one.under = under
+        return one
+    }
+
     @MainActor init(_ id: String, _ name: String, _ what: @autoclosure @escaping @MainActor () -> String, words: String, _ kind: Kind, wrong: @escaping @MainActor () -> Bool = { false }, off: @escaping @MainActor () -> Bool = { false }) {
         (self.id, self.name, self.what, self.words, self.kind, self.wrong, self.off) = (id, name, what, words, kind, wrong, off)
     }
@@ -153,6 +190,8 @@ struct Setting: Identifiable {
 
 struct SettingsPart: Identifiable {
     let name: String
+    /// What stands under all of it.
+    var note = ""
     let rows: [Setting]
     var id: String { name }
 }
@@ -181,6 +220,8 @@ extension AppModel {
             .init(name: "Sound", rows: [
                 .init("sound-out", "Plays through", settings.sound.said, words: "output device speakers headphones dac scarlett airpods audio",
                       .from({ [("", "What the system plays through")] + settings.sound.devices.map { ($0.name, $0.name) } }, { settings.sound.devices.first(where: \.chosen)?.name ?? "" }, { settings.pick(sound: $0.isEmpty ? nil : $0) }), wrong: { settings.sound.wrong }),
+                .init("headphones", "Headphone correction", settings.headphones.said, words: "eq equalizer equaliser airpods max beyerdynamic dt 770 pro x autoeq sound",
+                      .from({ [("", "Off")] + settings.headphones.can.map { ($0.id, $0.name) } }, { settings.headphones.on ?? "" }, { settings.correct(for: $0.isEmpty ? nil : $0) }), off: { settings.headphones.output == nil }),
                 .init("sound-by", "Player", player.shown.engine ? "ATLAS's own engine plays each file as it is. A song it can't play goes to the web player." : "The web player plays the sound. It is there for when something is wrong with the engine.", words: "engine web view bit-perfect lossless",
                       .among([("engine", "Engine"), ("web", "Web")], { player.shown.engine ? "engine" : "web" }, { by in if (by == "engine") != player.shown.engine { Task { await player.ask("player_switch", ["engine": .yes(by == "engine")]) } } })),
             ]),
@@ -218,6 +259,7 @@ extension AppModel {
                       .from({ [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos"), ("videos", "Music videos")] }, { room.setting?.shows ?? "" }, { shows in Task { await room.set { $0.shows = shows } } })),
                 .init("room-now", "Show it now", "Move the mouse and you are back. F does the same on Now playing.", words: "across the room full screen", .press("Show") { self.openRoom() }),
             ]),
+        ] + backup.settings + [
             .init(name: "Updates", rows: [
                 .init("update-change", "GitHub key", "ATLAS fetches its updates with it. It is kept in this computer's keychain and nowhere else.", words: "token password github_pat keychain", .press("Change") { Task { if let key = await self.library.asks.secret("GitHub key", words: "Save") { await self.updates.keep(key: key) } } }, off: { !self.updates.takes }),
             ]),

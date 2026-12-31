@@ -462,6 +462,21 @@ impl<T: House> Playing<T> {
         Ok(())
     }
 
+    /// Whether the song stands because somebody pressed Pause.
+    pub fn is_paused(&self) -> bool {
+        self.held().player.is_paused()
+    }
+
+    /// A song that is still on its way is to begin at another place, in seconds. Only where it was to begin at `was`: a place that
+    /// was chosen here meanwhile holds. Whether that was so.
+    pub fn opens_at(self: &Arc<Self>, was: f64, seconds: f64) -> bool {
+        let mut held = self.held();
+        let todo = held.player.opens_at(was, seconds);
+        let does = !todo.is_empty();
+        self.does(&mut held.player, todo);
+        does
+    }
+
     /// Repeat goes round: off, all, one.
     pub fn repeat_on(self: &Arc<Self>) -> Result<Json, String> {
         self.change(|queue| queue.repeat(bar::repeat_after(queue.repeats())))
@@ -577,6 +592,16 @@ impl<T: House> Playing<T> {
     /// Who plays from now on: the engine, or the other player.
     pub fn switch(self: &Arc<Self>, by_engine: bool) -> Json {
         self.act(|player, here| player.switch(here, by_engine))
+    }
+
+    /// The same for a song that goes on where it is (`Player::switch_at`).
+    pub fn switch_at(self: &Arc<Self>, by_engine: bool, seconds: f64) -> Json {
+        self.act(|player, here| player.switch_at(here, by_engine, seconds))
+    }
+
+    /// See `Player::other_goes_by_the_cube`.
+    pub fn other_goes_by_the_cube(&self) {
+        self.held().player.other_goes_by_the_cube();
     }
 
     /// What the other player says of itself.

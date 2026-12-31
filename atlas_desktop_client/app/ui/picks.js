@@ -261,20 +261,14 @@ const addBack = adding(async () => {
 function picksOf(all) {
   const line = el("div", "line picks-line");
   for (const [words, on, changes] of all.filter(Boolean)) {
-    const key = press("ma-btn", () => repick(changes));
-    key.textContent = words;
-    key.classList.toggle("is-on", Boolean(on));
-    key.setAttribute("aria-pressed", String(Boolean(on)));
+    const key = press("ma-btn", () => repick(changes), words);
+    lightKey(key, on);
     line.append(key);
   }
   return line;
 }
 
-const picksAct = (words, act) => {
-  const key = press("ma-btn", act);
-  key.textContent = words;
-  return key;
-};
+const picksAct = (words, act) => press("ma-btn", act, words);
 
 // The name in every font there is. The app's own is the first.
 function fontRows(name, pick, own) {
@@ -284,8 +278,7 @@ function fontRows(name, pick, own) {
     const words = el("span", "picks-word", name);
     writeIn(words, font);
     one.append(words, el("span", "ma-data", label));
-    one.classList.toggle("is-on", on);
-    one.setAttribute("aria-pressed", String(on));
+    lightKey(one, on);
     one.setAttribute("aria-label", label);
     return one;
   };
@@ -299,8 +292,7 @@ function fontRows(name, pick, own) {
       } catch (why) {
         saidPicks(String(why));
       }
-    });
-    drop.textContent = "x";
+    }, "x");
     drop.title = "Take this font off the list";
     drop.setAttribute("aria-label", `Take ${called} off the list`);
     spot.append(row(called, fontWith(`"${family}"`, 400, false), { font: { f } }, Boolean(pick.font && pick.font.f === f)), drop);
@@ -325,8 +317,7 @@ async function drawPicks() {
     box.append(el("h3", "ma-label", label), ...nodes);
     return box;
   };
-  const head = el("div", "line picks-head"), close = press("mini", closePicks);
-  close.textContent = "Done";
+  const head = el("div", "line picks-head"), close = press("mini", closePicks, "Done");
   head.append(el("p", "picks-title", "The look"), close);
 
   const caps = font ? font.caps : true;
@@ -364,8 +355,7 @@ async function drawPicks() {
     for (const [cover, album] of covers) {
       const one = press("picks-cover", () => repick({ back: "cover", cover }));
       const on = back === "cover" && pick.cover === cover;
-      one.classList.toggle("is-on", on);
-      one.setAttribute("aria-pressed", String(on));
+      lightKey(one, on);
       one.setAttribute("aria-label", `The cover of ${album}`);
       one.title = album;
       one.append(coverImage(cover));

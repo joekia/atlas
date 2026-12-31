@@ -311,6 +311,21 @@ fn wanting_and_no_longer_wanting() {
     assert_eq!(sent[2], json!({"action": "remove", "id": "w-new"}));
 }
 
+/// Joey, Dec 30, 2026, of the songs heard on this day in other years: "Give an option to add the song (Bookmark glyph)".
+#[test]
+fn songs_that_were_heard_know_whether_they_are_wanted() {
+    let is = FakeNavidrome::start(|_: &Call| {
+        let one = |id: &str, kind: &str, title: &str, have: Value| json!({"id": id, "kind": kind, "artist": "New Order", "title": title, "have": have});
+        Reply::json(&json!({"items": [one("w-1", "song", "Blue Monday", Value::Null), one("w-2", "album", "Movement", Value::Null), one("w-3", "song", "Ceremony", json!("a7"))]}).to_string())
+    });
+    let server = Server::new(&is.base, "joey-test", "zebra-7").unwrap();
+    let song = |artist: &str, title: &str| json!({"artist": artist, "title": title});
+    // As the wishlist has it, as another service writes it, somebody else's, an album by that name, one that came in, and one with no name.
+    let songs = [song("New Order", "Blue Monday"), song("NEW ORDER", "Blue\u{2010}Monday"), song("Orgy", "Blue Monday"), song("New Order", "Movement"), song("New Order", "Ceremony"), json!({})];
+    assert_eq!(wishes::wanted(&server, &songs), Ok(json!(["w-1", "w-1", null, null, null, null])));
+    assert_eq!(is.calls().len(), 1, "one question for all of them");
+}
+
 #[test]
 fn one_can_be_handed_over_and_looked_for_once_more() {
     let (is, server, _folder, _credits) = nas();

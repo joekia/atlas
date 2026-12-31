@@ -95,6 +95,9 @@
 .past-much { grid-column: 6; }
 .past-row .mini { grid-column: 4; }
 .past-row .mini + .mini { grid-column: 5; }
+.past-row .want-key { grid-column: 4 / 6; justify-self: end; width: 32px; height: 32px; background: none; border-color: var(--line); color: var(--ink-muted); }
+.past-row .want-key:hover { color: var(--ink); }
+.past-row .want-key.is-on { border-color: var(--line-strong); color: var(--ink); }
 .is-playing .past-mark { color: var(--signal) !important; }
 
 /* Two or three small charts, side by side where there is room. */

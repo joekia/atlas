@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="smart.css">
   <link rel="stylesheet" href="absent.css">
   <link rel="stylesheet" href="carry.css">
+  <link rel="stylesheet" href="several.css">
   <link rel="stylesheet" href="imports.css">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="thisday.css">
@@ -41,7 +42,9 @@
   <link rel="stylesheet" href="room.css">
   <link rel="stylesheet" href="watch.css">
   <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="backup.css">
   <script src="updates.js"></script>
+  <script src="refresh.js"></script>
 </head>
 <body class="ma-root">
   <img id="cover-light" alt="" hidden>
@@ -170,10 +173,9 @@
           <p class="ma-label">Lyrics</p>
           <button class="ma-btn" id="now-follow" type="button" hidden>Follow</button>
           <button class="ma-icon" id="now-sound" type="button" hidden></button>
-          <span class="ma-data now-machine" id="now-machine" hidden>By a machine</span>
           <button class="ma-icon" id="now-english" type="button" hidden></button>
-          <button class="ma-icon" id="now-look" type="button" hidden></button>
           <button class="ma-icon" id="now-more" type="button" aria-haspopup="menu" hidden></button>
+          <button class="ma-icon" id="now-look" type="button" hidden></button>
           <button class="ma-icon" id="now-room" type="button"></button>
         </div>
         <p class="small" id="now-said"></p>
@@ -368,6 +370,11 @@
       <button class="ma-btn" id="bar-news-open" type="button">What's new</button>
       <button class="ma-icon" id="bar-news-shut" type="button" aria-label="Close" title="Close"></button>
     </div>
+    <div class="bar-news bar-update" id="bar-update">
+      <p class="body" role="status">An update is available <span class="ma-data" id="bar-update-new"></span></p>
+      <button class="ma-btn" id="bar-update-open" type="button">See it</button>
+      <button class="ma-icon" id="bar-update-shut" type="button" aria-label="Close" title="Close"></button>
+    </div>
     <audio id="player" preload="metadata"></audio>
   </footer>
   <script src="lyrics.js"></script>
@@ -382,6 +389,7 @@
     <button id="window-close" type="button" tabindex="-1"></button>
   </div>
 
+  <script src="several.js"></script>
   <script src="app.js"></script>
   <script src="grids.js"></script>
   <script src="side.js"></script>
@@ -418,6 +426,7 @@
   <script src="absent.js"></script>
   <script src="imports.js"></script>
   <script src="queue.js"></script>
+  <script src="backup.js"></script>
   <script src="settings.js"></script>
   <script src="lines.js"></script>
   <script src="library.js"></script>
@@ -430,5 +439,7 @@
   <script src="story.js"></script>
   <script src="room.js"></script>
   <script src="pop.js"></script>
+  <script src="update-note.js"></script>
+  <script src="slide.js"></script>
 </body>
 </html>

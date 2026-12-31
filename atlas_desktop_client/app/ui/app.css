@@ -188,6 +188,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* A song in a list of songs from everywhere has its cover where an album's songs have their number. */
 .track.has-cover { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; min-height: 56px; padding-block: 7px; box-sizing: border-box; }
 .track.has-cover > .cover { width: 40px; }
+.track.has-number { grid-template-columns: 28px 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; }
 
 /* Explore: the mix's covers, and albums in one row, as many as fit. */
 button.mix-covers { cursor: pointer; }
@@ -224,6 +225,10 @@ button.mix-covers { cursor: pointer; }
 .ask-part > .field { flex: none; }
 .ask-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; overscroll-behavior: none; border-top: 1px solid var(--line); }
 .ask-list .name { padding: var(--space-2); flex: none; box-sizing: border-box; }
+.ask-list.has-covers { max-height: min(400px, calc(100vh - 208px)); }
+.has-covers .name { align-items: center; }
+.has-covers .cover { width: 40px; flex: none; }
+.has-covers .name-text { flex: 1; }
 .ask-make { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Small keys at the end of a song's row: add it to the queue. */

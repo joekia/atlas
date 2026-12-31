@@ -1,7 +1,7 @@
 //! What a version of ATLAS holds while it runs, and how the parts are joined. See `lib.rs`.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -11,15 +11,17 @@ use audio_probe::awake::Awake;
 use audio_probe::deck::{Deck, Devices, Follower};
 use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
+use audio_probe::loud::Loud;
 use audio_probe::media::{self, Answer, Desk};
 use audio_probe::offline::Snapshots;
-use audio_probe::queue::{Queue, SavedQueue};
+use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::waveform::Waveforms;
-use audio_probe::{downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
+use audio_probe::{airplay, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
 use serde_json::{Value as Json, json};
 
-/// How many covers are asked of Navidrome at once. As in the Tauri app, which says why.
+/// How many covers are asked of Navidrome at once. A page of albums wants dozens. Navidrome turns callers
+/// away when too many are lined up, and on a slow line each one on its way takes a share from the song.
 const COVERS_AT_ONCE: usize = 3;
 
 /// Where a version of ATLAS keeps things, and what it is called.
@@ -67,14 +69,16 @@ pub(crate) struct Parts {
     pub reports: AtomicBool,
     /// A music video is on show (`Home::video_on`).
     pub watches: AtomicBool,
+    /// This is the Tauri app (`Home::with_pages`).
+    pub with_pages: bool,
     playing: OnceLock<Weak<Playing>>,
 }
 
-pub(crate) type Playing = playing::Playing<Here>;
+pub type Playing = playing::Playing<Here>;
 
 /// Where the engine finds the queue, the songs and Navidrome.
 #[derive(Clone)]
-pub(crate) struct Here(pub Arc<Parts>);
+pub struct Here(pub(crate) Arc<Parts>);
 
 impl mixing::Has for Here {
     fn queue<R>(&self, what: impl FnOnce(&mut Queue) -> R) -> R {
@@ -164,7 +168,7 @@ impl Parts {
 }
 
 /// The keychain a version brings, whichever it is.
-pub(crate) struct Chain(Box<dyn Locker + Send + Sync>);
+pub struct Chain(Box<dyn Locker + Send + Sync>);
 
 impl Locker for Chain {
     fn peek(&self, account: &str) -> Result<Option<String>, String> {
@@ -184,11 +188,13 @@ impl Locker for Chain {
 /// See the top of `lib.rs`.
 pub struct Home {
     pub(crate) parts: Arc<Parts>,
-    pub(crate) playing: Arc<Playing>,
+    pub playing: Arc<Playing>,
     /// This device among the others, once it was asked for (`Home::connect`).
     pub(crate) connect: OnceLock<crate::connect::Connected>,
-    pub(crate) keys: Keys<Chain>,
+    pub keys: Keys<Chain>,
     tries: Tries,
+    /// What a page was told of the sign-in, for one that is loaded again to show an update (`saved_first`).
+    told: Mutex<Option<Json>>,
     pub(crate) listens: Arc<Listens>,
     pub(crate) waveforms: Waveforms,
     pub(crate) looks: Arc<looks::Looks>,
@@ -201,33 +207,36 @@ pub struct Home {
     pub(crate) moving: moving::Moving,
     pub(crate) videos: Arc<videos::Videos>,
     pub(crate) history: history::History,
-    pub(crate) picks: picks::Picks,
+    pub picks: picks::Picks,
     pub(crate) downloads: Arc<downloads::Downloads>,
+    pub backup: Arc<audio_probe::backup::Backup>,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
     pub(crate) deck: Arc<Deck>,
-    /// The volume in percent as it was last set, and as it stands in its file.
-    pub(crate) loud: AtomicU32,
-    loud_kept: Mutex<u32>,
+    /// Which headphones the sound of which output is corrected for.
+    pub(crate) headphones: Mutex<audio_probe::correct::Chosen>,
+    loud: Mutex<Loud>,
     /// For an app that keeps itself up to date (`update`).
     pub(crate) upkeep: OnceLock<crate::update::Upkeep>,
 }
 
-/// What the volume is kept in for the next start. One that was never set is at full, as is one that can't be read.
-const LOUD: &str = "volume.json";
-
-fn loud(kept: Option<&str>) -> u32 {
-    let percent = kept.and_then(|text| serde_json::from_str::<Json>(text).ok()).and_then(|told| told["percent"].as_u64());
-    percent.and_then(|percent| u32::try_from(percent).ok()).filter(|percent| *percent <= 100).unwrap_or(100)
-}
-
-/// The sound device chosen in the app, by its name, or none for the system's own choice.
-pub type Chosen = Arc<Mutex<Option<String>>>;
+/// The sound device chosen in the app, by its name, or none for the system's own choice. And on Windows whether ATLAS is to have it
+/// to itself, which is nothing elsewhere.
+pub type Choice = (Option<String>, Option<bool>);
+pub type Chosen = Arc<Mutex<Choice>>;
 
 impl Home {
     /// Plays to the system's sound devices.
     pub fn new(places: Places, keychain: Box<dyn Locker + Send + Sync>, tells: Tells) -> Arc<Home> {
-        Home::with_devices(places, keychain, tells, |chosen| Box::new(move || device(lock(&chosen).as_deref())))
+        Home::with_devices(places, keychain, tells, the_systems)
+    }
+
+    /// The same for the Tauri app, whose other player is a page's: that one works out itself how loud a percent is. `installed` is
+    /// for its keys (`Keys::new`). What it asks of Navidrome for a picture or a player is written to the Terminal it was started
+    /// from: what, how long it took, what else was going on.
+    pub fn with_pages(places: Places, keychain: Box<dyn Locker + Send + Sync>, installed: bool, tells: Tells) -> Arc<Home> {
+        let desk = Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"));
+        Home::made(places, Keys::new(Chain(keychain), installed), tells, desk, true, the_systems)
     }
 
     /// The same with no sound: every song goes to `Silent`.
@@ -237,22 +246,33 @@ impl Home {
 
     /// The same with other devices: the tests bring a pretend one.
     pub fn with_devices(places: Places, keychain: Box<dyn Locker + Send + Sync>, tells: Tells, devices: impl FnOnce(Chosen) -> Devices) -> Arc<Home> {
+        Home::made(places, Keys::new(Chain(keychain), true), tells, Desk::new(COVERS_AT_ONCE), false, devices)
+    }
+
+    fn made(places: Places, keys: Keys<Chain>, tells: Tells, desk: Desk, with_pages: bool, devices: impl FnOnce(Chosen) -> Devices) -> Arc<Home> {
         let kept = |name: &str| std::fs::read_to_string(places.settings.join(name)).ok();
-        let chosen: Chosen = Arc::new(Mutex::new(kept("sound-out.json").and_then(|text| sound::kept(&text))));
+        let chosen: Chosen = Arc::new(Mutex::new(kept_choice(kept("sound-out.json").as_deref())));
+        #[cfg(target_os = "windows")]
+        if let Some(text) = kept("airplay.json") {
+            airplay::air().had_volumes(&text);
+        }
         // Autoplay is on until it was switched off. Shuffle goes by the same fit.
         let auto = kept("autoplay.json").map(|text| Setting::read(&text)).unwrap_or_default();
         let mut queue = Queue::new();
         queue.set_fit(auto.strength);
         queue.set_mixed(kept("mix.json").is_some_and(|text| mixing::read(&text)));
-        let loud = loud(kept(LOUD).as_deref());
+        let loud = Loud::open(places.settings.join("volume.json"));
         let room = kept("room.json").map(|text| room::Room::with(room::Setting::read(&text))).unwrap_or_default();
 
-        let desk = Desk::new(COVERS_AT_ONCE);
         desk.keep_on_disk(&places.cache.join("songs"), media::SONGS_ON_DISK);
         desk.keep_covers(&places.cache.join("covers"));
         let pages = Snapshots::default();
         pages.open(&places.cache.join("pages-v1"), 64);
         let deck = Arc::new(Deck::new(devices(chosen.clone())));
+        let headphones = kept("headphones.json").map(|text| audio_probe::correct::Chosen::read(&text)).unwrap_or_default();
+        deck.correct(headphones.clone());
+        let backup = Arc::<audio_probe::backup::Backup>::default();
+        backup.open(&places.settings);
         let parts = Arc::new(Parts {
             tells,
             signed: Mutex::default(),
@@ -266,6 +286,7 @@ impl Home {
             // Off until it is asked for. A version that is being tried must not count a song a second time.
             reports: AtomicBool::new(false),
             watches: AtomicBool::new(false),
+            with_pages,
             playing: OnceLock::new(),
             places,
         });
@@ -292,8 +313,12 @@ impl Home {
         deck.tell_with(Box::new(move |played| drop(engines.send(played))));
         let playing = playing::Playing::new(Here(parts.clone()), deck.clone(), heard);
         let _ = parts.playing.set(Arc::downgrade(&playing));
+        if !with_pages {
+            // `OtherPlayer.swift` does the same.
+            playing.other_goes_by_the_cube();
+        }
         // As loud as the last time, before the first song.
-        playing.volume(loud);
+        playing.volume(loud.at_start());
         playing.start();
 
         let cache = parts.places.cache.clone();
@@ -301,8 +326,9 @@ impl Home {
         picks.open(parts.places.settings.join("picks"));
         let home = Arc::new(Home {
             connect: OnceLock::new(),
-            keys: Keys::new(Chain(keychain), true),
+            keys,
             tries: Tries::default(),
+            told: Mutex::default(),
             listens,
             waveforms: Waveforms::default(),
             looks: Arc::default(),
@@ -317,13 +343,14 @@ impl Home {
             history: history::History::default(),
             picks,
             downloads: Arc::default(),
+            backup,
             room: Mutex::new(room),
             awake: Awake::default(),
             parts,
             playing,
             deck,
-            loud: AtomicU32::new(loud),
-            loud_kept: Mutex::new(loud),
+            headphones: Mutex::new(headphones),
+            loud: Mutex::new(loud),
             upkeep: OnceLock::new(),
         });
         home.waveforms.open(&cache.join("waveforms-v1"), 64);
@@ -339,14 +366,10 @@ impl Home {
     }
 
     /// The volume is written down when it was changed: not with each step of a turn of the dial.
-    fn keep_loud(&self) {
+    fn keep_loud(&self) -> Result<(), String> {
         // Held until the file is there: an app that closes while it is being written waits for it.
-        let mut kept = lock(&self.loud_kept);
-        let loud = self.loud.load(Ordering::SeqCst);
-        if *kept != loud {
-            self.keep(LOUD, &json!({ "percent": loud }).to_string());
-            *kept = loud;
-        }
+        let kept = lock(&self.loud);
+        kept.keep(self.playing.loud())
     }
 
     /// Has Navidrome told of the plays that ended without a connection, once there is one.
@@ -369,11 +392,17 @@ impl Home {
     fn keep_queue(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         std::thread::spawn(move || {
-            let mut reported = false;
+            let (mut reported, mut loud_reported) = (false, false);
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let Some(home) = weak.upgrade() else { return };
-                home.keep_loud();
+                match home.keep_loud() {
+                    Err(why) if !loud_reported => {
+                        loud_reported = true;
+                        eprintln!("How loud it is could not be kept for next time: {why}");
+                    }
+                    kept => loud_reported = kept.is_err(),
+                }
                 if home.parts.server().is_err() {
                     continue;
                 }
@@ -392,7 +421,9 @@ impl Home {
 
     /// Writes the queue and the volume down as they stand. For when the app closes, or an iPhone puts it aside.
     pub fn save(&self) -> Result<(), String> {
-        self.keep_loud();
+        if let Err(why) = self.keep_loud() {
+            eprintln!("How loud it is could not be kept for next time: {why}");
+        }
         self.parts.saved.save(&self.parts.queue).map_err(|why| format!("The queue could not be saved: {why}."))
     }
 
@@ -407,8 +438,21 @@ impl Home {
         self.parts.places.settings.join("sign-in.json")
     }
 
+    /// Pages are loaded anew while the app runs, to show an update. For so long they get what was saved, at once (`Snapshots::saved_first`).
+    pub fn saved_first(&self, time: Duration) {
+        self.parts.pages.saved_first(time);
+    }
+
     /// Who is signed in: from the shell's three settings, or from what was kept.
     pub(crate) fn session(&self) -> Json {
+        // Who is signed in has not changed by new pages, so Navidrome is not asked.
+        if self.parts.pages.in_a_hurry()
+            && let Ok(server) = self.parts.server()
+            && let Some(mut told) = lock(&self.told).clone()
+        {
+            told["offline"] = (!server.line().up).into();
+            return told;
+        }
         match account::start(&|name| std::env::var(name).ok(), &self.sign_in_file(), &self.keys, &self.parts.places.client) {
             Start::SignedIn(server, who) => self.signed_in(server, who),
             Start::Ask(ask) => {
@@ -431,7 +475,9 @@ impl Home {
         let offline = !server.line().up;
         *lock(&self.parts.signed) = Some(Arc::new(server));
         self.playing.brought_back();
-        json!({"signed_in": true, "offline": offline, "address": who.address, "user": who.user, "server": who.server, "note": who.note, "why": null, "can_retry": false})
+        let told = json!({"signed_in": true, "offline": offline, "address": who.address, "user": who.user, "server": who.server, "note": who.note, "why": null, "can_retry": false});
+        *lock(&self.told) = Some(told.clone());
+        told
     }
 
     // ---- What is looked at and listened to
@@ -470,6 +516,17 @@ impl Home {
         }
     }
 
+    /// The bytes of a cover, for a page to work out its colours from (`Desk::cover_bytes`).
+    pub fn cover_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let server = self.parts.server()?;
+        if wishes::is_sleeve(path) { self.sleeves.bytes(&server, path) } else { self.parts.desk.cover_bytes(&server, path) }
+    }
+
+    /// The queue, and how the engine stands, as the rule for the system's media controls looks at them (`audio_probe::system::Watch`).
+    pub fn for_controls(&self) -> (Json, Json) {
+        (lock(&self.parts.queue).told(Then::Stay), self.deck.told(u64::MAX))
+    }
+
     /// Writes a setting down for the next time. One that can't be still holds while the app runs.
     pub(crate) fn keep(&self, name: &str, text: &str) {
         if let Err(why) = write(&self.parts.places.settings, name, text) {
@@ -488,28 +545,57 @@ fn asks(ask: Ask) -> Json {
     json!({"signed_in": false, "offline": false, "address": ask.address, "user": ask.user, "server": "", "note": null, "why": ask.why, "can_retry": ask.can_retry})
 }
 
+/// The choice as it was kept. On Windows ATLAS has the device to itself until that was switched off. A speaker of the house stands in
+/// somebody's room: it is chosen again each time ATLAS is opened, and never by itself.
+fn kept_choice(text: Option<&str>) -> Choice {
+    let is_windows = cfg!(target_os = "windows");
+    let name = text.and_then(sound::kept).filter(|name| !is_windows || !name.ends_with(airplay::MARK));
+    (name, is_windows.then(|| text.is_none_or(sound::kept_alone)))
+}
+
+/// The system's sound devices, to play to the one that is chosen by then.
+fn the_systems(chosen: Chosen) -> Devices {
+    Box::new(move || {
+        let now = lock(&chosen).clone();
+        device(now)
+    })
+}
+
 /// The device the engine plays to, made anew for each song.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn device(chosen: Option<&str>) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
-    audio_probe::output::open_chosen(chosen).map(|(device, note)| (Box::new(device) as Box<dyn audio_probe::play::Output>, note))
+#[cfg(target_os = "macos")]
+fn device((chosen, _): Choice) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
+    audio_probe::output::open_chosen(chosen.as_deref()).map(|(device, note)| (Box::new(device) as Box<dyn audio_probe::play::Output>, note))
+}
+
+/// The same on Windows, where ATLAS has it to itself when that is on and can be had (`audio_probe::alone`), and which has the speakers
+/// of the house (`audio_probe::airplay`).
+#[cfg(target_os = "windows")]
+fn device((chosen, alone): Choice) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
+    if let Some(speaker) = chosen.as_deref().and_then(|name| airplay::air().open(name)) {
+        return Ok((Box::new(speaker), None));
+    }
+    let (device, note) = audio_probe::output::open_chosen(chosen.as_deref())?;
+    Ok((Box::new(audio_probe::output::either(device, alone == Some(true))), note))
 }
 
 /// On an iPhone and an iPad iOS chooses the way out.
 #[cfg(target_os = "ios")]
-fn device(_chosen: Option<&str>) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
+fn device(_chosen: Choice) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
     Ok((Box::new(audio_probe::phone::open()), None))
 }
 
 /// The engine has no sound for the NAS.
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
-fn device(_chosen: Option<&str>) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
+fn device(_chosen: Choice) -> Result<(Box<dyn audio_probe::play::Output>, Option<String>), String> {
     Err("this build has no sound output".to_string())
 }
 
-/// The system's sound devices.
+/// The system's sound devices, and on Windows the speakers of the house, as far as they are known.
 pub(crate) fn listed() -> Result<Vec<audio_probe::play::Listed>, String> {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     return audio_probe::output::list();
+    #[cfg(target_os = "windows")]
+    return audio_probe::output::list().map(|all| all.into_iter().chain(airplay::air().listed()).collect());
     #[cfg(target_os = "ios")]
     return audio_probe::phone::list();
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]

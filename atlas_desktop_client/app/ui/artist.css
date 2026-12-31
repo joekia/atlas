@@ -35,7 +35,7 @@ body:has(#library:not([hidden]) .sleeve-light, #now.is-dressed:not([hidden])) :i
   radial-gradient(ellipse 66vw 74% at -4% 60%, #0505059e 60%, #05050500); }
 .artist-stage.is-photo img { inset: 0 0 0 auto; width: min(66vw, 92vh); object-position: 50% 20%;
   -webkit-mask-image: linear-gradient(90deg, #0000, #000 45%); mask-image: linear-gradient(90deg, #0000, #000 45%); }
-body:has(#library:not([hidden]) .artist-stage) .side { background: #050505a8; }
+body:has(#library:not([hidden]) .artist-stage) .side > .frame { background: #050505a8; }
 .artist-page:has(.has-logo) .artist-hero { gap: clamp(16px, 2.6vh, 28px); }
 
 .artist-page { container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-4); }

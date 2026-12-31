@@ -8,8 +8,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::atlas::Who;
-use crate::browse::{Json, a_song, in_words};
+use crate::browse::{Json, a_song, at_once, broke_off, in_words};
 use crate::subsonic::{Server, SubsonicError};
+use crate::when::{capital, small};
 
 const PATH: &str = "/api/vibe";
 /// The first question after a while has Atlas load what understands words, which takes it a second or two.
@@ -41,10 +42,7 @@ pub fn songs(server: &Server, words: &str, off: &[String], seen: &[String]) -> R
     let labels: Vec<String> = parts.iter().map(label).collect();
     let mut songs = Vec::new();
     for some in all("songs").chunks(AT_ONCE) {
-        let came: Vec<_> = std::thread::scope(|scope| {
-            let asked: Vec<_> = some.iter().map(|one| scope.spawn(|| server.song(one["id"].as_str().unwrap_or_default()))).collect();
-            asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(SubsonicError::BadAnswer("asking for it broke off".into())))).collect()
-        });
+        let came = at_once(some, |one| server.song(one["id"].as_str().unwrap_or_default()), broke_off);
         for (song, one) in came.into_iter().zip(some) {
             match song {
                 Ok(song) => {
@@ -87,19 +85,9 @@ fn label(part: &Value) -> String {
         ("words", true) => format!("Not \u{201c}{name}\u{201d}"),
         ("mood" | "length" | "voice", true) => format!("Not {}", small(name)),
         (_, true) => format!("Not {name}"),
-        ("genre", false) => large(name),
+        ("genre", false) => capital(name),
         _ => name.to_string(),
     }
-}
-
-fn small(name: &str) -> String {
-    let mut letters = name.chars();
-    letters.next().map(|first| first.to_lowercase().chain(letters).collect()).unwrap_or_default()
-}
-
-fn large(name: &str) -> String {
-    let mut letters = name.chars();
-    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
 /// "A", "A and B", "A, B and C".
@@ -118,7 +106,7 @@ fn sentences(parts: &[Value], missing: &[Value], empty: bool) -> Vec<String> {
     let missing: Vec<String> = missing.iter().filter_map(|name| Some(name.as_str()?.to_string())).collect();
     if !missing.is_empty() {
         let (verb, them) = if missing.len() == 1 { ("isn't", "it sounds") } else { ("aren't", "they sound") };
-        said.push(format!("{} {verb} in your library, so there is no telling what {them} like.", large(&listed(&missing))));
+        said.push(format!("{} {verb} in your library, so there is no telling what {them} like.", capital(&listed(&missing))));
     }
     let named = |mark: &str, kinds: &[&str]| -> Vec<String> {
         parts.iter().filter(|part| part[mark] == true && part["off"] != true && kinds.contains(&part["kind"].as_str().unwrap_or_default())).map(|part| name(part).to_string()).collect()

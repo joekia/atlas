@@ -10,7 +10,7 @@ mod atlas;
 mod table;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -196,6 +196,131 @@ fn it_plays_on_there_when_it_cannot_be_played_here() {
     assert!(pc.table.playing.goes(), "it was told to pause, and nothing plays anywhere");
 }
 
+/// An iPhone that plays a song of a minute, which has all of it, and an iPad that has to wait this long for any part of it.
+fn slow(late: Duration) -> (FakeNavidrome, One, One) {
+    let atlas = Atlas::new();
+    let (library, long, theirs) = (library(), plain_flac(&signal(16, 2, 60 * 44_100), 2, 4096).0, atlas.clone());
+    let is_late = Arc::new(AtomicBool::new(false));
+    let waits = is_late.clone();
+    let server = FakeNavidrome::start_with_open_lines(move |call| match (call.path.as_str(), call.param("id")) {
+        ("/rest/stream", Some("s-long" | "s-late")) => {
+            if waits.load(Ordering::SeqCst) {
+                thread::sleep(late);
+            }
+            Reply::file(call, "audio/flac", &long)
+        }
+        _ => theirs.answer(call).unwrap_or_else(|| library(call)),
+    });
+    let (pad, phone) = (one(&server, "iPad", "ipad", &["s-1"]), one(&server, "iPhone", "iphone", &["s-long", "s-2", "s-late"]));
+    pad.until(&phone, "the iPhone to be on the list", |device| device["here"] == true);
+    phone.table.jump(0);
+    let there = phone.table.app.server.clone().unwrap();
+    pad.until(&phone, "the song", |device| device["playing"] == true && phone.table.app.desk.song_here(&there, "s-long").is_some_and(|(here, total)| here == total));
+    is_late.store(true, Ordering::SeqCst);
+    (server, pad, phone)
+}
+
+/// Joey, Dec 29, 2026, from the iPhone to the iPad: "a error is shown and a pause then play is needed". A song that comes made
+/// small comes whole before it can begin, and that took longer than it was waited for.
+#[test]
+fn a_song_that_is_long_on_its_way_is_waited_for() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1500));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_secs(20));
+    let left = phone.table.shown()["at"].as_f64().unwrap();
+    pad.connect.here(&phone.me()).unwrap();
+    // The music went on over there meanwhile, and goes on here from where it was by then.
+    let (here, there) = (pad.table.shown(), phone.table.shown());
+    let (at, stood) = (here["at"].as_f64().unwrap(), there["at"].as_f64().unwrap());
+    assert!(here["moves"] == true && there["goes"] == false && stood > left + 3.0, "{here} {there}");
+    // The pretend device plays more than four times as fast as a real one, so it is further on than Atlas can say.
+    assert!(at > left + 1.0 && at < stood + 0.5, "it began at {at}, and over there it was at {stood} (it left at {left})");
+}
+
+#[test]
+fn a_song_that_does_not_arrive_does_not_begin_by_itself_later() {
+    let (_server, pad, phone) = slow(Duration::from_millis(2500));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_millis(1000));
+    assert_eq!(pad.connect.here(&phone.me()).unwrap_err(), "The song takes too long to arrive.");
+    assert!(!pad.table.playing.goes() && phone.table.playing.goes());
+    assert!(pad.table.lines().contains("the song is not here yet"), "{}", pad.table.lines());
+    thread::sleep(Duration::from_millis(2200));
+    assert!(!pad.table.playing.goes() && phone.table.playing.goes());
+    // Play is pressed here after all: the iPhone stands once the song is heard here.
+    pad.table.playing.press(Press::Play).unwrap();
+    pad.until(&phone, "the iPhone to stand", |device| device["playing"] == false);
+    assert!(pad.table.playing.goes() && !phone.table.playing.goes());
+}
+
+#[test]
+fn another_song_that_is_put_on_meanwhile_is_not_paused_for_the_one_before() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1500));
+    pad.connect.patient(Duration::from_millis(600), Duration::from_millis(1000));
+    let (connect, id) = (pad.connect.clone(), phone.me());
+    let brings = thread::spawn(move || connect.here(&id));
+    pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+    thread::sleep(Duration::from_millis(300));
+    pad.table.jump(2);
+    brings.join().unwrap().unwrap();
+    assert!(pad.table.playing.goes() && pad.table.shown()["song"]["id"] == "s-late", "{}", pad.table.shown());
+    // It is on its way itself, and the iPhone plays on until it is heard.
+    assert!(pad.table.shown()["moves"] == false && phone.table.playing.goes());
+    pad.until(&phone, "the iPhone to stand", |device| device["playing"] == false);
+    assert!(pad.table.playing.goes() && !phone.table.playing.goes());
+}
+
+#[test]
+fn a_pause_and_a_place_chosen_while_it_is_on_its_way_hold() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1800));
+    pad.connect.patient(Duration::from_millis(900), Duration::from_secs(20));
+    let brings = |then: &dyn Fn()| {
+        let (connect, id) = (pad.connect.clone(), phone.me());
+        let brings = thread::spawn(move || connect.here(&id));
+        pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+        then();
+        brings.join().unwrap()
+    };
+    // Paused, and on again: no error comes of it, and the iPhone stands once it is heard here.
+    brings(&|| {
+        pad.table.playing.press(Press::Pause).unwrap();
+        thread::sleep(Duration::from_millis(600));
+        pad.table.playing.press(Press::Play).unwrap();
+        pad.table.playing.press(Press::Jump(50.0)).unwrap();
+    }).unwrap();
+    assert!(pad.table.shown()["at"].as_f64().unwrap() >= 50.0 && !phone.table.playing.goes());
+}
+
+#[test]
+fn a_pause_that_is_left_at_that_is_no_error() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1800));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_secs(20));
+    let (connect, id) = (pad.connect.clone(), phone.me());
+    let brings = thread::spawn(move || connect.here(&id));
+    pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+    pad.table.playing.press(Press::Pause).unwrap();
+    brings.join().unwrap().unwrap();
+    assert!(!pad.table.playing.goes() && phone.table.playing.goes());
+    // And Play later on takes over, as it would have at once.
+    pad.table.playing.press(Press::Play).unwrap();
+    pad.until(&phone, "the iPhone to stand", |device| device["playing"] == false);
+    assert!(pad.table.playing.goes() && !phone.table.playing.goes());
+}
+
+#[test]
+fn a_song_that_was_left_paused_and_replaced_pauses_nobody() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1800));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_secs(20));
+    let (connect, id) = (pad.connect.clone(), phone.me());
+    let brings = thread::spawn(move || connect.here(&id));
+    pad.table.until("the song", |shown| shown["song"]["id"] == "s-long" && shown["opening"] == true);
+    pad.table.playing.press(Press::Pause).unwrap();
+    brings.join().unwrap().unwrap();
+    // Another song here, later: that is not what was brought.
+    pad.table.jump(1);
+    pad.table.until("the other song", |shown| shown["song"]["id"] == "s-2" && shown["moves"] == true);
+    thread::sleep(Duration::from_millis(600));
+    assert!(phone.table.playing.goes());
+}
+
 #[test]
 fn a_queue_that_waits_there_waits_here() {
     let atlas = Atlas::new();
@@ -287,4 +412,143 @@ fn a_long_queue_comes_from_the_list_of_the_library() {
     mac.connect.send(&json!({"to": pc.me(), "do": "load", "songs": songs, "index": 600, "at": 0, "playing": false, "repeat": "off", "place": null})).unwrap();
     let told = pc.table.playing.told();
     assert_eq!((told["songs"].as_array().unwrap().len(), &told["player"]["song"]["id"], &told["songs"][0]["title"]), (650, &json!("s-49"), &json!("Song 649")));
+}
+
+/// As Navidrome tells a song of an album with two discs: its cover has a colon in it.
+fn of_a_disc(id: &str) -> Json {
+    let mut song = song(id);
+    (song["cover"], song["album_id"]) = (json!("dc-5Q8gRLN050Vf2IZ0o6Hg1p:1"), json!("5Q8gRLN050Vf2IZ0o6Hg1p"));
+    song
+}
+
+/// Joey, Dec 28, 2026: "my macbook pro wasn't pulling the latest song playing and was stuck on the first song". Atlas refused
+/// whatever was said of a song with such a cover.
+#[test]
+fn a_song_of_a_disc_is_seen_at_once() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.table.playing.change(|queue| queue.play(&json!([song("s-2"), of_a_disc("s-3"), of_a_disc("s-4")]), 0)).unwrap();
+    mac.until(&pc, "the first song", |device| device["song"]["id"] == "s-2" && device["playing"] == true);
+    for (at, id) in [(1, "s-3"), (2, "s-4"), (0, "s-2")] {
+        let began = Instant::now();
+        pc.table.jump(at);
+        let seen = mac.until(&pc, "the song after it", |device| device["song"]["id"] == id);
+        assert!(began.elapsed() < Duration::from_millis(1500), "{id} took {:?}", began.elapsed());
+        if at > 0 {
+            assert_eq!(seen["song"]["cover"], "al-5Q8gRLN050Vf2IZ0o6Hg1p");
+        }
+    }
+    assert!(atlas.desk.lock().unwrap().refused.is_empty());
+}
+
+#[test]
+fn what_atlas_does_not_take_is_said_with_less() {
+    let atlas = Atlas::new();
+    atlas.change(|desk| desk.fussy = true);
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.table.playing.change(|queue| queue.play(&json!([of_a_disc("s-3"), of_a_disc("s-4")]), 0)).unwrap();
+    let seen = mac.until(&pc, "the song without its cover", |device| device["song"]["id"] == "s-3" && device["playing"] == true);
+    assert!(seen["song"]["cover"].is_null() && seen["song"]["title"] == "S-3", "{seen}");
+    pc.table.jump(1);
+    mac.until(&pc, "the next one", |device| device["song"]["id"] == "s-4");
+    // Each is refused once, and not over and over.
+    thread::sleep(Duration::from_millis(700));
+    let refused = atlas.desk.lock().unwrap().refused.len();
+    thread::sleep(Duration::from_millis(1000));
+    assert!((2..=8).contains(&refused) && atlas.desk.lock().unwrap().refused.len() == refused, "{refused}");
+    let lines = pc.table.playing.lines(0).to_string();
+    assert_eq!(lines.matches("Atlas did not take all").count(), 1, "{lines}");
+}
+
+/// After sleep, or on another Wi-Fi, an open question goes nowhere and nothing says so.
+#[test]
+fn a_dead_line_is_left_when_the_network_changed() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2", "s-3"]);
+    pc.stands_still();
+    atlas.change(|desk| (desk.dead, desk.rev) = (true, desk.rev + 1));
+    thread::sleep(Duration::from_millis(500));
+    atlas.change(|desk| desk.dead = false);
+    pc.table.jump(1);
+    thread::sleep(Duration::from_millis(1500));
+    assert_ne!(mac.sees(&pc)["song"]["id"], "s-3", "its question is on the dead line");
+    let began = Instant::now();
+    // More than once, as a Wi-Fi does that comes and goes.
+    (0..5).for_each(|_| mac.connect.again());
+    mac.until(&pc, "the song", |device| device["song"]["id"] == "s-3");
+    assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
+    // It listens on, once, and does what it is told.
+    pc.connect.again();
+    mac.connect.send(&json!({"to": pc.me(), "do": "previous"})).unwrap();
+    mac.until(&pc, "the song before", |device| device["song"]["id"] == "s-2");
+}
+
+/// Nobody presses anything: the first song is over, and the next one begins.
+#[test]
+fn a_song_that_follows_by_itself_is_seen_at_once() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.table.playing.change(|queue| queue.play(&json!([song("s-2"), of_a_disc("s-3"), song("s-4")]), 0)).unwrap();
+    for id in ["s-3", "s-4"] {
+        pc.table.until("the song after it", |shown| shown["song"]["id"] == id);
+        let began = Instant::now();
+        let seen = mac.until(&pc, "it on the other device", |device| device["song"]["id"] == id);
+        assert!(began.elapsed() < Duration::from_secs(1) && seen["playing"] == true, "{id} took {:?}: {seen}", began.elapsed());
+    }
+}
+
+#[test]
+fn atlas_that_is_started_again_while_a_song_plays_has_it_back_at_once() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.table.playing.change(|queue| queue.play(&json!([of_a_disc("s-3"), of_a_disc("s-4")]), 0)).unwrap();
+    mac.until(&pc, "the first song", |device| device["song"]["id"] == "s-3");
+    atlas.change(|desk| *desk = Desk { boot: "b2".into(), rev: 1, number: desk.number + 1000, ..Desk::default() });
+    let began = Instant::now();
+    pc.table.jump(1);
+    mac.until(&pc, "the song that came meanwhile", |device| device["song"]["id"] == "s-4" && device["playing"] == true);
+    assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+}
+
+/// A phone says which ATLAS it has, also once it is closed, and asks the Mac that has a newer one for it.
+#[test]
+fn a_phone_asks_the_mac_for_the_new_atlas() {
+    let atlas = Atlas::new();
+    let (_server, mac, phone) = two(&atlas, &["s-1"], &["s-2"]);
+    assert!(phone.sees(&mac)["app"].is_null());
+    let why = phone.connect.send(&json!({"to": mac.me(), "do": "bring"})).unwrap_err();
+    assert!(why.contains("can't do that"), "{why}");
+
+    // It knows of a newer one and installs nothing: the phone is told, and has nothing to press.
+    mac.connect.says(json!({"brings": {"commit": "new"}}));
+    let seen = phone.until(&mac, "what the Mac knows of", |device| device["app"]["brings"]["commit"] == "new");
+    assert!(!seen["takes"].as_array().unwrap().contains(&json!("bring")), "{seen}");
+
+    phone.connect.says(json!({"commit": "old", "front": true}));
+    mac.connect.says(json!({"brings": {"commit": "new"}, "phones": {}}));
+    mac.until(&phone, "what the phone has", |device| device["app"]["commit"] == "old");
+    phone.until(&mac, "what the Mac brings", |device| device["app"]["brings"]["commit"] == "new" && device["takes"].as_array().unwrap().contains(&json!("bring")));
+    phone.connect.send(&json!({"to": mac.me(), "do": "bring"})).unwrap();
+    assert_eq!(*mac.table.app.asked.lock().unwrap(), [phone.me()]);
+    // Playing goes on being told as before.
+    phone.connect.bye();
+    let gone = mac.until(&phone, "the phone to be gone", |device| device["here"] == false);
+    assert_eq!(gone["app"]["commit"], "old");
+}
+
+/// The songs are what counts: an Atlas that takes no "app" gets the rest.
+#[test]
+fn an_atlas_that_does_not_know_app_still_hears_what_plays() {
+    let atlas = Atlas::new();
+    atlas.change(|desk| desk.before_app = true);
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    pc.stands_still();
+    pc.connect.says(json!({"commit": "old"}));
+    pc.connect.send(&json!({"to": mac.me(), "do": "pause"})).unwrap();
+    pc.table.playing.change(|queue| queue.play(&json!([of_a_disc("s-3")]), 0)).unwrap();
+    let seen = mac.until(&pc, "the song", |device| device["song"]["id"] == "s-3");
+    assert!(seen["app"].is_null(), "{seen}");
 }

@@ -15,11 +15,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use crate::browse::{Json, a_song, in_words};
+use crate::browse::{Json, a_song, at_once, broke_off, in_words};
 use crate::days::date;
 use crate::playlists::named;
 use crate::subsonic::{Playlist, Server, Song, SubsonicError};
-use crate::when::plain;
+use crate::when::{capital, plain};
 
 // ---- What a rule can be about
 
@@ -501,10 +501,7 @@ fn value_words(field: &str, value: &str, names: &HashMap<String, String>) -> Str
         "bitdepth" => format!("{value}-bit"),
         "filetype" => value.to_uppercase(),
         "releasetype" if value.eq_ignore_ascii_case("ep") => "EP".to_string(),
-        "releasetype" => {
-            let mut letters = value.chars();
-            letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
-        }
+        "releasetype" => capital(value),
         _ => value.to_string(),
     }
 }
@@ -676,12 +673,9 @@ impl Library {
         let mut songs: Vec<One> = first.iter().map(|(song, row)| one(song.clone(), row)).collect();
         let starts: Vec<usize> = (AT_ONCE..total).step_by(AT_ONCE).collect();
         for some in starts.chunks(SIDE_BY_SIDE) {
-            let came: Vec<Result<Vec<One>, SubsonicError>> = std::thread::scope(|scope| {
-                // Each answer is several megabytes. Only what is needed of it is held on to.
-                let asked: Vec<_> = some.iter().map(|from| scope.spawn(move || server.whole_songs(AT_ONCE, *from).map(|(rows, _)| rows.into_iter().map(|(song, row)| one(song, &row)).collect()))).collect();
-                asked.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(SubsonicError::BadAnswer("asking for it broke off".into())))).collect()
-            });
-            for part in came {
+            // Each answer is several megabytes. Only what is needed of it is held on to.
+            let ask = |from: &usize| server.whole_songs(AT_ONCE, *from).map(|(rows, _)| rows.into_iter().map(|(song, row)| one(song, &row)).collect::<Vec<One>>());
+            for part in at_once(some, ask, broke_off) {
                 songs.extend(part.map_err(in_words)?);
             }
         }

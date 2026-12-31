@@ -119,6 +119,15 @@ is_("a pause stands still", at() == stood, f"{stood}, then {at()}")
 page.click("#play")
 time.sleep(3)
 is_("and it goes on, bit-perfect as before", at() != stood and text("mode") == "Bit-perfect", f"{at()} | {text('mode')} | {text('engine-readout')}")
+
+# The keys under its picture in the taskbar. Wine has no taskbar: a press is what Windows would send for one.
+name = os.environ["PROGRAM_NAME"].removesuffix(".exe")
+under = lambda place: subprocess.run(["wine", "/tmp/taskbar.exe", name, str(place)]).returncode
+is_("Play in the taskbar makes it stand", under(1) == 0 and page.wait("!isGoing()", 5), at())
+is_("and go on", under(1) == 0 and page.wait("isGoing()", 5), at())
+now = page.js("current().title")
+is_("Next goes to the song after it", under(2) == 0 and page.wait(f"current().title !== '{now}'", 5), page.js("current().title"))
+is_("and Previous comes back", under(0) == 0 and page.wait(f"current().title === '{now}'", 5), page.js("current().title"))
 call("sound_alone", "{ on: false }")
 play("Second Wind")
 is_("with exclusive mode off it says that Windows mixes", page.wait("/Second Wind/.test(byId('bar').textContent) && byId('mode').textContent !== 'Bit-perfect' && /is off in Settings/.test(byId('engine-readout').textContent)", 15), f"{text('mode')} | {text('engine-readout')}")
@@ -129,6 +138,96 @@ is_("Settings has the switch for exclusive mode", page.wait("byId('set-sound-alo
 page.js("byId('set-sound-alone').scrollIntoView({ block: 'center' })")
 time.sleep(1)
 shot("6-settings")
+
+# ---- The headphones and the backup. There is no Atlas here, so a backup can't run: what is tried is Windows' part of it.
+heads = call("headphones")
+is_("the headphones can be corrected for the output that Windows names", bool(heads["output"]) and heads["on"] is None and len(heads["can"]) == 2, heads)
+is_("a choice is kept, and None takes it back", call("headphones_pick", "{ to: 'airpods-max' }")["on"] == "airpods-max" and call("headphones_pick", "{ to: null }")["on"] is None)
+there = lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "Choose where the backup goes"], capture_output=True, text=True).stdout.split()
+is_("the key for it can be pressed", page.wait("!byId('backup-folder').disabled"))
+page.js("tauri.core.invoke('backup_pick').then((told) => (window.PICKED = JSON.stringify(told)), (why) => (window.PICKED = 'refused: ' + why)); true")
+asks = next((True for _ in range(20) if there() or time.sleep(0.5)), False)
+is_("the key opens Windows' own panel for a folder", asks, [page.js("window.PICKED || 'still open'"), subprocess.run("for w in $(xdotool search --onlyvisible --name .); do xdotool getwindowname $w; done", shell=True, capture_output=True, text=True).stdout.split("\n")])
+subprocess.run(["import", "-window", "root", "/wine/out/walk-6-panel.png"])
+for window in there():
+    subprocess.run(["xdotool", "windowfocus", "--sync", window, "key", "Escape"])
+is_("closed without a folder nothing is chosen, and nothing is wrong", page.wait("!byId('set-backup-now').querySelector('.is-wrong')") and not there() and call("backup")["folder"] is None, call("backup"))
+told = call("backup_folder", "{ path: 'C:\\\\windows\\\\temp' }")
+is_("a folder has the name of its drive and what is free there", told["folder"]["here"] and told["folder"]["free_bytes"] > 1e6 and "C:" in told["folder"]["name"], told["folder"])
+page.js("backupDoes()")
+time.sleep(1)
+page.js("byId('set-backup-folder').scrollIntoView({ block: 'center' })")
+time.sleep(1)
+shot("6-backup")
+call("backup_folder", "{ path: null }")
+
+# ---- A speaker of the house, over AirPlay: a pretend one, on this network that leads nowhere
+page.js("byId('toggle-devices').click()")
+is_("a speaker that takes AirPlay comes into Devices by itself", page.wait("byId('devices').innerText.includes('Pretend Kitchen')", 12), page.js("byId('devices').innerText"))
+page.click("#next")
+page.wait("/First Light/.test(byId('bar').textContent) && playingAt() > 2", 20)
+was, name = at(), text("engine-readout")
+page.js("window.PLACES = []; window.LOOKS = setInterval(() => PLACES.push([performance.now() / 1000, playingAt()]), 50)")
+page.js("[...document.querySelectorAll('#devices .device-take')].find((key) => key.textContent.includes('Pretend Kitchen'))?.click()")
+is_("a press on it, and its own loudness is there", page.wait("document.querySelector('.device-loud input')?.value === '35'"), page.js("byId('devices').innerText"))
+is_("the song that plays goes on over there, and the bar doesn't call it bit-perfect", page.wait("byId('engine-readout').textContent.includes('AirPlay')", 12) and text("mode") != "Bit-perfect",
+    f"{was}, then {at()} | {text('mode')} | {name}, then {text('engine-readout')} | {page.js('soundTold.said')}")
+time.sleep(4)
+page.js("clearInterval(LOOKS)")
+# How far the place that is shown strays from the clock: nothing jumps, and nothing stands.
+OFF = "(() => { const off = PLACES.map(([when, at]) => at - when); return Math.max(...off) - Math.min(...off); })()"
+SEEN = "PLACES.filter(([, at], nth) => !nth || at !== PLACES[nth - 1][1]).map(([when, at]) => `${(when - PLACES[0][0]).toFixed(2)}: ${at.toFixed(2)}`).join(', ')"
+is_("its place went on all the while", float(page.js(OFF)) < 0.6, f"it strayed {page.js(OFF)} s: {page.js(SEEN)}")
+print("      ", text("readout"), "|", text("engine-readout"))
+shot("6-airplay")
+page.click("#play")
+time.sleep(1)
+stood = at()
+time.sleep(2)
+is_("a pause stands still there too", at() == stood, f"{stood}, then {at()}")
+page.click("#play")
+time.sleep(3)
+
+# Joey, Dec 30, 2026, of the Mac: "Switching tabs (i.e., from album to playlist) causes a disconnect and immediate switch to playing
+# through Macbook Speakers". Here every page is opened while the speaker plays, the settings too, and the speakers are looked for
+# once more meanwhile. Then another song is played from a page.
+OVER_THERE = "byId('engine-readout').textContent.includes('AirPlay')"
+page.js("window.PLACES = []; window.ASTRAY = []; window.LOOKS = setInterval(() => (PLACES.push([performance.now() / 1000, playingAt()]), " + OVER_THERE + " || ASTRAY.push(here.kind)), 50)")
+tabs = page.js("[...byId('top').querySelectorAll('nav button')].filter((key) => key.checkVisibility()).map((key) => key.id)")
+for tab in tabs:
+    page.js(f"byId('{tab}').click()")
+    time.sleep(1.2)
+page.js("go({ kind: 'history' })")
+time.sleep(1.2)
+page.js("openSettings()")
+looked = page.wait("window.__TAURI__.core.invoke('sound_out').then((told) => told.looks)", 40)
+time.sleep(3)
+page.js("closeSettings()")
+time.sleep(1)
+page.js("clearInterval(LOOKS)")
+is_("the speaker plays on while every page is opened, and the speakers are looked for again", len(tabs) > 4 and looked and page.js("ASTRAY.length") == 0 and float(page.js(OFF)) < 0.6,
+    f"{tabs} | looked: {looked} | {page.js('ASTRAY.join()')} | it strayed {page.js(OFF)} s | {text('engine-readout')}")
+page.write("#search", "Long Way Round")
+page.click("#search-go")
+page.wait("[...document.querySelectorAll('#view .track-title')].length > 1")
+play("Second Wind")
+is_("a song that is played from another page goes to the speaker too", page.wait("/Second Wind/.test(byId('bar').textContent) && playingAt() > 2 && " + OVER_THERE, 20), f"{at()} | {text('engine-readout')}")
+page.js("byId('devices').checkVisibility() || byId('toggle-devices').click()")
+page.wait("[...document.querySelectorAll('#devices .device-take')].some((key) => key.textContent.includes('What the system plays through'))")
+page.js("window.PLACES = []; window.LOOKS = setInterval(() => PLACES.push([performance.now() / 1000, playingAt()]), 50)")
+page.js("[...document.querySelectorAll('#devices .device-take')].find((key) => key.textContent.includes('What the system plays through'))?.click()")
+is_("a press brings the same song back to this PC", page.wait("!byId('engine-readout').textContent.includes('AirPlay')", 12), text("engine-readout"))
+time.sleep(2)
+page.js("clearInterval(LOOKS)")
+is_("and its place went on all the while", float(page.js(OFF)) < 0.6, f"it strayed {page.js(OFF)} s: {page.js(SEEN)}")
+page.js("byId('toggle-devices').click()")
+page.write("#search", "Long Way Round")
+page.click("#search-go")
+page.wait("[...document.querySelectorAll('#view .track-title')].length > 1")
+play("First Light")
+is_("and the next song stays on this PC", page.wait("/First Light/.test(byId('bar').textContent) && playingAt() > 2 && !byId('engine-readout').textContent.includes('AirPlay')", 20), f"{at()} | {text('engine-readout')}")
+play("Second Wind")
+page.wait("/Second Wind/.test(byId('bar').textContent) && playingAt() > 1")
 
 # ---- The mini player
 page.click("#toggle-pop")
@@ -148,6 +247,33 @@ time.sleep(1.5)
 is_("nor in its other form", mini.js(SIDES)[:4] == [300, 416, 300, 416] and mini.js("[1600 - screenX - innerWidth, 1000 - screenY - innerHeight]") == [24, 24], mini.js(SIDES))
 mini.js("document.getElementById('mini-turn').click()")
 time.sleep(1.5)
+# The design refresh: both windows open anew in the other look, and back again, while the song plays on.
+IN_LOOK = "document.readyState === 'complete' && typeof refreshOn !== 'undefined' && refreshOn === %s && [...document.styleSheets].some((one) => one.href?.includes('refresh/look.css')) === %s"
+was = float(page.js("playingAt()"))
+page.js("setTimeout(() => setRefresh(true)); true")
+time.sleep(1)
+is_("the new look comes on in the large window", page.wait(f"{IN_LOOK % ('true', 'true')} && byId('library').checkVisibility()", 30))
+is_("and in the mini player by itself", mini.wait(IN_LOOK % ("true", "true"), 15), mini.js("document.head.innerHTML"))
+is_("the song played on all the while", page.wait(f"/Second Wind/.test(byId('bar').textContent) && playing.goes && playingAt() > {was}", 15), [was, page.js("[byId('bar').innerText, playing.goes, playingAt()]")])
+# Its pages, in the web view of Windows itself: nothing beside the window, nothing under the player bar's keys, and the tabs in
+# one row. The first press may only end the opening.
+FITS = """(() => {
+  const tabs = [...document.querySelectorAll('.wish-tabs .past-view')].filter((one) => one.checkVisibility()).map((one) => Math.round(one.getBoundingClientRect().top));
+  const bar = byId('bar').getBoundingClientRect();
+  return document.documentElement.scrollWidth <= innerWidth && bar.bottom <= innerHeight && bar.right <= innerWidth && new Set(tabs).size < 2;
+})()"""
+for at, name in enumerate(["library", "playlists", "favorites", "inbox", "settings"]):
+    page.js(f"byId('go-{name}').click()")
+    if at == 0:
+        time.sleep(4)
+        page.js(f"byId('go-{name}').click()")
+    time.sleep(2.5)
+    is_(f"in the new look {name} fits its window", page.js(FITS), page.js("[document.documentElement.scrollWidth, innerWidth, [...document.querySelectorAll('.wish-tabs .past-view')].map((one) => one.getBoundingClientRect().top)]"))
+    shot(f"7-new-look-{name}")
+page.js("byId('go-settings').click()")
+page.js("setTimeout(() => setRefresh(false)); true")
+time.sleep(1)
+is_("and it goes again in both", page.wait(f"{IN_LOOK % ('false', 'false')} && byId('library').checkVisibility()", 30) and mini.wait(IN_LOOK % ("false", "false"), 15))
 close()
 time.sleep(2)
 is_("closing the large window leaves the mini player there", app.poll() is None and mini.js("true"))

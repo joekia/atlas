@@ -164,6 +164,22 @@ fn a_song_plays_the_next_one_follows_and_the_news_says_so() {
     assert_eq!(home.ask("player_press", json!({"what": "stand"})).unwrap()["player"]["goes"], false);
 }
 
+/// The Tauri app loads its pages again to show an update.
+#[test]
+fn a_page_that_is_loaded_again_hears_who_is_signed_in_and_navidrome_is_not_asked() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let places = Places { settings: folder.0.join("settings"), cache: folder.0.join("cache"), client: "Atlas".to_string(), version: "0.4".to_string() };
+    let home = Home::with_pages(places, Box::new(Chain::default()), true, Box::new(|_, _| {}));
+    let who = signs_in(&home, &navidrome);
+    let pings = || navidrome.calls().iter().filter(|call| call.path == "/rest/ping").count();
+    let before = pings();
+    home.saved_first(Duration::from_secs(60));
+    assert_eq!((home.ask("session", json!({})).unwrap(), pings()), (who.clone(), before));
+    home.saved_first(Duration::ZERO);
+    assert_eq!(home.ask("session", json!({})).unwrap()["user"], who["user"]);
+    assert!(pings() > before, "once that time is over Navidrome is asked as ever");
+}
+
 #[test]
 fn nothing_is_reported_and_nothing_changed_until_that_is_switched_on() {
     let (folder, navidrome) = (Folder::new(), navidrome());
@@ -227,6 +243,8 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
         home.ask("queue_mix", json!({"on": true})).unwrap();
         home.ask("autoplay_set", json!({"on": false, "strength": 40})).unwrap();
         home.ask("room_set", json!({"on": true, "minutes": 5, "shows": "cover"})).unwrap();
+        home.ask("headphones_pick", json!({"output": "Scarlett Solo", "to": "dt-770-pro-x"})).unwrap();
+        assert!(home.ask("headphones_pick", json!({"output": "Scarlett Solo", "to": "nobody"})).is_err());
         home.save().unwrap();
     }
     let (home, _news) = home(&folder.0, &chain);
@@ -236,6 +254,9 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     assert_eq!((back["songs"].as_array().unwrap().len(), &back["player"]["goes"]), (3, &json!(false)));
     assert_eq!(home.ask("autoplay", json!({})).unwrap(), json!({"on": false, "strength": 40}));
     assert_eq!(home.ask("room", json!({})).unwrap()["minutes"], 5);
+    assert_eq!(home.ask("headphones", json!({})).unwrap()["can"].as_array().unwrap().len(), 2);
+    let kept = std::fs::read_to_string(folder.0.join("settings/headphones.json")).unwrap();
+    assert_eq!(serde_json::from_str::<Json>(&kept).unwrap(), json!({"outputs": {"Scarlett Solo": "dt-770-pro-x"}}));
     // The password is in the keychain and in no file.
     assert_eq!(chain.0.lock().unwrap().values().collect::<Vec<_>>(), ["sesame-7"]);
     let mut folders = vec![folder.0.clone()];

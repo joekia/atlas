@@ -1,7 +1,6 @@
 /* On this day (thisday.js), on Explore: a row for each year. */
 /* It is no wider than this, so that a year, its covers and its keys are one row also in a very wide window. */
 .this-day { container-type: inline-size; position: relative; display: flex; flex-direction: column; width: 100%; max-width: 1100px; margin-top: var(--space-4); }
-.this-day[hidden] { display: none; }
 /* Yesterday's: it keeps its room until today's is there. */
 .this-day.is-old { opacity: 0; visibility: hidden; transition: opacity .3s ease-out, visibility 0s .3s; }
 .this-day.is-easing { overflow: hidden; }

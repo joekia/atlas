@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -35,9 +35,7 @@ pub(crate) struct Shelf {
     coming: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
-pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+pub(crate) use crate::source::lock as held;
 
 impl Shelf {
     pub(crate) fn new(asked: &'static str, kept: &'static str, endings: &'static [&'static str]) -> Shelf {
@@ -151,7 +149,9 @@ pub(crate) fn letters(name: &str) -> String {
     if some.is_empty() { name.to_string() } else { some }
 }
 
+/// Writes a file under another name first, so that it is never half of it. Its folder is made if it is not there.
 pub(crate) fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    path.parent().map_or(Ok(()), fs::create_dir_all)?;
     let part = path.with_extension("part");
     fs::write(&part, bytes)?;
     fs::rename(&part, path)

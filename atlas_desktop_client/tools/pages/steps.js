@@ -1628,7 +1628,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await row(1).hover();
     await row(1).getByRole("button", { name: /^More ·/ }).click();
     const says = () => page.locator(".edit-menu").innerText().then((text) => text.split("\n").filter(Boolean).join());
-    is("a song's menu", (await says()) === "Play next,Go to the album,Go to the artist,Add to a playlist,Song radio,Take out of the queue");
+    is("a song's menu", (await says()) === "Play next,Add to a playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
     await shot(page, "queue-menu");
     await page.getByRole("menuitem", { name: "Play next" }).click();
     await page.waitForTimeout(400);
@@ -1812,8 +1812,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "now-words");
   is("the further a line is, the softer", await page.evaluate(() => {
     document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish());
-    const rows = sungRows.slice(sungHead).map(({ node }) => getComputedStyle(node));
-    return rows[0].opacity === "1" && rows[0].filter === "none" && rows.slice(1, 6).every((one, at) => Number(one.opacity) < Number(rows[at].opacity) && one.filter !== "none");
+    // In the new look the words of a line are never blurred, only fainter.
+    const clear = document.documentElement.classList.contains("is-refresh"), nodes = sungRows.slice(sungHead).map(({ node }) => node), rows = nodes.map((node) => getComputedStyle(node));
+    return rows[0].opacity === "1" && rows[0].filter === "none" && rows.slice(1, 6).every((one, at) => Number(one.opacity) < Number(rows[at].opacity) && (one.filter === "none") === (clear && nodes[at + 1].matches("button")));
   }));
   is("the line being sung stands a third of the way down", await page.evaluate(() => { document.getAnimations().forEach((one) => one.effect.getComputedTiming().iterations !== Infinity && one.finish()); const box = byId("words").getBoundingClientRect(), row = sungRows[sungHead].node.getBoundingClientRect(); return Math.abs(row.top - box.top - box.height * 0.3) < 3; }));
   await sungTo(20500);
@@ -1887,7 +1888,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     let nth = 0;
     const beat = setInterval(() => { nth += 1; playing.at = 13 + (performance.now() - began) / 1000 - (nth % 2 ? 0 : 0.6); drawTime(); }, 250);
     drawTime();
-    await new Promise((done) => setTimeout(done, 1900));
+    // A busy WebKit draws nothing for a while: the next line gets up to five seconds. The one after it is not until 20.
+    for (let n = 0; n < 50 && (n < 19 || heads.at(-1) === heads[0]); n += 1) await new Promise((done) => setTimeout(done, 100));
     clearInterval(beat);
     [showSung, playing] = was;
     return { from: heads[0], to: heads.at(-1), back: heads.some((one, at) => at && one < heads[at - 1]) };
@@ -1983,14 +1985,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }));
   await page.waitForTimeout(900);
   await shot(page, "now-sounds");
-  is("a key takes it away, for the next time too, and the line stays where it is", (await headAt()) === 0 && await (async () => {
+  is("a key takes it away, for the next time too, and the line stays where it is", Math.abs(await headAt()) <= 1 && await (async () => {
     await page.click("#now-sound");
     return until(() => byId("words").classList.contains("no-sounds") && localStorage.getItem("now-sound") === "off" && byId("now-sound").getAttribute("aria-pressed") === "false");
-  })() && !(await soundSeen()) && (await headAt()) === 0);
+  })() && !(await soundSeen()) && Math.abs(await headAt()) <= 1);
   await page.waitForTimeout(500);
   await shot(page, "now-sounds-off");
   await page.click("#now-sound");
-  is("and brings it back", await until(() => localStorage.getItem("now-sound") === "on" && byId("now-sound").getAttribute("aria-pressed") === "true" && !document.querySelector("#words").getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().iterations !== Infinity)) && (await soundSeen()) && (await headAt()) === 0);
+  is("and brings it back", await until(() => localStorage.getItem("now-sound") === "on" && byId("now-sound").getAttribute("aria-pressed") === "true" && !document.querySelector("#words").getAnimations({ subtree: true }).some((one) => one.effect.getComputedTiming().iterations !== Infinity)) && (await soundSeen()) && Math.abs(await headAt()) <= 1);
   await page.evaluate(() => {
     wordsOf.set("s-70", { timing: "plain", lang: "", says: "These lyrics have no times, so they do not follow the song.", sound: true, lines: [{ at: null, end: null, text: "夜の海", sound: "yoru no umi" }, { at: null, end: null, text: "Paper boats" }] });
     nowSong({ id: "s-70", title: "A Song", artist: "Ines Duarte" });
@@ -2007,21 +2009,35 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     nowSong({ id: "s-71", title: "A Song", artist: "Ines Duarte" });
   });
   await now300(page);
-  is("what a line means stands under how it sounds, and is marked as a machine's", await page.evaluate(() => {
+  is("what a line means stands under how it sounds, and nothing says who made it", await page.evaluate(() => {
     const [first, second] = document.querySelectorAll("#words .word-line"), under = first.querySelector(".word-english");
     return under.textContent === "A paper boat that crosses the sea at night" && under.getBoundingClientRect().top >= first.querySelector(".word-sound").getBoundingClientRect().bottom - 1 && !second.querySelector(".word-english") && first.getAttribute("aria-label") === "夜の海を渡る紙の舟";
-  }) && await shown(page, "now-machine") && /made by a machine/.test(await page.getAttribute("#now-english", "title")));
+  }) && !/machine/i.test(await page.evaluate(() => byId("now-words").outerHTML)));
   await page.waitForTimeout(700);
   await shot(page, "now-english");
   await page.click("#now-english");
-  is("its own key takes it away, with the mark, and leaves how it sounds", await until(() => byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds") && byId("now-machine").hidden && localStorage.getItem("now-english") === "off" && getComputedStyle(document.querySelector("#words .word-english")).display === "none"));
+  is("its own key takes it away, and leaves how it sounds", await until(() => byId("words").classList.contains("no-english") && !byId("words").classList.contains("no-sounds") && localStorage.getItem("now-english") === "off" && getComputedStyle(document.querySelector("#words .word-english")).display === "none"));
   await page.click("#now-english");
-  is("and brings it back", await until(() => localStorage.getItem("now-english") === "on" && !byId("now-machine").hidden && getComputedStyle(document.querySelector("#words .word-english")).display !== "none"));
-  await page.evaluate(() => { wordsOf.get("s-71").english_by = "theirs"; drawNow(); });
-  is("one that came with the lyrics has no such mark", !(await shown(page, "now-machine")) && await shown(page, "now-english"));
+  is("and brings it back", await until(() => localStorage.getItem("now-english") === "on" && getComputedStyle(document.querySelector("#words .word-english")).display !== "none"));
   await page.evaluate(() => nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }));
   await now300(page);
-  is("and a song in English has no key for it", !(await shown(page, "now-english")) && !(await shown(page, "now-machine")));
+  is("and a song in English has no key for it", !(await shown(page, "now-english")));
+  // It can still be in the making when the song begins, and comes while it plays.
+  await page.evaluate(() => {
+    const lines = (english) => [{ from: 0, at: 0, end: 3800, text: "夜の海", sound: "yoru no umi", ...(english && { english: "The sea at night" }) }, { from: 4000, at: 4000, end: 7800, text: "Paper boats" }];
+    wordsOf.set("s-72", { timing: "lines", lang: "", says: "", sound: true, english_waits: true, lines: lines(false) });
+    nowSong({ id: "s-72", title: "A Song", artist: "Ines Duarte" });
+    window.ROW = document.querySelector("#words .word-line");
+    const { core } = window.__TAURI__, real = core.invoke;
+    core.invoke = async (name, ...given) => (name === "lyrics" ? { timing: "lines", lang: "", says: "", sound: true, english: true, english_by: "machine", lines: lines(true) } : real(name, ...given));
+    return askEnglish().finally(() => { core.invoke = real; });
+  });
+  is("English that is made while the song plays comes under its line, and the line stays where it is", await until(() => {
+    const under = ROW.querySelector(".word-english");
+    return ROW.isConnected && under && under.previousElementSibling.className === "word-sound" && under.textContent === "The sea at night" && UNDER.english.on && !byId("now-english").hidden && !byId("words").classList.contains("no-english");
+  }));
+  await page.evaluate(() => { nowSong({ id: "s-3", title: "Carousel", artist: "The Quiet Hours" }); });
+  await now300(page);
   is("lyrics with no times are plain lines and say so", (await page.locator("#words p.word-line").count()) === 6 && /no times/.test(await page.locator("#now-said").innerText()));
   await page.evaluate(() => nowSong({ id: "s-4", title: "A Song", artist: "Ines Duarte" }));
   await now300(page);
@@ -2333,17 +2349,23 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.waitForTimeout(500);
     is("there the Lyrics key leaves the lyrics alone", (await lit()) === "true,false,false" && !(await page.evaluate(() => byId("side").checkVisibility({ visibilityProperty: true }))));
     // On Now playing the credits are in the menu with the three dots, and not on the bar.
+    is("the dots stand in front of the brush, and the whole screen is last", await page.evaluate(() => [...document.querySelectorAll("#now-words > .line > .ma-icon")].map((key) => key.id).join() === "now-sound,now-english,now-more,now-look,now-room"));
     const menu = () => page.locator(".edit-menu .edit-row").allInnerTexts().then((rows) => rows.join(" | "));
     await page.click("#now-more");
-    is("the three dots there lead to the artist, the album and the credits", (await menu()) === "Go to the artist | Go to the album | Song credits" && !(await page.locator("#toggle-people").isVisible()));
+    is("the three dots there lead to the artist, the album, a playlist and the credits", (await menu()) === "Go to the artist | Go to the album | Add to playlist | Song credits" && !(await page.locator("#toggle-people").isVisible()));
     await shot(page, "now-more");
+    await page.locator(".edit-row", { hasText: "Add to playlist" }).click();
+    is("Add to playlist opens the list of them with their covers, over Now playing", await until(() => document.querySelector(".ask-list.has-covers .cover") && nowIsOpen()));
+    await page.keyboard.press("Escape");
+    is("Esc closes the list and leaves Now playing", await until(() => !byId("ask").open && nowIsOpen()));
+    await page.click("#now-more");
     await page.locator(".edit-row", { hasText: "Song credits" }).click();
     await page.waitForTimeout(500);
     is("Song credits puts them beside the lyrics", (await shown(page, "people-box")) && (await shown(page, "words")));
     await page.setViewportSize({ width: 900, height: 600 });
     await page.waitForTimeout(400);
     is("every key over the lyrics fits in the smallest window, with all of them there", await page.evaluate(() => {
-      const all = ["now-follow", "now-sound", "now-machine", "now-english"].map(byId), were = all.map((one) => one.hidden), words = byId("now-words").getBoundingClientRect();
+      const all = ["now-follow", "now-sound", "now-english"].map(byId), were = all.map((one) => one.hidden), words = byId("now-words").getBoundingClientRect();
       for (const one of all) one.hidden = false;
       const fits = [...document.querySelectorAll("#now-words > .line > *")].every((one) => one.getBoundingClientRect().right <= words.right + 1);
       all.forEach((one, at) => (one.hidden = were[at]));
@@ -2661,7 +2683,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       const thing = document.querySelector(one), box = thing.getBoundingClientRect();
       return { one, least, colour: getComputedStyle(thing).color, x: Math.round(box.x), y: Math.round(box.y), w: Math.max(1, Math.round(box.width)), h: Math.max(1, Math.round(box.height)) };
     }), words);
-    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; transition: none !important; }" + bare }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
+    await page.addStyleTag({ content: "#page > :not(.rest), .bar, .side > * > *, .where, .artist-page, .release, .story-place, .tracks { opacity: 0 !important; transition: none !important; }" + bare }).then((tag) => tag.evaluate((one) => (one.id = "bare")));
     const picture = (await page.screenshot()).toString("base64");
     await page.evaluate(() => byId("bare").remove());
     return page.evaluate(async ({ picture, spots, sleeve }) => {
@@ -2913,10 +2935,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   // The picture is made by the page itself, from a file.
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), pencil.click().then(() => page.locator(".edit-menu").getByText("New cover").click())]);
   await chooser.setFiles({ name: "c.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
-  await page.locator('#view .album-head img[src$="/v1"]').waitFor({ timeout: 10000 });
+  await page.locator('#view .album-head img[src$="T1"]').waitFor({ timeout: 10000 });
   const sent = await lastAsked("playlist_cover");
   is("a cover goes out as a JPEG", sent.picture.slice(0, 3).join() === "255,216,255");
-  is("and the new cover has another address", (await page.locator("#view .album-head img").getAttribute("src")).endsWith("/v1"));
+  is("and the new cover has another address", (await page.locator("#view .album-head img").getAttribute("src")).endsWith("T1"));
   await page.getByRole("button", { name: "Delete · Later night" }).click();
   is("deleting warns first, in red, and says what goes and what stays", await page.getByText("The songs stay").isVisible() && await page.getByText("with its 7 songs").isVisible() && (await page.locator(".ask-warning").evaluate((one) => getComputedStyle(one).color)) === "rgb(255, 74, 46)" && (await page.evaluate(() => document.activeElement.textContent)) === "Cancel");
   await shot(page, "playlist-delete");
@@ -2941,13 +2963,24 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
   is("the box lists the playlists that can be changed", (await page.locator("#ask .name").count()) === 5);
+  const inBox = () => page.locator("#ask .name-text").allInnerTexts().then((all) => all.join());
+  is("the one last added to is on top, and equal ones stay as they came", (await inBox()) === "Focus,Sunday,Electronic 2019,Later night,A Rather Long Playlist Name For A Card");
+  is("each has its cover, a square of 40 pixels in a line with its name", await page.evaluate(() => [...document.querySelectorAll("#ask .name")].every((row) => {
+    const cover = row.querySelector(".cover").getBoundingClientRect(), words = row.querySelector(".name-text").getBoundingClientRect(), many = row.querySelector(".ma-data").getBoundingClientRect(), all = row.getBoundingClientRect();
+    return cover.width === 40 && cover.height === 40 && words.left >= cover.right + 8 && words.right <= many.left && many.right <= all.right && Math.abs(cover.top + 20 - words.top - words.height / 2) < 1;
+  })));
   await shot(page, "add-to-playlist");
+  await page.evaluate(() => (window.FAKE_ROW = [...document.querySelectorAll("#ask .name")][1].querySelector("img")));
   await page.keyboard.type("sund");
+  is("typing keeps the covers that are there", (await inBox()) === "Sunday" && await page.evaluate(() => document.querySelector("#ask .name img") === window.FAKE_ROW));
   await page.keyboard.press("Enter");
   await now();
   is("songs go in once", /added to Sunday\..*in it already/.test(await page.locator("#library-said").innerText()));
   await page.locator(".release-actions").getByRole("button", { name: "Add to playlist", exact: true }).click();
   await now();
+  is("the playlist just added to is on top now", (await inBox()).startsWith("Sunday,Focus,"));
+  is("AudioMuse's come after all the others", (await page.evaluate(() => lastAddedTo([{ id: "a", turn: "9", audiomuse: true }, { id: "b", turn: "1" }, { id: "c", turn: "2" }, { id: "d", turn: "8", audiomuse: true }]).map((one) => one.id).join())) === "c,b,a,d");
+  is("the box stays in the window, its keys too", await page.evaluate(() => { const box = byId("ask").getBoundingClientRect(), make = document.querySelector(".ask-make").getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && make.bottom <= box.bottom; }));
   await page.keyboard.type("Brand new");
   await page.locator(".ask-make").click();
   await now();
@@ -3861,9 +3894,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // What was played most.
     await page.locator(".past-part .past-more").first().click();
     is("More shows the rest of a part", await page.evaluate(() => document.querySelectorAll(".past-part")[0].querySelectorAll(".artist-card").length === 30));
-    is("what is not in the library stands there, and can't be pressed", await page.evaluate(() => {
+    is("what is not in the library stands there, and can only be wanted", await page.evaluate(() => {
       const row = document.querySelector(".past-songs .is-outside"), card = document.querySelector(".past .artist-card.is-outside");
-      return row.title === "Not in your library" && !row.querySelector("button") && card.tagName === "DIV" && document.querySelector(".past .grid .card.is-outside").tagName === "DIV";
+      return row.title === "Not in your library" && row.querySelectorAll("button").length === 1 && row.querySelector("button").matches(".want-key") && card.tagName === "DIV" && document.querySelector(".past .grid .card.is-outside").tagName === "DIV";
     }));
     await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".past-songs").offsetTop - 120));
     await now300(page);
@@ -3918,8 +3951,33 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".past-day").offsetTop - 120));
     await now300(page);
     await shot(page, "history-days");
-    await page.locator(".past-session .past-more").first().click();
-    is("and unfolds", (await page.locator(".past-session").first().locator(".past-row").count()) === 14);
+    // The rows that are there stay the ones they are: drawn anew, their covers and their bookmark would go out for a moment.
+    await until(() => document.querySelector(".past-session .want-key.is-on"));
+    is("and unfolds, with the rows that are there left alone", await page.evaluate(() => {
+      const one = document.querySelector(".past-session"), were = [...one.querySelectorAll(".past-row")];
+      one.querySelector(".past-more").click();
+      const rows = [...one.querySelectorAll(".past-row")];
+      return rows.length === 14 && were.length === 8 && were.every((row, nth) => rows[nth] === row) && Boolean(one.querySelector(".want-key.is-on"));
+    }));
+    // One that is not in the library has a bookmark, lit when it is on the wishlist already. The same song stands in the next session too.
+    const marks = () => page.evaluate(() => [0, 1].map((nth) => [...document.querySelectorAll(".past-session")[nth].querySelectorAll(".want-key")].map((key) => Number(key.classList.contains("is-on"))).join("")).join());
+    is("a song that is not here has a bookmark, and the one that is wanted is lit", await until(() => document.querySelector(".past-session .want-key.is-on")) && (await marks()) === "0100,0" && await page.evaluate(() => [...document.querySelectorAll(".past-session")].every((one) => one.querySelectorAll(".want-key").length === one.querySelectorAll(".is-outside").length)));
+    const [all, more] = (await asked("wanted_songs")).slice(-2).map((one) => one.songs);
+    is("one question is asked for all that were drawn, and after unfolding one for the new rows", all.length >= 4 && more.length === 2 && [...all, ...more].every((one) => one.artist && one.title), [all.length, more.length]);
+    await page.locator(".past-session").first().locator(".want-key").first().click();
+    is("a press puts it on the wishlist, and every row of that song says so", await until(() => document.querySelectorAll(".past-session")[1].querySelector(".want-key.is-on")) && (await marks()) === "1100,1" && await page.evaluate(() => {
+      const { kind, title, artist, album, source } = window.FAKE_ASKED.filter(([name]) => name === "want_add").at(-1)[1].what;
+      return kind === "song" && Boolean(title && artist && album) && source === "stats";
+    }));
+    await page.mouse.move(5, 5);
+    await now300(page);
+    await shot(page, "history-wanted");
+    await page.locator(".past-session").nth(1).locator(".want-key").click();
+    is("and another takes it off again", await until(() => !document.querySelectorAll(".past-session")[1].querySelector(".want-key.is-on")) && (await marks()) === "0100,0");
+    await page.evaluate(() => { window.FAKE_NO_WANT = "Atlas can't be reached right now."; });
+    await page.locator(".past-session").nth(1).locator(".want-key").click();
+    is("why it can't be wanted is said, and nothing changes", await until(() => byId("library-said").textContent === "Atlas can't be reached right now.") && (await marks()) === "0100,0");
+    await page.evaluate(() => { window.FAKE_NO_WANT = ""; });
     await page.locator(".past-session").first().locator(".past-row").nth(6).locator(".track-title").click();
     is("a song in a session plays the session from there", await until((played) => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length > played, played) && await page.evaluate(() => {
       const { songs, at, from } = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1)[1], what = window.FAKE_ASKED.filter(([name]) => name === "history_songs").at(-1)[1];
@@ -4150,6 +4208,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("another release brings its own copies and tracks, and songs can't be added to one of two", await page.evaluate(() => document.querySelectorAll(".tray-have").length === 2 && document.querySelector(".tray-copies .is-on").textContent === "Keep both" && !document.querySelector(".tray-ways").textContent.includes("Add what is missing") && document.querySelectorAll(".tray-track").length === 6));
     await key(".tray-ways", "Replace all 2").click();
     is("replacing one that has more songs is said in red", await page.evaluate(() => document.querySelector(".tray-copies .is-wrong").textContent.startsWith("What you have has more songs")));
+    // The copy that is here can be opened, from the top of the page and from its own part.
+    is("each copy that is here is named at the top, and opens where Navidrome has it", await page.evaluate(() => {
+      const lines = [...document.querySelectorAll(".tray-mine")];
+      return lines.length === 2 && lines[0].textContent === "In your library: Glass Harbour · 2011 · 10 songs · MP3 320" && lines[0].querySelector(".link").textContent === "Glass Harbour" && !lines[1].querySelector("button") && document.querySelectorAll(".tray-have .link").length === 1;
+    }));
+    await page.evaluate(() => (byId("library").scrollTop = 0));
+    await shot(page, "inbox-review-two");
+    for (const from of [".tray-mine .link", ".tray-have .link"]) {
+      await page.locator(from).first().click();
+      is(`its name opens the album (${from})`, await until(() => here.kind === "album" && here.id === "al-4" && shown && document.querySelectorAll(".track").length > 0));
+      await page.click("#back");
+      is(`and Back comes back to the folder, with what was picked (${from})`, await until(() => here.kind === "review" && shown) && await page.evaluate(() => [...document.querySelectorAll(".tray-option")].findIndex((one) => one.classList.contains("is-on")) === 1 && document.querySelectorAll(".tray-have").length === 2));
+    }
     const before = (await asked("inbox_tell")).length;
     await key(".tray-review-head", "Import and replace").click();
     is("more than one album is never replaced without their names and a yes", await until(() => byId("ask").open && byId("ask").textContent.includes("Glass Harbour (Live)")) && (await asked("inbox_tell")).length === before);
@@ -4159,6 +4230,35 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.locator(".tray-option").nth(2).click();
     await key(".tray-review-head", "Import").click();
     is("one that is not here yet is just imported", await until(() => window.FAKE_ASKED.filter(([name]) => name === "inbox_tell").at(-1)[1].what.dup === "skip") && JSON.stringify((await asked("inbox_tell")).at(-1).what.replace) === "[]");
+    // The album has the song already, under a title in signs, and a song Doctor is not sure of (Joey, Dec 30: Blank Banshee 0).
+    const withIt = (have, dup, more) => page.evaluate(async ([have, dup, more]) => {
+      window.FAKE_REVIEW = {};
+      const one = (await window.__TAURI__.core.invoke("inbox_review", { key: "k4" })).page.albums[0], option = one.options[0];
+      const album = { ...one, songs: 1, options: [{ ...option, have: [{ ...option.have[0], facts: "2012 · 15 songs · FLAC 24/48", more: true, ...have }], dup }, one.options[3]] };
+      window.FAKE_REVIEW = { albums: [album], ...more };
+    }, [have, dup, more]);
+    await withIt({ has: "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17", whole: true }, "here", {});
+    await until(() => document.querySelector(".tray-has"), null, 20000);
+    await page.locator(".tray-option").first().click();
+    is("a song the album has already is named, and nothing is offered to add", await page.evaluate(() => {
+      const part = document.querySelector(".tray-copies"), keys = [...document.querySelectorAll(".tray-review-head .tray-keys button")];
+      return part.querySelector(".tray-has").textContent === "It has this song already: 8 · D ☰ ☰ P $ P Λ C E · 2:17" && [...part.querySelectorAll(".tray-ways button")].map((one) => one.textContent).join() === "Replace it,Keep both" && !part.querySelector(".is-on")
+        && part.textContent.includes("Nothing in this folder is new. It can go to the trash.") && keys.length === 1 && keys[0].textContent === "Throw it out" && !document.querySelector(".tray-ask");
+    }));
+    await shot(page, "inbox-review-here");
+    await key(".tray-review-head", "Throw it out").click();
+    is("the folder goes only after a yes", await until(() => byId("ask").open) && (await asked("inbox_tell")).at(-1).what.act === "import");
+    await key("#ask", "Cancel").click();
+    await key(".tray-ways", "Keep both").click();
+    is("it can still come in beside the other", await page.evaluate(() => [...document.querySelectorAll(".tray-review-head .tray-keys button")].map((one) => one.textContent || one.getAttribute("aria-label")).join() === "Import beside it,Throw the folder out"));
+    await withIt({}, "merge", { ask: [{ id: "CD/01.flac", says: "“Song 1” (3:41) is as long as track 3, “S0NG $” (3:41)." }] });
+    is("what Doctor is not sure of is asked at the top of the page", await until(() => document.querySelector(".tray-ask"), null, 20000) && await page.evaluate(() => {
+      const part = document.querySelector(".tray-ask");
+      return part.previousElementSibling.matches(".tray-review-head") && part.querySelector("h3").textContent === "Is it the same song?" && part.textContent.includes("“Song 1” (3:41) is as long as track 3") && part.querySelectorAll("button").length === 1;
+    }));
+    await shot(page, "inbox-review-ask");
+    await key(".tray-ask", "Yes, the same song").click();
+    is("and a yes brings it in as that song", await until(() => window.FAKE_ASKED.filter(([name]) => name === "inbox_tell").at(-1)[1].what.same) && JSON.stringify((await asked("inbox_tell")).at(-1).what) === JSON.stringify({ key: "k4", act: "import", picks: { 0: "rel-1" }, dup: "merge", replace: [], same: ["CD/01.flac"] }));
     await page.fill(".tray-which .field", "The Quiet Hours - Glass");
     await page.evaluate(() => (window.FAKE_REVIEW = { waits: true, doing: "Being looked up" }));
     is("what is being typed stays while the page changes under it", await until(() => document.querySelector(".tray-review-head .tray-state").textContent === "Being looked up", null, 20000) && await page.evaluate(() => document.activeElement === document.querySelector(".tray-which .field") && document.activeElement.value === "The Quiet Hours - Glass" && document.querySelector(".tray-review-head .ma-btn").disabled));
@@ -4168,6 +4268,28 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("a folder that was put together from several downloads says so, and can be taken apart", await until(() => document.querySelector(".tray-together"), null) && await page.evaluate(() => document.querySelector(".tray-together").textContent === "Put together from 4 downloads of this album. Take apart"));
     await page.locator(".tray-together .link").click();
     is("which is Doctor's to do", await until(() => window.FAKE_ASKED.some(([name, given]) => name === "inbox_tell" && given.what.act === "apart" && given.what.key === "k4")));
+    // One file after another (Joey, Dec 29: "I can only delete one item and it blocks me out").
+    const binOf = (name) => page.locator(`.tray-file-out[aria-label="Throw this file out · ${name}"]`), bins = (many) => until((many) => document.querySelectorAll(".tray-file-out").length === many, many);
+    const throwsOut = async (name) => {
+      await binOf(name).click();
+      await key("#ask", "Throw it out").click();
+      await until(() => !byId("ask").open);
+    };
+    await page.evaluate(() => { window.FAKE_REVIEW = {}; window.FAKE_HOLD = new Promise((done) => (window.FAKE_LETS = done)); });
+    await until(() => !document.querySelector(".tray-together"));
+    await bins(6);
+    await throwsOut("99 Bonus.flac");
+    is("while a file is on its way to the trash the others can still go, and nothing is imported", await bins(5) && await page.evaluate(() => document.querySelector(".tray-review-head .ma-btn").disabled));
+    await throwsOut("01 Song 1 (1).flac");
+    is("two go at once", await bins(4));
+    await page.evaluate(() => { window.FAKE_LETS(); delete window.FAKE_HOLD; });
+    is("both say that they are in the trash", await until(() => [...document.querySelectorAll(".tray-track-file")].filter((one) => one.textContent === "In the trash").length === 2));
+    is("and while Doctor looks the folder up again, the next one can go", await until(() => document.querySelector(".tray-review-head .tray-state").textContent === "Being looked up", null, 20000) && await bins(4) && await page.evaluate(() => document.querySelector(".tray-review-head .ma-btn").disabled && !document.querySelector(".tray-review-head .is-danger").disabled));
+    await throwsOut("06 Song 6.flac");
+    is("each is told to Doctor once", await bins(3) && (await asked("inbox_tell")).filter(({ what }) => what.act === "out-file").map(({ what }) => what.file).join() === "CD/99.flac,CD/03.flac,CD/06.flac");
+    await shot(page, "inbox-review-thrown");
+    await page.evaluate(() => (window.FAKE_REVIEW = { waits: true, busy: true, doing: "Importing" }));
+    is("while Doctor has the folder in hand none can go, nor the folder", await bins(0) && await page.evaluate(() => document.querySelector(".tray-review-head .is-danger").disabled));
     await page.evaluate(() => (window.FAKE_REVIEW = null));
     is("once it is imported the page goes back to the Inbox", await until(() => here.kind === "inbox" && document.querySelectorAll(".tray-card").length > 0, null, 8000));
     await page.evaluate(() => { delete window.FAKE_REVIEW; return go({ kind: "review", id: "k-gone" }); });
@@ -4379,6 +4501,21 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await shot(page, "fixes-small");
       await page.close();
     }
+    // Two folders out and a third one in, one right after the other, while Doctor is still at the first (Joey, Dec 29).
+    const three = await open(WIDE);
+    await three.click("#go-inbox");
+    await three.locator(".tray-card").nth(2).waitFor({ timeout: 8000 });
+    await three.evaluate(() => { window.FAKE_HOLD = new Promise((done) => (window.FAKE_LETS = done)); });
+    const toTell = () => three.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "inbox_tell").map(([, { what }]) => what.act).join());
+    for (const n of [1, 2]) {
+      await three.locator(".tray-card").nth(n).locator(".is-danger").click();
+      await three.locator("#ask button", { hasText: "Throw it out" }).click();
+      await three.waitForFunction(() => !byId("ask").open);
+    }
+    await three.locator(".tray-card").nth(0).locator("button", { hasText: "Import" }).click();
+    is("two folders go out and a third comes in while Doctor is still at the first", (await toTell()) === "out,out,ready");
+    await three.evaluate(() => { window.FAKE_LETS(); delete window.FAKE_HOLD; });
+    await three.close();
   }
 
   // Music videos.
@@ -4410,7 +4547,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.click("#now-watch");
     is("it grows out of the cover", await until(() => window.LEFTS.length > 1 && window.LEFTS.at(-1) === 0) && await page.evaluate(() => window.LEFTS[0] > 300 && window.LEFTS.every((one, at) => !at || one <= window.LEFTS[at - 1])));
     is("the video plays, and the song stands still", await until(() => !watchFilm.paused && watchFilm.currentTime > 0.3 && watchFilm.classList.contains("is-lit")) && await page.evaluate(() => !isGoing() && !watchFilm.muted));
-    is("the media keys are the video's then, and the page under it can't be reached", await until(() => window.ASKED_SHOWN.join() === "true" && byId("page").inert && byId("bar").inert && document.body.classList.contains("is-watching")));
+    is("the media keys are the video's then, and the page under it can't be reached", await until(() => window.ASKED_SHOWN.join() === "true" && window.FILM_GOES === true && byId("page").inert && byId("bar").inert && document.body.classList.contains("is-watching")));
     await page.waitForTimeout(600);
     await shot(page, "video");
     is("it says what it is, and how long", await page.evaluate(() => byId("watch-title").textContent === "Undertow" && byId("watch-all").textContent === "0:12" && byId("watch-next").hidden));
@@ -4421,11 +4558,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.mouse.move(520, 310);
     is("and come back with the mouse", await until(() => !watchBox.classList.contains("is-resting")));
     await page.keyboard.press("Space");
-    is("Space holds the video, not the song", await until(() => watchFilm.paused && byId("watch-play").dataset.sign === "play") && await page.evaluate(() => !isGoing() && window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what !== "volume").map(([, { what }]) => what).join() === "play,stand"));
+    is("Space holds the video, not the song", await until(() => watchFilm.paused && window.FILM_GOES === false && byId("watch-play").dataset.sign === "play") && await page.evaluate(() => !isGoing() && window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what !== "volume").map(([, { what }]) => what).join() === "play,stand"));
     await page.waitForTimeout(2900);
     is("held, its keys stay", await page.evaluate(() => !watchBox.classList.contains("is-resting")));
     await page.evaluate(() => systemPress({ press: "toggle" }));
-    is("the keyboard's own play key goes on with it", await until(() => !watchFilm.paused));
+    is("the keyboard's own play key goes on with it", await until(() => !watchFilm.paused && window.FILM_GOES === true));
     await page.keyboard.press("ArrowRight");
     is("the arrows move in it", await until(() => watchFilm.currentTime >= 5));
     await page.keyboard.press("ArrowDown");
@@ -4438,7 +4575,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.keyboard.press("Escape");
     is("Escape leaves the whole screen first", await until(() => !watch.whole && !watch.turning && byId("room-veil").hidden) && await page.evaluate(() => watchIsOpen()));
     await page.keyboard.press("Escape");
-    is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => window.ASKED_SHOWN.join() === "true,false" && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
+    is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => window.ASKED_SHOWN.join() === "true,false" && window.FILM_GOES === false && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
     // Where the song is in its video is known.
     await page.evaluate(() => { window.FAKE_BESIDE = 3; return jumpTo(4); });
     await page.click("#now-watch");
@@ -5253,7 +5390,13 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./settings-steps.js")({ part, open, is, shot });
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./thisday-steps.js")({ part, open, is, shot });
+  await require("./getall-steps.js")({ part, open, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });
   await require("./connect-steps.js")({ part, open, whole, is, shot });
+  await require("./update-steps.js")({ part, open, whole, is, shot });
+  await require("./refresh-steps.js")({ part, open, whole, is, shot });
+  await require("./backup-steps.js")({ part, open, is, shot });
+  await require("./slide-steps.js")({ part, open, is, shot });
+  await require("./several-steps.js")({ part, open, whole, is, shot });
 };

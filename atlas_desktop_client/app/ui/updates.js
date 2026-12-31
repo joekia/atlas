@@ -192,6 +192,7 @@ function drawUpdates(told) {
   byId("update-form").hidden = told.state !== "key" && !byId("update-form").dataset.open;
   byId("update-restart").hidden = told.state !== "app";
   byId("update-check").hidden = ["source", "key"].includes(told.state);
+  drawUpdateNote();
   drawSettings();
 }
 

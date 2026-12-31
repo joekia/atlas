@@ -1,9 +1,14 @@
 /* The queue (queue.js): what plays, what comes after it, and how long that is. */
-.queue-box { gap: 10px; min-height: 0; padding: 14px 16px 0; }
-/* As tall as the column: its foot stays where it is, however many songs there are. */
+.queue-box { gap: 10px; }
+/* What stands beside the library: the queue, or one of the four that take its place (side.js). Each is as tall as the column, so
+   the queue's foot stays where it is, however many songs there are. */
 .side { align-self: stretch; }
-.side > .queue-box { flex: 1 1 0; margin-bottom: 14px; }
-.queue-box > [hidden] { display: none; }
+.side > .frame { flex: 1 1 0; margin-bottom: 14px; }
+/* What goes on below the edge of a panel fades out there, and is not cut through the middle of a line. */
+.side > .frame > :is(.devices, .people, .yours) { mask-image: linear-gradient(#000 calc(100% - 28px), #0000); }
+:where(.side) > .frame { min-height: 0; padding: 14px 16px 0; }
+:is(.side-words, .side-people, .side-yours, .side-devices) .queue-box, #page:not(.side-words) .words-box, #page:not(.side-people) .people-box,
+#page:not(.side-yours) .yours-box, #page:not(.side-devices) .devices-box { display: none; }
 .queue-top { display: flex; align-items: center; gap: 6px; }
 .queue-name { font: 700 28px/1 var(--font-display); text-transform: uppercase; letter-spacing: .012em; margin: 0; }
 .queue-top > .ma-data { flex: 1; align-self: flex-end; color: var(--ink-muted); padding: 0 0 2px 4px; }
@@ -14,7 +19,6 @@
 .queue-box .ma-icon.is-danger:disabled { color: inherit; border-color: var(--line); }
 .is-unfolding { box-sizing: border-box; overflow: hidden; }
 #queue-fit-part { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 10px 0 4px; border-top: 1px solid var(--line); }
-#queue-fit-part[hidden] { display: none; }
 .autoplay { flex-wrap: nowrap; }
 .autoplay .slide { flex: 1; min-width: 48px; }
 .autoplay .ma-data { flex: none; min-width: 3ch; text-align: right; }
@@ -38,13 +42,11 @@ button.queue-part-cover, .queue-back { cursor: pointer; }
 .queue-now-part .queue-part { padding: 0; min-height: 26px; }
 /* How it goes over into the next song: an olive dot, as everything that changes the sound has. */
 .queue-mixes { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 2px 2px 0; color: var(--ink-muted); }
-.queue-mixes[hidden] { display: none; }
 .queue-mixes i { flex: none; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--lab); align-self: center; }
 .queue-mixes > :nth-child(2) { flex: 1; min-width: 0; }
 .queue-mixes > :last-child { flex: none; color: var(--ink); }
 .queue-mixes.is-mixing > :nth-child(2) { color: var(--lab); }
 .queue-before { display: flex; align-items: center; gap: 6px; padding: 5px 7px; margin-right: -7px; font: 12px/1 var(--font-mono); color: var(--ink-muted); background: none; border: 1px solid transparent; cursor: pointer; }
-.queue-before[hidden] { display: none; }
 .queue-before-sign { display: flex; }
 .queue-before:is(:hover, [aria-expanded=true]) { color: var(--ink); border-color: #ffffff36; }
 .queue-before:focus-visible { outline: 1px solid var(--ink); }
@@ -89,11 +91,12 @@ button.queue-part-cover, .queue-back { cursor: pointer; }
 .queue-foot { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: -10px -16px 0; padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); }
 .queue-foot #queue-left { flex: none; }
 .queue-foot #queue-until { flex: 1; color: var(--ink-muted); }
-.queue-foot[hidden] { display: none; }
-.queue-foot #queue-until[hidden] { display: block; visibility: hidden; }
+.queue-foot #queue-sleep { margin-left: auto; }
 
 @media (max-width: 900px) {
-  .side > .queue-box { flex: none; margin-bottom: 0; }
+  .side > .frame { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; }
+  .on-map .side > .frame { flex: 1 1 0; height: auto; margin-bottom: 14px; }
+  #page .side > .queue-box { flex: none; height: auto; margin-bottom: 0; }
   .queue { flex: none; max-height: 50vh; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -102,15 +105,10 @@ button.queue-part-cover, .queue-back { cursor: pointer; }
 }
 
 /* The lyrics in the queue's place (side.js). */
-.side-words .queue-box, #page:not(.side-words) .words-box { display: none; }
-.words-box { gap: 0; min-height: 0; padding: 14px 16px 0; }
-.side > .words-box { flex: 1 1 0; margin-bottom: 14px; }
+.words-box { gap: 0; }
 .words-box .now-words { flex: 1 1 0; }
 .words-box .now-words > .line > .ma-label { font: 700 28px/1 var(--font-display); letter-spacing: .012em; color: var(--ink); }
 .words-box :is(#now-look, #now-more) { display: none; }
 .words-box .word-line { font-size: 22px; }
 .words-box .word-break { font-size: 22px; }
 .words-box p.word-line { font-size: 17px; }
-@media (max-width: 900px) {
-  .side > .words-box { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; }
-}

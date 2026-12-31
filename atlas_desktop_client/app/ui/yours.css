@@ -1,7 +1,5 @@
 /* You and this song (yours.js), in the queue's place (side.js). */
-.side-yours .queue-box, .side-yours .words-box, #page:not(.side-yours) .yours-box { display: none; }
-.yours-box { gap: 6px; min-height: 0; padding: 14px 16px 0; }
-.side > .yours-box { flex: 1 1 0; margin-bottom: 14px; }
+.yours-box { gap: 6px; }
 .yours-box:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
 .yours-box > .queue-name { line-height: 32px; }
 .yours { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); }
@@ -50,7 +48,7 @@
 .yours-chart figcaption { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; color: var(--ink-muted); }
 
 /* What often comes right after it. Its keys are always in sight. */
-.yours-next { position: relative; padding: 0 0 10px; }
+.yours-next { position: relative; padding: 0 0 28px; }
 .yours-next h3 { margin: 0; padding: 16px 16px 7px; }
 .yours-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; grid-template-rows: 20px minmax(18px, auto); align-content: center; gap: 0 4px; padding: 7px 12px 7px 16px; cursor: pointer; }
 .yours-row:hover { background: #ffffff0f; }
@@ -69,8 +67,6 @@
 /* Without a connection its keys say what its title says. */
 .offline .yours-row.needs-download .mini { color: var(--ink-faint); border-color: var(--line); }
 .yours-row.is-outside { cursor: default; background: none; }
-@media (max-width: 900px) { .side > .yours-box { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; }
-  .on-map .side > .yours-box { flex: 1 1 0; height: auto; margin-bottom: 14px; } }
 @media (max-height: 760px) {
   .yours-past { padding: 14px 16px 12px; }
   .yours-facts { row-gap: 14px; }

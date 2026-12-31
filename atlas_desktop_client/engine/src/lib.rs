@@ -18,8 +18,12 @@ pub mod deck;
 pub mod decode;
 /// A device that ATLAS has to itself, or shares with other programs: the rules. Only Windows has the two ways.
 pub mod alone;
+pub mod correct;
 /// The number on the icon in the taskbar, as a picture.
 pub mod badge;
+// The keys under its picture in the taskbar. Needs serde_json, which comes with the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod taskbar;
 /// Songs kept on disk, so that they are still here after the app is closed and opened again.
 pub mod kept;
 #[cfg(feature = "navidrome")]
@@ -72,6 +76,9 @@ pub mod lyrics;
 mod sounds;
 #[cfg(feature = "navidrome")]
 mod english;
+/// A speaker in the house as a sound output, for Windows. Needs what the Navidrome client brings along.
+#[cfg(feature = "navidrome")]
+pub mod airplay;
 /// A sound device that ATLAS has to itself. Only on Windows.
 #[cfg(target_os = "windows")]
 pub mod exclusive;
@@ -136,6 +143,9 @@ pub mod radio;
 /// What is kept on this device because the listener asked for it. Needs the Navidrome client, which fetches it.
 #[cfg(feature = "navidrome")]
 pub mod downloads;
+/// A copy of everything in a folder that was chosen. Needs the Navidrome client, which knows where Atlas is.
+#[cfg(feature = "navidrome")]
+pub mod backup;
 /// The songs lined up to play. Needs the JSON library, which comes with the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod queue;

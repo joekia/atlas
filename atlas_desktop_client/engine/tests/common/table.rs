@@ -89,6 +89,8 @@ pub struct App {
     /// What came by itself of the other devices, and whether a music video is on show.
     pub connected: Arc<Mutex<Vec<Json>>>,
     pub video: Arc<AtomicBool>,
+    /// Who asked for a new ATLAS.
+    pub asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Has for App {
@@ -118,6 +120,11 @@ impl House for App {
 impl connect::House for App {
     fn connected(&self, news: Json) {
         self.connected.lock().unwrap().push(news);
+    }
+
+    fn brings(&self, to: &str) -> Result<(), String> {
+        self.asked.lock().unwrap().push(to.to_string());
+        Ok(())
     }
 
     fn video_takes(&self, press: Press) -> bool {
@@ -164,7 +171,7 @@ pub fn table(navidrome: &FakeNavidrome, songs: &[&str]) -> Table {
     queue.play(&json!(songs.iter().map(|id| song(id)).collect::<Vec<_>>()), 0).unwrap();
     let desk = Arc::new(Desk::new(3).patient(Patience { wait: Duration::from_millis(500), retry_first: Duration::from_millis(10), retry_longest: Duration::from_millis(40) }));
     let server = Some(Arc::new(Server::new(&navidrome.base, "somebody", "sesame").unwrap()));
-    let app = App { queue: Arc::new(Mutex::new(queue)), desk, server, lined: Arc::default(), news: Arc::default(), connected: Arc::default(), video: Arc::default() };
+    let app = App { queue: Arc::new(Mutex::new(queue)), desk, server, lined: Arc::default(), news: Arc::default(), connected: Arc::default(), video: Arc::default(), asked: Arc::default() };
     let speaker = Speaker::default();
     let theirs = speaker.clone();
     let deck = Arc::new(Deck::new(Box::new(move || Ok((Box::new(Output1 { speaker: theirs.clone(), running: None }) as Box<dyn Output>, None)))));

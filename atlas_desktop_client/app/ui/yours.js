@@ -221,6 +221,8 @@ function yoursRow(song) {
     told.classList.toggle("is-wrong", wrong);
     row.classList.toggle("is-told", Boolean(words));
     comeIn(words ? told : under, 200);
+    // In a low window the row may stand half under the edge.
+    if (words) row.scrollIntoView({ block: "nearest" });
     if (words && !wrong) over = setTimeout(() => say("", false), 4000);
   };
   title.type = "button";
@@ -237,6 +239,7 @@ function yoursRow(song) {
       yours.still = performance.now() + YOURS_STILL;
     }
   });
+  isSong(row, song, { play: () => row.click(), past: true });
   for (const [sign, what, next, done] of [["playNext", "Next", true, "Plays next."], ["playLast", "Add to queue", false, "At the end of the queue."]]) {
     const key = press("mini", async (event) => {
       event.stopPropagation();

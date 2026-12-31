@@ -36,7 +36,7 @@ pub fn loudness(percent: u32, other: bool) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By {
     /// The engine, which has said what it does with it.
-    Engine { exact: bool, mixing: bool },
+    Engine { exact: bool, mixing: bool, corrected: bool },
     /// The other player.
     Other,
     /// Nobody yet, or the engine, which has not said yet.
@@ -44,11 +44,13 @@ pub enum By {
 }
 
 /// The sound's way: `{format, mode, tone, more}`. `readout` is what the engine says it does ("FLAC 24/96 → Scarlett Solo 96
-/// kHz"), and `file` what Navidrome says the file is. `tone` is "exact", "lab" while two songs are mixed, or "".
+/// kHz"), and `file` what Navidrome says the file is. `tone` is "exact", "lab" while two songs are mixed or the sound is
+/// corrected for headphones, or "".
 pub fn signal(by: By, readout: &str, file: Option<&str>) -> Json {
     let (mode, tone, more) = match by {
         By::Engine { mixing: true, .. } => ("Mixing", "lab", readout),
         By::Engine { exact: true, .. } => ("Bit-perfect", "exact", readout),
+        By::Engine { corrected: true, .. } => ("Corrected", "lab", readout),
         By::Engine { .. } => ("Not bit-perfect", "", readout),
         By::Other => ("Web player", "", "Playing through the web player."),
         By::Nobody => ("Source", "", "Output details appear when playback starts."),
@@ -168,9 +170,11 @@ mod tests {
     fn the_sounds_way_says_who_plays_it_and_whether_it_is_untouched() {
         let readout = "FLAC 24/96 → Scarlett Solo 96 kHz";
         let way = |by| signal(by, readout, Some("FLAC 24/96.0"));
-        assert_eq!(way(By::Engine { exact: true, mixing: false }), json!({"format": "FLAC 24/96", "mode": "Bit-perfect", "tone": "exact", "more": readout}));
-        assert_eq!(way(By::Engine { exact: false, mixing: false })["mode"], "Not bit-perfect");
-        assert_eq!((way(By::Engine { exact: false, mixing: true })["mode"].clone(), way(By::Engine { exact: false, mixing: true })["tone"].clone()), (json!("Mixing"), json!("lab")));
+        assert_eq!(way(By::Engine { exact: true, mixing: false, corrected: false }), json!({"format": "FLAC 24/96", "mode": "Bit-perfect", "tone": "exact", "more": readout}));
+        assert_eq!(way(By::Engine { exact: false, mixing: false, corrected: false })["mode"], "Not bit-perfect");
+        let corrected = way(By::Engine { exact: false, mixing: false, corrected: true });
+        assert_eq!((&corrected["mode"], &corrected["tone"]), (&json!("Corrected"), &json!("lab")));
+        assert_eq!((way(By::Engine { exact: false, mixing: true, corrected: false })["mode"].clone(), way(By::Engine { exact: false, mixing: true, corrected: false })["tone"].clone()), (json!("Mixing"), json!("lab")));
         assert_eq!(way(By::Other), json!({"format": "FLAC 24/96.0", "mode": "Web player", "tone": "", "more": "Playing through the web player."}));
         assert_eq!(signal(By::Nobody, "", None), json!({"format": "Audio", "mode": "Source", "tone": "", "more": "Output details appear when playback starts."}));
         let small = signal_small(Some("FLAC 24/96"));

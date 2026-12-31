@@ -9,7 +9,7 @@
 // How far the mouse is moved before a press is a pull, in dots, and how many moves can be taken back.
 const CARRY_FROM = 8, CARRY_KEEPS = 30;
 // `folders` are all there are, as they were drawn last. `moves` are the moves that can be taken back, the last one last:
-// what the Rust side is told for it (`tell`), and for a song the playlist it is in (`list`).
+// what the Rust side is told for it (`tell`), and for songs, moved or taken out, the playlist they are in (`list`).
 const carry = { folders: [], moves: [], back: false };
 
 // The small cover beside the pointer: `follow` puts it there and `gone` takes it away. A folder has its sign.
@@ -147,6 +147,7 @@ async function carryBack() {
   const at = carry.moves.findLastIndex(({ list }) => list === (here.kind === "playlist" ? here.id : undefined));
   if (carry.back || at < 0) return;
   carry.back = true;
+  severalOver();
   // One that can't be taken back any more, because its folder is gone, says so and is not tried again.
   await changeAndShow(...carry.moves.splice(at, 1)[0].tell);
   carry.back = false;
@@ -155,7 +156,7 @@ async function carryBack() {
 window.addEventListener("keydown", (event) => {
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z" || event.repeat) return;
   if (event.target.closest?.("input, textarea, [contenteditable]") || byId("ask").open || document.body.classList.contains("is-dragging")) return;
-  if (!here || !["playlists", "playlist"].includes(here.kind) || !shown || nowIsOpen() || !byId("settings").hidden || watchIsOpen() || roomIsOver()) return;
+  if (!pageIsFree() || !["playlists", "playlist"].includes(here.kind)) return;
   event.preventDefault();
   carryBack();
 });

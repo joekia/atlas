@@ -111,6 +111,7 @@ struct Engine {
     /// What it does with the song, in a line, and whether that leaves it untouched.
     readout: String,
     exact: bool,
+    corrected: bool,
     mix: Json,
 }
 
@@ -204,6 +205,8 @@ struct Line {
 pub struct Player {
     /// Whether songs go to the engine.
     by_engine: bool,
+    /// Whether the other player is as loud as the engine at the same place of the dial.
+    other_by_cube: bool,
     engine: Engine,
     other: Other,
     /// Counts what the engine is asked for, so that an answer for a song left behind is known.
@@ -230,6 +233,7 @@ impl Default for Player {
     fn default() -> Player {
         Player {
             by_engine: true,
+            other_by_cube: false,
             engine: Engine::default(),
             other: Other::default(),
             asked: 0,
@@ -253,6 +257,11 @@ impl Player {
     /// True while the sound goes, or is about to: Play is "Pause" then.
     pub fn goes(&self) -> bool {
         self.waits.is_some() || self.engine.goes() || self.other.goes()
+    }
+
+    /// A player has the song, and it stands because somebody pressed Pause.
+    pub fn is_paused(&self) -> bool {
+        if self.engine.song.is_empty() { self.other.holds() && !self.other.on && !self.other.over && !self.other.failed && !self.line.wrong } else { self.engine.stands == Stands::Paused }
     }
 
     /// Where the sound is, in seconds.
@@ -602,6 +611,7 @@ impl Player {
         }
         self.engine.readout = deck["short"].as_str().unwrap_or("").to_string();
         self.engine.exact = deck["exact"] == true;
+        self.engine.corrected = deck["corrected"].is_string();
         self.engine.mix = deck["mix"].clone();
     }
 
@@ -790,6 +800,15 @@ impl Player {
         Vec::new()
     }
 
+    /// The engine's song is still on its way, and is to begin at another place than `was`. See `Playing::opens_at`.
+    pub fn opens_at(&mut self, was: f64, seconds: f64) -> Vec<Do> {
+        if self.waits.is_some() || self.engine.song.is_empty() || self.engine.stands != Stands::Opening || self.engine.at != was || !seconds.is_finite() {
+            return Vec::new();
+        }
+        self.engine.at = seconds.max(0.0);
+        vec![Do::Jump(self.engine.at)]
+    }
+
     /// The switch in the settings: who plays from now on. A song that goes is started again by the other of the two.
     pub fn switch(&mut self, here: &Here, by_engine: bool) -> Vec<Do> {
         let mut todo = Vec::new();
@@ -810,6 +829,29 @@ impl Player {
             self.leave(&mut todo);
         }
         todo
+    }
+
+    /// The same for a song that is to go on where it is: `seconds` is where that will be. One that is paused stays paused, and
+    /// Play starts it there. For a version whose other player takes a song at any place (AirPlay on the Mac).
+    pub fn switch_at(&mut self, here: &Here, by_engine: bool, seconds: f64) -> Vec<Do> {
+        if by_engine == self.by_engine || self.waits.is_some() || here.song().is_none() || self.sounds() != here.id() {
+            return self.switch(here, by_engine);
+        }
+        let goes = self.goes();
+        self.by_engine = by_engine;
+        self.note(format!("sound: played through {} from now on, from {}", if by_engine { "the engine" } else { "the other player" }, clock(seconds)));
+        if goes {
+            self.resume = seconds.max(0.0);
+            return self.load(here);
+        }
+        let todo = self.quiet();
+        self.resume = seconds.max(0.0);
+        todo
+    }
+
+    /// The other player's volume goes by the cube of the dial, as the engine's does, so a song that goes over to it stays as loud.
+    pub fn other_goes_by_the_cube(&mut self) {
+        self.other_by_cube = true;
     }
 
     pub fn by_engine(&self) -> bool {
@@ -855,7 +897,7 @@ impl Player {
     /// - `song`: the current song as the queue has it, or null, and `serial`, its number there
     /// - `goes`: whether the sound goes or is about to, `moves`: whether it comes out right now, `opening`: whether the
     ///   engine is still getting the song ready, `settles`: whether the song waits for another one to follow it. Nothing is
-    ///   fetched for it until then, and its cover is not either
+    ///   fetched for it until then, and its cover is not either. `arrives`: whether the song is on its way, in either player
     /// - `at`, `length`: where in how long a song, in seconds, `can_jump`: whether the slider can be moved
     /// - `sound`: the id of the song that is in a player, `by`: "engine", "other" or null, `play`: another number for each play
     /// - `signal`, `keys`, `mix`: what the bar says (`bar`), `volume`: `{percent, words}`
@@ -868,7 +910,7 @@ impl Player {
         let (song, queue) = (here.song(), here.queue);
         let engine = !self.engine.song.is_empty() && self.engine.song == here.id();
         let by = if engine && !self.engine.readout.is_empty() {
-            By::Engine { exact: self.engine.exact, mixing: self.engine.mix["on"] == true }
+            By::Engine { exact: self.engine.exact, mixing: self.engine.mix["on"] == true, corrected: self.engine.corrected }
         } else if self.other.holds() {
             By::Other
         } else {
@@ -884,6 +926,7 @@ impl Player {
             "moves": self.waits.is_none() && if self.engine.song.is_empty() { self.other.goes() && self.other.moves } else { self.engine.stands == Stands::Playing },
             "opening": self.waits.is_some() || self.engine.stands == Stands::Opening,
             "settles": self.waits.is_some(),
+            "arrives": self.waits.is_some() || self.engine.stands == Stands::Opening || self.other.goes() && !self.other.ready,
             "at": self.at(),
             "length": length,
             "can_jump": length > 0.0 && (self.waits.is_some() || self.other.holds() || self.engine.lives()),
@@ -901,7 +944,7 @@ impl Player {
                 repeat: queue.repeats(),
             }),
             "mix": if song.is_some() { bar::mixes(queue.mix_word(), self.other.holds(), if engine { &self.engine.mix } else { &Json::Null }, next) } else { Json::Null },
-            "volume": {"percent": self.percent, "words": bar::loudness(self.percent, self.other.holds())},
+            "volume": {"percent": self.percent, "words": bar::loudness(self.percent, self.other.holds() && !self.other_by_cube)},
             "says": {"number": self.line.number, "words": self.line.words, "wrong": self.line.wrong, "stays": self.line.stays.map(|stays| stays.as_millis() as u64)},
             "other": self.other.holds().then(|| json!({"number": self.other.number, "song": self.other.song, "from": self.other.from, "on": self.other.on, "jumps": self.other.jumps, "to": self.other.to})),
             "engine": self.by_engine,

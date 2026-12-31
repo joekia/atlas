@@ -14,18 +14,15 @@
 .person-words .small { overflow-wrap: anywhere; }
 
 /* Beside the song, in the queue's place (side.js). */
-.side-people .queue-box, .side-people .words-box, #page:not(.side-people) .people-box { display: none; }
-.people-box { gap: 6px; min-height: 0; padding: 14px 16px 0; }
-.side > .people-box { flex: 1 1 0; margin-bottom: 14px; }
+.people-box { gap: 6px; }
 .people-box > .queue-top { min-height: 32px; }
 .people-song { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people-song:empty { display: none; }
-.people { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); padding-bottom: 10px; }
+.people { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); padding-bottom: 28px; }
 .people-part { flex: none; }
 .people-part h3 { margin: 0; padding: 16px 16px 7px; }
 #people-said:not(:empty) { margin: 8px 0 0; }
 #people-said:not(:empty) + .people { border-top: 0; }
-@media (max-width: 900px) { .side > .people-box { flex: none; height: 60vh; box-sizing: border-box; margin-bottom: 0; } }
 
 /* Everything of one person. */
 .person-hero { flex-direction: row; align-items: flex-end; justify-content: flex-start; gap: clamp(20px, 3cqw, 44px); min-height: clamp(180px, 30vh, 380px); }

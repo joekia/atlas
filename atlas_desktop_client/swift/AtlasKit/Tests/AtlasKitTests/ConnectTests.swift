@@ -66,6 +66,20 @@ struct ConnectTests {
         #expect(app.sides.last == .devices && app.sideWords[.devices] == "Devices")
     }
 
+    /// Joey's MacBook stood at the first song: a question that was open when the network changed is never answered.
+    @Test func anotherNetworkHasItAskAnewAtOnce() async throws {
+        let atlas = Atlas(), connect = model(atlas)
+        for line: Reach in [.wifi("home"), .wifi("home"), .none] { connect.line(line) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(atlas.asked.isEmpty, "the first word, the same once more, and no line at all")
+        connect.line(.wifi("home"))
+        connect.line(.cellular)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(atlas.asked.map(\.0) == ["connect_again", "connect_again"])
+        // The engine has the name. Nobody is signed in here, and it says so.
+        await #expect(throws: Because.self) { let _: Json = try await bench.engine.ask("connect_again") }
+    }
+
     /// However music is put on here, the bar is this device's again, also while other music plays here already.
     @Test func everyWayToPutMusicOnBringsTheBarBack() async throws {
         let server = try Server(), app = AppModel(engine: bench.engine)

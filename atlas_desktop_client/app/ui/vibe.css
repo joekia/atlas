@@ -30,12 +30,10 @@
 .vibe-told { display: flex; flex-direction: column; gap: 4px; }
 
 .vibe-tries { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.vibe-tries[hidden] { display: none; }
 .vibe-try { font: 400 17px/26px var(--font-sans); color: var(--ink-muted); text-align: left; background: none; border: 0; padding: 2px 0; cursor: pointer; }
 .vibe-try:hover { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
 .vibe-body { display: flex; flex-direction: column; gap: var(--space-4); }
-.vibe-body > [hidden] { display: none; }
 .is-asking:is(.vibe-body, .vibe) > :is(.tracks, .vibe-cover) { opacity: .45; }
 @media (prefers-reduced-motion: no-preference) {
   .vibe-body > .tracks, .vibe-cover { transition: opacity .3s ease-out; }
