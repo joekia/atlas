@@ -294,7 +294,8 @@ struct PersonView: View {
                 ArtistName(name: who, face: .own, logo: nil, overStage: false, isPerson: true, width: cards.room - (person.photo == nil ? 0 : face + gap), high: window.height)
                 if let did = person.did, !did.isEmpty { Text(did).bodyText().foregroundStyle(Color(0xf0f1f3)) }
                 Text(person.facts).data().foregroundStyle(palette.inkMuted)
-                HStack(spacing: 12) {
+                // Beside a photo they are wider than what the smallest window leaves.
+                Wrap(gap: 12, down: 12, centres: true) {
                     if !songs.isEmpty {
                         PageKey(sign: "play", words: "Play · \(who)", tint: app.litBy == nil ? nil : app.tint, main: true) { library.play(songs, at: 0, from: person.from) }
                         PageKey(sign: "shuffle", words: "Shuffle · \(who)") { library.shuffle(songs, from: person.from) }

@@ -43,6 +43,7 @@ const CHANGES = [
     ],
     "better": [
       "Mac and iPad: song names have room in a narrow window with the queue open. The artist stands under the name there.",
+      "The keys on a person's page no longer run off its edge in a small window or on an iPhone.",
       "The new look: no more square grounds and lines behind round corners, one grey beside Orbits, and the last line of a side panel fades instead of being cut.",
       "Mac: AirPlay stays on the speaker when you go to another page, or close Devices and open it again. Until now the sound came back to this Mac.",
       "Mac: While AirPlay plays, Settings says to which speaker, and an output picked there brings the sound back.",

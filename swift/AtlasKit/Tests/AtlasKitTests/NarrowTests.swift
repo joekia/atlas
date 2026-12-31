@@ -53,6 +53,33 @@ import Testing
         #expect(try rest.dataProvider?.data != stage.picture().dataProvider?.data, "no key came")
     }
 
+    /// Two pages that ran off the edge on Windows with the queue open (Dec 31, 2026).
+    @Test(arguments: [901.0, 960]) func thePagesStayInTheirPlace(_ window: Double) async throws {
+        let app = try await app(), stage = Stage(app, size: CGSize(width: window, height: 700))
+        if !app.sideIsOpen { app.press(.queue) }
+        for (name, place) in [("chain", Place.chain("ar-2 ar-13")), ("person", .person("mb-hoshi-trio")), ("kit", .person("kit"))] {
+            app.library.go(place)
+            try await until("the page") { app.library.here?.place == place && app.library.here?.isDrawn == true }
+            try await Task.sleep(for: .seconds(1))
+            // An artist with a page of their own and a photo: that has the widest row of keys.
+            if case .person(var told)? = app.library.here?.content, told.artist != nil {
+                told.photo = "kit"
+                app.library.here?.content = .person(told)
+                try await Task.sleep(for: .seconds(0.5))
+            }
+            try stage.keep("edge-\(name)-\(Int(window))")
+            // Given the page's room, it takes no more.
+            let page = try #require(app.library.here), cards = Cards(window: CGSize(width: window, height: 700), sideIsOpen: true)
+            let whole = VStack(alignment: .leading, spacing: 0) {
+                if case .person(let told)? = page.content { PersonView(app: app, person: told) }
+                if case .chain(let told)? = page.content { ChainView(app: app, page: page, chain: told) }
+            }
+            let drawing = ImageRenderer(content: whole.environment(\.cards, cards).environment(\.window, CGSize(width: window, height: 700)))
+            drawing.proposedSize = .init(width: cards.room, height: nil)
+            #expect(try Double(#require(drawing.cgImage).width) <= cards.room + 1, "\(name) is wider than its page")
+        }
+    }
+
     /// Two names that differ in their twelfth letter only are drawn as two, so that much of a name is read.
     @Test(arguments: [901.0, 960, 1080, 1180, 1280]) func aNameIsRead(_ window: Double) async throws {
         let app = try await app(), cards = Cards(window: CGSize(width: window, height: 700), sideIsOpen: true)
