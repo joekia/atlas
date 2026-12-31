@@ -22,7 +22,7 @@ const CHANGES = [
       "Mac: When an update is ready, a note at the bottom left says so. Press it for the new version and the current one, and Update, which closes ATLAS and opens it again.",
       "The iPhone and iPad say when there is a newer ATLAS, with a note at the foot. A Mac with Xcode can also install it on them over Wi-Fi: that is off until you switch it on, in Settings under Updates.",
       "ATLAS Canary has a switch for the new look, in Settings under Canary: the tabs, the player bar, the covers and every page in the new design. It is off until you switch it on.",
-      "Pick several songs in any list and do one thing with all of them: Play next, Add to queue, Add to a playlist, or take them out of the playlist. Taken out by mistake? Undo puts them back where they were.",
+      "Multi-select: pick several songs in any list and do one thing with all of them: Play next, Add to queue, Add to a playlist, or take them out of the playlist. Taken out by mistake? Undo puts them back where they were.",
       "Mac: Pull over songs to pick them. Command and a click adds one, Shift and a click picks all up to there, Command A picks the whole list, Delete takes them out of the playlist, and Escape lets go.",
       "Right-click a song in any list for all you can do with it, on the Mac and on an iPad with a mouse. The queue's menu opens at the pointer too.",
       "Mac: Right-click ATLAS in the Dock for the song that plays, Previous, Pause and Next.",

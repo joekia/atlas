@@ -164,6 +164,7 @@ struct SettingsTests {
         let field = try #require(fields(stage.window.contentView!).first { $0.placeholderString == "Find a setting" || $0.placeholderAttributedString?.string == "Find a setting" })
         #expect(stage.window.makeFirstResponder(field))
         for letter in ["i", "f"] {
+            try await until("the keyboard in the field") { stage.window.firstResponder is NSTextView }
             let typed = try #require(stage.window.firstResponder as? NSTextView, "The keyboard is somewhere else.")
             typed.insertText(letter, replacementRange: NSRange(location: NSNotFound, length: 0))
             try await Task.sleep(for: .milliseconds(200))
