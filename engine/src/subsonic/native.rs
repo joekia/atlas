@@ -299,9 +299,11 @@ impl Server {
         self.send_json("POST", &format!("/api/playlist/{}/tracks", written_out(id)), &serde_json::json!({"ids": songs})).map(|_| ())
     }
 
-    /// Takes the song at a place out.
-    pub fn playlist_remove(&self, id: &str, place: usize) -> Result<(), SubsonicError> {
-        self.native("DELETE", &format!("/api/playlist/{}/tracks", written_out(id)), &[("id", &place.to_string())], None).map(|_| ())
+    /// Takes the songs at these places out, all in one go.
+    pub fn playlist_remove(&self, id: &str, places: &[usize]) -> Result<(), SubsonicError> {
+        let places: Vec<String> = places.iter().map(usize::to_string).collect();
+        let which: Vec<(&str, &str)> = places.iter().map(|place| ("id", place.as_str())).collect();
+        self.native("DELETE", &format!("/api/playlist/{}/tracks", written_out(id)), &which, None).map(|_| ())
     }
 
     /// Moves the song at a place to another place. The ones between shift by one.
