@@ -431,7 +431,11 @@
       (window.ASKED_WRONG ||= []).push([id, name, wrong]);
       return wrong ? (window.FAKE_OTHER_VIDEO ? clip(9) : null) : clip(Number(id.slice(2)));
     },
-    video_shown: ({ on }) => void (window.ASKED_SHOWN ||= []).push(on),
+    // Each time one comes or goes, and whether it goes on now.
+    video_shown: ({ on, goes }) => {
+      window.FILM_GOES = goes;
+      if ((window.ASKED_SHOWN ||= []).at(-1) !== on) window.ASKED_SHOWN.push(on);
+    },
     video_trouble: () => window.FAKE_TROUBLE || null,
     // The albums whose cover moves (`FAKE_MOVING`): none, unless a step says so. What was asked is counted.
     // `FAKE_MOVING_WAIT`: how long one takes to come, in ms. `FAKE_MOVING_BREAKS`: how many times it does not come.

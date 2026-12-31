@@ -4547,7 +4547,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.click("#now-watch");
     is("it grows out of the cover", await until(() => window.LEFTS.length > 1 && window.LEFTS.at(-1) === 0) && await page.evaluate(() => window.LEFTS[0] > 300 && window.LEFTS.every((one, at) => !at || one <= window.LEFTS[at - 1])));
     is("the video plays, and the song stands still", await until(() => !watchFilm.paused && watchFilm.currentTime > 0.3 && watchFilm.classList.contains("is-lit")) && await page.evaluate(() => !isGoing() && !watchFilm.muted));
-    is("the media keys are the video's then, and the page under it can't be reached", await until(() => window.ASKED_SHOWN.join() === "true" && byId("page").inert && byId("bar").inert && document.body.classList.contains("is-watching")));
+    is("the media keys are the video's then, and the page under it can't be reached", await until(() => window.ASKED_SHOWN.join() === "true" && window.FILM_GOES === true && byId("page").inert && byId("bar").inert && document.body.classList.contains("is-watching")));
     await page.waitForTimeout(600);
     await shot(page, "video");
     is("it says what it is, and how long", await page.evaluate(() => byId("watch-title").textContent === "Undertow" && byId("watch-all").textContent === "0:12" && byId("watch-next").hidden));
@@ -4558,11 +4558,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.mouse.move(520, 310);
     is("and come back with the mouse", await until(() => !watchBox.classList.contains("is-resting")));
     await page.keyboard.press("Space");
-    is("Space holds the video, not the song", await until(() => watchFilm.paused && byId("watch-play").dataset.sign === "play") && await page.evaluate(() => !isGoing() && window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what !== "volume").map(([, { what }]) => what).join() === "play,stand"));
+    is("Space holds the video, not the song", await until(() => watchFilm.paused && window.FILM_GOES === false && byId("watch-play").dataset.sign === "play") && await page.evaluate(() => !isGoing() && window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what !== "volume").map(([, { what }]) => what).join() === "play,stand"));
     await page.waitForTimeout(2900);
     is("held, its keys stay", await page.evaluate(() => !watchBox.classList.contains("is-resting")));
     await page.evaluate(() => systemPress({ press: "toggle" }));
-    is("the keyboard's own play key goes on with it", await until(() => !watchFilm.paused));
+    is("the keyboard's own play key goes on with it", await until(() => !watchFilm.paused && window.FILM_GOES === true));
     await page.keyboard.press("ArrowRight");
     is("the arrows move in it", await until(() => watchFilm.currentTime >= 5));
     await page.keyboard.press("ArrowDown");
@@ -4575,7 +4575,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.keyboard.press("Escape");
     is("Escape leaves the whole screen first", await until(() => !watch.whole && !watch.turning && byId("room-veil").hidden) && await page.evaluate(() => watchIsOpen()));
     await page.keyboard.press("Escape");
-    is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => window.ASKED_SHOWN.join() === "true,false" && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
+    is("and then closes it, and the song goes on", await until(() => watchBox.hidden && !watchIsOpen() && isGoing()) && await page.evaluate(() => window.ASKED_SHOWN.join() === "true,false" && window.FILM_GOES === false && !byId("page").inert && !watchFilm.getAttribute("src") && document.activeElement === byId("now-watch") && nowIsOpen()));
     // Where the song is in its video is known.
     await page.evaluate(() => { window.FAKE_BESIDE = 3; return jumpTo(4); });
     await page.click("#now-watch");
