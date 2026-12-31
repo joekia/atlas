@@ -372,11 +372,15 @@ fn system_controls(app: &tauri::App) {
         };
         let _ = press.send((pressed, std::time::Instant::now()));
     });
+    // Windows' taskbar has keys of its own, so there the rest goes on without them.
     let mut controls = match controls {
-        Ok(controls) => controls,
+        Ok(controls) => Some(controls),
         Err(why) => {
             eprintln!("The system's media controls could not be had, so the app runs without them: {why}");
-            return;
+            if !cfg!(target_os = "windows") {
+                return;
+            }
+            None
         }
     };
     let handle = app.handle().clone();
@@ -411,6 +415,7 @@ fn system_controls(app: &tauri::App) {
                     keys = Some(now);
                 }
             }
+            let Some(controls) = controls.as_mut() else { continue };
             let (queue, deck) = handle.state::<Arc<Home>>().for_controls();
             #[cfg(target_os = "windows")]
             let pictured;
