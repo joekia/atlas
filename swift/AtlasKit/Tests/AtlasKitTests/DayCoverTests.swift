@@ -26,7 +26,7 @@ import Testing
         var albums: [String] = []
         for song in mix.mix { if let album = song.album_id, !albums.contains(album) { albums.append(album) } }
         #expect(dial.dots.count == min(11, albums.count) && dial.stops.count == dial.dots.count && dial.dots.first?.words == "01 / \(dial.dots.count)")
-        #expect(mix.dots.map(\.album) == albums.prefix(11).map(Optional.some))
+        #expect(mix.dots?.map(\.album) == albums.prefix(11).map(Optional.some))
         try await until("the years") { app.library.thisDay.isShown }
         let told = try #require(app.library.thisDay.told), years = told.dial, year = Calendar.current.component(.year, from: .now)
         // Every year up to the last one. Those with nothing are hollow, and the pointer passes them and one that is not in the library.
@@ -67,6 +67,66 @@ import Testing
         #expect(app.player.lineup.songs.count == 3 && DayStamp.at(app.player.lineup) == nil)
     }
 
+    /// New listens come while the songs are on their way: every year has its songs all the same, and the keys take them all.
+    @Test func newListensMeanwhile() async throws {
+        let server = try Server(waits: 60)
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), thisDay = app.library.thisDay
+        await app.start()
+        try await show(.thisDay, app)
+        async let all: Void = thisDay.getSongs()
+        try await Task.sleep(for: .milliseconds(30))
+        await thisDay.ask(anew: true)
+        await all
+        #expect(thisDay.isAll && thisDay.allSongs.count == thisDay.told!.years.reduce(0) { $0 + $1.songs })
+        let last = thisDay.told!.years[4], song = thisDay.songs[last.day]![0]
+        #expect(thisDay.place(of: song.id, on: last.day) == thisDay.allSongs.count - 1 && thisDay.place(of: "none", on: last.day) == nil)
+    }
+
+    /// Playlists was left open overnight.
+    @Test func playlistsHasTheNewDay() async throws {
+        let app = try await open(), library = app.library
+        try await show(.playlists, app)
+        try await until("both") { library.mixOfDay?.day == library.today && library.thisDay.isShown }
+        library.thisDay.clock = { Calendar.current.date(byAdding: .year, value: 1, to: .now)! }
+        #expect(!library.thisDay.isShown)
+        library.dayTurned()
+        try await until("the new day") { library.mixOfDay?.day == library.today && library.thisDay.isShown }
+    }
+
+    /// The covers come once the line is back, and one that can't be had is passed over.
+    @Test(.mouse) func coversThatDoNotCome() async throws {
+        let was = MovingFilm.movesCovered
+        MovingFilm.movesCovered = true
+        defer { MovingFilm.movesCovered = was }
+        let server = try Server()
+        #expect(try await bench.signIn(server).signed_in)
+        server.stop()
+        let covers = Covers(engine: bench.engine), view = TurningView(covers), stage = Stage(view, size: CGSize(width: 240, height: 240))
+        var dial = DayDial(title: "", day: "2027-01-02", dots: ["al-1", "al-2"].map { .init(cover: $0, words: $0) })
+        view.shows(dial, goes: false)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!view.isWhole)
+        let back = try Server()
+        #expect(try await bench.signIn(back).signed_in)
+        view.shows(dial, goes: false, round: 1)
+        try await until("the covers") { view.isWhole }
+        // One alone can be had: it stays in the middle.
+        dial.dots = [.init(cover: "al-1", words: "1"), .init(cover: "gone", words: "2")]
+        (dial.rests, dial.moves) = (0.05, 0.05)
+        view.shows(dial, goes: true, round: 1)
+        try await Task.sleep(for: .milliseconds(700))
+        try stage.keep("day-alone")
+        view.shows(dial, goes: false, round: 1)
+        // Fewer dots while one is asked for.
+        for many in [11, 2, 9, 1, 5] {
+            dial.dots = (0..<many).map { .init(cover: "al-\($0 + 1)") }
+            view.shows(dial, goes: true, round: 1)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        view.away()
+    }
+
     @Test func aDateWithNothing() async throws {
         let server = try Server(thisDay: false)
         #expect(try await bench.signIn(server).signed_in)
@@ -88,7 +148,7 @@ import Testing
         #expect(DayStamp.at(lineup) == 10)
         lineup.songs.insert(song("mine", added: true), at: 15)
         lineup.at = 15
-        #expect(DayStamp.at(lineup) == nil && DayStamp.far(lineup) == 5)
+        #expect(DayStamp.at(lineup) == nil && DayStamp.far(lineup) == 5 && DayStamp.last(lineup)?.id == "s14")
         lineup.at = 16
         #expect(DayStamp.at(lineup) == 5)
         lineup.from = .init(kind: "album", id: "al-1")

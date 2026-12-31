@@ -103,7 +103,8 @@ final class ThisDayModel {
         turn += 1
         asking = nil
         (told, isOld, isWhole) = (nil, false, false)
-        (songs, getting) = ([:], nil)
+        getting?.cancel()
+        (songs, getting, list) = ([:], nil, list + 1)
         clear()
     }
 
@@ -163,7 +164,7 @@ final class ThisDayModel {
         withAnimation(glides) {
             isOld = false
             if turns { isWhole = false }
-            if now != told { (told, songs, getting) = (now, [:], nil) }
+            if now != told { (told, songs, list) = (now, [:], list + 1) }
         }
         if turns { clear() }
         if !had.isEmpty, had != now?.years.map(\.day) { still = .now + .seconds(times.still) }
@@ -180,26 +181,38 @@ final class ThisDayModel {
 
     /// All of them in the order of the page.
     var allSongs: [Song] { (told?.years ?? []).flatMap { songs[$0.day] ?? [] } }
+    /// Where a song of a day stands among all.
+    func place(of song: String, on day: Int) -> Int? {
+        guard let at = songs[day]?.firstIndex(where: { $0.id == song }) else { return nil }
+        return at + (told?.years ?? []).prefix { $0.day != day }.reduce(0) { $0 + (songs[$1.day]?.count ?? 0) }
+    }
     /// Every year's are here.
     var isAll: Bool { told?.years.allSatisfy { songs[$0.day] != nil } ?? false }
     /// Where they come from, for the queue to say.
     var from: Lineup.From { .init(kind: "thisday", name: "On this day", cover: allSongs.first?.cover) }
     @ObservationIgnored private var getting: Task<Void, Never>?
+    /// Another one for other years.
+    @ObservationIgnored private var list = 0
 
-    /// Gets the songs of the years that are not here yet. A year that can't be had is asked for again the next time.
+    /// Gets the songs of the years that are not here yet. One that can't be had, or that came with a part of its songs only, is asked
+    /// for again the next time.
     func getSongs() async {
         if let getting { return await getting.value }
-        let mine = turn, task = Task {
-            for one in told?.years ?? [] where songs[one.day] == nil {
-                let got: [Song]? = one.here == 0 ? [] : try? await engine.ask("this_day_songs", ["day": .number(Double(one.day)), "zone": Zone.ahead(now: clock()), "once": true])
-                // Those behind it would take its place.
-                guard mine == turn, let got, told?.years.contains(where: { $0.day == one.day }) == true else { return }
-                songs[one.day] = got
+        let task = Task {
+            var mine: Int?
+            // Where other years come meanwhile, it goes on with those.
+            while mine != list, !Task.isCancelled {
+                mine = list
+                for one in told?.years ?? [] where (songs[one.day]?.count ?? -1) < one.songs {
+                    let got: [Song]? = one.here == 0 ? [] : try? await engine.ask("this_day_songs", ["day": .number(Double(one.day)), "zone": Zone.ahead(now: clock()), "once": true])
+                    guard mine == list else { break }
+                    if let got, got.count >= songs[one.day]?.count ?? 0, got != songs[one.day] { songs[one.day] = got }
+                }
             }
+            if !Task.isCancelled { getting = nil }
         }
         getting = task
         await task.value
-        if getting == task { getting = nil }
     }
 
     // MARK: Pressing
@@ -257,6 +270,11 @@ extension LibraryModel {
     /// once it is on show. While Explore itself gives no answer it is asked again, and less often the longer that lasts.
     func dayTurned() {
         for was in trail where [.explore, .mix, .thisDay].contains(was.place) && was.day != today { was.isStale = true }
+        // Playlists has both on top.
+        if mixOfDay?.day != today {
+            for was in trail where was.place == .playlists { was.isStale = true }
+            if here?.place == .playlists { Task { await madeForYou() } }
+        }
         guard turning == nil else { return }
         let isOld = { [self] in here.map { [.explore, .mix, .thisDay].contains($0.place) && $0.isDrawn && $0.day != today } ?? false }
         turning = Task {

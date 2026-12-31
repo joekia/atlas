@@ -61,7 +61,7 @@ struct DayCover: View {
         // What cannot be seen does not move.
         let goes = isSeen && !calm && !app.nowCovers && !app.isCovered && !app.settings.isOpen
         Color(0x050505).aspectRatio(1, contentMode: .fit)
-            .overlay { Turning(dial: dial, covers: app.covers, goes: goes) }
+            .overlay { Turning(dial: dial, covers: app.covers, round: app.covers.round, goes: goes) }
             .overlay { Canvas(rendersAsynchronously: false) { pen, room in Self.still(dial, &pen, room.width / DayDial.side) } }
             .cutAsPicture()
             .onScrollVisibilityChange(threshold: 0.15) { isSeen = $0 }
@@ -156,6 +156,8 @@ struct DayStamp: View {
         guard isOf(lineup.from), let song = lineup.current, QueuePlan.part(of: song) == .from else { return nil }
         return far(lineup)
     }
+    /// The song of the list that plays, or the last of them that did.
+    static func last(_ lineup: Lineup) -> Song? { lineup.songs.prefix((lineup.at ?? -1) + 1).last { QueuePlan.part(of: $0) == .from } }
     /// How far the queue is in the list it is from, in elevenths of it.
     static func far(_ lineup: Lineup) -> Int {
         let theirs = lineup.songs.indices.filter { QueuePlan.part(of: lineup.songs[$0]) == .from }, before = theirs.count { $0 <= lineup.at ?? -1 }
@@ -166,9 +168,11 @@ struct DayStamp: View {
 private struct Turning: HostedView {
     let dial: DayDial
     let covers: Covers
+    /// Goes up when covers that did not come may be asked for again.
+    let round: Int
     let goes: Bool
     func make() -> TurningView { TurningView(covers) }
-    func update(_ view: TurningView) { view.shows(dial, goes: goes) }
+    func update(_ view: TurningView) { view.shows(dial, goes: goes, round: round) }
     static func ends(_ view: TurningView) { view.away() }
 }
 
@@ -176,7 +180,7 @@ private struct Turning: HostedView {
 final class TurningView: SeenView {
     private let covers: Covers
     private(set) var dial: DayDial?
-    private var goes = false
+    private var goes = false, round = 0
     /// The dot it is at.
     private(set) var at = 0
     /// The dot the hand is at: another one than `at` only where some were passed over.
@@ -220,8 +224,10 @@ final class TurningView: SeenView {
     private var sharp: Double { max(1, traitCollection.displayScale) }
     #endif
 
-    func shows(_ dial: DayDial, goes: Bool) {
-        if dial != self.dial { takes(dial) }
+    func shows(_ dial: DayDial, goes: Bool, round: Int = 0) {
+        let again = round != self.round
+        self.round = round
+        if dial != self.dial { takes(dial) } else if again { fetches(dial) }
         if goes != self.goes {
             self.goes = goes
             tend()
@@ -252,31 +258,48 @@ final class TurningView: SeenView {
                 return layer
             }
             for layer in [now, was] { layer.contents = nil }
+            glow.colors = nil
+            for layer in [now, was, glow, hand, words, wereWords] { layer.removeAllAnimations() }
             for layer in [now, was, ring, hand, words] { layer.isHidden = dial.stops.isEmpty }
             was.opacity = 0
             wereWords.opacity = 0
             room = .zero
             lay()
         }
+        fetches(dial)
+        tend()
+    }
+
+    /// Every cover it needs to stand there is on it.
+    var isWhole: Bool { now.contents != nil && dial?.dots.indices.allSatisfy { dial?.dots[$0].stops == false || dots[$0].contents != nil } == true }
+
+    /// Asks for the covers that are not here: at first for all, and for what is missing once the line is back.
+    private func fetches(_ dial: DayDial) {
+        gets?.cancel()
+        let missing = dial.dots.indices.filter { dial.dots[$0].stops && dots[$0].contents == nil }
         gets = Task { [weak self, covers] in
-            for (nth, dot) in dial.dots.enumerated() where dot.stops {
+            for nth in missing {
+                let dot = dial.dots[nth]
                 guard let path = Covers.path(dot.cover), let picture = await covers.picture(path, most: 160) else { continue }
                 guard !Task.isCancelled, let self else { return }
                 withoutActions { self.dots[nth].contents = picture }
             }
         }
-        // The first is there before anything moves.
-        Task { [weak self] in
-            guard let self, let stop = dial.stops.first(where: { $0 == self.at }), await self.picture(stop), self.dial == dial, self.at == stop else { return }
-            withoutActions { self.dress(stop) }
-        }
-        tend()
+        Task { [weak self] in await self?.begins(dial) }
+    }
+
+    /// The first cover, where the middle has none yet.
+    private func begins(_ dial: DayDial) async {
+        guard self.dial == dial, now.contents == nil, dial.dots.indices.contains(shown), dial.dots[shown].stops else { return }
+        let stop = shown
+        guard await picture(stop), self.dial == dial, shown == stop, now.contents == nil else { return }
+        withoutActions { dress(stop) }
     }
 
     /// Whether the large cover of a dot is here.
     private func picture(_ nth: Int) async -> Bool {
         if pictures[nth] != nil { return true }
-        guard let dial, let path = Covers.path(dial.dots[nth].cover), let picture = await covers.picture(path) else { return false }
+        guard let dial, dial.dots.indices.contains(nth), let path = Covers.path(dial.dots[nth].cover), let picture = await covers.picture(path) else { return false }
         let colour = await Self.colour(picture)
         guard self.dial == dial else { return false }
         pictures[nth] = (picture, colour)
@@ -324,7 +347,7 @@ final class TurningView: SeenView {
             hand.anchorPoint = CGPoint(x: -183.0 / 50, y: 0.5)
             hand.position = middle
             hand.backgroundColor = Self.ink(1)
-            hand.transform = CATransform3DMakeRotation(turned(Double(at)), 0, 0, 1)
+            hand.transform = CATransform3DMakeRotation(turned(Double(shown)), 0, 0, 1)
             let line = CGMutablePath()
             line.addArc(center: middle, radius: DayDial.far * one, startAngle: -214 * .pi / 180, endAngle: 34 * .pi / 180, clockwise: false)
             (arc.path, arc.fillColor, arc.strokeColor, arc.lineWidth) = (line, nil, Self.ink(70 / 255), max(3 * one, 0.5))
@@ -335,7 +358,7 @@ final class TurningView: SeenView {
                 if dot.stops {
                     layer.backgroundColor = CGColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
                     layer.borderWidth = max(5 * one, 0.75)
-                    let near = DayDial.near(nth, Double(at))
+                    let near = DayDial.near(nth, Double(shown))
                     layer.borderColor = Self.ink(edge(near))
                     layer.transform = CATransform3DMakeScale(size(near), size(near), 1)
                 } else if dot.isFull { layer.backgroundColor = Self.ink(0.8) } else {
@@ -350,7 +373,7 @@ final class TurningView: SeenView {
                 layer.bounds = CGRect(x: 0, y: 0, width: 400 * one, height: high * one)
                 layer.position = CGPoint(x: middle.x + 2 * one, y: (608 + high / 2) * one)
             }
-            words.string = written(at)
+            words.string = written(shown)
         }
     }
 
@@ -377,6 +400,8 @@ final class TurningView: SeenView {
         }
         guard goesOn == nil else { return }
         goesOn = Task { [weak self] in
+            // The first is there before anything moves, and rests as long as the others.
+            await self?.begins(dial)
             while !Task.isCancelled {
                 guard let self, let nth = dial.stops.firstIndex(of: self.at) else { return }
                 let next = dial.stops[(nth + 1) % dial.stops.count], isBack = next < self.at
@@ -393,6 +418,12 @@ final class TurningView: SeenView {
 
     private func move(to next: Int, in time: Double) {
         guard let dial, pictures[next] != nil else { return }
+        // All the others were passed over: it stays.
+        guard next != shown else {
+            withoutActions { dress(next) }
+            at = next
+            return
+        }
         let from = Double(shown), steps = 24, way = (0...steps).map { step in let x = Double(step) / Double(steps); return from + (Double(next) - from) * x * x * (3 - 2 * x) }
         func moves(_ layer: CALayer, _ path: String, _ values: [Any]) {
             let one = CAKeyframeAnimation(keyPath: path)

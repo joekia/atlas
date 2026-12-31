@@ -258,7 +258,7 @@ private struct MadeForYou: View {
         if hasMix || thisDay.isShown {
             KindHead(label: "Made for you", words: "new every day").padding(.top, Refresh.now(24, 12))
             LazyVGrid(columns: cards.columns(cards.photo), alignment: .leading, spacing: Cards.gap) {
-                if hasMix { MadeCard(app: app, dial: mix?.dial ?? DayDial(title: "Daily mix", day: library.today, dots: []), counted: mix.map { "\(plural($0.mix.count, "song", "songs")) · new today" } ?? "", to: .mix) }
+                if hasMix { MadeCard(app: app, dial: mix?.dial ?? DayDial(title: "Daily mix", day: library.today, dots: []), counted: mix.map { "\(plural($0.mix.count, "song", "songs"))\($0.day == library.today ? " · new today" : "")" } ?? "", to: .mix) }
                 if thisDay.isShown, let told = thisDay.told { MadeCard(app: app, dial: told.dial, counted: told.facts.joined(separator: " · "), to: .thisDay) }
             }
             .environment(\.coverRound, .box).environment(\.coversGive, true)

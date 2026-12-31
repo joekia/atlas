@@ -123,11 +123,13 @@ struct ExplorePage: Decodable, Sendable {
     var mix: [Song]
     var albums: [Album]
     var rows: [Row]
-    /// The albums its cover has for dots.
-    var dots: [Dot]
+    /// The albums its cover has for dots. A page that was kept from before there were any has none.
+    var dots: [Dot]?
     struct Dot: Decodable, Equatable, Sendable { var cover: String?; var album: String? }
 
     var dial: DayDial {
+        var albums: Set<String> = []
+        let dots = dots ?? mix.filter { $0.cover?.isEmpty == false && albums.insert($0.album_id ?? $0.cover!).inserted }.prefix(11).map { Dot(cover: $0.cover, album: $0.album_id) }
         let many = String(format: "%02d", dots.count)
         return DayDial(title: "Daily mix", day: day, dots: dots.enumerated().map { .init(cover: $1.cover, words: String(format: "%02d", $0 + 1) + " / " + many) })
     }

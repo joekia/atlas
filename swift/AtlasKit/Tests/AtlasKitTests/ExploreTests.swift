@@ -6,7 +6,7 @@ import Testing
 struct MixWordsTests {
     private func mix(_ songs: [(artist: String, album: String, cover: String)]) throws -> ExplorePage {
         let told = songs.enumerated().map { at, song in ["id": "s\(at)", "title": "Song \(at)", "artist": song.artist, "album_id": song.album, "cover": song.cover] }
-        let data = try JSONSerialization.data(withJSONObject: ["day": "2026-12-16", "mix": told, "albums": [], "rows": [], "dots": []])
+        let data = try JSONSerialization.data(withJSONObject: ["day": "2026-12-16", "mix": told, "albums": [], "rows": []])
         return try JSONDecoder().decode(ExplorePage.self, from: data)
     }
 
@@ -14,6 +14,8 @@ struct MixWordsTests {
         let page = try mix([("Ada", "a", "1"), ("Bo", "b", "2"), ("Ada", "a", "1"), ("Cy", "c", ""), ("Di", "d", "4"), ("Ed", "e", "5"), ("Fay", "f", "6")])
         #expect(page.date == "Wednesday, December 16")
         #expect(page.artists == "Ada, Bo, Cy, Di and more")
+        // A page that an older version kept has no dots of its own: they are its albums then.
+        #expect(page.dial.stops.count == 5 && page.dial.dots.map(\.cover) == ["1", "2", "4", "5", "6"] && page.dial.dots.last?.words == "05 / 05")
         #expect(Covers.once(page.mix) == ["1", "2", "4", "5"], "Each album once, and one without a cover not at all.")
         #expect(try mix([("Ada", "a", "1"), ("Bo", "b", "2")]).artists == "Ada, Bo")
     }

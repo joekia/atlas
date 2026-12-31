@@ -56,7 +56,7 @@ struct ThisDayView: View {
     var body: some View {
         let library = app.library, thisDay = library.thisDay
         if let told = thisDay.told, thisDay.isShown {
-            let all = thisDay.allSongs, some = told.years.reduce(0) { $0 + $1.songs }
+            let all = thisDay.allSongs, days = told.years.flatMap { one in (thisDay.songs[one.day] ?? []).map { _ in one.day } }, some = told.years.reduce(0) { $0 + $1.songs }
             Beside(gap: 16) {
                 DayCover(app: app, dial: told.dial).frame(width: window.isSmall ? min(360, cards.room) : 240)
                 VStack(alignment: .leading, spacing: 8) {
@@ -82,29 +82,33 @@ struct ThisDayView: View {
                     Rectangle().fill(palette.line).frame(height: 1)
                     YearRow(app: app, one: one)
                     ForEach(Array((thisDay.songs[one.day] ?? []).enumerated()), id: \.offset) { at, song in
-                        SongRow(app: app, song: song, nth: first + at, look: .numbered, number: String(at + 1), who: who(song)) { play(first + at) }
+                        SongRow(app: app, song: song, nth: first + at, look: .numbered, number: String(at + 1), who: who(song)) { play(song, of: one.day) }
                     }
                     Color.clear.frame(height: 24)
                 }
             }
-            .handful(app, all) { play($0) }
+            .handful(app, all) { if all.indices.contains($0) { play(all[$0], of: days[$0]) } }
         }
     }
 
-    /// A song, and all that comes after it on the page, once every year is here.
-    private func play(_ at: Int) {
+    /// A song, and all that comes after it on the page, once every year is here. Years that come meanwhile move its place.
+    private func play(_ song: Song, of day: Int) {
         Task {
             await app.library.thisDay.getSongs()
-            let all = app.library.thisDay.allSongs
-            if all.indices.contains(at) { app.library.play(all, at: at, from: app.library.thisDay.from) }
+            if let at = app.library.thisDay.place(of: song.id, on: day) { app.library.play(app.library.thisDay.allSongs, at: at, from: app.library.thisDay.from) }
         }
     }
 
     private func key(_ sign: String, _ words: String, main: Bool = false, _ act: @escaping ([Song]) -> Void) -> some View {
         HeadKey(sign: sign, words: words, main: main, can: !asks) {
             $asks.during {
-                await app.library.thisDay.getSongs()
-                if !app.library.thisDay.allSongs.isEmpty { act(app.library.thisDay.allSongs) }
+                let library = app.library, thisDay = library.thisDay
+                await thisDay.getSongs()
+                let all = thisDay.allSongs, some = thisDay.told?.years.reduce(0) { $0 + $1.songs } ?? 0
+                if !all.isEmpty { act(all) }
+                // A part of them is not passed off as all.
+                if all.isEmpty { library.say(library.line.up ? "Not in your library any more." : "These songs need a connection.", wrong: false) }
+                else if all.count < some { library.say("\(grouped(all.count)) of \(grouped(some)) songs \(library.line.up ? "were found" : "can be had without a connection").", wrong: false) }
             }
         }
     }

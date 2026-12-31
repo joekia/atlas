@@ -168,10 +168,14 @@ public final class AppModel {
         past.isUp = { [weak library] in library?.line.up ?? false }
         past.came = { [weak yours, weak library] in
             Task { await yours?.ask() }
-            Task { await library?.thisDay.ask(anew: true) }
+            Task {
+                await library?.thisDay.ask(anew: true)
+                // Other years on its page have their songs to come.
+                if library?.here?.place == .thisDay { await library?.thisDay.getSongs() }
+            }
             if case .history(let history)? = library?.here?.content { Task { await library?.ask(history) } }
         }
-        past.isLooked = { [weak self] in self.map { $0.isOn(.yours) || $0.library.here?.place.isHistory == true || $0.library.here?.place == .explore } ?? false }
+        past.isLooked = { [weak self] in self.map { $0.isOn(.yours) || $0.library.here?.place.isHistory == true || $0.library.here?.place == .explore || $0.library.here?.place == .thisDay } ?? false }
         library.looksForListens = { [weak past] in await past?.look() ?? false }
         yours.isLooked = { [weak self] in self?.isOn(.yours) ?? false }
         yours.changed = { [weak library] in library?.markFiles() }

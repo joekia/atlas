@@ -745,7 +745,8 @@ final class LibraryModel {
         guard let page = here, !page.asksMore else { return }
         say("Making another mix.")
         asksMore(page) { [self] () async throws(Because) in
-            let _: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(today), "again": true, "have": nil])
+            let got: Marked<ExplorePage> = try await engine.ask("explore", ["day": .text(today), "again": true, "have": nil])
+            if let told = got.page { mixOfDay = told }
             // Explore may lie under the mix's own page. It shows the new mix when it comes back.
             for was in trail where [.explore, .mix].contains(was.place) { was.isStale = true }
             if page === here { refresh() } else { page.isStale = true }
