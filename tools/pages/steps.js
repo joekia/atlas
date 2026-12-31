@@ -1628,7 +1628,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await row(1).hover();
     await row(1).getByRole("button", { name: /^More ·/ }).click();
     const says = () => page.locator(".edit-menu").innerText().then((text) => text.split("\n").filter(Boolean).join());
-    is("a song's menu", (await says()) === "Play next,Go to the album,Go to the artist,Add to a playlist,Song radio,Take out of the queue");
+    is("a song's menu", (await says()) === "Play next,Add to a playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
     await shot(page, "queue-menu");
     await page.getByRole("menuitem", { name: "Play next" }).click();
     await page.waitForTimeout(400);
@@ -5398,4 +5398,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./refresh-steps.js")({ part, open, whole, is, shot });
   await require("./backup-steps.js")({ part, open, is, shot });
   await require("./slide-steps.js")({ part, open, is, shot });
+  await require("./several-steps.js")({ part, open, whole, is, shot });
 };

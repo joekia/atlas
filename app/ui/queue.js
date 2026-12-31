@@ -113,17 +113,13 @@ function moveInQueue(row, to) {
 }
 
 // What else can be done with a song: from its key with three dots, or a press with the other button.
-function songMenu(from, row, song) {
+function songMenu(from, row, song, at) {
   const first = (queue.at ?? -1) + 1;
   const all = [];
   if (songAt(row) > first) all.push(["playNext", "Play next", () => moveInQueue(row, first)]);
-  if (hasVideo(song)) all.push(["video", "Watch the video", () => openWatch(song, { from: row.querySelector(".cover") })]);
-  if (song.album_id) all.push(["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]);
-  if (song.artist_id) all.push(["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]);
   if (lineUp) all.push(["listAdd", "Add to a playlist", () => addToPlaylist([song])]);
-  if (lineUp) all.push(["radio", "Song radio", () => songRadio(song)]);
-  all.push(["out", "Take out of the queue", () => takeOut(row)]);
-  openEdit(from, `"${song.title || "No title"}"`, all);
+  all.push(...songLeads(song, row.querySelector(".cover")), ["out", "Take out of the queue", () => takeOut(row)]);
+  openEdit(from, `"${song.title || "No title"}"`, all, at);
 }
 
 function queueRow(song) {
@@ -151,7 +147,7 @@ function queueRow(song) {
   row.append(grip, cover, name, end);
   row.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    songMenu(more, row, song);
+    songMenu(more, row, song, { x: event.clientX, y: event.clientY });
   });
   row.addEventListener("pointerdown", (event) => pullRow(row, event));
   return row;
@@ -172,7 +168,7 @@ function nowCard(song) {
   more.setAttribute("aria-haspopup", "menu");
   card.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    songMenu(more, card, song);
+    songMenu(more, card, song, { x: event.clientX, y: event.clientY });
   });
   const far = el("i", "queue-far");
   card.append(light, cover, name, more, far);

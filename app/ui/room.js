@@ -481,7 +481,7 @@ function songFilm(stage, { song, video }) {
 function roomFilmAway(next = null) {
   const place = byId("room-film");
   // Nothing more of a music video is fetched once it is gone. Another one takes over by itself.
-  if (place.dataset.songs && !(next && next.song)) tauri.core.invoke("video_shown", { on: false }).catch((why) => note(`video: ${why}`));
+  if (place.dataset.songs && !(next && next.song)) tauri.core.invoke("video_shown", { on: false, goes: false }).catch((why) => note(`video: ${why}`));
   delete place.dataset.songs;
   place.classList.remove("is-lit");
   delete place.dataset.of;

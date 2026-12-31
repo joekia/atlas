@@ -18,7 +18,7 @@
 .people-box > .queue-top { min-height: 32px; }
 .people-song { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people-song:empty { display: none; }
-.people { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); padding-bottom: 10px; }
+.people { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); padding-bottom: 28px; }
 .people-part { flex: none; }
 .people-part h3 { margin: 0; padding: 16px 16px 7px; }
 #people-said:not(:empty) { margin: 8px 0 0; }

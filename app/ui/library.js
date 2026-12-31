@@ -279,6 +279,13 @@ function asking() {
   };
 }
 
+// A press on the row plays the song, and so does its menu (several.js).
+function pressPlays(row, song, play, about) {
+  const plays = () => (!lineUp && !savedIds.has(song.id) ? said("library-said", "This song needs a connection.", false) : play());
+  row.addEventListener("click", plays);
+  isSong(row, song, { play: plays, ...about });
+}
+
 // One song in a list: its number (or none), title, who, its heart, what kind of file, how long, and four small
 // keys that add it to the queue or to a playlist, or play songs like it. Pressing the row anywhere else does `play`. The title is a button, so the row
 // can be reached and pressed from the keyboard.
@@ -287,13 +294,7 @@ function songRow(song, number, who, play) {
   // The id lets the player mark this row while the song plays.
   row.dataset.song = song.id;
   markFiles();
-  row.addEventListener("click", () => {
-    if (!lineUp && !savedIds.has(song.id)) {
-      said("library-said", "This song needs a connection.", false);
-      return;
-    }
-    play();
-  });
+  pressPlays(row, song, play);
   const title = el("button", "track-title", song.title || "No title");
   title.type = "button";
   const next = press("mini", (event) => {
@@ -338,6 +339,14 @@ function songOfAny(song, play) {
   const row = songRow(song, "", [song.artist, song.album].filter(Boolean).join(" · "), play);
   row.classList.add("has-cover");
   row.firstElementChild.replaceWith(songCover(song));
+  return row;
+}
+
+// The same with its number in front of the cover, where the order counts: in playlists and in the daily mix (Joey, Dec 30, 2026).
+function numberedSong(song, number, who, play) {
+  const row = songRow(song, number, who, play);
+  row.classList.add("has-cover", "has-number");
+  row.firstElementChild.after(songCover(song));
   return row;
 }
 
@@ -1043,6 +1052,7 @@ function refreshLibrary() {
 function drawBack() {
   keepPicks();
   closeEdit();
+  severalOver();
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;

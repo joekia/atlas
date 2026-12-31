@@ -4,6 +4,8 @@
    the queue's foot stays where it is, however many songs there are. */
 .side { align-self: stretch; }
 .side > .frame { flex: 1 1 0; margin-bottom: 14px; }
+/* What goes on below the edge of a panel fades out there, and is not cut through the middle of a line. */
+.side > .frame > :is(.devices, .people, .yours) { mask-image: linear-gradient(#000 calc(100% - 28px), #0000); }
 :where(.side) > .frame { min-height: 0; padding: 14px 16px 0; }
 :is(.side-words, .side-people, .side-yours, .side-devices) .queue-box, #page:not(.side-words) .words-box, #page:not(.side-people) .people-box,
 #page:not(.side-yours) .yours-box, #page:not(.side-devices) .devices-box { display: none; }

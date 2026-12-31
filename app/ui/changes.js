@@ -22,12 +22,17 @@ const CHANGES = [
       "Headphone correction, in the Settings under Sound: for the AirPods Max and the DT 770 Pro X. It is off until you choose, each output has its own, and the player bar says Corrected while it is on. That is not bit-perfect.",
       "AirPlay: the speakers of the house stand in Devices, and under Plays through in the Settings. The song that plays goes on there from its place, without a gap, and back the same way. Each speaker keeps its own loudness. When ATLAS is opened anew it plays on this PC again.",
       "Get all on a playlist is one import: the songs that come for it stand in the Inbox as one card, and one press takes in every song that needs no look. Each song says which album it goes into.",
-      "Songs in the History that are not in your library have a bookmark. It puts them on the wishlist, and takes them off again."
+      "Songs in the History that are not in your library have a bookmark. It puts them on the wishlist, and takes them off again.",
+      "Multi-select: drag over songs to pick them, on every page with songs. Ctrl and a click picks one more, Shift and a click all up to there, Ctrl+A all of them, and Escape lets go. A bar offers Play next, Add to queue, Add to a playlist and Take out of the playlist.",
+      "Right-click a song for its menu: the same actions, and the way to its album, its artist and its radio.",
+      "Songs taken out of a playlist or moved in it can be put back, with Undo or Ctrl+Z. Drag a picked song by its number to move all that are picked.",
+      "Previous, Play and Next stand under ATLAS's picture in the taskbar."
     ],
     "better": [
       "Without a connection the Settings keep their tabs and their search.",
       "A play that Navidrome could not be told of is kept and told once there is a connection, also when ATLAS was closed in between.",
       "Add to a playlist shows each playlist's cover, and the one you last added to stands on top. A new name or cover counts as a change too.",
+      "Playlists and the daily mix show each song's cover.",
       "In Canary only: a new look, with rounded corners, a player bar and tabs of its own, and covers that lead each page. The switch is in the Settings, under Canary, and is off until you turn it on.",
       "In the new look, hold a key of a group and slide: a piece of glass follows, and letting go opens what is under it. It works on the tabs at the top, the keys of the player, the tabs of the Inbox and the Settings, and the tools of Playlists. Let go beside the group and nothing happens.",
       "Next has a clearer icon: the play sign stands at the top of the list, and for Add to queue at its end, as before.",

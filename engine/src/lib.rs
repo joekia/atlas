@@ -21,6 +21,9 @@ pub mod alone;
 pub mod correct;
 /// The number on the icon in the taskbar, as a picture.
 pub mod badge;
+// The keys under its picture in the taskbar. Needs serde_json, which comes with the Navidrome client.
+#[cfg(feature = "navidrome")]
+pub mod taskbar;
 /// Songs kept on disk, so that they are still here after the app is closed and opened again.
 pub mod kept;
 #[cfg(feature = "navidrome")]

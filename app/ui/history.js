@@ -261,7 +261,7 @@ function pastRow(song, mark, more, play) {
   }
   title.type = "button";
   row.dataset.song = song.id;
-  row.addEventListener("click", () => (!lineUp && !savedIds.has(song.id) ? said("library-said", "This song needs a connection.", false) : play()));
+  pressPlays(row, song, play, { past: true });
   for (const [sign, what, next] of [["playNext", "Next", true], ["playLast", "Add to queue", false]]) {
     const key = press("mini", async (event) => {
       event.stopPropagation();

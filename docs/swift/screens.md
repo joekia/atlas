@@ -418,7 +418,7 @@ Empty: favorites.js:194-198, for example "Nothing is loved yet. The heart on the
 - Folders: first in the list (S:4746); drag onto one opens nothing (S:4748-4749); folder in folder (S:4752); beside all, stays (S:4754); not offered itself (S:4770); deleting keeps what was in it (S:4775); move from the playlist's page (S:4783); without Atlas every playlist shows, and why (S:4790).
 - AudioMuse's playlists can be switched off, and that is kept (S:4801-4816).
 
-**Commands:** `playlists` (main.rs:733), `playlist` (745), `playlist_make` (871), `playlist_rename` (876), `playlist_delete` (881), `playlist_add` (893), `playlist_remove` (899), `playlist_move` (905), `playlist_cover` (911), `playlist_pin` (853), `playlist_put` (939), `folder_make` (917), `folder_rename` (922), `folder_move` (927), `folder_delete` (933).
+**Commands:** `playlists` (main.rs:733), `playlist` (745), `playlist_make` (871), `playlist_rename` (876), `playlist_delete` (881), `playlist_add` (893), `playlist_take`, `playlist_back`, `playlist_places` (`playlist_remove` and `playlist_move` are for one song and no page uses them any more), `playlist_cover` (911), `playlist_pin` (853), `playlist_put` (939), `folder_make` (917), `folder_rename` (922), `folder_move` (927), `folder_delete` (933).
 Folders and pins come from Atlas, playlists from Navidrome: both can be away on their own.
 
 **Added on checking**
@@ -430,7 +430,19 @@ Folders and pins come from Atlas, playlists from Navidrome: both can be away on 
 - Questions: "Take the cover of X off? Navidrome then makes one from its albums." / "Take it off". "Delete the playlist X with its n songs? It goes from Navidrome and every player, and can't be brought back. The songs stay in your library." / "Delete it". "Delete the folder X? The playlists in it stay. They move up one." / "Delete it". The key that cancels has the keyboard first (playlists.js:95).
 - Names have at most 200 letters. In the box to add songs Enter takes the only match, or the one of that very name (playlists.js:182-190).
 - The pencil's menu stands 6 px under its key and 8 px from the edges (edit.js:34-41). It closes when the page scrolls or the window changes size (:57-58) and on Tab; Home and End work in it.
-- Shapes: `playlists` {audiomuse, have} → {lists[{id, name, songs, counted, seconds, cover, turn, fixed, month, folder}], pinned[ids], folders[{id, name, parent, depth, holds[up to 4 ids], counted}], why, imports} (fake.js:305, 621-633); `playlist` → the same card with pinned, tracks[songs with `at` from 1], absent?, rules?{any, parts[], order} (:737); `playlist_make` {name, songs} → {id, name}; `playlist_add` → {added, had} (:744-750); `playlist_remove` {id, at}, `playlist_move` {id, at, to}, both from 1; `folder_make` {name, parent} → {id}.
+- Shapes: `playlists` {audiomuse, have} → {lists[{id, name, songs, counted, seconds, cover, turn, fixed, month, folder}], pinned[ids], folders[{id, name, parent, depth, holds[up to 4 ids], counted}], why, imports} (fake.js:305, 621-633); `playlist` → the same card with pinned, tracks[songs with `at` from 1], absent?, rules?{any, parts[], order} (:737); `playlist_make` {name, songs} → {id, name}; `playlist_add` → {added, had} (:744-750); `playlist_take` {id, songs[{at, song}]}, `playlist_back` the same, `playlist_places` {id, songs[{at, song, to}]}, all from 1; `folder_make` {name, parent} → {id}.
+
+### Several songs at once, and a song's menu (several.js, several.css; Joey, Dec 30, 2026)
+
+- Everywhere a song stands in a list of the page: albums, playlists, daily mix, Songs, search, favorites, months, History.
+- **Picking:** a pull over the rows (8 px up or down, or 24 aside), Ctrl and a click for one more, Shift and a click up to there, Ctrl+A for all on show. While some are picked a plain click picks or lets go. A pull that begins on a picked row lets go of what it passes. Within reach of an edge the page scrolls and goes on picking. A finger holds a song for 420 ms, then taps others or pulls over them.
+- **The number moves, the rest of the row picks.** Pulling the number of a picked row moves all that are picked.
+- **Letting go:** Escape during a pull voids that pull, Escape again lets go of all, and so do another page and anything done with them. An open menu takes the Escape first.
+- **The bar** stands at the foot of the page: "3 songs", Play next, Add to queue, Add to a playlist, Take out of the playlist (only in one that can be changed), and a cross. Signs alone where it has 680 px or less.
+- **Undo:** "3 songs taken out" with Undo, or Ctrl+Z. The same for a row's own x and for moves.
+- **The menu** (right-click, at the pointer): Play, Play next, Add to queue, Add to a playlist, Take out of the playlist, Watch the video, Go to the album, Go to the artist, Song radio, Pick several. On a picked one it is for all of them: the first five, and Let them go. A song that is not here yet has what its own key does.
+- In a playlist, the daily mix and a month's list the cover (40) stands behind the number.
+- Checks: tools/pages/several-steps.js.
 
 ---
 
@@ -442,7 +454,7 @@ Band: cover 196 (108 at 560 and less), name 700 clamp(34, 4.6cqw, 58)/.9, keys 4
 - Commands `month_played` (main.rs:791; good for 10 min, months.js:19), `month_make` (797), `playlist`, `playlist_add`.
 
 ### Songs of a playlist that are not here yet (small to medium; absent.js, absent.css)
-Rows at least 45 high, columns 28 | 2fr | 1fr | 325 (229 without the rate), words at .5; an 8 px square: filled in the Inbox, empty on its way, red when it did not come; 1 px line along the foot for how far (absent.css:2-18). Above: "n songs are not here yet.", "Get all n" or "Get the other n", Undo. Asked again every 30 s (absent.js:9).
+Rows at least 56 high, columns 28 | 40 (an empty square where a cover would be) | 2fr | 1fr | 369 (less without the rate), words at .5; an 8 px square: filled in the Inbox, empty on its way, red when it did not come; 1 px line along the foot for how far (absent.css:2-18). Above: "n songs are not here yet.", "Get all n" or "Get the other n", Undo. Asked again every 30 s (absent.js:9).
 - absent-steps: they stand where they belong and say how they stand (:25-27); a press on a song plays only what is here (:51); a song can be pulled past them (:66); Get it puts it on the wishlist (:70), bookmark takes it off (:73); one key for all, with Undo for those only (:77-82); refusal is said (:85); look once more for one that did not come (:88); can be hidden, and kept (:93); one in the Inbox leads there (:105).
 - Commands `want_add` (1395), `want_remove` (1401), `want_again` (1425), `want_all` (1407), `want_none` (1413).
 

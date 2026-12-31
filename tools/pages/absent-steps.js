@@ -62,7 +62,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.mouse.move(to.x + 10, to.y + to.height, { steps: 4 });
   await page.mouse.up();
   await page.waitForTimeout(250);
-  const moved = (await asked("playlist_move")).pop();
+  const [moved] = (await asked("playlist_places")).pop().songs;
   is("a song is pulled past them to where the line is", moved.at === 1 && moved.to === 3);
 
   // One is got, and taken off again.

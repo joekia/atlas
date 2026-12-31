@@ -707,6 +707,7 @@ function markPlaying() {
     // The current song's heart is the freshest word there is on it.
     if (same && row.heart) row.heart(Boolean(song.loved));
   }
+  severalAgain();
 }
 
 // ---- The system's own media controls

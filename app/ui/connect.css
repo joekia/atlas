@@ -1,7 +1,7 @@
 /* The devices (connect.js): each in a card, the one you hear or control on top, and where the sound of this PC goes in rows. */
 .devices-box { gap: 12px; }
 .devices-box > .queue-name { line-height: 32px; }
-.devices { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 0 16px 14px; }
+.devices { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 0 16px 28px; }
 .devices p, .device-top h3 { margin: 0; }
 .device-card { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #ffffff2e; color: #fff; }
 .device-card + .device-card { margin-top: var(--space-2); }

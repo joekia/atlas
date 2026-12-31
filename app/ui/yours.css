@@ -48,7 +48,7 @@
 .yours-chart figcaption { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; color: var(--ink-muted); }
 
 /* What often comes right after it. Its keys are always in sight. */
-.yours-next { position: relative; padding: 0 0 10px; }
+.yours-next { position: relative; padding: 0 0 28px; }
 .yours-next h3 { margin: 0; padding: 16px 16px 7px; }
 .yours-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; grid-template-rows: 20px minmax(18px, auto); align-content: center; gap: 0 4px; padding: 7px 12px 7px 16px; cursor: pointer; }
 .yours-row:hover { background: #ffffff0f; }

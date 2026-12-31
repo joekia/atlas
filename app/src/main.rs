@@ -236,11 +236,19 @@ fn pick_bytes(home: tauri::State<'_, Arc<Home>>, file: String) -> Result<tauri::
     home.picks.bytes(&file).map(tauri::ipc::Response::new)
 }
 
-/// Whether a music video is on show. While one is, the system's media keys are the page's, which gives them to the
-/// video. Once none is, nothing more of it is fetched.
+/// Whether the music video on show goes, for the keys in the taskbar.
+#[cfg(target_os = "windows")]
+static FILM_GOES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a music video is on show, and whether it goes. While one is, the system's media keys are the page's, which gives
+/// them to the video. Once none is, nothing more of it is fetched.
 #[tauri::command]
-fn video_shown(home: tauri::State<'_, Arc<Home>>, on: bool) {
+fn video_shown(home: tauri::State<'_, Arc<Home>>, on: bool, goes: bool) {
     home.video_on(on);
+    #[cfg(target_os = "windows")]
+    FILM_GOES.store(goes, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(not(target_os = "windows"))]
+    let _ = goes;
     // The web view plays its sound, which it can't as long as a paused song has the device to itself.
     #[cfg(target_os = "windows")]
     audio_probe::exclusive::wanted(on);
@@ -315,6 +323,14 @@ fn system_controls(app: &tauri::App) {
     let heard = Arc::new(Mutex::new(system::Heard::default()));
     #[cfg(target_os = "windows")]
     let hears = heard.clone();
+    // The keys under ATLAS's picture in the taskbar do what those of a keyboard do.
+    #[cfg(target_os = "windows")]
+    pc::when_pressed({
+        let press = press.clone();
+        move |pressed| {
+            let _ = press.send((pressed, std::time::Instant::now()));
+        }
+    });
     let there = app.handle().clone();
     std::thread::spawn(move || {
         for (pressed, came) in presses {
@@ -371,6 +387,9 @@ fn system_controls(app: &tauri::App) {
         // The song whose cover Windows' panel was last given, which takes it from here and not from the library.
         #[cfg(target_os = "windows")]
         let mut told = None;
+        // The keys in the taskbar, as they are.
+        #[cfg(target_os = "windows")]
+        let mut keys = None;
         let mut failed = false;
         // What the Mac was last told of shuffle and repeat.
         #[cfg(target_os = "macos")]
@@ -381,6 +400,17 @@ fn system_controls(app: &tauri::App) {
                 std::thread::sleep(SYSTEM_LOOK);
             }
             while looks.try_recv().is_ok() {}
+            #[cfg(target_os = "windows")]
+            {
+                let home = handle.state::<Arc<Home>>();
+                let now = audio_probe::taskbar::keys(&home.playing.stands(), home.is_video_on().then(|| FILM_GOES.load(std::sync::atomic::Ordering::SeqCst)));
+                if keys.as_ref() != Some(&now) {
+                    if let Some(window) = handle.get_webview_window("main") {
+                        pc::keys(&window, now.clone());
+                    }
+                    keys = Some(now);
+                }
+            }
             let (queue, deck) = handle.state::<Arc<Home>>().for_controls();
             #[cfg(target_os = "windows")]
             let pictured;
