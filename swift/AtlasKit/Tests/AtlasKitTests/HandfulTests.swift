@@ -138,7 +138,7 @@ import Testing
         // The other button: for all of them on one that is picked, and for that one alone elsewhere.
         try await mouse(.rightMouseDown, 1)
         try await until("the menu") { app.menu.key != nil }
-        #expect(app.menu.rows.map(\.words) == ["Play", "Play next", "Add to queue", "Add to a playlist", "Take out", "Let them go"])
+        #expect(app.menu.rows.map(\.words) == ["Play", "Play next", "Add to queue", "Add to a playlist", "Take out of the playlist", "Let them go"])
         app.menu.close()
         try await Task.sleep(for: .milliseconds(300))
         try await click(4)
@@ -174,7 +174,7 @@ import Testing
         let was = ids()
         #expect(app.shortcut(.all) && handful.picked.count == was.count)
         for one in handful.picked.keys where ![1, 4, 5].contains(one.at) { handful.turn(one) }
-        try #require(app.handfulDoes.last).act()
+        #expect(app.shortcut(.takeOut))
         try await until("three less") { ids().count == was.count - 3 && !handful.isOn }
         #expect(ids() == was.enumerated().filter { ![1, 4, 5].contains($0.offset) }.map(\.element))
         #expect(handful.note?.words == "3 songs taken out")

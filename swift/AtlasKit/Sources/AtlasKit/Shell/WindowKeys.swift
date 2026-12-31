@@ -88,6 +88,8 @@ enum WindowKeys {
         case .keyboardReturnOrEnter: 36
         case .keypadEnter: 76
         case .keyboardEscape: 53
+        case .keyboardDeleteOrBackspace: 51
+        case .keyboardDeleteForward: 117
         case .keyboardUpArrow: 126
         case .keyboardDownArrow: 125
         case .keyboardRightArrow: 124

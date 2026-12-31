@@ -202,7 +202,7 @@ struct SongRow: View {
             let ink = isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint
             front(Text(number).font(isPlaying && app.pageIsLit ? Face.mono.font(12).bold() : Face.mono.font(12)).foregroundStyle(ink), wide: 28)
         } else if let list {
-            Grip(row: list, title: title, can: !offline, isPicked: isPicked, ink: isPlaying ? palette.signal : hovered ? palette.ink : palette.inkMuted) { _ = app.library.handful.takes(one, heldKeys) }
+            Grip(row: list, title: title, can: !offline, isPicked: isPicked, pile: { app.library.handful.pile(one) }, ink: isPlaying ? palette.signal : hovered ? palette.ink : palette.inkMuted) { _ = app.library.handful.takes(one, heldKeys) }
         } else if look == .numbered { front(Text(number).data().foregroundStyle(isPlaying ? palette.signal : palette.inkMuted), wide: 28) }
     }
 
@@ -221,7 +221,7 @@ struct SongRow: View {
         let title = name(song.title, or: "No title"), out = offline && !isHere, under = did ?? who
         return VStack(spacing: 2) {
             HStack(spacing: 12) {
-                if let list { Grip(row: list, title: title, can: !offline, isPicked: isPicked, ink: isPlaying ? palette.signal : palette.inkMuted) { _ = app.library.handful.takes(one, heldKeys) } } else if look != .list { front(Text(number).data().foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint), wide: 24) }
+                if let list { Grip(row: list, title: title, can: !offline, isPicked: isPicked, pile: { app.library.handful.pile(one) }, ink: isPlaying ? palette.signal : palette.inkMuted) { _ = app.library.handful.takes(one, heldKeys) } } else if look != .list { front(Text(number).data().foregroundStyle(isPlaying ? (app.isLit ? palette.ink : palette.signal) : palette.inkFaint), wide: 24) }
                 if look == .list || hasBoth { cover(44) }
                 VStack(alignment: .leading, spacing: 1) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(15)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))

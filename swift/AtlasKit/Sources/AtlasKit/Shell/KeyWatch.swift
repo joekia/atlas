@@ -200,6 +200,7 @@ final class KeyWatch {
         case (124, false, true): .seek(5)
         case (123, false, true): .seek(-5)
         case (53, false, false): .leave
+        case (51, false, false), (117, false, false): .takeOut
         case (126, false, false): .scroll(.lines(-40))
         case (125, false, false): .scroll(.lines(40))
         case (116, false, false): .scroll(.pages(-1))

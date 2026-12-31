@@ -129,6 +129,19 @@ extension LibraryModel {
         if typed { pulls.wants = to }
     }
 
+    /// The same for all that were pulled along: they stand one after the other then, the first of them at `to`.
+    func move(in page: ListPage, _ from: [Int], to: Int, _ pulls: Pulls) async {
+        if from.count == 1 { return await move(in: page, from[0], to: to, pulls) }
+        let ways = from.enumerated().compactMap { nth, one -> Way? in
+            guard page.tracks.indices.contains(one), page.tracks.indices.contains(to + nth), let at = page.tracks[one].at, let goal = page.tracks[to + nth].at else { return nil }
+            return Way(at: at, song: page.tracks[one].id, to: goal)
+        }
+        guard ways.count == from.count, await change("playlist_places", ["id": .text(page.card.id), "songs": .list(ways.map(\.told))], as: Json.self) != nil else { return }
+        keeps(.init(id: page.card.id, what: .pile(ways)))
+        handful.clear()
+        await refreshed()
+    }
+
     /// Takes songs out of a playlist, by their places on its page. They can be put back.
     @discardableResult func takeOut(of page: ListPage, _ all: [Int]) async -> Bool {
         let took = all.filter(page.tracks.indices.contains).compactMap { nth in page.tracks[nth].at.map { Taken(at: $0, song: page.tracks[nth].id) } }
@@ -177,11 +190,11 @@ extension LibraryModel {
 
     /// A playlist, a folder or a song in a playlist that was moved, and where it stood before.
     struct Moved: Equatable {
-        enum What: Equatable { case list(was: String?), folder(was: String?), song(list: String, at: Int, was: Int), songs([Taken]) }
+        enum What: Equatable { case list(was: String?), folder(was: String?), song(list: String, at: Int, was: Int), songs([Taken]), pile([Way]) }
         var id: String
         var what: What
         /// The playlist it is a song of.
-        var list: String? { switch what { case .song(let list, _, _): list; case .songs: id; default: nil } }
+        var list: String? { switch what { case .song(let list, _, _): list; case .songs, .pile: id; default: nil } }
     }
     /// A song that was taken out of a playlist, and its place there.
     struct Taken: Equatable {
@@ -189,12 +202,19 @@ extension LibraryModel {
         var told: Json { ["at": .number(Double(at)), "song": .text(song)] }
     }
 
+    /// A song that went to another place together with others.
+    struct Way: Equatable {
+        let at: Int, song: String, to: Int
+        var told: Json { ["at": .number(Double(at)), "song": .text(song), "to": .number(Double(to))] }
+        var back: Way { Way(at: to, song: song, to: at) }
+    }
+
     private func put(_ one: Moved, in folder: String?) async {
         let to = folder.map(Json.text) ?? .none
         switch one.what {
         case .list(let was): guard was != folder, await changeAndShow("playlist_put", ["id": .text(one.id), "folder": to]) else { return }
         case .folder(let was): guard was != folder, await changeAndShow("folder_move", ["id": .text(one.id), "parent": to]) else { return }
-        case .song, .songs: return
+        case .song, .songs, .pile: return
         }
         keeps(one)
     }
@@ -226,6 +246,7 @@ extension LibraryModel {
             case .folder(let was): await changeAndShow("folder_move", ["id": .text(one.id), "parent": was.map(Json.text) ?? .none])
             case .song(let list, let at, let was): await changeAndShow("playlist_move", ["id": .text(list), "at": .number(Double(at)), "song": .text(one.id), "to": .number(Double(was))])
             case .songs(let took): await changeAndShow("playlist_back", ["id": .text(one.id), "songs": .list(took.map(\.told))])
+            case .pile(let ways): await changeAndShow("playlist_places", ["id": .text(one.id), "songs": .list(ways.map(\.back.told))])
             }
             takesBack = false
         }

@@ -380,8 +380,8 @@ struct ListView: View {
         let library = app.library, canChange = told.card.fixed != true
         return SongRow(app: app, song: song, nth: at, look: .numbered, number: String(at + 1), who: who(song),
                        list: canChange ? ListRow(pulls: pulls, at: at) { Task { await library.takeOut(of: told, [at]) } } : nil) { library.play(told.tracks, at: at, from: told.card.from) }
-            .background(pulls.held == at ? palette.surface2 : .clear, in: .rect(cornerRadius: Refresh.corner(0, .card), style: .continuous))
-            .opacity(pulls.held == at ? 0.6 : 1)
+            .background(pulls.holds(at) ? palette.surface2 : .clear, in: .rect(cornerRadius: Refresh.corner(0, .card), style: .continuous))
+            .opacity(pulls.holds(at) ? 0.6 : 1)
             .overlay(alignment: pulls.line?.isUnder == true ? .bottom : .top) { if pulls.line?.row == at { Rectangle().fill(palette.ink).frame(height: 2) } }
             .onGeometryChange(for: ClosedRange<Double>.self) { let box = $0.frame(in: .named("songs")); return box.minY...box.maxY } action: { pulls.rows[at] = $0 }
     }

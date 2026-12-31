@@ -69,6 +69,8 @@ final class Handful {
 
     var isOn: Bool { !picked.isEmpty }
     var isPulled: Bool { pull != nil }
+    /// All that are picked in its list, when it is one of them.
+    func pile(_ one: One?) -> [Int] { one.map { has($0) ? picked.keys.filter { [shelf = $0.shelf] in $0.shelf == shelf }.map(\.at).sorted() : [] } ?? [] }
     func has(_ one: One?) -> Bool { one.map { picked[$0] != nil } ?? false }
 
     /// All of them, as they stand on the page.
@@ -288,7 +290,7 @@ private struct Shelved: ViewModifier {
         content
             .environment(\.shelf, shelf)
             .modifier(Pulled(handful: handful, shelf: shelf))
-            .otherPressed(can: { app.showsPage && app.isOnTop($0) && app.library.carry.room.contains($0) }, opens)
+            .otherPressed(can: { app.showsPage && app.isOnTop($0) && app.library.carry.room.contains($0) }) { at, _ in opens(at) }
             .opensMenu(app.menu, shelf.id)
             .onGeometryChange(for: Double.self) { $0.frame(in: .named("window")).minX } action: { shelf.left = $0 }
             .onHover { if $0 { handful.pointed = shelf.id } }
@@ -384,7 +386,7 @@ extension AppModel {
     func does(_ song: Song, _ one: Handful.One?, in shelf: SongShelf?) -> [PopMenu.Row] {
         let handful = library.handful, up = library.line.up
         if handful.has(one), handful.picked.count > 1 {
-            return [.init("play", "Play") { self.withHandful { self.library.play($0, at: 0); return true } }] + handfulDoes.map { does in .init(does.sign, does.words, does.act) } + [.init("out", "Let them go") { handful.clear() }]
+            return [.init("play", "Play") { self.withHandful { self.library.play($0, at: 0); return true } }] + handfulDoes.map { does in .init(does.sign, does.isRed ? "Take out of the playlist" : does.words, does.act) } + [.init("out", "Let them go") { handful.clear() }]
         }
         let isLoved = library.isLoved(song.id, song.loved), here = library.here?.place
         // Of a song that was heard once only the names are known: it is asked for first.

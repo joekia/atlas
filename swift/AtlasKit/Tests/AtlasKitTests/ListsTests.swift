@@ -44,7 +44,7 @@ struct PullTests {
     private func pulls(_ moved: @escaping (Int, Int) -> Void) -> Pulls {
         let pulls = Pulls()
         for at in 0..<5 { pulls.rows[at] = Double(at) * 50...Double(at + 1) * 50 }
-        (pulls.top, pulls.room, pulls.moves) = (100, 0...1000, moved)
+        (pulls.top, pulls.room, pulls.moves) = (100, 0...1000, { moved($0[0], $1) })
         return pulls
     }
 
@@ -65,6 +65,21 @@ struct PullTests {
         #expect(pulls.line == nil)
         pulls.ends()
         #expect(moved == [[1, 2], [1, 4], [3, 0]] && pulls.held == nil)
+    }
+
+    /// Pulled by one of them, all that are picked go, next to each other or not.
+    @Test func aPileGoesWhereTheLineIs() {
+        var moved: [([Int], Int)] = []
+        let pulls = pulls { _, _ in }
+        pulls.moves = { moved.append(($0, $1)) }
+        func pull(_ row: Int, _ pile: [Int], _ y: Double) -> Pulls.Line? { pulls.pulls(row, pile: pile, to: 100 + y); defer { pulls.ends() }; return pulls.line }
+        #expect(pull(1, [1, 3], 240) == .init(row: 4, isUnder: true))
+        #expect(pull(3, [1, 3], 10) == .init(row: 0))
+        // Between the two, which brings them together.
+        #expect(pull(3, [1, 3], 120) == .init(row: 2))
+        // Where they are already, and one that is not picked goes alone.
+        #expect(pull(2, [1, 2], 80) == nil && pull(0, [1, 3], 240) == .init(row: 4, isUnder: true))
+        #expect(moved.map(\.0) == [[1, 3], [1, 3], [1, 3], [0]] && moved.map(\.1) == [3, 0, 1, 4])
     }
 
     @Test func escStopsAPullUntilTheHandLetsGo() {
@@ -223,6 +238,14 @@ struct ListsTests {
         #expect(list(app)?.tracks.map(\.id) == ids && !app.shortcut(.undo))
         await app.library.takeOut(of: try #require(list(app)), [0])
         try await until("one less") { list(app)?.tracks.map(\.id) == Array(ids.dropFirst()) }
+    }
+
+    @Test func aPileIsMovedAndTakenBack() async throws {
+        let app = try await open(.playlist("p-1")), told = try #require(list(app)), ids = told.tracks.map(\.id)
+        await app.library.move(in: told, [1, 4, 5], to: 0, Pulls())
+        #expect(list(app)?.tracks.map(\.id) == [1, 4, 5, 0, 2, 3].map { ids[$0] } + ids.dropFirst(6))
+        #expect(app.shortcut(.undo))
+        try await until("the order again") { list(app)?.tracks.map(\.id) == ids }
     }
 
     @Test func thePencilChangesNamePlaceAndCover() async throws {

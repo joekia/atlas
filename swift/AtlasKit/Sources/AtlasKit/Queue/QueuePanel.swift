@@ -99,22 +99,22 @@ struct QueuePanel: View {
 
 extension AppModel {
     /// What else can be done with a song of the queue: from its key with three dots, or a press with the other button.
-    func openSongMenu(_ nth: Int, at key: String) {
+    func openSongMenu(_ nth: Int, at key: String, spot: CGPoint? = nil) {
         guard queue.lineup.songs.indices.contains(nth) else { return }
         let song = queue.lineup.songs[nth], first = queue.plan.first
         var rows: [PopMenu.Row] = []
         if nth > first { rows.append(.init("playNext", "Play next") { Task { await self.queue.move(nth, to: first) } }) }
+        if library.line.up { rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) }) }
         if watch.has(song) {
             let serials = queue.lineup.serials
             rows.append(.init("video", "Watch the video") { Task { await self.watch.open(song, from: serials.indices.contains(nth) ? "queue-\(serials[nth])" : nil) } })
         }
         if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
         if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
-        if library.line.up { rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) }) }
         if library.line.up { rows.append(.init("radio", "Song radio") { self.library.radio(song) }) }
         rows += downloads.rows(song)
         rows.append(.init("out", "Take out of the queue") { self.queue.takeOut(nth) })
-        menu.open(at: key, for: "\"\(name(song.title, or: "No title"))\"", rows)
+        menu.open(at: key, for: "\"\(name(song.title, or: "No title"))\"", rows, spot: spot)
     }
 }
 
@@ -222,7 +222,7 @@ private struct NowCard: View {
         .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).refreshed { $0.clipShape(.capsule).padding(.horizontal, 12).padding(.bottom, 1) }.accessibilityHidden(true) }
         .clipped()
         .edged(.field, Color(0xffffff, 0x2e / 255.0))
-        .otherPressed(can: app.isOnTop) { _ in app.openSongMenu(nth, at: "card") }
+        .otherPressed(can: app.isOnTop) { at, _ in app.openSongMenu(nth, at: "card", spot: at) }
     }
 }
 
@@ -301,7 +301,7 @@ private struct QueueList: View {
             }
             // The room for what shows how far it is scrolled.
             .padding(.trailing, Refresh.now(0, 16))
-            .otherPressed(inIt: true, can: app.isOnTop) { at in if let item = queue.plan.item(at: at.y), let nth = item.nth { app.openSongMenu(nth, at: item.id) } }
+            .otherPressed(can: app.isOnTop) { at, inIt in if let item = queue.plan.item(at: inIt.y), let nth = item.nth { app.openSongMenu(nth, at: item.id, spot: at) } }
             .contentShape(.rect)
             #if os(macOS)
             .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("queue")).onChanged {
@@ -519,15 +519,16 @@ extension OtherButton: NSViewRepresentable {
 #endif
 
 extension View {
-    /// The other button of the mouse, anywhere on it: where in the window that was, or `inIt`. `can`, asked with the point in the
-    /// window, leaves it to what lies over this.
-    @ViewBuilder func otherPressed(inIt: Bool = false, can: @escaping (CGPoint) -> Bool = { _ in true }, _ press: @escaping (CGPoint) -> Void) -> some View {
+    /// The other button of the mouse, anywhere on it, and where that was. `can`, asked with the point in the window, leaves it to
+    /// what lies over this.
+    @ViewBuilder func otherPressed(can: @escaping (CGPoint) -> Bool, _ press: @escaping (_ inWindow: CGPoint, _ inIt: CGPoint) -> Void) -> some View {
         #if os(macOS)
-        background { GeometryReader { room in let inWindow = { (at: CGPoint) in let box = room.frame(in: .named("window")); return CGPoint(x: box.minX + at.x, y: box.minY + at.y) }
-            OtherButton(can: { can(inWindow($0)) }) { press(inIt ? $0 : inWindow($0)) }
+        background { GeometryReader { room in
+            let inWindow = { (at: CGPoint) in let box = room.frame(in: .named("window")); return CGPoint(x: box.minX + at.x, y: box.minY + at.y) }
+            OtherButton(can: { can(inWindow($0)) }) { press(inWindow($0), $0) }
         } }
         #else
-        if inIt { gesture(OtherTap(space: .local, press: press)) } else { gesture(OtherTap(space: .named("window"), press: press)) }
+        gesture(OtherTap(press: press))
         #endif
     }
 }

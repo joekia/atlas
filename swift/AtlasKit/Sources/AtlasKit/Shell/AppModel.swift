@@ -923,6 +923,9 @@ public final class AppModel {
             // Only where one sees it go back.
             return library.carry.held == nil && library.pulls?.held == nil && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
         case .all: return showsPage && library.asks.now == nil && library.handful.takeAll()
+        case .takeOut:
+            guard showsPage, library.asks.now == nil, let out = handfulDoes.first(where: \.isRed) else { return false }
+            out.act()
         case .leave:
             if letsGo() { return true }
             if showsPage, library.handful.isOn {
@@ -948,7 +951,7 @@ public final class AppModel {
     }
 }
 
-enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, settings, undo, all, scroll(AppModel.Scroll.By) }
+enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, settings, undo, all, takeOut, scroll(AppModel.Scroll.By) }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable

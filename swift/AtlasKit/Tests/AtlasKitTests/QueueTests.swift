@@ -176,7 +176,7 @@ struct QueueTests {
     @Test func theMenuPutsASongFirstAndTakesOneOut() async throws {
         let app = try await app(), were = titles(app), row = app.queue.plan.rowsToCome[4]
         app.openSongMenu(try #require(row.nth), at: row.id)
-        #expect(app.menu.rows.map(\.words) == ["Play next", "Go to the album", "Go to the artist", "Add to a playlist", "Song radio", "Take out of the queue"])
+        #expect(app.menu.rows.map(\.words) == ["Play next", "Add to a playlist", "Go to the album", "Go to the artist", "Song radio", "Take out of the queue"])
         app.menu.step(.press)
         try await until("the move") { titles(app).first == were[4] }
         app.queue.takeOut(1)

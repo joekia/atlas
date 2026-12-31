@@ -86,9 +86,8 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
 }
 
 /// The other button of a mouse or a trackpad on an iPad.
-struct OtherTap<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentable {
-    let space: Space
-    let press: (CGPoint) -> Void
+struct OtherTap: UIGestureRecognizerRepresentable {
+    let press: (_ inWindow: CGPoint, _ inIt: CGPoint) -> Void
     func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
         let tap = UITapGestureRecognizer()
         tap.buttonMaskRequired = .secondary
@@ -96,7 +95,7 @@ struct OtherTap<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         return tap
     }
-    func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) { if tap.state == .ended { press(context.converter.location(in: space)) } }
+    func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) { if tap.state == .ended { press(context.converter.location(in: .named("window")), context.converter.location(in: .local)) } }
 }
 
 extension View {

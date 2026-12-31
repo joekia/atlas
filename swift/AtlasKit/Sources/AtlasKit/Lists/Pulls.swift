@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// A playlist's song that is pulled to another place by its number. A line shows where it would go in.
+/// A playlist's song that is pulled to another place by its number, or all that are picked when it is one of them. A line shows where it would go in.
 @MainActor @Observable
 final class Pulls {
     /// Where a song would go in: above a row, or under the last one.
     struct Line: Equatable { var row: Int, isUnder = false }
 
     private(set) var held: Int?
+    /// What goes along, from the top to the foot. The held one is in it.
+    private(set) var pile: [Int] = []
     /// Where the hand is with it.
     private(set) var at = CGPoint.zero
     private(set) var line: Line?
@@ -21,17 +23,20 @@ final class Pulls {
     @ObservationIgnored var top = 0.0 { didSet { if held != nil, top != oldValue { look() } } }
     @ObservationIgnored var room = 0.0...0.0
     @ObservationIgnored var scrolls: (Double) -> Void = { _ in }
-    @ObservationIgnored var moves: (Int, Int) -> Void = { _, _ in }
+    @ObservationIgnored var moves: ([Int], Int) -> Void = { _, _ in }
     @ObservationIgnored private var pointer = 0.0
     @ObservationIgnored private var to = 0
     @ObservationIgnored private var rolling: Task<Void, Never>?
     @ObservationIgnored private var letGo = false
 
-    func pulls(_ row: Int, to y: Double, x: Double = 0) {
+    func holds(_ row: Int) -> Bool { held != nil && pile.contains(row) }
+
+    func pulls(_ row: Int, pile all: [Int] = [], to y: Double, x: Double = 0) {
         guard !letGo else { return }
         at = CGPoint(x: x, y: y)
         if held == nil {
-            (held, to) = (row, row)
+            pile = all.contains(row) ? all : [row]
+            (held, to) = (row, pile[0])
             roll()
         }
         pointer = y
@@ -40,10 +45,10 @@ final class Pulls {
 
     /// The hand has let go.
     func ends() {
-        let from = held, goal = to
+        let from = held == nil ? [] : pile, goal = to, stays = isThere
         stop()
         letGo = false
-        if let from, goal != from { moves(from, goal) }
+        if !from.isEmpty, !stays { moves(from, goal) }
     }
 
     /// Esc: what the hand still does counts for nothing until it lets go.
@@ -54,17 +59,21 @@ final class Pulls {
 
     private func stop() {
         rolling?.cancel()
-        (held, line) = (nil, nil)
+        (held, line, pile) = (nil, nil, [])
     }
 
-    /// In front of the first row whose middle is below the pointer. Its own row does not count.
+    /// They stand there already, one after the other.
+    private var isThere: Bool { pile.enumerated().allSatisfy { $1 == to + $0 } }
+
+    /// In front of the first row whose middle is below the pointer. The rows that go along do not count.
     private func look() {
-        guard let held else { return }
-        let y = pointer - top, others = rows.keys.filter { $0 != held }.sorted()
+        guard held != nil else { return }
+        let y = pointer - top, others = rows.keys.filter { !pile.contains($0) }.sorted()
         guard let last = others.last else { return }
         let after = others.first { row in y < (rows[row]!.lowerBound + rows[row]!.upperBound) / 2 }
-        to = after.map { $0 > held ? $0 - 1 : $0 } ?? (last > held ? last : last + 1)
-        let now = to == held ? nil : after.map { Line(row: $0) } ?? Line(row: last, isUnder: true)
+        let before = after ?? last + 1
+        to = before - pile.count { $0 < before }
+        let now = isThere ? nil : after.map { Line(row: $0) } ?? Line(row: last, isUnder: true)
         if line != now { line = now }
     }
 
@@ -92,6 +101,8 @@ struct Grip: View {
     let title: String
     let can: Bool
     let isPicked: Bool
+    /// All that are picked, when this one is.
+    let pile: () -> [Int]
     let ink: Color
     /// While songs are picked, it is one more or one less.
     let press: () -> Void
@@ -110,7 +121,7 @@ struct Grip: View {
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("window")).onChanged {
                 // The ring is for the keyboard.
                 focused = false
-                pulls.pulls(at, to: $0.location.y, x: $0.location.x)
+                pulls.pulls(at, pile: pulls.held == nil ? pile() : [], to: $0.location.y, x: $0.location.x)
             }.onEnded { _ in pulls.ends() }, isEnabled: can)
             .onChange(of: focused) { if focused { pulls.focused = at } else if pulls.focused == at { pulls.focused = nil } }
             .onChange(of: pulls.wants, initial: true) { if pulls.wants == at { (focused, pulls.wants) = (true, nil) } }
@@ -123,7 +134,7 @@ extension Pulls {
     /// One place up or down, with the keyboard.
     func step(_ by: Int, from row: Int) {
         guard held == nil, rows[row + by] != nil else { return }
-        moves(row, row + by)
+        moves([row], row + by)
     }
 
     /// The arrows, while a number has the keyboard.
@@ -217,7 +228,7 @@ struct CarryLayer: View {
                 let list = told.lists.first { $0.id == id }
                 InHand(app: app, title: list?.name ?? told.folders.first { $0.id == id }?.name ?? "", cover: list?.cover, turn: list?.turn, isFolder: list == nil) { carry.at }
             } else if let pulls = app.library.pulls, let held = pulls.held, case .list(let told)? = app.library.here?.content, told.tracks.indices.contains(held) {
-                InHand(app: app, title: told.tracks[held].title ?? "", cover: told.tracks[held].cover) { pulls.at }
+                InHand(app: app, title: pulls.pile.count > 1 ? "\(pulls.pile.count) songs" : told.tracks[held].title ?? "", cover: told.tracks[held].cover) { pulls.at }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
