@@ -451,7 +451,8 @@ private struct RuleRow: View {
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
+        // Behind the row: the list of offers that opens from it lies over the line.
+        .background(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
         .padding(.bottom, 1)
     }
 
@@ -695,8 +696,9 @@ private struct OffersMenu: View {
                 .padding(.vertical, 6)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .fadesOut()
             .frame(width: 318, height: min(312, Double(max(1, offers.count)) * 32 + 12))
-            .onChange(of: editor.at) { if let at = editor.at, offers.indices.contains(at) { reader.scrollTo(offers[at].id) } }
+            .onChange(of: editor.at) { if let at = editor.at, offers.indices.contains(at) { reader.scrollTo(offers[at].id, anchor: Refresh.now(nil, .center)) } }
         }
         .padding(1)
         .smartMenu()

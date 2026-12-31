@@ -606,6 +606,7 @@ private struct LogPart: View {
             }
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.top, for: .alignment)
+            .fadesOut(top: true)
             .frame(minHeight: 200, maxHeight: .infinity)
             .background(palette.surface1)
             .edged(.card, palette.line)

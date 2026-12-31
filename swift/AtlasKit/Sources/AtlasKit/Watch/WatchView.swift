@@ -318,7 +318,7 @@ struct NowWatchKey: View {
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).focused($focused).focusEffectDisabled()
-        .keyRing(focused) { Rectangle().inset(by: -3).stroke(.white, lineWidth: 2) }
+        .keyRing(focused) { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.key), style: .continuous).inset(by: -3).stroke(.white, lineWidth: 2) } else { Rectangle().inset(by: -3).stroke(.white, lineWidth: 2) } }
         .onHover { hovered = $0 }.hand().help("Watch the video").accessibilityLabel("Watch the video")
     }
 }

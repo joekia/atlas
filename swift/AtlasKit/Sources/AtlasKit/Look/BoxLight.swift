@@ -36,6 +36,15 @@ struct BoxLight: View {
     }
 }
 
+extension BoxLight {
+    /// Behind what stands in a box with a line round it. In the new look it is as round as the inside of that line, which otherwise
+    /// lies on the light in the corners only and changes its colour there. `isWhole`: nothing stands in the box under it.
+    @ViewBuilder func inBox(_ size: Refresh.Size = .player, isWhole: Bool = true) -> some View {
+        let round = Refresh.round(size) - 1, foot = isWhole ? round : 0
+        if Refresh.isOn { clipShape(.rect(topLeadingRadius: round, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: round, style: .continuous)).padding(EdgeInsets(top: 1, leading: 1, bottom: isWhole ? 1 : 0, trailing: 1)) } else { padding(1) }
+    }
+}
+
 /// Soft lights over a ground, which stand still. `isDark`: words stand on it.
 struct StillLights: View {
     let shades: Colours.Shades

@@ -223,7 +223,7 @@ private struct ImportCover: View {
             if let art = card.art, !hasNoArt {
                 CoverView(covers: app.covers, path: art).task(id: art) { if await app.covers.picture(art, most: 400) == nil, !Task.isCancelled { hasNoArt = true } }
             } else if card.faces.count == 4 {
-                Grid(horizontalSpacing: 0, verticalSpacing: 0) { ForEach([0, 2], id: \.self) { row in GridRow { ForEach([row, row + 1], id: \.self) { Sleeve(app: app, cover: card.faces[$0]) } } } }
+                Grid(horizontalSpacing: 0, verticalSpacing: 0) { ForEach([0, 2], id: \.self) { row in GridRow { ForEach([row, row + 1], id: \.self) { Sleeve(app: app, cover: card.faces[$0]) } } } }.environment(\.coverRound, .flat)
             } else if let face = card.faces.first { Sleeve(app: app, cover: face) } else {
                 Text(((card.name ?? "").trimmingCharacters(in: .whitespaces).first.map(String.init) ?? "?").uppercased()).type(.display, side / 2, line: side / 2).foregroundStyle(Palette().inkMuted)
             }

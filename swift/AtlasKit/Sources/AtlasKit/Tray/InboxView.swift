@@ -431,7 +431,7 @@ private struct BundleCard: View {
             }
             .environment(\.palette, .boxed)
             .padding(Refresh.now(15, 13))
-            .background { BoxLight(covers: app.covers, of: Covers.path(one.cover).map { [$0] } ?? sleeve.map { ["/sleeve/\($0)/500"] } ?? []).padding(1) }
+            .background { BoxLight(covers: app.covers, of: Covers.path(one.cover).map { [$0] } ?? sleeve.map { ["/sleeve/\($0)/500"] } ?? []).inBox(isWhole: !isOpen && page.notes[row] == nil) }
             NoteLine(page: page.said, row: row).padding(EdgeInsets(top: page.notes[row] == nil ? 0 : 8, leading: Refresh.now(15, 13), bottom: page.notes[row] == nil ? 0 : 10, trailing: Refresh.now(15, 13)))
             if isOpen { LazyVStack(spacing: 0) { ForEach(folders) { BundledRow(app: app, page: page, one: $0, can: keys.contains($0.key)) } }.padding(.horizontal, Refresh.now(15, 13)).overlay(alignment: .top) { Rectangle().fill(outside.line).frame(height: 1) } }
         }
@@ -518,7 +518,7 @@ private struct FolderCard: View {
         }
         .padding(Refresh.now(15, 13))
         .frame(maxHeight: .infinity, alignment: .top)
-        .background { if let sleeve = one.sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).padding(1) } }
+        .background { if let sleeve = one.sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).inBox() } }
         .edged(.player, palette.line)
         .clipped()
         .environment(\.palette, palette)
@@ -631,7 +631,8 @@ private struct CameCard: View {
                 .overlay(alignment: .bottomTrailing) {
                     if one.undo == true, library.line.up { GlassKey(sign: "again", words: "Undo this import · \(title)", size: 34, can: !page.asks.contains(row)) { Task { await library.undo(page, one) } }.opacity(hovered.orTouch ? 1 : 0).padding(8) }
                 }
-                .overlay(alignment: .top) { if isNews { Rectangle().fill(palette.ink).frame(height: 4).refreshed { $0.clipShape(.capsule) } } }
+                .overlay(alignment: .top) { if isNews { Rectangle().fill(palette.ink).frame(height: 4) } }
+                .rounded(.box)
                 .environment(\.coverRound, .box)
             Text(title).type(.sansMedium, 14, line: 20).lineLimit(1).padding(.top, 4).help(title)
             Text(one.artist ?? "").small().foregroundStyle(palette.inkMuted).lineLimit(1)
@@ -655,7 +656,7 @@ private struct ArrivedCard: View {
     var body: some View {
         Button { app.library.go(.album(one.album)) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Sleeve(app: app, cover: one.album, of: one.album).environment(\.coverRound, .card).overlay(alignment: .top) { if isNews { Rectangle().fill(palette.ink).frame(height: 4) } }
+                Sleeve(app: app, cover: one.album, of: one.album).environment(\.coverRound, .card).overlay(alignment: .top) { if isNews { Rectangle().fill(palette.ink).frame(height: 4) } }.rounded(.card)
                 Text(name(one.title)).underline(hovered).type(.sansMedium, 14, line: 20).padding(.top, 4)
                 Text(one.artist ?? "").small().foregroundStyle(palette.inkMuted)
                 Text(isNews ? "New · \(one.day ?? "")" : one.day ?? "").type(.mono, 11, line: 16).foregroundStyle(isNews ? palette.ink : palette.inkMuted)

@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor
 enum Refresh {
     enum Size {
+        /// None: covers that stand edge to edge in one that is round itself.
+        case flat
         /// Covers in the tiles of a folder.
         case tiny
         /// Chips, small words with a line round them, lists to choose from.
@@ -23,7 +25,7 @@ enum Refresh {
         case player
     }
     nonisolated static func round(_ size: Size) -> Double {
-        switch size { case .tiny: 4; case .key: 6; case .small: 8; case .card: 10; case .field: 12; case .box: 16; case .player: 24 }
+        switch size { case .flat: 0; case .tiny: 4; case .key: 6; case .small: 8; case .card: 10; case .field: 12; case .box: 16; case .player: 24 }
     }
     /// A cover up to this wide is one in a list.
     nonisolated static let small = 90.0
@@ -97,8 +99,8 @@ extension View {
     @ViewBuilder func refreshed(@ViewBuilder _ change: (Self) -> some View) -> some View { if Refresh.isOn { change(self) } else { self } }
 
     /// A list that goes on below the edge of its box fades there in the new look: a line cut through its middle stood on the round
-    /// corners (Joey, Dec 30, 2026).
-    @ViewBuilder func fadesOut(_ on: Bool = true) -> some View { if Refresh.isOn, on { modifier(FadesOut()) } else { self } }
+    /// corners (Joey, Dec 30, 2026). `top`: there too.
+    @ViewBuilder func fadesOut(_ on: Bool = true, top: Bool = false) -> some View { if Refresh.isOn, on { modifier(FadesOut(top: top)) } else { self } }
 
     /// What is on a page comes in from a little below, once: not again when Now playing or the Settings shut over it.
     func arrives(_ page: OpenPage? = nil) -> some View { modifier(Arrives(page: page, away: .init(opacity: 0, y: 8), by: Refresh.settle)) }
@@ -107,16 +109,21 @@ extension View {
 }
 
 private struct FadesOut: ViewModifier {
+    var top = false
     @State private var goesOn = false
+    @State private var began = false
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height + $0.contentInsets.bottom - $0.visibleRect.maxY > 4 } action: { goesOn = $1 }
+            .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.minY > 4 } action: { began = $1 }
             .mask {
                 VStack(spacing: 0) {
+                    if top { LinearGradient(stops: [.init(color: .black.opacity(began ? 0 : 1), location: 0.2), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 44) }
                     Color.black
                     LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(goesOn ? 0 : 1), location: 0.8)], startPoint: .top, endPoint: .bottom).frame(height: 44)
                 }
                 .animation(.easeOut(duration: 0.16), value: goesOn)
+                .animation(.easeOut(duration: 0.16), value: began)
             }
     }
 }

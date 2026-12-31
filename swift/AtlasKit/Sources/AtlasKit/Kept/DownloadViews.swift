@@ -17,7 +17,7 @@ struct DownloadKey<Key: View>: View {
 /// On the cover of an album that is all here.
 struct HereMark: View {
     var body: some View {
-        SignView(name: "here", size: 10).foregroundStyle(Color(0xf6f6f4)).frame(width: 22, height: 22).background(Color(0x050505, 0.78)).padding(6)
+        SignView(name: "here", size: 10).foregroundStyle(Color(0xf6f6f4)).frame(width: 22, height: 22).background(Color(0x050505, 0.78)).rounded(.key).padding(Refresh.now(6, 10))
             .accessibilityLabel("Downloaded")
     }
 }

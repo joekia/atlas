@@ -41,7 +41,7 @@ struct NewsView: View {
                         ForEach(Array(news.leaves.enumerated()), id: \.element.id) { at, leaf in if let shades = leaf.shades { StillLights(shades: shades, spots: Self.spots).opacity(at == news.at ? 1 : 0).animation(.easeOut(duration: 0.9), value: news.at) } }
                         Rectangle().fill(ImagePaint(image: Image(decorative: Self.grain, scale: 1)))
                         LinearGradient(stops: [.init(color: Color(0x050505), location: 0.06), .init(color: Color(0x050505, 0xd9 / 255.0), location: 0.34), .init(color: Color(0x050505, 0x66 / 255.0), location: 0.66), .init(color: Color(0x050505, 0x4d / 255.0), location: 1)], startPoint: .leading, endPoint: .trailing)
-                        LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0.7), .init(color: Color(0x050505, 0xbf / 255.0), location: 1)], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0.7), .init(color: Color(0x050505, Refresh.now(0xbf / 255.0, 1)), location: 1)], startPoint: .top, endPoint: .bottom)
                     }
                 }
                 .contentShape(.rect)

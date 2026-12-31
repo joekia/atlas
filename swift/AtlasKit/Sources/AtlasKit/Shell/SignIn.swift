@@ -126,6 +126,6 @@ struct Field: View {
         .frame(height: false.orTouch ? 44 : 34)
         .background(palette.surface1)
         .edged(.key, palette.lineStrong)
-        .overlay { if focused { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+        .overlay { if focused { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.key), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
     }
 }

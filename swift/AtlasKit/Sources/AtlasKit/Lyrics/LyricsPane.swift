@@ -166,5 +166,6 @@ private struct Untimed: View {
             .padding(.trailing, 12)
         }
         .foregroundStyle(dressed ? Color(0xffffff, 0xe0 / 255.0) : Color(0xc9cdd2))
+        .fadesOut()
     }
 }

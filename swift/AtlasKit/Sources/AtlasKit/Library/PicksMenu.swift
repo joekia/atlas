@@ -25,6 +25,7 @@ struct PicksMenu: View {
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { high = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .fadesOut()
         .frame(width: 338, height: min(max(high, 1), most - 2))
         .padding(1)
         .background(Color(0x0b0b0b))
@@ -154,6 +155,7 @@ private struct FontRows: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .fadesOut()
         .frame(height: 232)
         .padding(1)
         .edged(.card, palette.line)

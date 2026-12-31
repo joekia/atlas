@@ -134,7 +134,7 @@ private struct FixCard: View {
         }
         .padding(Refresh.now(15, 13))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background { if let cover = Covers.path(one.cover) { BoxLight(covers: app.covers, of: [cover]).padding(1).opacity(line.isGone ? 0.28 : 1).animation(Refresh.now(.easeOut(duration: 0.25), Refresh.settle), value: line.isGone) } }
+        .background { if let cover = Covers.path(one.cover) { BoxLight(covers: app.covers, of: [cover]).inBox().opacity(line.isGone ? 0.28 : 1).animation(Refresh.now(.easeOut(duration: 0.25), Refresh.settle), value: line.isGone) } }
         .edged(.player, palette.line)
         .clipped()
         .environment(\.palette, palette)

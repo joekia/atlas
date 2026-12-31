@@ -385,7 +385,7 @@ private struct ReviewHead: View {
             .frame(maxWidth: .infinity, minHeight: window.isSmall ? 0 : cover, alignment: .topLeading)
         }
         .padding(1 + clamp(14, 0.02 * room, 24))
-        .background { if let sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).padding(1).id(sleeve) } }
+        .background { if let sleeve { BoxLight(covers: app.covers, of: ["/sleeve/\(sleeve)/500"]).inBox().id(sleeve) } }
         .edged(.player, palette.line)
         .clipped()
         .environment(\.palette, palette)
@@ -434,7 +434,6 @@ private struct OptionRow: View {
             .padding(EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12))
             .background(on ? palette.surface2 : hovered ? palette.surface1 : .clear)
             .overlay(alignment: .leading) { if on { Rectangle().fill(palette.ink).frame(width: 3) } }
-            .rounded(.card)
             .padding(.bottom, 1)
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
             .contentShape(.rect)

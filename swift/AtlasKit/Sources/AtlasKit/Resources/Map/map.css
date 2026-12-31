@@ -12,6 +12,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .stands-in { visibility: hidden; pointer-events: none; }
 .library { position: absolute; inset: calc(var(--header) + 16px) var(--edge) var(--deck); display: flex; flex-direction: column; }
 .library > :empty { display: none; }
+/* On a whole pixel: the picture is only drawn to one, and a black line was left beside it. */
+.on-map.map-queue:not(.map-only) atlas-orbits { right: round(up, calc(var(--edge) + 352px), 1px) !important; }
 @media (prefers-reduced-motion: no-preference) {
   .queue-moves atlas-orbits { transition: right .36s cubic-bezier(.3, 0, .1, 1); }
 }

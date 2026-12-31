@@ -232,6 +232,7 @@ private struct Rows<All: View>: View {
     var body: some View {
         ScrollView { LazyVStack(spacing: 0) { all } }
             .scrollBounceBehavior(.basedOnSize)
+            .fadesOut()
             .frame(maxHeight: min(most, Double(many) * each))
             .overlay(alignment: .top) { Rectangle().fill(Palette().line).frame(height: 1).offset(y: -1) }
             .padding(.top, 1)
