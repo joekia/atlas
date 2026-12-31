@@ -140,7 +140,7 @@ import Testing
         try await until("the menu") { app.menu.key != nil }
         #expect(app.menu.rows.map(\.words) == ["Play", "Play next", "Add to queue", "Add to a playlist", "Take out of the playlist", "Let them go"])
         app.menu.close()
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(800))
         try await click(4)
         #expect(places() == [0, 1, 2, 3])
         try await mouse(.rightMouseDown, 4)

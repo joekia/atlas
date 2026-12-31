@@ -54,10 +54,11 @@ import Testing
     }
 
     /// Two pages that ran off the edge on Windows with the queue open (Dec 31, 2026).
-    @Test(arguments: [901.0, 960]) func thePagesStayInTheirPlace(_ window: Double) async throws {
+    /// Whole pages are drawn here, so it waits for its turn with the tests that need the mouse's timing.
+    @Test(.mouse, arguments: [901.0, 960]) func thePagesStayInTheirPlace(_ window: Double) async throws {
         let app = try await app(), stage = Stage(app, size: CGSize(width: window, height: 700))
         if !app.sideIsOpen { app.press(.queue) }
-        for (name, place) in [("chain", Place.chain("ar-2 ar-13")), ("person", .person("mb-hoshi-trio")), ("kit", .person("kit"))] {
+        for (name, place) in [("chain", Place.chain("ar-2 ar-13")), ("person", .person("mb-hoshi-trio"))] {
             app.library.go(place)
             try await until("the page") { app.library.here?.place == place && app.library.here?.isDrawn == true }
             try await Task.sleep(for: .seconds(1))

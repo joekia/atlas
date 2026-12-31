@@ -163,8 +163,10 @@ struct SettingsTests {
         func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).flatMap { $0.isEditable ? [$0] : nil } ?? []) + view.subviews.flatMap(fields) }
         let field = try #require(fields(stage.window.contentView!).first { $0.placeholderString == "Find a setting" || $0.placeholderAttributedString?.string == "Find a setting" })
         #expect(stage.window.makeFirstResponder(field))
+        // As with a person, the app knows of it before the first letter comes.
+        try await until("the app to know that somebody types") { settings.types }
         for letter in ["i", "f"] {
-            try await until("the keyboard in the field") { stage.window.firstResponder is NSTextView }
+            try await until("the keyboard in the field, for \(letter)") { stage.window.firstResponder is NSTextView }
             let typed = try #require(stage.window.firstResponder as? NSTextView, "The keyboard is somewhere else.")
             typed.insertText(letter, replacementRange: NSRange(location: NSNotFound, length: 0))
             try await Task.sleep(for: .milliseconds(200))

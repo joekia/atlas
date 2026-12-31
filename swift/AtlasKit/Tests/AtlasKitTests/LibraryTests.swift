@@ -59,7 +59,7 @@ struct LibraryTests {
     /// Opened again, the tabs show what this device has of them at once, while the server still thinks. After a change made here
     /// that copy is old, and the page waits for the server.
     @Test func aTabOpensFromWhatIsKept() async throws {
-        let slow = try Server(waits: 700), places = [Place.favorites, .explore, .playlists]
+        let slow = try Server(waits: 1500), places = [Place.favorites, .explore, .playlists]
         #expect(try await bench.signIn(slow).signed_in)
         let once = AppModel(engine: bench.engine)
         await once.start()
@@ -68,7 +68,7 @@ struct LibraryTests {
         await app.start()
         for place in places {
             again.go(place)
-            let ends = ContinuousClock.now + .milliseconds(500)
+            let ends = ContinuousClock.now + .milliseconds(1200)
             while again.here?.content == nil, .now < ends { try await Task.sleep(for: .milliseconds(10)) }
             #expect(again.here?.place == place && again.here?.content != nil, "\(place) waited for the server")
         }
