@@ -1343,7 +1343,9 @@ document.addEventListener("keydown", (event) => {
       does = () => farHeld() || setVolume(Number(byId("volume").value) - 5);
       repeats = true;
     } else if (key === "[") {
-      does = back;
+      does = () => turnPage(back);
+    } else if (key === "]") {
+      does = () => turnPage(forward);
     } else if (key.toLowerCase() === "l") {
       does = () => farHeld() || pressLove();
     }
@@ -1355,8 +1357,8 @@ document.addEventListener("keydown", (event) => {
       does = () => jumpOnBar(timeOnBar().at - 5);
       repeats = true;
     }
-  } else if (event.altKey && !command && !event.shiftKey && key === "ArrowLeft") {
-    does = back;
+  } else if (event.altKey && !command && !event.shiftKey && ["ArrowLeft", "ArrowRight"].includes(key)) {
+    does = () => turnPage(key === "ArrowLeft" ? back : forward);
   }
   if (!does) {
     return;

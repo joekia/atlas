@@ -89,6 +89,20 @@ Settings, a setting with several keys, and the tools of Playlists. The Swift app
 How the glass looks is at the end of `look.css`. A new group goes in `SLIDE_GROUPS`, with its own light named beside the others there.
 The checks are `tools/pages/slide-steps.js`.
 
+## Swipes
+
+Astra's pull request 6 (Dec 31, 2026), brought in with `app/ui/swipe.js`: a page goes back and forward by a swipe, and a song has its keys beside
+it. How it behaves is in `docs/SWIPES.md`, for all four versions. Four things are not as in the pull request:
+
+- The pages slide with the browser's own view transitions, and not as copies of the pages: a copy of a long list takes too long to make. So
+  `.sw-deck`, `.sw-flight` and the rules around them are gone, and `.is-turning` with the `::view-transition` rules is there in their place. The way,
+  the times and the curve are Astra's.
+- Love is a darker red (`--sw-loves`). The bright one is for what is wrong.
+- Pulled further than both keys, Play next takes the place of Add to queue, so that it is seen what letting go does.
+- A row under 480 px has its keys as signs, 56 px each (`--sw-short`), in the queue too.
+
+The checks are `tools/pages/swipe-steps.js`.
+
 ## Seeing it
 
     python3 tools/show-refresh.py
