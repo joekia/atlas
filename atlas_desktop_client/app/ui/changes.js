@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 77, "version": "0.4.0", "date": null, "name": "Backup, headphones and AirPlay",
+    "update": 77, "version": "0.4.0", "date": "2026-12-30", "name": "Backup, headphones and AirPlay",
     "new": [
       "Backup, in the Settings: choose a folder on this PC or on a drive, and ATLAS copies everything there. The music, your playlists, hearts and play history, and what Atlas keeps. Every copy is read again to check it, and the next backup copies only what is new.",
       "A backup only adds and updates. A song you delete from your library stays in the backup.",
