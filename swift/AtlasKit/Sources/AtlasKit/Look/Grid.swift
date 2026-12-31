@@ -9,6 +9,11 @@ struct Cards: Equatable, Sendable {
 
     /// How much room a page has now.
     let room: Double
+    /// Up to this wide a list has no room for a name and an artist beside each other: the fixed parts of a row take 490 on the Mac,
+    /// and in the smallest window with the queue open there are 481. On Windows it changes at the same two widths.
+    var isTight: Bool { room <= 780 }
+    /// No room for what kind of file it is, either.
+    var isTightest: Bool { room <= 620 }
     let card, artist, photo, pin: Double
     /// Playlists drawn small, three beside each other on an iPhone.
     let small: Double

@@ -175,12 +175,18 @@ struct SongRow: View {
     @State private var key = UUID().uuidString
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
+    @Environment(\.cards) private var cards
     @Environment(\.rowRound) private var round
     @Environment(\.shelf) private var shelf
 
     /// In a list with numbers the cover stands beside the number (Joey, Dec 30, 2026: "In playlists, as it is on Swift iPadOS/iOS, I
     /// want the album covers to be shown").
     private var hasBoth: Bool { look == .numbered }
+
+    /// In a narrow list what stands beside the name goes under it. An album's own rows, and those that say what somebody did, have
+    /// room for longer.
+    private var isTight: Bool { look == .album || did != nil ? cards.isTightest : cards.isTight }
+    private var under: String { did ?? (look == .album ? "" : who) }
 
     private var one: Handful.One? { shelf.flatMap { shelf in nth.map { .init(shelf: shelf.id, at: $0) } } }
     private var isPicked: Bool { app.library.handful.has(one) }
@@ -256,19 +262,20 @@ struct SongRow: View {
         let library = app.library, isPlaying = app.player.song?.id == song.id, isLoved = library.isLoved(song.id, song.loved), isHere = library.saved.contains(song.id), offline = !library.line.up
         let title = name(song.title, or: "No title"), out = offline && !isHere
         return VStack(spacing: 2) {
-            Columns(gap: look == .album ? 4 : 12) {
+            Columns(gap: look == .album ? 4 : isTight ? 8 : 12) {
                 place(isPlaying, title, offline)
                 if look == .list || hasBoth { cover(40) }
                 VStack(alignment: .leading, spacing: 0) {
                     (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                         .foregroundStyle(out ? palette.inkFaint : palette.ink).lineLimit(1).frame(height: 20)
                         .help(isHere ? "Available offline" : offline ? "Requires a connection" : "")
+                    if isTight, !under.isEmpty { Text(under).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(did == nil ? 1 : 2) }
                     FactsLine(kind: "song", facts: facts, shows: library.shows)
                 }
                 .padding(.leading, look == .album ? 10 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .share(did != nil ? 5 : look == .album ? 1 : 2)
-                if let did { Text(did).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(isBare ? 2 : nil).fixedSize(horizontal: false, vertical: true).padding(.leading, isBare ? 0 : 14).frame(maxWidth: .infinity, alignment: .leading).share(6) } else if look != .album || room > 640 {
+                if isTight {} else if let did { Text(did).small().foregroundStyle(isBare ? palette.ink : palette.inkMuted).lineLimit(isBare ? 2 : nil).fixedSize(horizontal: false, vertical: true).padding(.leading, isBare ? 0 : 14).frame(maxWidth: .infinity, alignment: .leading).share(6) } else if look != .album || room > 640 {
                     let words = Text(who).small().foregroundStyle(palette.inkMuted).lineLimit(1)
                     if look == .album { words.most(room * 0.16) } else { words.frame(maxWidth: .infinity, alignment: .leading).share(1) }
                 }
@@ -277,27 +284,32 @@ struct SongRow: View {
                     .allowsHitTesting(!offline && (hovered || isLoved || !false.orTouch))
                     .padding(.leading, look == .album ? 10 : 0)
                 let rate = library.shows.contains("song-rate") && (did == nil || room > (isBare ? 700 : 760))
-                Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
+                let format = Text(rate ? song.readout ?? "" : "").data().foregroundStyle(palette.inkMuted).lineLimit(1).fixedSize().frame(minWidth: rate ? 96 : 0, alignment: .leading)
                     .padding(.leading, look == .album && rate ? 6 : 0)
                 let time = Text(song.seconds.map { $0 > 0 ? clock($0) : "" } ?? "").data().foregroundStyle(palette.inkMuted).frame(width: 48, alignment: .trailing)
+                if !(isTight && cards.isTightest) { format }
+                #if os(macOS)
+                if isTight {
+                    // The keys come in the time's place while the row is pointed at, so that the name stays as it is.
+                    let shows = hovered && !library.handful.isPulled
+                    ZStack(alignment: .trailing) {
+                        time.opacity(shows ? 0 : 1)
+                        HStack(spacing: 8) { keys(list, offline, title) }.opacity(shows ? 1 : 0)
+                    }
+                } else {
+                    if look != .album { time }
+                    Group { keys(list, offline, title) }.opacity(hovered ? 1 : 0)
+                }
+                #else
                 if look != .album { time }
-                #if os(iOS)
                 // The same menu as on a small screen: a finger points at nothing.
                 if plus == nil, !offline {
                     SignKey(sign: "dots", words: "What to do with \(title)", on: app.menu.key == key, size: SmallNow.key) { app.menu.open(at: key, for: title, app.does(song, one, in: shelf)) }
                         .opensMenu(app.menu, key)
                 }
-                #else
-                Group {
-                    key("playNext", "Next · \(title)") { library.add([song], next: true) }
-                    key("playLast", "Add to queue · \(title)") { library.add([song], next: false) }
-                    if plus == nil { last(list, offline, title) }
-                    if plus == nil, !offline { key("radio", "Song radio · \(title)") { library.radio(song) } }
-                }
-                .opacity(hovered ? 1 : 0)
                 #endif
                 if let plus, !offline { key("more", plus.words, plus.press) }
-                if look == .album { time }
+                if look == .album, !(isTight && !false.orTouch) { time }
             }
             if let found { FoundLine(found: found).padding(.leading, 52).padding(.bottom, 4) }
         }
@@ -321,6 +333,14 @@ struct SongRow: View {
         .accessibilityAction(named: "Add to queue") { library.add([song], next: false) }
         .accessibilityAction(named: "Add to playlist") { library.addToPlaylist([song]) }
         .accessibilityAction(named: "Song radio") { library.radio(song) }
+    }
+
+    /// What a row does, while it is pointed at.
+    @ViewBuilder private func keys(_ list: ListRow?, _ offline: Bool, _ title: String) -> some View {
+        key("playNext", "Next · \(title)") { app.library.add([song], next: true) }
+        key("playLast", "Add to queue · \(title)") { app.library.add([song], next: false) }
+        if plus == nil { last(list, offline, title) }
+        if plus == nil, !offline { key("radio", "Song radio · \(title)") { app.library.radio(song) } }
     }
 
     @ViewBuilder private func last(_ list: ListRow?, _ offline: Bool, _ title: String) -> some View {

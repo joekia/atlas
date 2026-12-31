@@ -42,6 +42,7 @@ const CHANGES = [
       "Get all on a playlist: its songs stand on one card in the Inbox, with one Import for all that are ready. The card says how many are here, on their way, in need of a look and not found. Its cover opens the playlist."
     ],
     "better": [
+      "Mac and iPad: song names have room in a narrow window with the queue open. The artist stands under the name there.",
       "The new look: no more square grounds and lines behind round corners, one grey beside Orbits, and the last line of a side panel fades instead of being cut.",
       "Mac: AirPlay stays on the speaker when you go to another page, or close Devices and open it again. Until now the sound came back to this Mac.",
       "Mac: While AirPlay plays, Settings says to which speaker, and an output picked there brings the sound back.",

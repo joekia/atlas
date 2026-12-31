@@ -101,6 +101,7 @@ struct MissingRow: View {
     @State private var asks = false
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
+    @Environment(\.cards) private var cards
 
     var body: some View {
         let library = app.library, title = name(one.title, or: "No title")
@@ -118,6 +119,22 @@ struct MissingRow: View {
                     keys
                 }
                 .padding(.vertical, 6)
+            } else if cards.isTight {
+                // As the songs around it (`SongRow`).
+                Columns(gap: 8) {
+                    Color.clear.frame(width: 28, height: 1)
+                    empty(40)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).bodyText().lineLimit(1).help(title)
+                        if let artist = one.artist, !artist.isEmpty { Text(artist).small().foregroundStyle(palette.ink).lineLimit(1) }
+                    }
+                    .opacity(0.5).frame(maxWidth: .infinity, alignment: .leading).share(1)
+                    HStack(spacing: 8) {
+                        if !one.stands.isEmpty || !one.line.isEmpty { state }
+                        keys
+                    }
+                    .most(0.55 * cards.room)
+                }
             } else {
                 Columns(gap: 12) {
                     Color.clear.frame(width: 28, height: 1)
