@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Testing
 @testable import AtlasKit
@@ -15,7 +14,7 @@ struct AskTests {
         let asked = try #require(ProcessInfo.processInfo.environment["ATLAS_ASK"]).components(separatedBy: " => ")
         try #require(asked.count == 2, "a place, => and what to look for")
         _ = try await bench.signIn(server)
-        let song: Song = try await bench.engine.ask("song", ["id": "s-1"])
+        let song = try await bench.song("s-1")
         let player = Player(engine: bench.engine)
         _ = await player.play([song], at: 0)
         let today = Today(bench.engine), beside = Stage(today.view)
@@ -37,4 +36,3 @@ struct AskTests {
         _ = beside
     }
 }
-#endif

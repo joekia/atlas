@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -82,6 +81,9 @@ struct QueuePlanTests {
         #expect(AtKey.place(size, at: CGRect(x: 100, y: 100, width: 27, height: 32), in: 1280, foot: 730) == CGPoint(x: 100, y: 138))
         #expect(AtKey.place(size, at: CGRect(x: 1200, y: 600, width: 27, height: 32), in: 1280, foot: 730) == CGPoint(x: 1068, y: 380))
         #expect(AtKey.place(size, at: CGRect(x: 100, y: 100, width: 200, height: 200), in: 1280, foot: 730) == CGPoint(x: 98, y: 93))
+        // No room over or under the key: as far down as it goes, and never under the clock.
+        #expect(AtKey.place(CGSize(width: 190, height: 410), at: CGRect(x: 320, y: 220, width: 40, height: 44), in: 361, head: 70, foot: 640) == CGPoint(x: 163, y: 230))
+        #expect(AtKey.place(CGSize(width: 190, height: 600), at: CGRect(x: 320, y: 220, width: 40, height: 44), in: 361, head: 70, foot: 640).y == 70)
     }
 }
 
@@ -90,14 +92,6 @@ struct QueuePlanTests {
 struct QueueTests {
     let server = try! Server()
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     private func app() async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
@@ -170,15 +164,27 @@ struct QueueTests {
         #expect(!app.queue.regrets)
     }
 
+    /// Joey, Dec 29, 2026: "Add to playlist should be in this submenu."
+    @Test func theMenuOfNowPlayingAddsToAPlaylist() async throws {
+        let app = try await app()
+        app.openNow()
+        app.openNowMenu()
+        #expect(app.menu.rows.map(\.words) == ["Go to the artist", "Go to the album", "Add to playlist", "Song credits"])
+        app.menu.rows[2].act()
+        try await until("the playlists") { if case .songs(1, let lists)? = app.library.asks.now { !lists.isEmpty } else { false } }
+        app.library.asks.answer(nil)
+        #expect(app.nowIsOpen)
+    }
+
     @Test func theMenuPutsASongFirstAndTakesOneOut() async throws {
         let app = try await app(), were = titles(app), row = app.queue.plan.rowsToCome[4]
         app.openSongMenu(try #require(row.nth), at: row.id)
-        #expect(app.menu.rows.map(\.words) == ["Play next", "Go to the album", "Go to the artist", "Add to a playlist", "Song radio", "Take out of the queue"])
+        #expect(app.menu.rows.map(\.words) == ["Play next", "Add to a playlist", "Go to the album", "Go to the artist", "Song radio", "Take out of the queue"])
         app.menu.step(.press)
         try await until("the move") { titles(app).first == were[4] }
         app.queue.takeOut(1)
         try await until("the song to go") { app.queue.lineup.songs.count == 9 }
-        #expect(!titles(app).contains(were[4]) || titles(app).count == 8)
+        #expect(!titles(app).contains(were[4]))
     }
 
     @Test func theSleepTimerIsSet() async throws {
@@ -189,4 +195,3 @@ struct QueueTests {
         try await until("no timer") { app.queue.lineup.sleep == nil }
     }
 }
-#endif

@@ -6,14 +6,13 @@ struct AlbumView: View {
     let page: OpenPage
     let album: AlbumPage
     @Environment(\.window) private var window
-    @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
 
     var body: some View {
         let library = app.library, songs = album.songs, from = Lineup.From(kind: "album", id: album.id, name: album.name, cover: album.cover)
         let cover = window.isSmall ? 240 : clamp(172, 0.19 * window.width, 306), size = clamp(48, 0.053 * window.width, 88)
         Beside(gap: clamp(18, 0.026 * window.width, 44)) {
-            LargeSleeve(app: app, cover: album.cover).overlay { MovingHere(app: app, place: .page, of: album.id) }.frame(width: cover, height: cover)
+            LargeSleeve(app: app, cover: album.cover).overlay { MovingHere(app: app, place: .page, of: album.id).rounded(.card) }.frame(width: cover, height: cover).comes(.sleeve, page)
             VStack(alignment: .leading, spacing: 8) {
                 Text(name(album.name)).font(Face.display.font(size)).tracking(0.012 * size).lineSpacing(-size * 0.2173).textCase(.uppercase).padding(.vertical, -size * 0.1086).fixedSize(horizontal: false, vertical: true)
                 if let artist = album.artist, !artist.isEmpty {
@@ -34,6 +33,7 @@ struct AlbumView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .comes(.heading, page)
         }
         .padding(.top, 8)
         .padding(.bottom, 24)
@@ -48,9 +48,11 @@ struct AlbumView: View {
                         .padding(EdgeInsets(top: 12, leading: 8, bottom: 4, trailing: 8)).frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }.padding(.bottom, 1)
                 }
-                SongRow(app: app, song: song, look: .album, number: song.track.map { String(Int($0)) } ?? "", who: song.artist != album.artist ? song.artist ?? "" : "", room: cards.room) { library.play(songs, at: at, from: from) }
+                SongRow(app: app, song: song, nth: at, look: .album, number: song.track.map { String(Int($0)) } ?? "", who: song.artist != album.artist ? song.artist ?? "" : "") { library.play(songs, at: at, from: from) }
             }
         }
+        .handful(app, songs) { library.play(songs, at: $0, from: from) }
+        .comes(.songs, page)
     }
 
     private func key(_ sign: String, _ words: String, main: Bool = false, _ press: @escaping () -> Void) -> some View {
@@ -67,7 +69,7 @@ struct LargeSleeve: View {
 
     var body: some View {
         Sleeve(app: app, cover: cover, turn: turn)
-            .overlay { if let whole { Image(decorative: whole, scale: 1).resizable().interpolation(.high).scaledToFill() } }
+            .overlay { if let whole { Color.clear.overlay { Image(decorative: whole, scale: 1).resizable().interpolation(.high).scaledToFill() }.cutAsPicture() } }
             .clipped()
             .task(id: [cover, turn]) { if let path = Covers.path(cover, "whole", turn: turn), let picture = await app.covers.picture(path, most: 1200), !Task.isCancelled { whole = picture } }
     }

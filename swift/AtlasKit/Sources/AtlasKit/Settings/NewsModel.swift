@@ -15,15 +15,15 @@ struct NewRelease: Decodable, Identifiable, Equatable, Sendable {
     static let all: [NewRelease] = Change.words(of: "news.js", from: "const NEWS = ").flatMap { try? JSONDecoder().decode([NewRelease].self, from: $0) } ?? []
 }
 
-/// What is loved, for the drawings: covers and songs.
+/// The covers of what is loved, for the drawings.
 struct Loved: Sendable {
-    var covers: [String] = [], songs: [Song] = []
+    var covers: [String] = []
 
     /// Another few first for each release, so that no two are lit alike.
     func of(_ release: Int) -> Loved {
         guard !covers.isEmpty else { return self }
         let from = release * 5 % covers.count
-        return Loved(covers: Array(covers[from...] + covers[..<from]), songs: songs)
+        return Loved(covers: Array(covers[from...] + covers[..<from]))
     }
     func cover(_ at: Int) -> String? { covers.isEmpty ? nil : covers[at % covers.count] }
 
@@ -31,7 +31,7 @@ struct Loved: Sendable {
         guard let told = try? await engine.ask("favorites", ["have": nil], as: Marked<FavoritesPage>.self), let page = told.page else { return Loved() }
         var covers: [String] = []
         for case let cover? in page.songs.map(\.cover) + page.albums.map(\.cover) where !cover.isEmpty && !covers.contains(cover) { covers.append(cover) }
-        return Loved(covers: covers, songs: page.songs)
+        return Loved(covers: covers)
     }
 }
 

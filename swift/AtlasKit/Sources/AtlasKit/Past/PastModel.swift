@@ -39,6 +39,7 @@ final class PastModel {
     @ObservationIgnored private let engine: Engine
     @ObservationIgnored private var lookedAt: ContinuousClock.Instant?
     @ObservationIgnored private var looks = 0
+    @ObservationIgnored private var looking: Task<Bool, Never>?
     /// Told when there is more than before.
     @ObservationIgnored var came: () -> Void = {}
     /// Whether somebody still looks at something made of it.
@@ -48,21 +49,35 @@ final class PastModel {
     init(engine: Engine) { self.engine = engine }
 
     /// Has Atlas look for listens it does not have yet, when it was not asked for so long. What is on show is there
-    /// already, so nobody waits for it, and nothing is said when it can't.
-    func look(after: Duration = .seconds(60), again: Duration = .seconds(8)) async {
+    /// already, so nobody waits for it, and nothing is said when it can't. Whoever does all the same gets the last look: true
+    /// when all there is is here.
+    @discardableResult
+    func look(after: Duration = .seconds(60), again: Duration = .seconds(8)) async -> Bool {
         let now = ContinuousClock.now
-        guard isUp(), lookedAt.map({ now - $0 >= after }) ?? true else { return }
-        lookedAt = now
-        guard let told: Looked = await engine.tried("history_look", or: "history: new listens could not be asked for.") else { return }
+        if isUp(), lookedAt.map({ now - $0 >= after }) ?? true {
+            lookedAt = now
+            looking = Task { await looks(again: again) }
+        }
+        return await looking?.value ?? false
+    }
+
+    /// Somebody else may have signed in.
+    func forget() { (lookedAt, looking, looks) = (nil, nil, 0) }
+
+    private func looks(again: Duration) async -> Bool {
+        guard let told: Looked = await engine.tried("history_look", or: "history: new listens could not be asked for.") else { return false }
         if told.new { came() }
         // Atlas is still at it: once more in a moment, a few times at most.
         looks = told.running ? looks + 1 : 0
-        guard told.running, looks < 5 else { return }
+        guard told.running, looks < 5 else { return !told.running && told.why == nil }
         Task { [weak self] in
             try? await Task.sleep(for: again)
-            guard let self, isLooked() else { return }
+            guard let self else { return }
+            // Where nobody looks now, whoever looks next asks at once.
             lookedAt = nil
+            guard isLooked() else { return }
             await look(again: again)
         }
+        return false
     }
 }

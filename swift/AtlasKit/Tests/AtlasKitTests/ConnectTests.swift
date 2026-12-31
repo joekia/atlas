@@ -85,7 +85,7 @@ struct ConnectTests {
         let server = try Server(), app = AppModel(engine: bench.engine)
         #expect(try await bench.signIn(server).signed_in)
         await app.start()
-        let song: Song = try await bench.engine.ask("song", ["id": "s-1"]), next: Song = try await bench.engine.ask("song", ["id": "s-2"])
+        let song = try await bench.song("s-1"), next = try await bench.song("s-2")
         #expect(await app.player.play([song, next], at: 0))
         #expect(app.player.shown.goes)
         for (what, with) in [("queue_play", ["songs": .of([song, next]), "at": 0, "from": .none]), ("queue_jump", ["at": 1]), ("queue_hear", ["song": .of(next), "seconds": 0]),
@@ -195,13 +195,6 @@ struct ConnectTests {
     /// Two whole apps on the pretend server, with no sound: what one plays shows on the other, is paused from there, and comes over.
     @Test func twoAppsOnOneAtlas() async throws {
         let server = try Server(), other = Bench(), (here, there) = (AppModel(engine: bench.engine), AppModel(engine: other.engine))
-        func until(_ what: String, _ isSo: () -> Bool) async throws {
-            let began = ContinuousClock.now
-            while !isSo() {
-                try #require(ContinuousClock.now - began < .seconds(20), "waited 20 s for \(what)")
-                try await Task.sleep(for: .milliseconds(20))
-            }
-        }
         for (one, app, name) in [(bench, here, "The Mac"), (other, there, "The other one")] {
             #expect(try await one.signIn(server).signed_in)
             // Only the songs of the test are in the queue.
@@ -209,8 +202,7 @@ struct ConnectTests {
             one.engine.connect(kind: "mac", name: name)
             await app.start()
         }
-        var songs: [Song] = []
-        for id in ["s-1", "s-2", "s-5"] { songs.append(try await other.engine.ask("song", ["id": .text(id)])) }
+        let songs = try await other.songs(["s-1", "s-2", "s-5"])
         #expect(await there.player.play(songs, at: 1))
         try await until("its song") { here.connect.others.first?.goes == true }
         let seen = try #require(here.connect.others.first)

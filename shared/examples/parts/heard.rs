@@ -1,9 +1,12 @@
 //! What was listened to in the pretend library, over four and a half years until yesterday: albums from the beginning, songs
-//! here and there, and some that are not in the library. The same each time, counted back from today.
+//! here and there, and some that are not in the library. The same each time, counted back from today. Today's date in five
+//! other years has listens of its own, or none with `PRETEND_THIS_DAY=none`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value as Json, json};
+
+use audio_probe::days;
 
 use crate::common::{Call, Reply};
 
@@ -37,6 +40,14 @@ impl Dice {
     }
 }
 
+/// Today's date where the person is, in the five years before, newest first: each the time it began.
+fn this_day() -> Vec<u64> {
+    let told = std::process::Command::new("date").arg("+%Y %m %d %z").output().expect("the date").stdout;
+    let told: Vec<i64> = String::from_utf8_lossy(&told).split_whitespace().map(|one| one.parse().expect("a number")).collect();
+    let ahead = (told[3] / 100 * 60 + told[3] % 100) * 60;
+    (1..=5).map(|back| (days::day(told[0] - back, told[1] - 1, told[2]) * DAY as i64 - ahead) as u64).collect()
+}
+
 impl Heard {
     pub fn answer(&mut self, call: &Call, songs: &[Song], albums: &[Album]) -> Option<Reply> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
@@ -63,10 +74,12 @@ impl Heard {
         let (mut dice, mut all) = (Dice(7), Vec::<(u64, i64)>::new());
         let on = |album: &str| songs.iter().enumerate().filter(|(_, song)| song.3 == album && song.0 != NEVER).map(|(at, _)| at).collect::<Vec<_>>();
         let today = now / DAY;
+        let other_years = this_day();
         for back in (1..=DAYS).rev() {
             let day = today - back;
             // Some weeks have none at all, and the first albums are played the most.
-            if day / 7 % 9 == 4 || dice.roll(5) < 2 {
+            let is_near = other_years.iter().any(|one| (day * DAY).abs_diff(*one) < 2 * DAY);
+            if day / 7 % 9 == 4 || dice.roll(5) < 2 || is_near {
                 continue;
             }
             for hour in [[7, 13, 20], [8, 17, 22], [10, 15, 23]][dice.roll(3)].into_iter().take(1 + dice.roll(3)) {
@@ -90,6 +103,15 @@ impl Heard {
                         }
                     }
                 }
+            }
+        }
+        if std::env::var("PRETEND_THIS_DAY").as_deref() != Ok("none") {
+            // Mostly one artist and two songs that are not here, several artists, nothing that is here, an album, and one song three times.
+            let one_of_each = (0..5).map(|nth| on(albums[nth * 2 + 3].0)[0] as i64).collect();
+            let whole = |nth: usize| on(albums[nth].0).into_iter().map(|at| at as i64).collect::<Vec<_>>();
+            let evenings: [Vec<i64>; 5] = [[whole(0), whole(0), vec![-1, -3]].concat(), one_of_each, vec![-1, -5, -7], whole(4), vec![0; 3]];
+            for (began, evening) in other_years.iter().zip(evenings) {
+                all.extend(evening.into_iter().zip(0..).map(|(row, nth)| (began + 14 * 3600 + nth * 240, row)));
             }
         }
         all.extend(self.told.iter().take(self.known).filter_map(|(time, id)| Some((*time, songs.iter().position(|song| song.0 == id)? as i64))));

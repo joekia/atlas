@@ -41,6 +41,9 @@ public final class AppModel {
     /// The Settings, in the place of the library's page, and what happened.
     let settings: SettingsModel
     public let updates: Updates
+    let phones = Phones()
+    /// The new look is on (`Refresh`). The window is made anew when it changes, and the song plays on.
+    public internal(set) var isRefreshed = Refresh.isOn
     /// What your other devices play, and this one as their remote control.
     let connect: ConnectModel
     @ObservationIgnored private var lineWatch: ReachWatch?
@@ -61,6 +64,7 @@ public final class AppModel {
     }
     /// The small menu at a key.
     let menu = PopMenu()
+    let sliding = Sliding()
 
     private(set) var stage = Stage.starting("Checking the sign-in.")
     private(set) var session: Session?
@@ -148,6 +152,12 @@ public final class AppModel {
         withLogo = UserDefaults.standard.string(forKey: "now-logo") == "on"
         player.follows.append { [weak self] _ in self?.songs() }
         connect.tells = { [weak player] in player?.say($0, wrong: false, stays: 4000) }
+        connect.failed = { [weak self] why in
+            guard let self else { return }
+            engine.note("devices: \(why)")
+            // The panel says it itself where that is on show.
+            if !devicesAreUp, !(sideIsOpen && side == .devices) { barPlayer.say(why, wrong: true, stays: 8000) }
+        }
         var went = false
         player.follows.append { [weak connect] player in
             // Music that begins here is what the bar is for again.
@@ -158,15 +168,22 @@ public final class AppModel {
         past.isUp = { [weak library] in library?.line.up ?? false }
         past.came = { [weak yours, weak library] in
             Task { await yours?.ask() }
+            Task {
+                await library?.thisDay.ask(anew: true)
+                // Other years on its page have their songs to come.
+                if library?.here?.place == .thisDay { await library?.thisDay.getSongs() }
+            }
             if case .history(let history)? = library?.here?.content { Task { await library?.ask(history) } }
         }
-        past.isLooked = { [weak self] in self.map { $0.isOn(.yours) || $0.library.here?.place.isHistory == true } ?? false }
-        library.looksForListens = { [weak past] in Task { await past?.look() } }
+        past.isLooked = { [weak self] in self.map { $0.isOn(.yours) || $0.library.here?.place.isHistory == true || $0.library.here?.place == .explore || $0.library.here?.place == .thisDay } ?? false }
+        library.looksForListens = { [weak past] in await past?.look() ?? false }
         yours.isLooked = { [weak self] in self?.isOn(.yours) ?? false }
         yours.changed = { [weak library] in library?.markFiles() }
         library.besides = { [weak yours] in yours?.shown.past?.next.compactMap(\.id) ?? [] }
         library.returned = { [weak yours] in yours?.draw(came: true) }
         library.moves = { [weak self] in self?.picks.close() }
+        library.handful.room = { [weak library] in library?.carry.room ?? .infinite }
+        library.handful.scrolls = { [weak library] far in if let page = library?.here { page.scroll.scrollTo(y: max(0, page.scrolled + far)) } }
         library.isCovered = { [weak self] in self?.nowIsOpen ?? false }
         library.leads = { [weak self] in
             self?.news.shut()
@@ -233,6 +250,8 @@ public final class AppModel {
         library.trays.isSeen = { [weak self] in self?.screen.window?.occlusionState.contains(.visible) == true }
         // How many wait stands on the app's icon in the Dock, unless that was switched off.
         library.trays.badge = { NSApplication.shared.dockTile.badgeLabel = $0 > 0 ? "\($0)" : nil }
+        // A new version shows as soon as it is there: a look when ATLAS comes to the front, and each minute that it stays there.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.looksForUpdates() } }
         keys = KeyWatch(app: self)
         LastUsed.shared.listen()
         #else
@@ -258,6 +277,19 @@ public final class AppModel {
         news.begins()
     }
 
+    #if os(macOS)
+    private func looksForUpdates() {
+        looks?.cancel()
+        looks = Task { [weak self] in
+            while !Task.isCancelled, NSApplication.shared.isActive {
+                await self?.updates.look()
+                try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10))
+            }
+        }
+    }
+    @ObservationIgnored private var looks: Task<Void, Never>?
+    #endif
+
     /// The last thing before the app goes: the queue is written down.
     public func leaves() {
         mini.leaves()
@@ -278,8 +310,14 @@ public final class AppModel {
             for await news in told {
                 switch news {
                 case .player(let news): self?.player.took(news)
-                case .update(let stand): self?.updates.took(stand)
-                case .connect(let list): self?.connect.took(list)
+                case .update(let stand):
+                    self?.updates.took(stand)
+                    self?.phones.numbered(stand.running)
+                    self?.asksAnew()
+                case .connect(let list):
+                    self?.connect.took(list)
+                    self?.toldOfUpdates(list)
+                case .bring(let id): self?.phones.brings(to: id)
                 case .videoPress(let press, let seconds): self?.watch.pressed(press, seconds)
                 case .autoplayFailed(let why): self?.record.note("autoplay: no songs were lined up. \(why)")
                 }
@@ -291,8 +329,59 @@ public final class AppModel {
         // The window is there and says who is signed in, or asks: this version works.
         engine.updateAlive()
         await updates.ask()
+        await beginsPhones()
+        #else
+        saysItsApp()
+        NotificationCenter.default.addObserver(forName: Sight.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.saysItsApp() } }
+        var goes = player.shown.goes
+        player.follows.append { [weak self] player in
+            guard goes != player.shown.goes else { return }
+            goes = player.shown.goes
+            self?.saysItsApp()
+        }
         #endif
     }
+
+    // MARK: The iPhone's and iPad's ATLAS comes from the Mac (`Phones`)
+
+    /// On a phone the new one comes from a Mac's Canary for now.
+    var isCanary: Bool {
+        #if os(macOS)
+        Start.name == Start.canary
+        #else
+        true
+        #endif
+    }
+
+    private func toldOfUpdates(_ list: ConnectModel.List) {
+        #if os(macOS)
+        phones.took(list)
+        #else
+        updates.heard(list, commit: Start.commit, written: Start.written.map { Double($0) / 1000 })
+        asksAnew()
+        #endif
+    }
+
+    #if os(macOS)
+    /// Only for the app that Joey uses, and never in a trial.
+    private func beginsPhones() async {
+        guard readies, Start.isReal, let commit = Start.commit, let written = Start.written else { return }
+        phones.runs = { await Phones.script($0) }
+        phones.notes = { [record] in record.note($0) }
+        phones.tells = { [engine] about in Task { let _: Json? = try? await engine.ask("connect_app", ["app": about]) } }
+        phones.asks = { [engine] in try? await engine.ask("connect") }
+        await phones.begins(Build(commit: commit, written: Double(written) / 1000, version: Start.version, number: updates.stand.running))
+    }
+    #else
+    /// Tells the Mac which ATLAS this is, whether it is on the screen and whether it plays, each time one of these changes.
+    private func saysItsApp() {
+        let mine = About.mine(plays: player.shown.goes)
+        guard mine.commit != nil, mine != saidOfApp else { return }
+        saidOfApp = mine
+        Task { [engine] in let _: Json? = try? await engine.ask("connect_app", ["app": .of(mine)]) }
+    }
+    @ObservationIgnored private var saidOfApp: About?
+    #endif
 
     func checkSession() async {
         stage = .starting("Checking the sign-in.")
@@ -320,6 +409,7 @@ public final class AppModel {
         #endif
         stage = .signedIn
         await player.open()
+        past.forget()
         library.open()
         Task { [connect] in await connect.ask() }
         guard readies else { return }
@@ -382,8 +472,8 @@ public final class AppModel {
         nowIsOpen ? closeNow() : openNow()
     }
 
-    public func openSettings(_ tab: String = "Settings") {
-        guard stage == .signedIn, let tab = SettingsModel.Tab(rawValue: tab) else { return }
+    public func openSettings() {
+        guard stage == .signedIn else { return }
         news.shut()
         Task { await backup.look() }
         guard !settings.isOpen else { return }
@@ -392,7 +482,7 @@ public final class AppModel {
         #if os(iOS)
         Keyboard.endsTyping()
         #endif
-        settings.open(tab)
+        settings.open(.settings)
         queue.askAutoplay()
     }
     func toggleSettings() { settings.isOpen ? settings.shut() : openSettings() }
@@ -413,7 +503,6 @@ public final class AppModel {
         // With the words in the side place they move into the page, and the place is shut.
         if side == .lyrics { sideIsOpen = false }
         songs()
-        lyrics.follow(player.song, after: player.lineup)
     }
 
     func closeNow() {
@@ -421,12 +510,21 @@ public final class AppModel {
         if slides { sheet.leaves { [weak self] in self?.shutNow() } } else { shutNow() }
     }
 
-    private var slides: Bool { isSmall && !moving.isCalm }
+    /// Now playing comes up over the page, and a finger pulls it down: on an iPhone and an iPad. A Mac's takes the page's place.
+    @ObservationIgnored var nowComesUp = {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }()
+    private var slides: Bool { (isSmall || nowComesUp) && !moving.isCalm }
 
     /// A finger on Now playing, or on the song at the foot, which is this far from where it began.
     func pullNow(_ far: Double, of high: Double) {
         guard slides, high > 0 else { return }
         if !nowIsOpen { guard far < 0 else { return }; openNow(held: true) }
+        if headIsAway { headIsAway = false }
         sheet.held(far / high)
     }
 
@@ -437,7 +535,7 @@ public final class AppModel {
         if sheet.staysDown(far, bound: bound, of: high) { closeNow() } else { sheet.rises() }
     }
 
-    private func shutNow() {
+    func shutNow() {
         guard nowIsOpen else { return }
         nowIsOpen = false
         headIsAway = false
@@ -453,9 +551,9 @@ public final class AppModel {
     func go(album id: String?) { if let id { library.goTo(.album(id)) } }
     func go(artist id: String?) { if let id { library.goTo(.artist(id)) } }
 
-    /// One page back. From Now playing it leaves that.
     /// How far a finger has pulled the page aside, on its way back to the one before.
     var pulledBack = 0.0
+    /// One page back. From Now playing it leaves that.
     func back() {
         if searchIsTyped {
             // What was typed has no page yet: only the search is left.
@@ -483,21 +581,14 @@ public final class AppModel {
     /// The cover whose light lies over the window, when it is an album's page that is on show.
     var litBy: (id: String, covers: [String])? {
         guard !nowCovers, !settings.isOpen, let page = library.here else { return nil }
-        switch page.content {
-        case .album(let album):
-            let covers = Covers.forLight([album.cover])
-            return covers.isEmpty ? nil : (album.id, covers)
-        case .artist(let artist):
-            let covers = page.look?.lights(artist.albums) ?? Covers.forLight(artist.albums.map(\.cover))
-            return covers.isEmpty ? nil : (artist.id, covers)
-        case .person(let person):
-            let covers = Covers.forLight(person.albums.map(\.cover))
-            return covers.isEmpty ? nil : (person.id, covers)
-        case .smart, .vibe, .chain:
-            let covers = Covers.forLight(page.songs.map(\.cover))
-            return covers.isEmpty ? nil : ("\(ObjectIdentifier(page))", covers)
-        default: return nil
+        let (id, covers): (String, [String]) = switch page.content {
+        case .album(let album): (album.id, Covers.forLight([album.cover]))
+        case .artist(let artist): (artist.id, page.look?.lights(artist.albums) ?? Covers.forLight(artist.albums.map(\.cover)))
+        case .person(let person): (person.id, Covers.forLight(person.albums.map(\.cover)))
+        case .smart, .vibe, .chain: ("\(ObjectIdentifier(page))", Covers.forLight(page.songs.map(\.cover)))
+        default: ("", [])
         }
+        return covers.isEmpty ? nil : (id, covers)
     }
     /// The large cover that is to move: the song's on Now playing, or the album's on its page.
     var moves: MovingModel.Wish? {
@@ -520,8 +611,8 @@ public final class AppModel {
     }
     /// On colour the greys of the other pages can't be read, and the thin lines are lost.
     var isLit: Bool { wearsColours || litBy != nil }
-    /// The same for the page. On a small screen Now playing lies over it, and may wear colours that the page does not.
-    var pageIsLit: Bool { isSmall ? litBy != nil : isLit }
+    /// The same for the page. Where Now playing lies over it, that may wear colours that the page does not.
+    var pageIsLit: Bool { isSmall || nowComesUp ? litBy != nil : isLit }
     /// The colour of the light, for the main key of the page.
     var tint: Color?
 
@@ -563,6 +654,7 @@ public final class AppModel {
         var rows: [PopMenu.Row] = []
         if let id = song.artist_id, !id.isEmpty { rows.append(.init("artists", "Go to the artist") { self.go(artist: id) }) }
         if let id = song.album_id, !id.isEmpty { rows.append(.init("albums", "Go to the album") { self.go(album: id) }) }
+        if library.line.up { rows.append(.init("listAdd", "Add to playlist") { self.library.addToPlaylist([song]) }) }
         rows.append(.init("credits", creditsWords) { self.pressCredits() })
         menu.open(at: "now", for: "\"\(name(song.title, or: "No title"))\"", rows)
     }
@@ -620,7 +712,6 @@ public final class AppModel {
         yours.draw(came: true)
     }
 
-    // A screen of its own, and not here yet.
     public func toggleMini() { mini.toggle() }
 
     /// The whole screen for the song that plays.
@@ -655,12 +746,48 @@ public final class AppModel {
 
     /// All of the window is a video's, or the picture's across the room: what lies under it rests.
     var isCovered: Bool { watch.covers || room.isOpen }
+    /// What floats over the page, by its name, and where in the window.
+    @ObservationIgnored var floating: [String: CGRect] = [:]
     private func lies() {
         (moving.allIsCovered, map.isCovered) = (isCovered, isCovered || newsLies)
         lyrics.isOnShow = wordsAreOnShow
         songs()
-        lyrics.follow(player.song, after: player.lineup)
     }
+    /// The box with the new version and this one. Only the cross puts the note away, and Settings still has the key.
+    func asksForUpdate() {
+        guard updates.isReady || updates.mac != nil, !updates.isComing else { return }
+        let new = updates.newest(isCanary: isCanary)
+        let can = updates.mac?.puts ?? true
+        #if os(iOS)
+        let phone = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #else
+        let phone = "iPhone"
+        #endif
+        let words = !can ? "Connect this \(phone) to your Mac to get it." : updates.mac.map { "\($0.name) puts it on over Wi-Fi. ATLAS closes meanwhile, and what plays is paused." } ?? "ATLAS closes and opens again. Your song waits where it was."
+        let number = (Bundle.main.object(forInfoDictionaryKey: "ATLASNumber") as? String).flatMap(Int.init)
+        askedFor = new
+        Task {
+            guard await library.asks.ask(.update(Start.name == Start.canary ? "ATLAS Canary" : "ATLAS", new: new, here: updates.own(Start.version, isCanary: isCanary, commit: Start.commit, number: number), words: words, can: can)) == .yes else {
+                // There is nothing to press: it was read, and is not said again. A newer one takes its place unread.
+                if !can, askedFor == new, updates.newest(isCanary: isCanary) == new { updates.putsAway() }
+                return
+            }
+            guard updates.mac != nil else { return updates.restart() }
+            if player.shown.goes { await player.press("pause") }
+            await updates.brings { [engine] mac in
+                do throws(Because) {
+                    let _: Json = try await engine.ask("connect_send", ["what": .object(["to": .text(mac), "do": .text("bring")])])
+                    return nil
+                } catch { return error.why }
+            }
+        }
+    }
+    @ObservationIgnored private var askedFor: String?
+    /// A newer one got ready while the box is open: the box shows that one.
+    private func asksAnew() {
+        if case .update? = library.asks.now, updates.newest(isCanary: isCanary) != askedFor { asksForUpdate() }
+    }
+
     /// The screen after an update is all over the page by now, so the map under it rests.
     @ObservationIgnored private var newsLies = false
 
@@ -724,6 +851,7 @@ public final class AppModel {
         switch place {
         case "orbits": library.go(.orbits)
         case "explore": library.go(.explore)
+        case "thisday": Task { await library.showThisDay() }
         case "albums": library.go(.albums("newest"))
         case "songs": library.go(.songs("title"))
         case "artists": library.go(.artists)
@@ -750,6 +878,7 @@ public final class AppModel {
 
     /// Puts back what is in the hand: a song, a playlist or a folder. False when there is nothing.
     func letsGo() -> Bool {
+        if library.handful.cancel() { return true }
         guard queue.pull != nil || library.pulls?.held != nil || library.carry.held != nil else { return false }
         if queue.pull != nil { queue.cancelPull() }
         library.pulls?.cancel()
@@ -778,7 +907,17 @@ public final class AppModel {
         case .search:
             guard library.line.up else { return true }
             headIsAway = false
-            searches += 1
+            guard isBare else {
+                searches += 1
+                return true
+            }
+            // While the map has all of the window there is no header: that comes back first, and then takes the keyboard.
+            _ = map.press("Escape")
+            Task {
+                for _ in 0..<40 where isBare { try? await Task.sleep(for: .milliseconds(25)) }
+                if !isBare { searches += 1 }
+            }
+        case .settings: openSettings()
         case .scroll(let by):
             // The keyboard is on a song of the queue: up and down move that song.
             if case .lines(let far) = by, queue.moveFocused(by: far < 0 ? -1 : 1) || library.pulls?.moveFocused(by: far < 0 ? -1 : 1) == true { return true }
@@ -787,8 +926,16 @@ public final class AppModel {
         case .undo:
             // Only where one sees it go back.
             return library.carry.held == nil && library.pulls?.held == nil && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
+        case .all: return showsPage && library.asks.now == nil && library.handful.takeAll()
+        case .takeOut:
+            guard showsPage, library.asks.now == nil, let out = handfulDoes.first(where: \.isRed) else { return false }
+            out.act()
         case .leave:
             if letsGo() { return true }
+            if showsPage, library.handful.isOn {
+                library.handful.clear()
+                return true
+            }
             if picks.page != nil, !nowIsOpen {
                 picks.close()
                 return true
@@ -808,7 +955,7 @@ public final class AppModel {
     }
 }
 
-enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, undo, scroll(AppModel.Scroll.By) }
+enum Shortcut: Equatable, Sendable { case play, next, previous, louder(Double), seek(Double), love, room, leave, back, refresh, search, settings, undo, all, takeOut, scroll(AppModel.Scroll.By) }
 
 /// The words of the last songs, asked for once each.
 @MainActor @Observable
@@ -841,6 +988,7 @@ final class LyricsModel {
             guard let id = song?.id else { return state = .none }
             if kept[id] == nil { ask(id) }
             state = kept[id] ?? .asking
+            if let words, words.isUnfinished { Task { await askAgain(id, words, after: [.zero] + asksAgainAfter) } }
         }
         // The next song's are asked for while this one plays, so that they are there when it starts.
         guard case .here = state, Date.now.timeIntervalSince(lookedAhead) > 8, let at = lineup.at, lineup.songs.indices.contains(at + 1) else { return }
@@ -864,10 +1012,26 @@ final class LyricsModel {
             default: break
             }
             if song == id { self.state = state }
+            if case .here(let words) = state, words.isUnfinished { return await askAgain(id, words, after: asksAgainAfter) }
             guard case .failed = state else { return }
             // A failure is not kept: the next look asks again.
             try? await Task.sleep(for: .seconds(5))
             if kept[id] == state { kept[id] = nil; order.removeAll { $0 == id } }
         }
     }
+
+    /// The English is made on the NAS, one song after the other, and it can be too busy to answer in time. A song that is still
+    /// on is asked for a few times more, and any other when its turn comes.
+    private func askAgain(_ id: String, _ words: Words, after: [Duration]) async {
+        var had = words
+        for waits in after {
+            try? await Task.sleep(for: waits)
+            guard song == id, kept[id] == .here(had) else { return }
+            guard isOnShow, let now: Words = try? await engine.ask("lyrics", ["id": .text(id)]), kept[id] == .here(had) else { continue }
+            (had, kept[id]) = (now, .here(now))
+            if song == id, state != .here(now) { state = .here(now) }
+            if !now.isUnfinished { return }
+        }
+    }
+    @ObservationIgnored var asksAgainAfter: [Duration] = [.seconds(15), .seconds(30), .seconds(60), .seconds(60), .seconds(60)]
 }

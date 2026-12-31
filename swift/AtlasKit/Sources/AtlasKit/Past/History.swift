@@ -10,12 +10,15 @@ struct PastSong: Decodable, Hashable, Sendable {
     var id: String?
     var title: String?
     var artist: String?
-    var album_id: String?
+    var album_id: String?, album: String?
     /// How often, in what was played most.
     var times: Int?
     /// When, in a session, and whether it is what was asked for.
     var time: String?
     var hit: Bool?
+
+    /// As the wishlist takes it, when it is not in the library.
+    var missing: Release? { id == nil && title?.isEmpty == false && artist?.isEmpty == false ? Release(title: title, artist: artist, kind: "song", of: album) : nil }
 }
 
 struct PastPage: Decodable, Sendable {
@@ -116,6 +119,14 @@ final class History {
         guard what != drawn else { return }
         (drawn, sessions) = (what, page.sittings.some)
         turn += 1
+    }
+
+    /// The same for a page of its own, when nothing was asked for but all of it.
+    func whole() -> History? {
+        guard words.isEmpty, year == nil, let page else { return nil }
+        let next = History(words: "")
+        next.draw(page)
+        return next
     }
 
     fileprivate func add(_ more: PastPage.Sessions) { sessions += more.some }
@@ -287,6 +298,12 @@ extension LibraryModel {
         guard !songs.isEmpty else { return }
         let at = songs.firstIndex { $0.nth >= nth } ?? 0
         play(songs.map(\.song), at: at, from: .init(kind: "history", id: session.date, name: session.name, cover: songs[at].song.cover))
+    }
+
+    /// All of these of which only the ids are known, in their order.
+    func whole(songs: [Song]) async -> [Song] {
+        let known = Dictionary(await whole(ids: Array(Set(songs.map(\.id)))).map { ($0.song.id, $0.song) }) { one, _ in one }
+        return songs.compactMap { known[$0.id] }
     }
 
     func lineUp(_ id: String, next: Bool) async {

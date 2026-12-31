@@ -57,7 +57,7 @@ public struct RootView: View {
             .frame(width: whole.width, height: whole.height)
             .ignoresSafeArea()
             #endif
-            .environment(\.window, size)
+            .environment(\.window, size).environment(\.sliding, app.sliding)
             .environment(\.edges, edges)
             #if !os(macOS)
             .environment(\.keyboard, keyboard.high)
@@ -66,6 +66,7 @@ public struct RootView: View {
             .onChange(of: size.isSmall, initial: true) { app.isSmall = $1 }
             .onChange(of: size.width <= 900, initial: true) { app.isUpright = $1 }
             .sheet(isPresented: Binding { app.devicesAreUp } set: { app.devicesAreUp = $0 }) { DevicesSheet(app: app) }
+            .sheet(isPresented: Binding { app.downloads.listIsUp } set: { app.downloads.listIsUp = $0 }) { DownloadsSheet(app: app) }
             // A telephone is held upright, but for what has all of the screen.
             .onChange(of: app.mayLie, initial: true) { Upright.turns(free: $1) }
             .onChange(of: lies, initial: true) { app.lays($1) }
@@ -120,35 +121,27 @@ struct SignedIn: View {
             if app.room.isOver { RoomHands(room: app.room) }
         }
         .coordinateSpace(.named("window"))
-        .onChange(of: calm, initial: true) { app.moving.isCalm = calm }
+        .onChange(of: calm, initial: true) { (app.moving.isCalm, app.library.thisDay.isCalm) = (calm, calm) }
         .onChange(of: app.moves, initial: true) { app.moving.follow(app.moves) }
         .onChange(of: app.nowCovers, initial: true) { app.moving.pagesAreCovered = app.nowCovers }
     }
 
     private func page(_ deck: Double, _ head: Double, _ edge: Double) -> some View {
-        let isSmall = window.isSmall, hasNow = app.nowIsOpen && !isSmall
+        let isSmall = window.isSmall, isOver = app.nowComesUp && !isSmall, hasNow = app.nowIsOpen && !isSmall && !isOver
         return ZStack {
             if hasNow { Backdrop(app: app) }
             if let light = app.litBy { SleeveLight(covers: app.covers, of: light.covers, tint: Binding { app.tint } set: { app.tint = $0 }).id(light.id).transition(.identity) }
             if app.mapIsDrawn { MapView(app: app) }
             if let page = app.staged { ArtistStage(app: app, page: page).id(ObjectIdentifier(page)).transition(.identity) }
-            if !isSmall || !app.nowCovers { VStack(spacing: 0) {
-                Group { if app.isBare { BareRow(high: head) } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
+            if !(isSmall || isOver) || !app.nowCovers { VStack(spacing: 0) {
+                Group { if isOver { Color.clear.allowsHitTesting(false) } else if app.isBare { BareRow() } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
                 if app.mapIsDrawn { Color.clear.allowsHitTesting(false) } else { HStack(alignment: .top, spacing: 0) {
-                    ZStack { if hasNow { now(deck) } else if app.settings.isOpen { SettingsView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
+                    ZStack { if hasNow { now(deck).padding(.top, 16) } else if app.settings.isOpen { SettingsView(app: app).padding(.top, 16).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } else { PageView(app: app).padding(.top, 16 - PageView.above).onGeometryChange(for: CGFloat.self, of: \.size.height) { app.pageIsHigh = $0 } } }
                         .offset(x: app.pulledBack)
                         .frame(maxWidth: window.isSmall ? window.width - 2 * edge : .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // In a narrow window it is under the page, and scrolls with it.
-                    if window.width > 900 {
-                        SidePlace(app: app)
-                            .frame(width: 340)
-                            .frame(width: app.sideIsOpen ? 340 : 0, alignment: .leading)
-                            .offset(x: app.sideIsOpen ? 0 : edge)
-                            .clipped()
-                            .padding(.leading, app.sideIsOpen ? 24 : 0)
-                    }
+                    if window.width > 900 { Group { if isOver { besideRoom } else { beside(edge) } }.padding(.top, 16) }
                 }
-                .padding(.top, 16)
                 .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen) }
             }
             .padding(.horizontal, app.isBare ? 0 : edge)
@@ -158,6 +151,32 @@ struct SignedIn: View {
             // Now playing may wear the artist's look over a page that does not.
             .environment(\.palette, app.pageIsLit ? .dressed : Palette()) }
             if app.mapIsOn, !app.isBare, !window.isSmall { BesideMap(app: app, edge: edge).padding(.top, head + 14).padding(.bottom, deck) }
+            if isOver {
+                if app.nowIsOpen {
+                    WideNow(app: app, deck: deck) {
+                        HStack(alignment: .top, spacing: 0) {
+                            now(deck).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            if window.width > 900 { besideRoom }
+                        }
+                        .padding(EdgeInsets(top: head + 16, leading: edge, bottom: max(deck, keyboard), trailing: edge))
+                    }
+                    .environment(\.palette, app.isLit ? .dressed : Palette())
+                    .transition(.identity)
+                }
+                // These two stay where they are, whatever comes and goes under them.
+                VStack(spacing: 0) {
+                    Group { if app.isBare { BareRow() } else { Header(app: app).modifier(MapChrome(app: app)) } }.frame(height: head)
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        if window.width > 900, app.nowIsOpen || !app.mapIsDrawn { beside(edge) }
+                    }
+                    .padding(.top, 16)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+                .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: app.sideIsOpen)
+                .padding(.horizontal, app.isBare ? 0 : edge)
+                .padding(.bottom, max(deck, keyboard))
+            }
             #if os(iOS)
             if app.mapIsOn, !app.isBare {
                 MapKey(map: app.map).modifier(MapChrome(app: app))
@@ -176,6 +195,7 @@ struct SignedIn: View {
             if isSmall { if !app.isBare, !app.nowCovers { SmallFoot(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
             if app.picks.page != nil, !app.nowIsOpen {
                 PicksMenu(app: app, most: window.height - head - deck - 34)
+                    .liesOver(app, "picks")
                     .transition(calm ? .identity : .asymmetric(insertion: .offset(y: -6).combined(with: .opacity).animation(.easeOut(duration: 0.22)), removal: .identity))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, head + 14).padding(.trailing, edge)
@@ -187,15 +207,31 @@ struct SignedIn: View {
                     .accessibilityElement().accessibilityLabel("End the search").accessibilityAddTraits(.isButton).accessibilityAction { app.endSearch() }
                     .padding(.top, head).padding(.bottom, isSmall ? 0 : deck)
             }
-            if !app.nowIsOpen, !app.mapIsOn, app.library.canGoBack || app.settings.isOpen { BackPull(app: app).padding(.top, head).padding(.bottom, deck) }
-            QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14)
+            if isSmall, !app.nowIsOpen, !app.mapIsOn, app.library.canGoBack || app.settings.isOpen { BackPull(app: app).padding(.top, head).padding(.bottom, deck) }
+            QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14 + app.handfulIsHigh)
             #endif
             if isSmall, app.nowIsOpen { NowSheet(app: app).transition(.identity) }
+            if !app.isBare { HandfulBar(app: app).padding(.trailing, app.sideIsOpen && window.width > 900 ? 364 : 0).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, max(deck, keyboard) + 10) }
             CarryLayer(app: app)
             PopMenuView(menu: app.menu, foot: window.height - deck)
-            AskView(asks: app.library.asks)
+            AskView(app: app)
         }
+        #if os(iOS)
+        .gesture(WindowPull(app: app, window: window, deck: deck))
+        #endif
     }
+
+    private func beside(_ edge: Double) -> some View {
+        SidePlace(app: app)
+            .frame(width: 340)
+            // The menu of an artist's look stands in its place, and is not always as high.
+            .opacity(Refresh.isOn && app.picks.page != nil && !app.nowIsOpen ? 0 : 1)
+            .frame(width: app.sideIsOpen ? 340 : 0, alignment: .leading)
+            .offset(x: app.sideIsOpen ? 0 : edge)
+            .clipped()
+            .padding(.leading, app.sideIsOpen ? 24 : 0)
+    }
+    private var besideRoom: some View { Color.clear.frame(width: app.sideIsOpen ? 364 : 0).allowsHitTesting(false) }
 
     @ViewBuilder private func now(_ deck: Double) -> some View {
         if window.width > 900 || !app.sideIsOpen { NowView(app: app) } else {
@@ -215,6 +251,8 @@ struct SidePlace: View {
     let app: AppModel
     /// The page and this place are under one another, and scroll together: the parts that fill the place are only so high.
     var isUnder = false
+    /// What the box lies on, over the map.
+    var floor: Color?
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
 
@@ -225,25 +263,33 @@ struct SidePlace: View {
             if let note = app.session?.note, !note.isEmpty { said(note).foregroundStyle(palette.inkMuted) }
         }
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
-        .background(app.staged == nil ? .clear : Color(0x050505, 0xa8 / 255.0))
     }
 
-    private func said(_ words: String) -> some View { Text(words).small().fixedSize(horizontal: false, vertical: true) }
+    /// Dark behind the box alone, and as round as it is: over the map, and over the picture of an artist.
+    private var ground: Color? { floor ?? (app.staged == nil ? nil : Color(0x050505, 0xa8 / 255.0)) }
+
+    private func said(_ words: String) -> some View {
+        Text(words).small().fixedSize(horizontal: false, vertical: true)
+            .padding(ground == nil ? 0 : 10).background(ground ?? .clear).rounded(.card)
+    }
 
     private var box: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        // In the new look the queue and the words share a shell, and let the colours of Now playing through.
+        let isShell = Refresh.isOn && (app.side == .queue || app.side == .lyrics)
+        return VStack(alignment: .leading, spacing: 16) {
             switch app.side {
             case .lyrics: LyricsPane(app: app, isSmall: true)
             case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
             case .credits: PeoplePanel(app: app)
             case .yours: YoursPanel(app: app)
-            case .devices: DevicesPanel(app: app)
+            case .devices: DevicesPanel(app: app, isInBox: true)
             }
         }
         .environment(\.isOnPage, false)
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
-        .padding(EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
+        .padding(isShell ? EdgeInsets(top: 13, leading: 13, bottom: 1, trailing: 13) : EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
         .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)
-        .overlay { Rectangle().strokeBorder(palette.line) }
+        .background(ground ?? (isShell && app.nowIsOpen ? Color(0x050505, 0.32) : .clear))
+        .edged(isShell ? .player : .box, palette.line)
     }
 }

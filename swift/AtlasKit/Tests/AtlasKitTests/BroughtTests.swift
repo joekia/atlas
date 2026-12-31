@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -57,14 +56,6 @@ struct BroughtTests {
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func open(_ place: Place) async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
         bench.engine.report(true)
@@ -77,12 +68,6 @@ struct BroughtTests {
         return app
     }
 
-    private func show(_ place: Place, _ app: AppModel) async throws {
-        app.library.go(place)
-        try await until("the page") { app.library.here?.place == place && app.library.here?.isDrawn == true }
-    }
-
-    private func lists(_ app: AppModel) -> ListsPage? { if case .lists(let told)? = app.library.here?.content { told } else { nil } }
     private func missing(_ app: AppModel) -> Missing? { if case .list(let told)? = app.library.here?.content { told.absent } else { nil } }
 
     @Test func aMonthIsMadeWithTheSongThatWasPressed() async throws {
@@ -185,4 +170,3 @@ struct BroughtTests {
         #expect(lists(app)?.imports ?? 0 == 0)
     }
 }
-#endif

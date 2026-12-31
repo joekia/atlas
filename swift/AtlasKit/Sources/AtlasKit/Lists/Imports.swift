@@ -165,10 +165,18 @@ struct ListTabs: View {
     let own: Int?
     let imports: Int
     @Environment(\.palette) private var palette
+    @Environment(\.cards) private var cards
 
     var body: some View {
         let library = app.library
-        if library.line.up {
+        if library.line.up, Refresh.isOn {
+            let size = clamp(20, 0.03 * cards.room, 26)
+            Rail(at: isApple ? 1 : 0) {
+                TabName(words: "Playlists", count: own ?? 0, size: size, on: !isApple) { if isApple { library.go(.playlists, keep: false) } }
+                TabName(words: "Apple Music", count: imports, size: size, on: isApple) { if !isApple { library.go(.imports, keep: false) } }
+            }
+            .frame(maxWidth: 320)
+        } else if library.line.up {
             HStack(alignment: .top, spacing: 32) {
                 ListTab(words: "Playlists", many: own ?? 0, isOn: !isApple) { library.go(.playlists, keep: false) }
                 ListTab(words: "Apple Music", many: imports, isOn: isApple) { library.go(.imports, keep: false) }
@@ -215,14 +223,16 @@ private struct ImportCover: View {
             if let art = card.art, !hasNoArt {
                 CoverView(covers: app.covers, path: art).task(id: art) { if await app.covers.picture(art, most: 400) == nil, !Task.isCancelled { hasNoArt = true } }
             } else if card.faces.count == 4 {
-                Grid(horizontalSpacing: 0, verticalSpacing: 0) { ForEach([0, 2], id: \.self) { row in GridRow { ForEach([row, row + 1], id: \.self) { Sleeve(app: app, cover: card.faces[$0]) } } } }
+                Grid(horizontalSpacing: 0, verticalSpacing: 0) { ForEach([0, 2], id: \.self) { row in GridRow { ForEach([row, row + 1], id: \.self) { Sleeve(app: app, cover: card.faces[$0]) } } } }.environment(\.coverRound, .flat)
             } else if let face = card.faces.first { Sleeve(app: app, cover: face) } else {
                 Text(((card.name ?? "").trimmingCharacters(in: .whitespaces).first.map(String.init) ?? "?").uppercased()).type(.display, side / 2, line: side / 2).foregroundStyle(Palette().inkMuted)
             }
         }
         .frame(width: side, height: side)
+        .environment(\.coverRound, .card)
         .background(Palette().surface2)
         .clipped()
+        .rounded(.card)
         .accessibilityHidden(true)
     }
 }
@@ -255,7 +265,7 @@ struct ImportsView: View {
                 .padding(.top, 8)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, Refresh.now(4, 0))
         LazyVStack(spacing: 0) {
             ForEach(imports.shown) { ImportRow(app: app, card: $0, imports: imports) }
             if !imports.shown.isEmpty { Rectangle().fill(palette.line).frame(height: 1) }
@@ -272,11 +282,7 @@ private struct Once<Key: View>: View {
     @State private var asks = false
     var body: some View {
         key(!asks) {
-            asks = true
-            Task {
-                await act()
-                asks = false
-            }
+            $asks.during(act)
         }
     }
 }
@@ -294,7 +300,7 @@ private struct ImportRow: View {
         HStack(spacing: 16) {
             if card.isGone {
                 Text("Deleted “\(title)”").small().foregroundStyle(palette.inkMuted).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                if up { BracketKey(words: "Undo", can: !asks) { once { await library.putBack([card.id], imports) } }.accessibilityLabel("Undo · \(title)") }
+                if up { BracketKey(words: "Undo", can: !asks) { $asks.during { await library.putBack([card.id], imports) } }.accessibilityLabel("Undo · \(title)") }
             } else {
                 Button { library.go(.imported(card.id)) } label: {
                     HStack(spacing: 14) {
@@ -318,8 +324,8 @@ private struct ImportRow: View {
                     HStack(spacing: 8) { if card.stands == "wrong" { Rectangle().fill(palette.signal).frame(width: 8, height: 8) }; Text(card.said).small().multilineTextAlignment(.trailing) }.frame(maxWidth: 245, alignment: .trailing).help(card.said)
                 } else if up {
                     HStack(spacing: 8) {
-                        BracketKey(words: "Import", can: !asks) { once { await library.bring([card.id], imports) } }.accessibilityLabel("Import · \(title)")
-                        RedKey(sign: "bin", words: "Delete · \(title)", can: !asks, size: 36, hasRing: false) { once { await library.throwOut([card.id], imports) } }
+                        BracketKey(words: "Import", can: !asks) { $asks.during { await library.bring([card.id], imports) } }.accessibilityLabel("Import · \(title)")
+                        RedKey(sign: "bin", words: "Delete · \(title)", can: !asks, size: 36, hasRing: false) { $asks.during { await library.throwOut([card.id], imports) } }
                     }
                 }
             }
@@ -327,14 +333,6 @@ private struct ImportRow: View {
         .frame(minHeight: card.isGone ? 44 : 76)
         .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1).offset(y: -1) }
         .padding(.top, 1)
-    }
-
-    private func once(_ act: @escaping () async -> Void) {
-        asks = true
-        Task {
-            await act()
-            asks = false
-        }
     }
 }
 
@@ -382,11 +380,5 @@ struct ImportView: View {
         }
     }
 
-    private func decide(_ bring: Bool) {
-        asks = true
-        Task {
-            await app.library.decide(told.card, bring: bring)
-            asks = false
-        }
-    }
+    private func decide(_ bring: Bool) { $asks.during { await app.library.decide(told.card, bring: bring) } }
 }

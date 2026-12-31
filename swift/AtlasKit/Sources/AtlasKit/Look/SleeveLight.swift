@@ -12,9 +12,11 @@ struct SleeveLight: View {
     @State private var lit = 0
 
     var body: some View {
+        // In the new look the first light comes up sooner. `lit` counts them.
+        let first = Refresh.now(0.7, 0.32)
         ZStack {
             // Other colours come over the old ones, which go once they are covered.
-            if let shades { Lights(shades: shades).id(lit).transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.7)), removal: .opacity.animation(.linear(duration: 0.1).delay(0.7)))) }
+            if let shades { Lights(shades: shades).id(lit).transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: lit <= 1 ? first : 0.7)), removal: .opacity.animation(.linear(duration: 0.1).delay(0.7)))) }
             LinearGradient(stops: [(0x9e, 0), (0x5e, 0.14), (0x40, 0.26), (0x40, 0.45), (0x80, 0.75), (0xb8, 1)].map { .init(color: Color(0x050505, Double($0.0) / 255), location: $0.1) }, startPoint: .top, endPoint: .bottom)
                 .opacity(shades == nil ? 0 : 1)
         }
@@ -22,7 +24,7 @@ struct SleeveLight: View {
         .accessibilityHidden(true)
         .task(id: of) {
             guard let found = await covers.shades(of), !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.7)) { (shades, lit) = (found, lit + 1) }
+            withAnimation(.easeOut(duration: lit == 0 ? first : 0.7)) { (shades, lit) = (found, lit + 1) }
             tint = found.tint.map { Color(dots: $0) }
         }
     }
@@ -93,25 +95,23 @@ final class LightsView: PlatformView {
     #endif
 
     func shine(_ shades: Colours.Shades) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        root.backgroundColor = Color(dots: shades.ground).cgColor
-        for (light, colour) in zip(lights, shades.shines) {
-            light.colors = (0...8).map { CGColor(srgbRed: Double(colour.x) / 255, green: Double(colour.y) / 255, blue: Double(colour.z) / 255, alpha: (1 + cos(.pi * Double($0) / 8)) / 2) }
+        withoutActions {
+            root.backgroundColor = Color(dots: shades.ground).cgColor
+            for (light, colour) in zip(lights, shades.shines) {
+                light.colors = (0...8).map { CGColor(srgbRed: Double(colour.x) / 255, green: Double(colour.y) / 255, blue: Double(colour.z) / 255, alpha: (1 + cos(.pi * Double($0) / 8)) / 2) }
+            }
         }
-        CATransaction.commit()
     }
 
     private func place() {
         guard bounds.size != room else { return }
         room = bounds.size
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for (light, spot) in zip(lights, Self.spots) {
-            light.bounds = CGRect(x: 0, y: 0, width: spot.wide * room.width, height: spot.high * room.height)
-            light.position = CGPoint(x: (spot.x + spot.wide / 2) * room.width, y: (spot.y + spot.high / 2) * room.height)
+        withoutActions {
+            for (light, spot) in zip(lights, Self.spots) {
+                light.bounds = CGRect(x: 0, y: 0, width: spot.wide * room.width, height: spot.high * room.height)
+                light.position = CGPoint(x: (spot.x + spot.wide / 2) * room.width, y: (spot.y + spot.high / 2) * room.height)
+            }
         }
-        CATransaction.commit()
         drift()
     }
 

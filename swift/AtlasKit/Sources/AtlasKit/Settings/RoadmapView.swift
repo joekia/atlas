@@ -184,9 +184,9 @@ struct RoadDrawing: View {
                     }
                 }
             }
-            .background { BoxLight(covers: app.covers, of: cover.map { [$0] } ?? []) }
+            .background { BoxLight(covers: app.covers, of: cover.map { [$0] } ?? [], isQuick: false) }
             .background(palette.surface1).clipped()
-            .overlay { Rectangle().strokeBorder(palette.line) }
+            .edged(.box, palette.line)
             .accessibilityHidden(true)
     }
 
@@ -198,14 +198,14 @@ struct RoadDrawing: View {
 
     private func screen(_ wide: Double, _ at: CGRect, pads: EdgeInsets, stands: Bool) -> some View {
         let room = at.width - pads.leading - pads.trailing - 2, gap = stands ? 0 : 0.06 * room, side = stands ? room : 0.42 * room
-        let picture = CoverView(covers: app.covers, path: Covers.path(cover)).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).clipped()
+        let picture = CoverView(covers: app.covers, path: Covers.path(cover)).frame(width: side, height: side).background(Color(0x050505, 0x4d / 255.0)).cutAsPicture().environment(\.coverRound, .card)
         return Group {
             if stands { VStack(spacing: 0.06 * (at.height - pads.top - pads.bottom - 2)) { picture; lines(wide, room); Spacer(minLength: 0) } } else { HStack(spacing: gap) { picture; lines(wide, room - side - gap) }.frame(maxHeight: .infinity) }
         }
         .padding(pads).padding(1)
         .frame(width: at.width, height: at.height)
         .background(Color(0x050505, 0x8c / 255.0))
-        .overlay { Rectangle().strokeBorder(Color(0xffffff, 0xa6 / 255.0)) }
+        .edged(.box, Color(0xffffff, 0xa6 / 255.0))
         .offset(x: at.minX, y: at.minY)
     }
 

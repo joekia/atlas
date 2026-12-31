@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 WHICH="$1" SHOWS="$2" LONG="${3:-20}" FRAMES="${4:-}" SONGS="${SONGS:-1,2,5,3}"
 stop() { echo "run.sh: $*" >&2; exit 2; }
 case "$WHICH" in
-  swift) APP="build/trial/ATLAS Swift.app" PROGRAM="$PWD/build/trial/ATLAS Swift.app/Contents/MacOS/ATLAS Swift" ;;
+  swift) APP="build/trial/ATLAS.app" PROGRAM="$PWD/build/trial/ATLAS.app/Contents/MacOS/ATLAS" ;;
   today) APP="build/today/ATLAS Compare.app" PROGRAM="$PWD/build/today/ATLAS Compare.app/Contents/MacOS/ATLAS Compare" ;;
   none) APP="" PROGRAM="" ;;
   *) stop "swift, today or none, not '$WHICH'" ;;
@@ -75,7 +75,7 @@ STATE="{}"
 [ -z "$APP" ] || STATE="$(python3 - "$WORK/state" "$FROM" "$TO" <<'PY'
 import json, sys
 path, begins, ends = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
-rows = [[float(part) for part in line.split()] for line in open(path) if len(line.split()) == 4]
+rows = [[float(part) for part in line.split()[:4]] for line in open(path) if len(line.split()) >= 4]
 rows = [row for row in rows if begins <= row[0] <= ends]
 print(json.dumps({"looks": len(rows), "on_show": bool(rows) and all(row[1] for row in rows), "playing": bool(rows) and all(row[2] for row in rows),
   "drawn_a_second": round((rows[-1][3] - rows[0][3]) / (rows[-1][0] - rows[0][0]), 1) if len(rows) > 1 else 0}))

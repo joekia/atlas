@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -7,14 +6,6 @@ import Testing
 @MainActor @Suite(.serialized) struct PeopleTests {
     let server = try! Server()
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     private func signedIn() async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
@@ -153,4 +144,3 @@ import Testing
         #expect(words(2, 13) == "2 songs here, 13 there")
     }
 }
-#endif

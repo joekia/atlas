@@ -8,7 +8,7 @@ struct FlowTests {
     let page: JSContext
 
     init() throws {
-        let ui = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../app/ui").standardized
+        let ui = SameTests.pages
         page = JSContext()
         var wrong: String?
         page.exceptionHandler = { _, why in wrong = why?.toString() }
@@ -74,12 +74,5 @@ struct FlowTests {
         var steps = 0
         while flow.step(0.1, goes: false, calm: false) { steps += 1 }
         #expect(steps < 20 && flow.speed == 0)
-    }
-
-    @Test func aFrameIsQuicklyWorkedOut() {
-        var flow = Flow()
-        flow.turn(to: Flow.wearable(Self.covers[0], main: Colours.main(of: Self.covers[0])))
-        let time = ContinuousClock().measure { for _ in 0..<30 { flow.draw(tall: 0.6) } }
-        print("flow: \(time / 30) a frame")
     }
 }

@@ -101,7 +101,7 @@ private struct Inside: View {
             HStack(alignment: .bottom, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(name(on.song.title, or: "No title")).type(.display, size, line: 0.95 * size).textCase(.uppercase).accessibilityAddTraits(.isHeader)
-                    Text([on.song.artist, on.song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")).type(.sansMedium, 16, line: 21.6).foregroundStyle(Color(0xe8e9eb)).frame(minHeight: 21.6)
+                    Text(who(on.song)).type(.sansMedium, 16, line: 21.6).foregroundStyle(Color(0xe8e9eb)).frame(minHeight: 21.6)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,7 +210,7 @@ private struct Inside: View {
         var body: some View {
             Text(words).type(.sansMedium, 15, line: 21).multilineTextAlignment(.center)
                 .padding(.horizontal, 19).padding(.vertical, 13)
-                .background(Color(0x050505, 0xb8 / 255.0)).overlay { Rectangle().strokeBorder(Color(0xffffff, 0x3d / 255.0)) }
+                .background(Color(0x050505, 0xb8 / 255.0)).edged(.box, Color(0xffffff, 0x3d / 255.0))
                 .frame(maxWidth: most)
                 .opacity(watch.wait == nil ? 0 : 1)
                 .animation(calm ? nil : .easeInOut(duration: 0.3), value: watch.wait == nil)
@@ -231,7 +231,7 @@ private struct Inside: View {
             .frame(maxWidth: .infinity)
             .padding(25)
             .background(Color(0x050505, 0xe0 / 255.0))
-            .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x5c / 255.0)) }
+            .edged(.key, Color(0xffffff, 0x5c / 255.0))
         }
     }
 }
@@ -314,11 +314,11 @@ struct NowWatchKey: View {
             .foregroundStyle(hovered ? Color(0x0a0a0a) : Color(0xf6f6f4))
             .padding(.leading, 13).padding(.trailing, 16).frame(height: 40)
             .background(hovered ? Color(0xf6f6f4) : Color(0x050505, 0xc7 / 255.0))
-            .overlay { Rectangle().strokeBorder(hovered ? Color(0xf6f6f4) : Color(0xffffff, 0x7a / 255.0)) }
+            .edged(.key, hovered ? Color(0xf6f6f4) : Color(0xffffff, 0x7a / 255.0))
             .contentShape(.rect)
         }
         .buttonStyle(Plain()).focused($focused).focusEffectDisabled()
-        .keyRing(focused) { Rectangle().inset(by: -3).stroke(.white, lineWidth: 2) }
+        .keyRing(focused) { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.key), style: .continuous).inset(by: -3).stroke(.white, lineWidth: 2) } else { Rectangle().inset(by: -3).stroke(.white, lineWidth: 2) } }
         .onHover { hovered = $0 }.hand().help("Watch the video").accessibilityLabel("Watch the video")
     }
 }
@@ -333,8 +333,7 @@ struct ClipsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                let size = clamp(24, 0.02 * window.width, 36)
-                Text("Videos").type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+                PeopleHead(words: "Videos")
                 Text("\(clips.count)").data().foregroundStyle(palette.inkMuted)
             }
             ScrollView(.horizontal) {

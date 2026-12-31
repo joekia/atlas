@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import JavaScriptCore
 import Testing
@@ -63,4 +62,3 @@ struct SameTests {
     /// The same numbers every time.
     private struct Chance { var seed: UInt64; mutating func next() -> UInt64 { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return seed >> 33 } }
 }
-#endif

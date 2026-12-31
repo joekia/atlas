@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 import UniformTypeIdentifiers
@@ -9,14 +8,6 @@ import UniformTypeIdentifiers
 struct PicksTests {
     let server = try! Server()
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     /// Dovetail has a video, a photo and a logo of their own.
     private func open(_ id: String = "ar-13") async throws -> (app: AppModel, page: OpenPage) {
@@ -175,4 +166,3 @@ struct PicksTests {
         return bytes as Data
     }
 }
-#endif

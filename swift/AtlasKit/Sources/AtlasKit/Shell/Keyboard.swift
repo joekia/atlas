@@ -41,17 +41,11 @@ final class Keyboard {
     static var types: Bool { let first = window?.first; return first is UITextField || first is UITextView }
 
     private static func showField() {
-        guard let field = window.flatMap(typed) else { return }
+        guard let field = window?.first else { return }
         var over = field.superview
         while let one = over, !(one is UIScrollView) { over = one.superview }
         guard let page = over as? UIScrollView else { return }
         page.scrollRectToVisible(field.convert(field.bounds, to: page).insetBy(dx: 0, dy: -24), animated: true)
-    }
-
-    private static func typed(_ view: UIView) -> UIView? {
-        if view.isFirstResponder { return view }
-        for under in view.subviews { if let found = typed(under) { return found } }
-        return nil
     }
 }
 

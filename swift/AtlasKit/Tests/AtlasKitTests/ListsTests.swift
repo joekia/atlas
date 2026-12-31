@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import Testing
 @testable import AtlasKit
@@ -45,7 +44,7 @@ struct PullTests {
     private func pulls(_ moved: @escaping (Int, Int) -> Void) -> Pulls {
         let pulls = Pulls()
         for at in 0..<5 { pulls.rows[at] = Double(at) * 50...Double(at + 1) * 50 }
-        (pulls.top, pulls.room, pulls.moves) = (100, 0...1000, moved)
+        (pulls.top, pulls.room, pulls.moves) = (100, 0...1000, { moved($0[0], $1) })
         return pulls
     }
 
@@ -66,6 +65,21 @@ struct PullTests {
         #expect(pulls.line == nil)
         pulls.ends()
         #expect(moved == [[1, 2], [1, 4], [3, 0]] && pulls.held == nil)
+    }
+
+    /// Pulled by one of them, all that are picked go, next to each other or not.
+    @Test func aPileGoesWhereTheLineIs() {
+        var moved: [([Int], Int)] = []
+        let pulls = pulls { _, _ in }
+        pulls.moves = { moved.append(($0, $1)) }
+        func pull(_ row: Int, _ pile: [Int], _ y: Double) -> Pulls.Line? { pulls.pulls(row, pile: pile, to: 100 + y); defer { pulls.ends() }; return pulls.line }
+        #expect(pull(1, [1, 3], 240) == .init(row: 4, isUnder: true))
+        #expect(pull(3, [1, 3], 10) == .init(row: 0))
+        // Between the two, which brings them together.
+        #expect(pull(3, [1, 3], 120) == .init(row: 2))
+        // Where they are already, and one that is not picked goes alone.
+        #expect(pull(2, [1, 2], 80) == nil && pull(0, [1, 3], 240) == .init(row: 4, isUnder: true))
+        #expect(moved.map(\.0) == [[1, 3], [1, 3], [1, 3], [0]] && moved.map(\.1) == [3, 0, 1, 4])
     }
 
     @Test func escStopsAPullUntilTheHandLetsGo() {
@@ -134,14 +148,6 @@ struct ListsTests {
     let server = try! Server()
     let bench = Bench()
 
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     /// The pretend server's playlists may be changed. Joey's never are, by a test.
     private func open(_ place: Place, changes: Bool = true) async throws -> AppModel {
         #expect(try await bench.signIn(server).signed_in)
@@ -153,13 +159,7 @@ struct ListsTests {
         return app
     }
 
-    private func show(_ place: Place, _ app: AppModel) async throws {
-        app.library.go(place)
-        try await until("the page") { app.library.here?.place == place && app.library.here?.isDrawn == true }
-    }
-
     private func list(_ app: AppModel) -> ListPage? { if case .list(let told)? = app.library.here?.content { told } else { nil } }
-    private func lists(_ app: AppModel) -> ListsPage? { if case .lists(let told)? = app.library.here?.content { told } else { nil } }
 
     /// Does something that asks, and gives this answer.
     private func does(_ app: AppModel, _ answer: Asks.Answer?, _ what: @escaping @MainActor () async -> Void) async throws {
@@ -171,11 +171,36 @@ struct ListsTests {
 
     private func press(_ rows: [PopMenu.Row], _ words: String) throws { try #require(rows.first { $0.words == words }).act() }
 
+    @Test func theOneAddedToLastComesFirst() throws {
+        func card(_ id: String, _ turn: String?, _ more: String = "") throws -> ListCard {
+            try JSONDecoder().decode(ListCard.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","songs":1,"counted":"1 song","turn":\#(turn.map { "\"\($0)\"" } ?? "null")\#(more)}"#.utf8))
+        }
+        let all = [try card("a", "20261201T100000Z"), try card("muse", "20261229T030000Z", #","audiomuse":true"#), try card("b", nil), try card("c", "20261229T100000512Z"), try card("d", "20261201T100000Z")]
+        #expect(ListCard.lastAddedFirst(all).map(\.id) == ["c", "a", "d", "b", "muse"])
+    }
+
+    @Test func whatWasAddedToStandsAtTheTopOfTheBox() async throws {
+        let app = try await open(.playlist("p-1")), library = app.library, song = try #require(list(app)?.tracks.first)
+        func shown() async throws -> [ListCard] {
+            var cards: [ListCard] = []
+            let doing = Task { await library.add([song]) }
+            try await until("the box") { if case .songs(_, let lists)? = library.asks.now { cards = lists }; return !cards.isEmpty }
+            library.asks.answer(nil)
+            await doing.value
+            return cards
+        }
+        let before = try await shown(), last = try #require(before.last { $0.audiomuse != true })
+        #expect(before[0].id != last.id && before.allSatisfy { $0.fixed != true })
+        try await does(app, .list(id: last.id, name: last.name)) { await library.add([song]) }
+        let after = try await shown()
+        #expect(after[0].id == last.id && after[0].turn != last.turn && Set(after.map(\.id)) == Set(before.map(\.id)))
+    }
+
     @Test func aPlaylistIsMadeInAFolderFilledAndDeleted() async throws {
         let app = try await open(.folder("f-1")), library = app.library
         try await does(app, .name("Rainy days")) { await library.newList(in: "f-1") }
         try await until("its page") { list(app)?.card.name == "Rainy days" }
-        let id = try #require(list(app)?.card.id), songs: [Song] = [try await bench.engine.ask("song", ["id": "s-1"]), try await bench.engine.ask("song", ["id": "s-2"])]
+        let id = try #require(list(app)?.card.id), songs: [Song] = try await bench.songs(["s-1", "s-2"])
         #expect(library.here?.empty == "Nothing in it yet. Songs and albums have a key that adds them here.")
         try await does(app, .list(id: id, name: "Rainy days")) { await library.add(songs) }
         #expect(library.said.words == "2 songs added to Rainy days.")
@@ -211,8 +236,16 @@ struct ListsTests {
             await app.library.refreshed()
         }
         #expect(list(app)?.tracks.map(\.id) == ids && !app.shortcut(.undo))
-        await app.library.takeOut(of: try #require(list(app)), 0)
+        await app.library.takeOut(of: try #require(list(app)), [0])
         try await until("one less") { list(app)?.tracks.map(\.id) == Array(ids.dropFirst()) }
+    }
+
+    @Test func aPileIsMovedAndTakenBack() async throws {
+        let app = try await open(.playlist("p-1")), told = try #require(list(app)), ids = told.tracks.map(\.id)
+        await app.library.move(in: told, [1, 4, 5], to: 0, Pulls())
+        #expect(list(app)?.tracks.map(\.id) == [1, 4, 5, 0, 2, 3].map { ids[$0] } + ids.dropFirst(6))
+        #expect(app.shortcut(.undo))
+        try await until("the order again") { list(app)?.tracks.map(\.id) == ids }
     }
 
     @Test func thePencilChangesNamePlaceAndCover() async throws {
@@ -338,7 +371,7 @@ struct ListsTests {
         try await pull(0, 3, 0.25)
         try await until("the new order") { list(app)?.tracks.map(\.id).prefix(4) == [ids[1], ids[2], ids[0], ids[3]] }
         // The rows are still known when there is one less.
-        await app.library.takeOut(of: try #require(list(app)), 0)
+        await app.library.takeOut(of: try #require(list(app)), [0])
         try await until("one less") { list(app)?.tracks.count == 13 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(pulls.rows.count >= 6)
@@ -349,7 +382,7 @@ struct ListsTests {
     /// Until Joey tries the app as a player, nothing in the library is changed.
     @Test func nothingIsChangedWhileTheVersionIsTried() async throws {
         let app = try await open(.playlist("p-1"), changes: false), told = try #require(list(app))
-        await app.library.takeOut(of: told, 0)
+        await app.library.takeOut(of: told, [0])
         #expect(app.library.said.wrong && app.library.said.words.contains("changes nothing in your library yet"))
         app.library.refresh(anew: true)
         try await Task.sleep(for: .milliseconds(300))
@@ -370,4 +403,3 @@ struct ListsTests {
         #expect(await asked.value == nil && app.library.asks.now == nil)
     }
 }
-#endif

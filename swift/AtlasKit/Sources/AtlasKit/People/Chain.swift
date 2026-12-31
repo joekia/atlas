@@ -254,7 +254,8 @@ private struct EndCard: View {
             VStack(alignment: isTo ? .trailing : .leading, spacing: 0) {
                 PhotoView(app: app, photo: app.library.photos[end.id], grows: hovered, ratio: 1, sign: 44)
                     .frame(width: big, height: big)
-                    .overlay { if hovered { Rectangle().strokeBorder(palette.ink) } }
+                    .cutAsPicture()
+                    .overlay { if hovered { KeyShape(round: Refresh.now(0, 10)).strokeBorder(palette.ink) } }
                     .padding(.bottom, 9)
                 Text(name(end.name)).type(.display, size, line: size, tracking: 0.01).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).multilineTextAlignment(isTo ? .trailing : .leading).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
@@ -264,7 +265,7 @@ private struct EndCard: View {
                 .padding(.horizontal, 11).padding(.vertical, 8)
                 .foregroundStyle(on ? palette.inkInverse : palette.ink)
                 .background(on ? palette.ink : .clear)
-                .overlay { Rectangle().strokeBorder(on ? palette.ink : Color(0xffffff, 0x66 / 255.0)) }
+                .edged(.key, on ? palette.ink : Color(0xffffff, 0x66 / 255.0))
                 .padding(.top, 10)
             }
             .frame(width: big, alignment: isTo ? .trailing : .leading)
@@ -317,7 +318,7 @@ private struct MemberFace: View {
     let size: Double
     var ground = Color(0xffffff, 0x12 / 255.0)
     var body: some View {
-        if let artist = one.artist { PhotoView(app: app, photo: app.library.photos[artist], grows: false, ratio: 1, sign: 0.46 * size).frame(width: size, height: size) } else { FaceView(app: app, photo: one.photo, size: size, ground: ground) }
+        if let artist = one.artist { PhotoView(app: app, photo: app.library.photos[artist], grows: false, ratio: 1, sign: 0.46 * size).frame(width: size, height: size).cutAsPicture().environment(\.coverRound, .card) } else { FaceView(app: app, photo: one.photo, size: size, ground: ground) }
     }
 }
 
@@ -329,10 +330,10 @@ private struct Between: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Button { one.place.map { app.library.go($0) } } label: { MemberFace(app: app, one: one, size: size, ground: Color(0x17181b)).background(palette.ground).contentShape(.rect) }
+        Button { one.place.map { app.library.go($0) } } label: { MemberFace(app: app, one: one, size: size, ground: Color(0x17181b)).background(palette.ground, in: .rect(cornerRadius: Refresh.corner(0, .card), style: .continuous)).contentShape(.rect) }
             .buttonStyle(Plain()).disabled(one.place == nil).hand(one.place != nil)
             .onHover { hovered = $0 }
-            .overlay { if hovered, one.place != nil { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+            .overlay { if hovered, one.place != nil { if Refresh.isOn { RoundedRectangle(cornerRadius: Refresh.round(.card), style: .continuous).inset(by: -2.5).stroke(palette.ink) } else { Rectangle().inset(by: -2.5).stroke(palette.ink) } } }
             .help(name(one.name)).accessibilityLabel(name(one.name))
     }
 }
@@ -353,7 +354,7 @@ private struct Steps: View {
                     let link = found.links[at], nth = found.links.prefix(at).count { $0.song != nil }
                     Group {
                         if let song = link.song {
-                            SongRow(app: app, song: song, did: found.words(at), isBare: true, room: cards.room) { app.library.play(songs, at: nth, from: found.play) }.help(found.words(at))
+                            SongRow(app: app, song: song, nth: nth, did: found.words(at), isBare: true, room: cards.room - 37) { app.library.play(songs, at: nth, from: found.play) }.help(found.words(at))
                         } else {
                             Text("\(found.words(at)). The song can't be fetched right now.").small().foregroundStyle(palette.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -364,6 +365,7 @@ private struct Steps: View {
                 }
             }
         }
+        .handful(app, songs) { app.library.play(songs, at: $0, from: found.play) }
     }
 
     private struct Who: View {
@@ -403,8 +405,8 @@ private struct EndsMenu: View {
                 .font(Face.mono.font(12)).foregroundStyle(palette.ink)
                 .focused($types)
                 .padding(.horizontal, 13).frame(height: 34)
-                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
-                .overlay { if types { Rectangle().inset(by: -2.5).stroke(palette.ink) } }
+                .edged(.key, palette.lineStrong)
+                .overlay { if types { KeyShape(round: Refresh.now(0, 8.5)).stroke(palette.ink).padding(-2.5) } }
                 .padding(.horizontal, 12)
                 .accessibilityLabel("Type a name")
                 .onKeyPress(keys: [.downArrow, .upArrow, .escape]) { key in
@@ -435,13 +437,14 @@ private struct EndsMenu: View {
                     .padding(.bottom, 8)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: chain.at) { if let at = chain.at, linked.indices.contains(at) { reader.scrollTo(linked[at].id) } }
+                .fadesOut()
+                .onChange(of: chain.at) { if let at = chain.at, linked.indices.contains(at) { reader.scrollTo(linked[at].id, anchor: Refresh.now(nil, .center)) } }
             }
         }
         .padding(.top, 12)
         .padding(1)
         .background(Palette().surface1)
-        .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+        .edged(.card, palette.lineStrong)
         .onAppear { types = true }
     }
 

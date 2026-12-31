@@ -22,32 +22,38 @@ struct SignKey: View {
     let press: () -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.keyRound) private var round
+    @Environment(\.keyGlow) private var glow
     @State private var hovered = false
+    @Environment(\.isSlidOver) private var slidOver
     @FocusState private var focused: Bool
 
+    private var glows: Color? { Refresh.isOn && hovered && can && !main ? glow : nil }
+
+    private var shape: KeyShape { KeyShape(round: Refresh.isOn && !main ? round.map(Refresh.round) : nil) }
     private var colour: Color {
         if main { return palette.inkInverse }
         if !can { return palette.inkFaint }
-        return on ? palette.ink : rests ?? palette.barSign
+        return slidOver ?? on || slidOver == nil && glows != nil ? palette.ink : rests ?? palette.barSign
     }
-    private var body_: Color { main ? (can ? (hovered ? hoverGround : nil) ?? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : floor }
+    private var body_: Color { main ? (can ? (hovered ? hoverGround : nil) ?? ground ?? (hovered ? .white : palette.ink) : palette.inkFaint) : on ? fill : glows ?? floor }
     private var edge: Color { if let rim { return hovered && can ? palette.ink : rim }
-        return on && !main ? ring : hovered && can ? palette.lineStrong : .clear }
+        return on && !main ? ring : hovered && can && glows == nil ? palette.lineStrong : .clear }
 
     var body: some View {
         Button(action: press) {
             SignView(name: sign, size: icon)
                 .foregroundStyle(colour)
                 .frame(width: size.width, height: size.height)
-                .background(body_, in: .capsule)
-                .overlay { Capsule().strokeBorder(edge) }
-                .contentShape(.capsule)
+                .background(body_, in: shape)
+                .overlay { shape.strokeBorder(edge) }
+                .contentShape(shape)
         }
-        .buttonStyle(Plain())
+        .buttonStyle(KeyStyle())
         .disabled(!can)
         .focused($focused)
         .focusEffectDisabled()
-        .keyRing(focused) { Capsule().inset(by: -2.5).stroke(palette.ink) }
+        .keyRing(focused) { shape.inset(by: -2.5).stroke(palette.ink) }
         .onHover { hovered = $0 }
         .hand(can)
         .help(words)
@@ -61,7 +67,7 @@ struct Plain: ButtonStyle {
     /// What a finger presses gives way a little. The Mac has the pointer for that.
     func makeBody(configuration: Configuration) -> some View { Given(isPressed: configuration.isPressed) { configuration.label } }
 
-    private struct Given<Label: View>: View {
+    struct Given<Label: View>: View {
         let isPressed: Bool
         @ViewBuilder let label: Label
         @Environment(\.accessibilityReduceMotion) private var calm
@@ -95,20 +101,24 @@ struct BracketKey: View {
     var ground: Color?
     let press: () -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.keysAreBare) private var bare
+    @Environment(\.accessibilityReduceMotion) private var calm
     @State private var hovered = false
 
     var body: some View {
+        let isBare = bare && Refresh.isOn
         let mark = isRed ? Color(0x0a0a0a, 0x99 / 255.0) : on ? palette.inkInverse : palette.inkFaint, ink = isRed ? Color(0x0a0a0a) : on ? palette.inkInverse : can ? palette.ink : palette.inkFaint
         Button(action: press) {
-            (Text("[ ").foregroundStyle(mark) + Text(words).foregroundStyle(ink) + Text(" ]").foregroundStyle(mark))
+            (isBare ? Text(words).foregroundStyle(ink) : Text("[ ").foregroundStyle(mark) + Text(words).foregroundStyle(ink) + Text(" ]").foregroundStyle(mark))
                 .type(.mono, isLarge ? 12 : 11, line: isLarge ? 16 : 14, tracking: isTight ? 0.06 : 0.12).textCase(.uppercase).lineLimit(1)
                 .padding(.horizontal, isLarge ? 17 : isTight ? 10 : side).padding(.vertical, isLarge ? 12 : isTight ? 8 : (high - 14) / 2)
-                .frame(minWidth: least > 0 ? least : nil)
+                .frame(minWidth: least > 0 ? least : nil, minHeight: isBare ? 32 : nil)
                 .background(isRed ? (hovered ? Color(0xff6a52) : palette.signal) : on ? palette.ink : ground ?? (hovered && can ? palette.surface2 : .clear))
-                .overlay { Rectangle().strokeBorder(isRed ? palette.signal : ground != nil && hovered && can ? .white : edge ?? palette.lineStrong) }
+                .edged(isBare ? .card : .key, isRed ? palette.signal : ground != nil && hovered && can ? .white : edge ?? palette.lineStrong)
                 .contentShape(.rect)
+                .animation(isBare && !calm ? Refresh.press : nil, value: hovered)
         }
-        .buttonStyle(Plain())
+        .buttonStyle(KeyStyle())
         .disabled(!can)
         .onHover { hovered = $0 }
         .hand(can)
@@ -124,21 +134,26 @@ struct RedKey: View {
     var size = 32.0
     var hasRing = true
     let press: () -> Void
-    @State private var hovered = false
+    @State private var points = false
+    /// While somebody slides along the keys, the glass says which one is meant.
+    @Environment(\.isSlidOver) private var slidOver
+    private var hovered: Bool { points && slidOver == nil }
     @Environment(\.palette) private var palette
+    @Environment(\.keyRound) private var round
 
     var body: some View {
+        let shape = KeyShape(round: Refresh.isOn ? round.map(Refresh.round) : nil)
         Button(action: press) {
             SignView(name: sign, size: 14)
                 .foregroundStyle(!can ? palette.ink : hovered ? Color(0x0a0a0a) : palette.signal)
                 .frame(width: size, height: size)
-                .background(hovered && can ? palette.signal : .clear, in: .circle)
-                .overlay { if hasRing || hovered { Circle().strokeBorder(!can ? palette.line : hovered ? palette.signal : palette.signal.opacity(0.45)) } }
-                .contentShape(.circle)
+                .background(hovered && can ? palette.signal : .clear, in: shape)
+                .overlay { if hasRing || hovered { shape.strokeBorder(!can ? palette.line : hovered ? palette.signal : palette.signal.opacity(0.45)) } }
+                .contentShape(shape)
         }
-        .buttonStyle(Plain())
+        .buttonStyle(KeyStyle())
         .disabled(!can)
-        .onHover { hovered = $0 }
+        .onHover { points = $0 }
         .hand(can)
         .help(words)
         .accessibilityLabel(words)
@@ -157,7 +172,7 @@ struct MiniKey: View {
             Text(words).type(.mono, 10, line: 14, tracking: 0.08).textCase(.uppercase).lineLimit(1)
                 .foregroundStyle(hovered ? palette.ink : palette.inkMuted)
                 .padding(.horizontal, 9).padding(.vertical, 3)
-                .overlay { Rectangle().strokeBorder(hovered ? palette.lineStrong : palette.line) }
+                .edged(.key, hovered ? palette.lineStrong : palette.line)
                 .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -179,20 +194,31 @@ struct BoxKey: View {
     var ink: Color?, edge: Color?, hoverEdge: Color?, hoverGround = Color.clear
     let press: () -> Void
     @Environment(\.palette) private var palette
-    @State private var hovered = false
+    @Environment(\.keyRound) private var round
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var points = false
+    @Environment(\.isSlidOver) private var slidOver
+    private var hovered: Bool { points && slidOver == nil }
+    @FocusState private var focused: Bool
 
     var body: some View {
+        let corner = Refresh.corner(3, round ?? .key)
         Button(action: press) {
             SignView(name: sign, size: icon)
                 .foregroundStyle(on ? palette.inkInverse : !can ? palette.inkFaint : hovered ? palette.ink : ink ?? palette.inkMuted)
                 .frame(width: size.width, height: size.height)
-                .background(on ? palette.ink : hovered && can ? hoverGround : .clear, in: .rect(cornerRadius: 3))
-                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(on ? palette.ink : hovered && can ? hoverEdge ?? palette.lineStrong : edge ?? palette.line) }
+                .background(on ? palette.ink : hovered && can ? hoverGround : .clear, in: .rect(cornerRadius: corner, style: Refresh.now(.circular, .continuous)))
+                .overlay { RoundedRectangle(cornerRadius: corner, style: Refresh.now(.circular, .continuous)).strokeBorder(on ? palette.ink : hovered && can ? hoverEdge ?? palette.lineStrong : edge ?? palette.line) }
                 .contentShape(.rect)
+                .animation(Refresh.isOn && !calm ? Refresh.press : nil, value: [hovered, on])
         }
-        .buttonStyle(Plain())
+        .buttonStyle(KeyStyle())
         .disabled(!can)
-        .onHover { hovered = $0 }
+        .refreshed {
+            $0.focused($focused).focusEffectDisabled()
+                .keyRing(focused) { RoundedRectangle(cornerRadius: corner + 2.5, style: .continuous).inset(by: -2.5).stroke(palette.ink) }
+        }
+        .onHover { points = $0 }
         .hand(can)
         .help(words)
         .accessibilityLabel(words)
@@ -207,21 +233,27 @@ struct LinkWords: View {
     var isLined = false
     /// Its colour when nobody points at it, where it is lined.
     var ink: Color?
+    /// How far above and below its words a press counts, where the line stays as low as it is.
+    var reach = 0.0
+    /// Goes over more than one line where it has to.
+    var wraps = false
     let press: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         Button(action: press) {
-            if isLined, can {
+            Group { if isLined, can, wraps { Text(words).underline(color: palette.lineStrong).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) } else if isLined, can {
                 Text(words).lineLimit(1).truncationMode(.tail).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted)
                     .overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
-            } else { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) }
+            } else { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) } }
+                .padding(.vertical, reach).contentShape(.rect)
         }
             .buttonStyle(Plain())
             .disabled(!can)
             .onHover { hovered = $0 }
             .hand(can)
+            .padding(.vertical, -reach)
     }
 }
 
@@ -235,6 +267,7 @@ extension View {
         #endif
     }
 
+    /// The open hand over what can be pulled.
     @ViewBuilder func grab(_ can: Bool) -> some View {
         #if os(macOS)
         pointerStyle(can ? .grabIdle : nil)
@@ -319,7 +352,11 @@ private struct Outside: UIViewRepresentable {
             tap.cancelsTouchesInView = false
             window.addGestureRecognizer(tap)
             self.tap = tap
+            NotificationCenter.default.removeObserver(self)
+            NotificationCenter.default.addObserver(self, selector: #selector(slid), name: Slide.begins, object: nil)
         }
+        /// A finger that slides along keys is no tap.
+        @objc private func slid() { press() }
         @objc private func pressed(_ tap: UITapGestureRecognizer) { if !bounds.contains(tap.location(in: self)), !also.contains(tap.location(in: self)) { press() } }
     }
     func makeUIView(context: Context) -> Watch { Watch() }

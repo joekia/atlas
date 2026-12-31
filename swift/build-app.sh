@@ -3,7 +3,7 @@
 #   swift/build-app.sh            the app: swift/build/ATLAS.app
 #   swift/build-app.sh --canary   the same as ATLAS Canary, with a name, an icon and folders of its own: swift/build/ATLAS Canary.app
 #   swift/build-app.sh --trial    the same with a trial mode, for tests and measuring: swift/build/trial/ATLAS.app
-# ATLAS_COMMIT is written into it when it is given. It is signed with the Apple certificate that Xcode made on this Mac, if there
+# ATLAS_COMMIT is written into it when it is given. ATLAS_PHONE is a zip from phone/pack.sh: the app then brings it to the iPhone and iPad. It is signed with the Apple certificate that Xcode made on this Mac, if there
 # is one: then the Mac takes the next build for the same app and does not ask about the keychain again. Without one it does.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,6 +26,10 @@ if [ "$OUT" = build ]; then
     echo "$ATLAS_COMMIT" > "$APP/Contents/Resources/commit.txt"
     plutil -replace ATLASCommit -string "$ATLAS_COMMIT" "$APP/Contents/Info.plist"
     if WHEN="$(git show -s --format=%ct "$ATLAS_COMMIT" 2>/dev/null)"; then plutil -replace ATLASWritten -string "$WHEN" "$APP/Contents/Info.plist"; fi
+  fi
+  if [ -n "${ATLAS_PHONE:-}" ]; then
+    cp "$ATLAS_PHONE" "$APP/Contents/Resources/phone.zip"
+    cp phone/put.sh "$APP/Contents/Resources/put.sh"
   fi
   WHO="$(security find-identity -v -p codesigning | awk '/Apple Development/ { print $2; exit }')"
   codesign --force --timestamp=none --sign "${WHO:--}" "$APP" 2>/dev/null

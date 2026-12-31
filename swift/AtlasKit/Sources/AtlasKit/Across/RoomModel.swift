@@ -1,8 +1,5 @@
 import Observation
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
 
 /// Across the room: ATLAS left alone while music plays becomes a picture for the whole screen, with the words large enough
 /// to read from the couch. A move of the mouse, a press or a key brings the page back as it was. The keys that steer the
@@ -18,7 +15,6 @@ import UIKit
 @MainActor @Observable
 final class RoomModel {
     struct Setting: Decodable, Equatable, Sendable { var on: Bool, minutes: Int, shows: String, choices: [Int] }
-    static let shows = [("both", "Covers and artists"), ("covers", "Covers"), ("artists", "Artists' videos")]
 
     /// How long things take, in seconds.
     struct Times {
@@ -74,8 +70,6 @@ final class RoomModel {
     var withVideos: Bool { setting?.shows == "videos" }
     private(set) var filmIsLit = false
     private(set) var filmPlays = false
-    /// What there is to tell, for the record.
-    @ObservationIgnored private(set) var record: [String] = []
 
     @ObservationIgnored var isCalm = false
     /// What it asks about the rest of the app.
@@ -146,10 +140,7 @@ final class RoomModel {
     }
 
     @ObservationIgnored var tells: (String) -> Void = { _ in }
-    func note(_ words: String) {
-        record = record.suffix(99) + ["across the room: \(words)"]
-        tells("across the room: \(words)")
-    }
+    func note(_ words: String) { tells("across the room: \(words)") }
 
     /// Whether it is on show, on its way, or only just gone. The page is not to be changed under anybody then.
     var isNear: Bool { isOver || Date.now.timeIntervalSince(ended) < 5 }

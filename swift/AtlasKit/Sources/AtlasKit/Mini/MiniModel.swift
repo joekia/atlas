@@ -159,7 +159,6 @@ public final class MiniModel {
         return true
     }
     #else
-    public func reopens() -> Bool { false }
     func toggle() {}
     func leaves() {}
     #endif

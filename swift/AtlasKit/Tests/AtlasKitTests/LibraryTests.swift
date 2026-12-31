@@ -1,4 +1,3 @@
-#if os(macOS)
 import AppKit
 import SwiftUI
 import Testing
@@ -9,14 +8,6 @@ import Testing
 struct LibraryTests {
     let server = try! Server()
     let bench = Bench()
-
-    private func until(_ what: String, within: Double = 10, _ isSo: () -> Bool) async throws {
-        let began = Date.now
-        while !isSo() {
-            try #require(Date.now.timeIntervalSince(began) < within, "waited \(within) s for \(what)")
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
 
     private func library() async throws -> LibraryModel {
         #expect(try await bench.signIn(server).signed_in)
@@ -65,6 +56,37 @@ struct LibraryTests {
         #expect(library.here?.place == .library && library.here?.isDrawn == true)
     }
 
+    /// Opened again, the tabs show what this device has of them at once, while the server still thinks. After a change made here
+    /// that copy is old, and the page waits for the server.
+    @Test func aTabOpensFromWhatIsKept() async throws {
+        let slow = try Server(waits: 1500), places = [Place.favorites, .explore, .playlists]
+        #expect(try await bench.signIn(slow).signed_in)
+        let once = AppModel(engine: bench.engine)
+        await once.start()
+        for place in places { try await go(once.library, place) }
+        let app = AppModel(engine: bench.engine), again = app.library
+        await app.start()
+        for place in places {
+            again.go(place)
+            let ends = ContinuousClock.now + .milliseconds(1200)
+            while again.here?.content == nil, .now < ends { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(again.here?.place == place && again.here?.content != nil, "\(place) waited for the server")
+        }
+        // Left before the server answered: with Back it is asked for again, as what it shows may be old.
+        #expect(again.here?.place == .playlists)
+        let was = again.here
+        again.go(.albums("newest"))
+        try await until("the answer that nobody saw") { was?.isStale == true }
+        again.back()
+        #expect(again.here === was && was?.isStale == false && again.isAsking)
+        // One playlist that was asked for again says nothing about the copy of all of them.
+        again.stale { $0 == .playlists }
+        try await go(again, .playlist("p-1"))
+        again.go(.playlists)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(again.here?.content == nil)
+    }
+
     /// While a page takes long, a light runs under the tabs. It goes with the answer.
     @Test func aLightRunsWhileAPageTakesLong() async throws {
         let slow = try Server(waits: 700)
@@ -81,6 +103,23 @@ struct LibraryTests {
         #expect(!app.library.isAsking)
         try await Task.sleep(for: .milliseconds(400))
         try stage.keep("asked")
+    }
+
+    /// Lyrics that were opened before their English was made get it while the song goes on, in the same place.
+    @Test func theEnglishComesLater() async throws {
+        let slow = try Server(englishWaits: 2)
+        #expect(try await bench.signIn(slow).signed_in)
+        let app = AppModel(engine: bench.engine), song = try await bench.song("s-5")
+        await app.start()
+        app.lyrics.asksAgainAfter = [.milliseconds(300), .milliseconds(300), .milliseconds(300)]
+        app.openNow()
+        #expect(await app.player.play([song], at: 0))
+        try await until("the words") { app.lyrics.words?.lines.isEmpty == false }
+        let first = try #require(app.lyrics.words)
+        #expect(first.isUnfinished && first.english == nil && first.sound == true)
+        try await until("the English") { app.lyrics.words?.english == true }
+        let then = try #require(app.lyrics.words)
+        #expect(!then.isUnfinished && then.lines.map(\.text) == first.lines.map(\.text) && then.lines.map(\.at) == first.lines.map(\.at))
     }
 
     /// The band of Favorites opens all of its songs as a list, which plays from where it is pressed.
@@ -269,4 +308,3 @@ struct LibraryTests {
         #expect(!library.said.wrong)
     }
 }
-#endif

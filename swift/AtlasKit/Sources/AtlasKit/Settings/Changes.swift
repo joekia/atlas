@@ -1,15 +1,18 @@
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
-/// What an update brought. The Mac's app has a list of its own (`swift/changes.js`), and counts by itself. What came before it, and
-/// what an iPhone shows, is today's (`app/ui/changes.js`). The app has a copy of each.
+/// What an update brought. The apps for the Mac, the iPhone and the iPad have a list of their own (`swift/changes.js`), and count by
+/// themselves. What came before it is today's (`app/ui/changes.js`), which is Windows' alone from then on. The app has a copy of each.
 struct Change: Decodable, Identifiable, Sendable {
     let update: Int
     let version: String
     /// None until the day it goes out.
     let date: String?
     let name: String
-    let new: [String]
-    let better: [String]
+    private(set) var new: [String]
+    private(set) var better: [String]
     /// The number of its own screen, where it has one.
     let release: Int?
     /// One of the Mac's own.
@@ -25,12 +28,34 @@ struct Change: Decodable, Identifiable, Sendable {
         one.isMacs = true
         return one
     }
-    /// What Settings has at the top, and what is under it.
+    /// Today's, until the first of the Mac's own: what came to Windows after that is not in this app.
+    static let before = all.filter { ($0.date ?? "9") < (macs.last?.date ?? "9") }
     #if os(macOS)
-    static let shown = macs + all
+    static let isMac = true
+    @MainActor static let shown = list(for: "Mac")
     #else
-    static let shown = all
+    static let isMac = false
+    @MainActor static let shown = list(for: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")
     #endif
+
+    /// What Settings has at the top, and what is under it. A line that is for one kind of device begins with it: "iPhone: ". On that
+    /// one it stands without, the Mac has those of the others too, and an iPhone and an iPad only their own.
+    static func list(for device: String) -> [Change] {
+        let kinds = ["Mac", "iPhone", "iPad", "iPhone and iPad"]
+        func read(_ line: String) -> String? {
+            guard let kind = kinds.first(where: { line.hasPrefix("\($0): ") }) else { return line }
+            if kind.contains(device) {
+                let rest = line.dropFirst(kind.count + 2)
+                return rest.prefix(1).uppercased() + rest.dropFirst()
+            }
+            return device == "Mac" ? line : nil
+        }
+        return macs.map { one in
+            var one = one
+            (one.new, one.better) = (one.new.compactMap(read), one.better.compactMap(read))
+            return one
+        }.filter { !($0.new + $0.better).isEmpty } + before
+    }
 
     private static func list(_ file: String) -> [Change] { words(of: file, from: "const CHANGES = ").flatMap { try? JSONDecoder().decode([Change].self, from: $0) } ?? [] }
 
