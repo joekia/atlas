@@ -135,7 +135,7 @@ private struct SongBlock: View {
     var body: some View {
         let held = app.connect.other != nil, player = app.barPlayer, song = player.song, love = player.shown.keys.love, cover = app.barSleeve
         HStack(spacing: sizes.inner) {
-            Button { held ? app.press(.devices) : app.toggleNow() } label: { CoverView(covers: app.covers, path: cover).overlay { if let album = song?.album_id, cover != nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: Refresh.corner(3, .field))).spot(app.watch.spots, "bar") }
+            Button { held ? app.press(.devices) : app.toggleNow() } label: { BarCover(app: app).overlay { if let album = song?.album_id, cover != nil, DayStamp.at(player.lineup) == nil { MovingSmall(app: app, album: album, stays: true).environment(\.isOnPage, false) } }.frame(width: sizes.cover, height: sizes.cover).clipShape(.rect(cornerRadius: Refresh.corner(3, .field))).spot(app.watch.spots, "bar") }
                 .buttonStyle(Plain())
                 .overlay { if app.nowIsOpen, !held { RoundedRectangle(cornerRadius: Refresh.now(5, Refresh.round(.field) + 2.5)).inset(by: -2.5).stroke(palette.ink) } }
                 .hand()
@@ -379,6 +379,14 @@ struct BarSaid: View {
 }
 
 /// A cover, or the empty place of one.
+/// The cover of the song in the player. While Daily mix or On this day plays it stands in the middle of that one's dial.
+struct BarCover: View {
+    let app: AppModel
+    var body: some View {
+        if let at = DayStamp.at(app.barPlayer.lineup) { DayStamp(covers: app.covers, path: app.barSleeve, at: at) } else { CoverView(covers: app.covers, path: app.barSleeve) }
+    }
+}
+
 struct CoverView: View {
     let covers: Covers
     let path: String?

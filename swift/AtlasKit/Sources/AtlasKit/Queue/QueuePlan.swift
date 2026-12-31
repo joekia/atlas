@@ -91,7 +91,7 @@ struct QueuePlan: Equatable {
 
     static func name(_ from: Lineup.From?) -> String? {
         if let name = from?.name, !name.isEmpty { return name }
-        return ["mix": "Daily mix", "favorites": "Favorites", "songs": "Songs", "history": "History", "vibe": "Talk a vibe", "chain": "How are these two connected?"][from?.kind ?? ""]
+        return ["mix": "Daily mix", "thisday": "On this day", "favorites": "Favorites", "songs": "Songs", "history": "History", "vibe": "Talk a vibe", "chain": "How are these two connected?"][from?.kind ?? ""]
     }
 
     /// The page it names, where this version has that page.
@@ -107,6 +107,7 @@ struct QueuePlan: Equatable {
         case "songs": .songs(id ?? "title")
         case "history": .history(id ?? "")
         case "mix": .mix
+        case "thisday": .thisDay
         case "vibe": .vibe(id ?? "")
         case "chain": .chain(id ?? "")
         // Song Radio comes from no page of its own.

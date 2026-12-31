@@ -96,6 +96,7 @@ private struct Opened: View {
         case .album(let album): AlbumView(app: app, page: page, album: album)
         case .explore(let told): ExploreView(app: app, page: page, told: told)
         case .mix(let told): MixView(app: app, page: page, told: told)
+        case .thisDay: ThisDayView(app: app)
         case .lists(let told): ListsView(app: app, told: told, inside: { if case .folder(let id) = page.place { id } else { nil } }())
         case .list(let told): ListView(app: app, page: page, told: told)
         case .imports(let imports): ImportsView(app: app, page: page, imports: imports)

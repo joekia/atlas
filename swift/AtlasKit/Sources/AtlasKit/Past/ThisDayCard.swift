@@ -6,17 +6,32 @@ struct ThisDayCard: View {
     let app: AppModel
     let page: OpenPage
     @Environment(\.palette) private var palette
+    @Environment(\.cards) private var cards
 
     var body: some View {
         let thisDay = app.library.thisDay, years = thisDay.years
         if !years.isEmpty {
+            // Beside its cover where that leaves the rows their room, and else under it.
+            let isBeside = cards.room >= 880, side = isBeside ? 240.0 : 132, open = { app.library.go(.thisDay) }
+            let cover = Button(action: open) { DayCover(app: app, dial: thisDay.told!.dial).frame(width: side).contentShape(.rect) }.buttonStyle(Plain()).hand().help("Open On this day").accessibilityLabel("Open On this day")
+            (isBeside ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))) {
+            if isBeside { cover } else {
+                HStack(alignment: .bottom, spacing: 16) {
+                    cover
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(thisDay.told!.facts.joined(separator: " // ")).label().foregroundStyle(palette.inkFaint)
+                        LinkWords(words: "On this day", can: true, press: open).type(.display, 32, line: 32).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
             VStack(alignment: .leading, spacing: 0) {
-                Text("On this day").label().foregroundStyle(palette.inkFaint).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
+                if isBeside { LinkWords(words: "On this day", can: true, press: open).label().foregroundStyle(palette.inkFaint).padding(.bottom, 12).accessibilityAddTraits(.isHeader) }
                 ForEach(years) { one in
-                    YearRow(app: app, one: one).overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }.transition(.opacity)
+                    YearRow(app: app, one: one, room: isBeside ? cards.room - side - 24 : nil).overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }.transition(.opacity)
                 }
                 Rectangle().fill(palette.line).frame(height: 1)
                 if thisDay.folded > 0 { BracketKey(words: "More · \(thisDay.folded)", press: thisDay.unfold).padding(.top, 12) }
+            }
             }
             // No wider than this, so that a year, its covers and its keys are one row also in a very wide window.
             .frame(maxWidth: 1100, alignment: .leading)
@@ -30,16 +45,84 @@ struct ThisDayCard: View {
     }
 }
 
-private struct YearRow: View {
+/// The page of its own: every year with its songs, each once.
+struct ThisDayView: View {
+    let app: AppModel
+    @State private var asks = false
+    @Environment(\.palette) private var palette
+    @Environment(\.cards) private var cards
+    @Environment(\.window) private var window
+
+    var body: some View {
+        let library = app.library, thisDay = library.thisDay
+        if let told = thisDay.told, thisDay.isShown {
+            let all = thisDay.allSongs, some = told.years.reduce(0) { $0 + ($1.songs ?? $1.here) }
+            Beside(gap: 16) {
+                DayCover(app: app, dial: told.dial).frame(width: window.isSmall ? min(360, cards.room) : 240)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(ThisDay.name(of: thisDay.clock())).label().foregroundStyle(palette.inkFaint)
+                    Text("On this day").type(.display, 40, line: 40).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+                    Text("\(plural(told.years.count, "year", "years")) // \(plural(some, "song", "songs"))").data()
+                    if some > 0 {
+                        HStack(spacing: 8) {
+                            key("play", "Play · On this day", main: true) { library.play($0, at: 0, from: thisDay.from) }
+                            key("playNext", "Play Next") { library.add($0, next: true) }
+                            key("playLast", "Play Last") { library.add($0, next: false) }
+                            if library.line.up { key("listAdd", "Keep as playlist") { library.addToPlaylist($0) }.padding(.leading, 12) }
+                        }
+                        .padding(.top, 8)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.bottom, 16)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(told.years) { one in
+                    let first = told.years.prefix { $0.day != one.day }.reduce(0) { $0 + (thisDay.songs[$1.day]?.count ?? 0) }
+                    Rectangle().fill(palette.line).frame(height: 1)
+                    YearRow(app: app, one: one)
+                    ForEach(Array((thisDay.songs[one.day] ?? []).enumerated()), id: \.offset) { at, song in
+                        SongRow(app: app, song: song, nth: first + at, look: .numbered, number: String(at + 1), who: who(song)) { play(first + at) }
+                    }
+                    Color.clear.frame(height: 24)
+                }
+            }
+            .handful(app, all) { play($0) }
+        }
+    }
+
+    /// A song, and all that comes after it on the page, once every year is here.
+    private func play(_ at: Int) {
+        Task {
+            await app.library.thisDay.getSongs()
+            let all = app.library.thisDay.allSongs
+            if all.indices.contains(at) { app.library.play(all, at: at, from: app.library.thisDay.from) }
+        }
+    }
+
+    private func key(_ sign: String, _ words: String, main: Bool = false, _ act: @escaping ([Song]) -> Void) -> some View {
+        HeadKey(sign: sign, words: words, main: main, can: !asks) {
+            $asks.during {
+                await app.library.thisDay.getSongs()
+                if !app.library.thisDay.allSongs.isEmpty { act(app.library.thisDay.allSongs) }
+            }
+        }
+    }
+}
+
+/// A year of it, on Explore and on its own page.
+struct YearRow: View {
     let app: AppModel
     let one: ThisDay.Year
+    /// How wide it is, where that is not all of the page.
+    var room: Double?
     @State private var hovered = false
     @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
 
     var body: some View {
-        let thisDay = app.library.thisDay, isNarrow = cards.room <= 640, plays = one.here > 0
+        let thisDay = app.library.thisDay, isNarrow = (room ?? cards.room) <= 640, plays = one.here > 0
         let play = { (key: ThisDayModel.Key) in { () -> Void in Task { await thisDay.press(key, one) } } }
         HStack(spacing: window.isSmall ? 12 : 16) {
             YearKey(year: one.year, name: one.name) { if thisDay.mayPress { app.library.go(.history(one.date)) } }.frame(width: window.isSmall ? 58 : 68, alignment: .leading)

@@ -460,7 +460,13 @@ private struct PartHead: View {
                     }
                     Spacer(minLength: 0)
                     if let cover = from?.cover, !cover.isEmpty {
-                        Button { go(place) } label: { Sleeve(app: app, cover: cover, of: from?.kind == "album" ? from?.id : nil).frame(width: 40, height: 40) }.buttonStyle(Plain()).disabled(place == nil).hand(place != nil).help(place == nil ? "" : "Open \(from_)").accessibilityLabel("Open \(from_)")
+                        Button { go(place) } label: {
+                            // One of the day's own has its dial, with the song that plays.
+                            Group {
+                                if DayStamp.isOf(from) { DayStamp(covers: app.covers, path: DayStamp.at(app.queue.lineup) == nil ? Covers.path(cover) : app.barSleeve, at: DayStamp.far(app.queue.lineup)).cutAsPicture() } else { Sleeve(app: app, cover: cover, of: from?.kind == "album" ? from?.id : nil) }
+                            }
+                            .frame(width: 40, height: 40)
+                        }.buttonStyle(Plain()).disabled(place == nil).hand(place != nil).help(place == nil ? "" : "Open \(from_)").accessibilityLabel("Open \(from_)")
                     }
                 } else { label("Next") }
             }

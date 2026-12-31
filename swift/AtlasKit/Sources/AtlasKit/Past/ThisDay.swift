@@ -12,6 +12,8 @@ struct ThisDay: Decodable, Equatable, Sendable {
         /// Whom it was most, or only the first when more than half was theirs. And how many there were besides.
         var who: [String], mostly: Bool, others: Int
         var covers: [String]
+        /// How many different songs of it can be played.
+        var songs: Int?
         var id: Int { day }
 
         /// "Nirvana", "Mostly Nirvana", or "Nirvana, Deftones, Tricky", and " and 12 more".
@@ -24,6 +26,17 @@ struct ThisDay: Decodable, Equatable, Sendable {
     var years: [Year]
     /// The list ends before last year's day does, so Atlas may know more of it.
     var behind: Bool
+    /// Every year since the first listen, oldest first, for the cover. `cover`: none where nothing of that day is in the library.
+    struct Dot: Decodable, Equatable, Sendable { var year: Int; var cover: String?; var heard: Bool }
+    var dots: [Dot]?
+
+    var dial: DayDial {
+        DayDial(title: "On this day", day: today, dots: (dots ?? ((years.last?.year ?? 0) - 2...(years.first?.year ?? 0)).map { year in let one = years.first { $0.year == year }; return Dot(year: year, cover: one?.covers.first, heard: one != nil) }).map { .init(cover: $0.cover, isFull: $0.heard, words: String($0.year)) }, rests: 1.6, moves: 0.7, standsOnLast: true)
+    }
+    /// "31 Dec // 5 years".
+    var facts: [String] { [Self.short(today), plural(years.count, "year", "years")] }
+    /// "31 Dec".
+    static func short(_ day: String) -> String { DayDial(title: "", day: day, dots: []).date.capitalized }
 
     static let english = Locale(identifier: "en_US")
     /// "December 29".
@@ -47,6 +60,8 @@ final class ThisDayModel {
     private(set) var isOld = false
     private(set) var isWhole = false
     private(set) var did: [Int: Did] = [:]
+    /// The songs of each year, each once, for the page of its own. They come one year after the other, the newest first.
+    private(set) var songs: [Int: [Song]] = [:]
 
     @ObservationIgnored var times = Times()
     /// This device asks for less motion.
@@ -88,6 +103,7 @@ final class ThisDayModel {
         turn += 1
         asking = nil
         (told, isOld, isWhole) = (nil, false, false)
+        (songs, getting) = ([:], nil)
         clear()
     }
 
@@ -147,7 +163,7 @@ final class ThisDayModel {
         withAnimation(glides) {
             isOld = false
             if turns { isWhole = false }
-            if now != told { told = now }
+            if now != told { (told, songs, getting) = (now, [:], nil) }
         }
         if turns { clear() }
         if !had.isEmpty, had != now?.years.map(\.day) { still = .now + .seconds(times.still) }
@@ -158,6 +174,32 @@ final class ThisDayModel {
         guard ContinuousClock.now >= still else { return }
         still = .now + .seconds(times.still)
         withAnimation(glides) { isWhole = true }
+    }
+
+    // MARK: Its own page
+
+    /// All of them in the order of the page.
+    var allSongs: [Song] { (told?.years ?? []).flatMap { songs[$0.day] ?? [] } }
+    /// Every year's are here.
+    var isAll: Bool { told?.years.allSatisfy { songs[$0.day] != nil } ?? false }
+    /// Where they come from, for the queue to say.
+    var from: Lineup.From { .init(kind: "thisday", name: "On this day", cover: allSongs.first?.cover) }
+    @ObservationIgnored private var getting: Task<Void, Never>?
+
+    /// Gets the songs of the years that are not here yet. A year that can't be had is asked for again the next time.
+    func getSongs() async {
+        if let getting { return await getting.value }
+        let mine = turn, task = Task {
+            for one in told?.years ?? [] where songs[one.day] == nil {
+                let got: [Song]? = one.here == 0 ? [] : try? await engine.ask("this_day_songs", ["day": .number(Double(one.day)), "zone": Zone.ahead(now: clock()), "once": true])
+                // Those behind it would take its place.
+                guard mine == turn, let got, told?.years.contains(where: { $0.day == one.day }) == true else { return }
+                songs[one.day] = got
+            }
+        }
+        getting = task
+        await task.value
+        if getting == task { getting = nil }
     }
 
     // MARK: Pressing
@@ -214,9 +256,9 @@ extension LibraryModel {
     /// The mix and this are a day's. Where Explore is on show as the day turns it asks again, and what is kept for Back does
     /// once it is on show. While Explore itself gives no answer it is asked again, and less often the longer that lasts.
     func dayTurned() {
-        for was in trail where [.explore, .mix].contains(was.place) && was.day != today { was.isStale = true }
+        for was in trail where [.explore, .mix, .thisDay].contains(was.place) && was.day != today { was.isStale = true }
         guard turning == nil else { return }
-        let isOld = { [self] in here.map { [.explore, .mix].contains($0.place) && $0.isDrawn && $0.day != today } ?? false }
+        let isOld = { [self] in here.map { [.explore, .mix, .thisDay].contains($0.place) && $0.isDrawn && $0.day != today } ?? false }
         turning = Task {
             defer { turning = nil }
             var waits = 5.0
@@ -226,6 +268,15 @@ extension LibraryModel {
                 waits = min(2 * waits, 300)
             }
         }
+    }
+
+    /// Playlists has the two of the day on top. The mix is asked for once a day: first what this device has of it.
+    func madeForYou() async {
+        Task { await thisDay.ask() }
+        guard mixOfDay?.day != today else { return }
+        let about: (Bool) -> Json = { [today] in ["day": .text(today), "again": false, "have": nil, "saved": .yes($0)] }
+        if let had = try? await engine.ask("explore", about(true), as: Marked<ExplorePage>?.self)?.page { return mixOfDay = had }
+        if let told = try? await engine.ask("explore", about(false), as: Marked<ExplorePage>.self).page { mixOfDay = told }
     }
 
     /// Show me, on the screen after the update: to Explore and to the card. On a date with nothing it says so, because it would

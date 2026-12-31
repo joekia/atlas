@@ -40,6 +40,7 @@ struct ListsView: View {
         }
         if up, !isBeside { makers(folder).padding(.top, Refresh.now(8, 0)) }
         if let why = told.why { Text(why).small().foregroundStyle(palette.signal) }
+        if folder == nil { MadeForYou(app: app) }
         // The months stand on top of it all, wherever they are kept. In their folder they are as they were.
         let hasMonths = folder == nil && library.showsMonths && told.monthSongs != nil, month = hasMonths ? told.thisMonth : nil, before = hasMonths ? told.months : []
         if hasMonths, let songs = told.monthSongs {
@@ -63,8 +64,8 @@ struct ListsView: View {
             .padding(.top, above)
         }
         #else
-        let isBare = hasMonths && apart.isEmpty
-        if !apart.isEmpty, told.lists.count > apart.count || !told.folders.isEmpty { KindHead(label: "All playlists", count: told.lists.count - apart.count).padding(.top, above) }
+        let isBare = false
+        if folder == nil, told.lists.count > apart.count || !told.folders.isEmpty { KindHead(label: "All playlists", count: told.lists.count - apart.count).padding(.top, above) }
         #endif
         LazyVGrid(columns: cards.columns(isSmall ? cards.small : cards.card), alignment: .leading, spacing: Cards.gap) {
             ForEach(told.folders.filter { $0.parent == inside }) { FolderCard(app: app, folder: $0, told: told, isSmall: isSmall) }
@@ -242,6 +243,39 @@ private struct FolderCard: View {
         .carried(library.carry, folder.id, can: library.line.up) { library.put(folder: folder.id, in: $0) }
         .overlay(alignment: .topTrailing) { if !isSmall { CoverKeys(app: app, name: folder.name, key: "folder \(folder.id)", shows: hovered) { library.edits(folder, told.folders) }.padding(6) } }
         .onHover { hovered = $0 }
+    }
+}
+
+/// The two that ATLAS makes itself, each with its own cover. They stand first (Joey, Dec 31, 2026).
+private struct MadeForYou: View {
+    let app: AppModel
+    @Environment(\.cards) private var cards
+
+    var body: some View {
+        let library = app.library, mix = library.mixOfDay, thisDay = library.thisDay
+        // The mix has its place before it is here, so that nothing moves down when it comes. A date with nothing has no other card.
+        let hasMix = mix?.mix.isEmpty != true
+        if hasMix || thisDay.isShown {
+            KindHead(label: "Made for you", words: "new every day").padding(.top, Refresh.now(24, 12))
+            LazyVGrid(columns: cards.columns(cards.photo), alignment: .leading, spacing: Cards.gap) {
+                if hasMix { MadeCard(app: app, dial: mix?.dial ?? DayDial(title: "Daily mix", day: library.today, dots: []), counted: mix.map { "\(plural($0.mix.count, "song", "songs")) · new today" } ?? "", to: .mix) }
+                if thisDay.isShown, let told = thisDay.told { MadeCard(app: app, dial: told.dial, counted: told.facts.joined(separator: " · "), to: .thisDay) }
+            }
+            .environment(\.coverRound, .box).environment(\.coversGive, true)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+private struct MadeCard: View {
+    let app: AppModel
+    let dial: DayDial
+    let counted: String
+    let to: Place
+    @State private var hovered = false
+    var body: some View {
+        Button { app.library.go(to) } label: { CardWords(title: dial.title, counted: counted, hovered: hovered, isSmall: false) { DayCover(app: app, dial: dial) } }
+            .buttonStyle(CardStyle(hovered: hovered)).hand().onHover { hovered = $0 }
     }
 }
 

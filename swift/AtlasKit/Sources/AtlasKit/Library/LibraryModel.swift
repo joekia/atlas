@@ -11,7 +11,7 @@ final class OpenPage: Identifiable {
     @ObservationIgnored var hasCome = false
     enum Content {
         case library(LibraryPage), albums([Album], next: Int?), songs([Song], next: Int?), artists([Letter])
-        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), map
+        case album(AlbumPage), artist(ArtistPage), search(SearchPage), explore(ExplorePage), mix(ExplorePage), thisDay(ThisDayModel), favorites(FavoritesPage), lists(ListsPage), list(ListPage), imports(Imports), imported(ImportPage), smart(RuleEditor), vibe(Vibe), person(PersonPage), chain(Chain), history(History), tray(TrayPage), seek(SeekPage), review(ReviewPage), map
     }
 
     /// A page of two artists that are drawn learns who they are.
@@ -86,6 +86,7 @@ final class OpenPage: Identifiable {
         case .album(let page): page.tracks
         case .artist: top?.all.compactMap(\.song) ?? []
         case .mix(let page): page.mix
+        case .thisDay(let model): model.allSongs
         case .favorites(let page): page.songs
         case .list(let page): page.tracks
         case .lists(let page): page.monthSongs ?? []
@@ -158,6 +159,8 @@ final class LibraryModel {
     let trays: TrayModel
     /// What was played on today's date in other years.
     let thisDay: ThisDayModel
+    /// The mix of the day, for its cover on Playlists.
+    var mixOfDay: ExplorePage?
     let carry = Carry()
     /// The songs that are picked on the page.
     let handful = Handful()
@@ -411,6 +414,7 @@ final class LibraryModel {
     func open() {
         (trail, kept, moved) = ([], [:], [])
         thisDay.forget()
+        mixOfDay = nil
         here = nil
         go(Self.home)
         askKeys()
@@ -564,11 +568,23 @@ final class LibraryModel {
             page.day = day
             if page.place == .explore { askPair(for: page) }
             guard let told = got.page else { return nil }
+            mixOfDay = told
             return page.place == .mix ? Made(title: "Daily mix", content: .mix(told), marks: [got.mark]) : Made(title: "Explore", content: .explore(told), marks: [got.mark])
+        case .thisDay:
+            let why = await thisDay.ask()
+            guard why.isEmpty else { throw Because(why: why) }
+            page.day = today
+            Task {
+                await thisDay.getSongs()
+                if page === here { markFiles() }
+            }
+            Task { if page === here { _ = await looksForListens() } }
+            return Made(title: "On this day", content: .thisDay(thisDay), empty: thisDay.isShown ? "" : "You played nothing on \(ThisDay.name(of: thisDay.clock())) in other years.")
         case .favorites, .loved:
             let got: Marked<FavoritesPage> = try await engine.ask("favorites", ["have": had])
             return got.page.map { made($0, got.mark) }
         case .playlists, .folder:
+            if page.place == .playlists { Task { await madeForYou() } }
             let got: Marked<ListsPage> = try await engine.ask("playlists", ["audiomuse": .yes(showsAudiomuse), "have": had])
             guard let told = got.page else { return nil }
             return try await made(told, in: page.place, got.mark)

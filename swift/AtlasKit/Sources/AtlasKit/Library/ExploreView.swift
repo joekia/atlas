@@ -57,6 +57,10 @@ private struct MixHead: View {
     let isWhole: Bool
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.cards) private var cards
+    @Environment(\.window) private var window
+    /// On a small screen its own page has it as wide as there is room.
+    private var side: Double { window.isSmall ? min(isWhole ? 360 : 260, cards.room) : 240 }
 
     var body: some View {
         let library = app.library, songs = told.mix, opens = !isWhole && !songs.isEmpty
@@ -91,7 +95,7 @@ private struct MixHead: View {
         .padding(.bottom, 16)
     }
 
-    private var covers: some View { MixCovers(app: app, covers: Covers.once(told.mix), of: Covers.albums(told.mix), side: 200).contentShape(.rect) }
+    private var covers: some View { DayCover(app: app, dial: told.dial).frame(width: side).contentShape(.rect) }
 }
 
 /// One of the keys under the name of an album, a mix or a playlist.
@@ -119,6 +123,16 @@ struct ExplorePage: Decodable, Sendable {
     var mix: [Song]
     var albums: [Album]
     var rows: [Row]
+    /// The albums its cover has for dots. A page that was kept from before there were any has none.
+    var dots: [Dot]?
+    struct Dot: Decodable, Equatable, Sendable { var cover: String?; var album: String? }
+
+    var dial: DayDial {
+        var albums: Set<String> = []
+        let own = dots ?? Array(mix.filter { $0.cover?.isEmpty == false && albums.insert($0.album_id ?? $0.cover!).inserted }.prefix(11)).map { Dot(cover: $0.cover, album: $0.album_id) }
+        let many = String(format: "%02d", own.count)
+        return DayDial(title: "Daily mix", day: day, dots: own.enumerated().map { .init(cover: $1.cover, words: String(format: "%02d", $0 + 1) + " / " + many) })
+    }
 
     /// Where its songs come from, for the queue to say.
     var from: Lineup.From { .init(kind: "mix", name: "Daily mix", cover: mix.first?.cover) }

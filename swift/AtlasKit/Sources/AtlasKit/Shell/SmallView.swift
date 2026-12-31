@@ -21,7 +21,7 @@ struct SmallFoot: View {
             HStack(spacing: 4) {
                 Button(action: app.openNow) {
                     HStack(spacing: 12) {
-                        CoverView(covers: app.covers, path: app.barSleeve).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: Refresh.now(8, Refresh.round(.player) - 8), style: Refresh.now(.circular, .continuous)))
+                        BarCover(app: app).frame(width: 40, height: 40).clipShape(.rect(cornerRadius: Refresh.now(8, Refresh.round(.player) - 8), style: Refresh.now(.circular, .continuous)))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(song.map { name($0.title, or: "No title") } ?? "Nothing is playing").type(.sansSemi, 14, line: 18)
                             if !under.isEmpty { Text(under).type(.sans, 12, line: 16).foregroundStyle(palette.barMuted) }

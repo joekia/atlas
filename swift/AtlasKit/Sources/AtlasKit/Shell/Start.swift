@@ -157,6 +157,9 @@ public enum Start {
             case "history": app.library.goTo(.history())
             case "search": app.library.typed = of
             case "explore-mix": app.library.goTo(.mix)
+            case "thisday-page": app.library.goTo(.thisDay)
+            case "lists": app.library.goTo(.playlists)
+            case "play-mix": if let mix = app.library.mixOfDay { app.library.play(mix.mix, at: Int(of) ?? 0, from: mix.from) }
             case "imports": app.library.goTo(.imports)
             case "smart": app.library.goTo(.smart(of.isEmpty ? nil : of))
             case "vibe": app.library.goTo(.vibe(name.split(separator: " ", maxSplits: 1).count > 1 ? String(name.split(separator: " ", maxSplits: 1)[1]) : ""))
