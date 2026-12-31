@@ -59,6 +59,10 @@ const theSettings = () => [
     { id: "inbox-badge", name: "Inbox number on the icon", what: `How many albums wait to be imported, ${ON_WINDOWS ? "on the taskbar" : "in the Dock"}.`, words: "badge count app notification",
       on: () => trayBadge, set: (on) => setTrayBadge(on) },
   ] },
+  { name: "Orbits", rows: [
+    { id: "map-opening", name: "The opening", what: "ATLAS in letters, before the map.", words: "intro sequence animation start launch orbits map splash logo",
+      now: () => mapOpening.when, among: MAP_OPENS, set: (when) => setMapOpening(when) },
+  ] },
   { name: "Lists", rows: [
     { id: "song-shows", name: "Songs show", what: "Under the name of each song, wherever songs are listed.", words: "columns display details genres bpm key sample rate bitrate plays loved size year",
       some: { has: (name) => shows.has(name), set: (name, on) => setShow(name, on), among: SHOWS[0][1] } },

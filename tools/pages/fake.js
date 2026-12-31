@@ -932,6 +932,8 @@
     // The Mac's buttons stand in the top row. With `FAKE_PC` it is a window on Windows, where the page draws keys of its own:
     // it is how that window stands.
     window_row: () => !window.FAKE_PC,
+    // Whether it is the first run since the computer was started.
+    first_run: () => !window.FAKE_RAN_BEFORE,
     window_drag: () => null,
     window_twice: () => null,
     window_keys: () => window.FAKE_PC || null,

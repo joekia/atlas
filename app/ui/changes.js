@@ -19,7 +19,8 @@ const CHANGES = [
       "In the new look, swipe with two fingers on a trackpad, or one on a touch screen: to the right goes back, to the left forward. The pages slide over each other, and an album's cover flies to its place.",
       "Swipe a song to the right for Play next and Add to queue, to the left for Love. In the queue: Play next and Take out. A note says what was done, with an Undo.",
       "Forward, beside Back in the new look. Alt with the right arrow, or Ctrl+], does it in both looks.",
-      "Right-click the song on the player bar for its menu, the same as in the queue: Add to a playlist, Go to the album or the artist, Song radio, Take out of the queue."
+      "Right-click the song on the player bar for its menu, the same as in the queue: Add to a playlist, Go to the album or the artist, Song radio, Take out of the queue.",
+      "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never."
     ],
     "better": []
   },

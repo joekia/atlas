@@ -40,6 +40,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("badge", "the number on the Dock's icon is the version's to set"),
     ("backup_pick", "the system's own panel for a folder, which the version opens"),
     ("cover_bytes", "`Home::media` gives the bytes"),
+    ("first_run", "the Swift app knows the number of the computer's start itself"),
     ("pick_bytes", "`Home::media` gives the bytes"),
     ("pick_file", "`Home::keep_pick` takes the bytes"),
     ("mini", "a window"),

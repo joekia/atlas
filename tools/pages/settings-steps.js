@@ -87,7 +87,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.click("#log-copy");
   is("one key copies all of it", await until(() => window.COPIED.includes("sound out") && byId("log-copy").textContent === "Copied"));
   await page.fill("#settings-search", "logo");
-  is("a search from there goes to the settings", (await names()).join() === "The artist's logo" && await see(() => byId("settings-log").hidden));
+  is("a search from there goes to the settings", (await names()).join() === "The artist's logo,The opening" && await see(() => byId("settings-log").hidden));
   // The words go, then the field is left, then the settings.
   for (let presses = 0; presses < 3; presses += 1) await page.keyboard.press("Escape");
   is("and Esc once more goes back to where you were", await see(() => byId("settings").hidden && !byId("library").hidden));

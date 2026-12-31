@@ -201,6 +201,8 @@ pub mod mini;
 pub mod window;
 /// Who is at the computer, and what keeps its screen on.
 pub mod awake;
+/// Whether ATLAS runs for the first time since the computer was started.
+pub mod started;
 #[cfg(feature = "navidrome")]
 mod shelf;
 mod bounds;
