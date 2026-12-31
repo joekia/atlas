@@ -138,7 +138,7 @@ async function newPlaylist(folder) {
 // the others. The Mac, iPhone and iPad go by the same.
 const lastAddedTo = (lists) => [...lists].sort((a, b) => Boolean(a.audiomuse) - Boolean(b.audiomuse) || (a.turn < b.turn) - (a.turn > b.turn));
 
-// Asks which playlist these songs go to, and puts them in.
+// Asks which playlist these songs go to, and puts them in. True when that was done.
 async function addToPlaylist(songs) {
   let lists;
   try {
@@ -194,7 +194,7 @@ async function addToPlaylist(songs) {
     if (made) {
       said("library-said", `${plural(ids.length, "song", "songs")} added to the new playlist ${made.name}.`, false);
     }
-    return;
+    return Boolean(made);
   }
   const done = await changeList("playlist_add", { id: answer.id, songs: ids });
   if (done) {
@@ -202,6 +202,7 @@ async function addToPlaylist(songs) {
     const added = done.added ? `${plural(done.added, "song", "songs")} added to ${answer.name}.` : `Nothing new for ${answer.name}:`;
     said("library-said", [added, had].filter(Boolean).join(" "), false);
   }
+  return Boolean(done);
 }
 
 // ---- A playlist's cover
@@ -238,20 +239,30 @@ async function chooseCover(id) {
 
 // ---- Moving songs
 
-// The song at `at` goes to the place `to`. Then the playlist is asked for again, and drawn as it is now.
-async function moveSong(list, song, to) {
-  if ((await changeList("playlist_move", { id: list.id, at: song.at, song: song.id, to })) === undefined) {
+// These songs go to other places: `ways` are `{at, song, to}`. Then the playlist is asked for again, and drawn as it is now.
+async function moveSongs(list, ways) {
+  if ((await changeList("playlist_places", { id: list.id, songs: ways })) === undefined) {
     return;
   }
-  carryKept(["playlist_move", { id: list.id, at: to, song: song.id, to: song.at }], list.id);
+  carryKept(["playlist_places", { id: list.id, songs: ways.map(({ at, song, to }) => ({ at: to, song, to: at })) }], list.id);
+  severalLetGo();
   await refresh();
-  const grip = view.querySelector(`.track[data-at="${to}"] .grip`);
+  const grip = view.querySelector(`.track[data-at="${ways[0].to}"] .grip`);
   if (grip) {
     grip.focus({ preventScroll: true });
   }
 }
 
-// The number at the front of a row is its handle: held and pulled up or down it moves the song. With the
+// What becomes of these rows in front of the one that is `to` among the `others`, or at the end: `ways` for moveSongs. Navidrome
+// counts songs whose file is away too, which are not among the rows.
+function waysOf(pile, others, to) {
+  const place = (row) => Number(row.dataset.at), before = to < others.length ? place(others[to]) : place(others[others.length - 1]) + 1;
+  const first = before - pile.filter((row) => place(row) < before).length;
+  return pile.map((row, nth) => ({ at: place(row), song: row.dataset.song, to: first + nth }));
+}
+
+// The number at the front of a row is its handle: held and pulled up or down it moves the song, and with it all that are
+// picked when it is one of them (several.js). With the
 // keyboard on it, the up and down arrows move the song by one.
 function makeGrip(row, list, songs, at) {
   const song = songs[at];
@@ -266,7 +277,7 @@ function makeGrip(row, list, songs, at) {
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       if (other && !event.repeat) {
-        moveSong(list, song, other.at);
+        moveSongs(list, [{ at: song.at, song: song.id, to: other.at }]);
       }
     }
   });
@@ -278,21 +289,23 @@ function makeGrip(row, list, songs, at) {
     event.preventDefault();
     grip.setPointerCapture(event.pointerId);
     const rows = [...row.parentElement.querySelectorAll(".track")];
-    const hand = inHand(song.title || "No title", row.querySelector(".cover:not(video)") || songCover(song));
+    const pile = several.rows.has(row) ? severalPicked() : [row], others = rows.filter((other) => !pile.includes(other));
+    const hand = inHand(pile.length > 1 ? `${pile.length} songs` : song.title || "No title", row.querySelector(".cover:not(video)") || songCover(song));
     hand.follow(event);
-    // The place in the rows it would go to, from 0: in front of the first row whose middle is below the
-    // pointer. Its own row does not count.
-    let to = at;
+    // Where they would go: in front of the first row whose middle is below the pointer. Their own rows do not count.
+    let ways = [], pulled = false;
     const look = (pointer) => {
       hand.follow(pointer);
-      const others = rows.filter((other) => other !== row);
+      pulled = true;
+      if (!others.length) return;
       const after = others.findIndex((other) => {
         const where = other.getBoundingClientRect();
         return pointer.clientY < where.top + where.height / 2;
       });
-      to = after < 0 ? others.length : after;
+      const to = after < 0 ? others.length : after;
+      ways = waysOf(pile, others, to);
       rows.forEach((other) => other.classList.remove("is-before", "is-after"));
-      if (to !== at) {
+      if (ways.some((one) => one.at !== one.to)) {
         // The line where it would go in.
         if (to < others.length) {
           others[to].classList.add("is-before");
@@ -314,16 +327,16 @@ function makeGrip(row, list, songs, at) {
       grip.removeEventListener("pointercancel", off);
       unkey();
       hand.gone();
-      row.classList.remove("is-held");
-      rows.forEach((other) => other.classList.remove("is-before", "is-after"));
-      if (moved && to !== at) {
-        moveSong(list, song, songs[to].at);
+      if (pulled) several.spent = performance.now() + 60;
+      rows.forEach((other) => other.classList.remove("is-held", "is-before", "is-after"));
+      if (moved && ways.some((one) => one.at !== one.to)) {
+        moveSongs(list, ways);
       }
     };
     const up = () => end(true);
     const off = () => end(false);
     const unkey = voidsOnEscape(off);
-    row.classList.add("is-held");
+    pile.forEach((one) => one.classList.add("is-held"));
     grip.addEventListener("pointermove", look);
     grip.addEventListener("pointerup", up);
     grip.addEventListener("pointercancel", off);
@@ -623,14 +636,13 @@ async function playlistPlace(place, have) {
   head.append(editCover(largeCover(list.cover, list.turn), name, edits), about);
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
-    const row = songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromList(list)));
+    const row = numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromList(list)));
     if (!list.fixed) {
       makeGrip(row, list, songs, at);
-      const out = press("mini", async (event) => {
+      isSong(row, song, { list });
+      const out = press("mini", (event) => {
         event.stopPropagation();
-        if ((await changeList("playlist_remove", { id: list.id, at: song.at, song: song.id })) !== undefined) {
-          refresh();
-        }
+        severalOut([row]);
       });
       out.classList.add("online-only");
       out.textContent = "x";

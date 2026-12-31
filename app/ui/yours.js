@@ -239,6 +239,7 @@ function yoursRow(song) {
       yours.still = performance.now() + YOURS_STILL;
     }
   });
+  isSong(row, song, { play: () => row.click(), past: true });
   for (const [sign, what, next, done] of [["playNext", "Next", true, "Plays next."], ["playLast", "Add to queue", false, "At the end of the queue."]]) {
     const key = press("mini", async (event) => {
       event.stopPropagation();

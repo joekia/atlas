@@ -840,10 +840,23 @@
       if (fresh.length) list.changed = day += 1;
       return { added: fresh.length, had: songs.length - fresh.length };
     },
-    playlist_remove: ({ id, at }) => (inList(id).tracks.splice(at - 1, 1), count(inList(id)), null),
-    playlist_move: ({ id, at, to }) => {
+    playlist_take: ({ id, songs }) => {
+      const list = inList(id), out = songs.map(({ at, song }) => list.tracks.find((one) => one.at === at && one.id === song));
+      if (window.FAKE_CHANGED || out.includes(undefined)) throw "The playlist was changed from somewhere else meanwhile. Nothing was done. Refresh, then try again.";
+      list.tracks = list.tracks.filter((one) => !out.includes(one));
+      count(list);
+      return null;
+    },
+    playlist_back: ({ id, songs }) => {
       const list = inList(id);
-      list.tracks.splice(to - 1, 0, ...list.tracks.splice(at - 1, 1));
+      for (const { at, song: one } of [...songs].sort((a, b) => a.at - b.at)) list.tracks.splice(at - 1, 0, { ...song(Number(one.slice(2))) });
+      count(list);
+      return null;
+    },
+    playlist_places: ({ id, songs }) => {
+      const list = inList(id), moved = [...songs].sort((a, b) => a.to - b.to).map(({ at, to }) => [to, list.tracks[at - 1]]), rest = list.tracks.filter((one) => !moved.some(([, song]) => song === one));
+      for (const [to, song] of moved) rest.splice(to - 1, 0, song);
+      list.tracks = rest;
       count(list);
       return null;
     },

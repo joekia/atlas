@@ -62,7 +62,7 @@ function absentRow(one) {
   const far = el("span", "absent-far");
   far.hidden = one.far === null;
   far.style.setProperty("--far", one.far || 0);
-  row.append(el("span"), title, el("span", "small absent-artist", [one.artist, one.album].filter(Boolean).join(" · ")), how, far);
+  row.append(el("span"), el("span", "cover past-none"), title, el("span", "small absent-artist", [one.artist, one.album].filter(Boolean).join(" · ")), how, far);
   return row;
 }
 

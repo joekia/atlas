@@ -198,7 +198,7 @@ function monthEnd(list, songs) {
     if (!all.length) return end.replaceChildren();
     const rows = el("div", "tracks");
     rows.append(...all.map((song, at) => {
-      const row = songRow(song, at + 1, `${song.heard} · ${song.artist}`, () => playSongs(all, at, FROM_MONTH));
+      const row = numberedSong(song, at + 1, `${song.heard} · ${song.artist}`, () => playSongs(all, at, FROM_MONTH));
       ownKey(row, plusKey(song, list, () => row));
       return row;
     }));

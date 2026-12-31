@@ -115,7 +115,7 @@ async function mixPlace(place, have) {
   const songs = got.page.mix;
   const rows = el("div", "tracks");
   songs.forEach((song, at) => {
-    rows.append(songRow(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromMix(songs))));
+    rows.append(numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => playSongs(songs, at, fromMix(songs))));
   });
   return { title: "Daily mix", nodes: [mixHead(got.page, true), rows], empty: "", marks: [got.mark] };
 }

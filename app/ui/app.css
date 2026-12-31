@@ -188,6 +188,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* A song in a list of songs from everywhere has its cover where an album's songs have their number. */
 .track.has-cover { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; min-height: 56px; padding-block: 7px; box-sizing: border-box; }
 .track.has-cover > .cover { width: 40px; }
+.track.has-number { grid-template-columns: 28px 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; }
 
 /* Explore: the mix's covers, and albums in one row, as many as fit. */
 button.mix-covers { cursor: pointer; }
