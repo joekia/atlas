@@ -62,7 +62,7 @@ CLEANING_FROM = datetime.date(2027, 1, 29)      # from here on the last Friday o
 REST = 4        # days after an idea went out in which no Friday sends the next one
 # The quick ones first. Through bash, because not every one of them is marked as a program.
 CHECKS = [[sys.executable, "-B", "tools/check-pages.py"], [sys.executable, "-B", "tools/check-mirror.py"], [sys.executable, "-B", "tools/check-release.py"],
-          ["bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh", "--patient"]]
+          ["bash", "tools/nas-cargo.sh", "test"], ["env", "ATLAS_CRATE=shared", "bash", "tools/nas-cargo.sh", "test"], ["bash", "tools/nas-check-targets.sh"], ["bash", "tools/nas-check-app.sh"], ["bash", "tools/nas-show-pages.sh", "--patient"]]
 CHECKS_TAKE = 2 * 3600      # seconds, all of them together, at most
 CALM_WITHIN = 30 * 60       # seconds a second go waits for the NAS to be less busy, at most
 DOCKER = ["sudo", "-n", "docker"]
