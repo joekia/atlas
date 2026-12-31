@@ -3951,12 +3951,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => (byId("library").scrollTop = document.querySelector(".past-day").offsetTop - 120));
     await now300(page);
     await shot(page, "history-days");
-    await page.locator(".past-session .past-more").first().click();
-    is("and unfolds", (await page.locator(".past-session").first().locator(".past-row").count()) === 14);
+    // The rows that are there stay the ones they are: drawn anew, their covers and their bookmark would go out for a moment.
+    await until(() => document.querySelector(".past-session .want-key.is-on"));
+    is("and unfolds, with the rows that are there left alone", await page.evaluate(() => {
+      const one = document.querySelector(".past-session"), were = [...one.querySelectorAll(".past-row")];
+      one.querySelector(".past-more").click();
+      const rows = [...one.querySelectorAll(".past-row")];
+      return rows.length === 14 && were.length === 8 && were.every((row, nth) => rows[nth] === row) && Boolean(one.querySelector(".want-key.is-on"));
+    }));
     // One that is not in the library has a bookmark, lit when it is on the wishlist already. The same song stands in the next session too.
     const marks = () => page.evaluate(() => [0, 1].map((nth) => [...document.querySelectorAll(".past-session")[nth].querySelectorAll(".want-key")].map((key) => Number(key.classList.contains("is-on"))).join("")).join());
     is("a song that is not here has a bookmark, and the one that is wanted is lit", await until(() => document.querySelector(".past-session .want-key.is-on")) && (await marks()) === "0100,0" && await page.evaluate(() => [...document.querySelectorAll(".past-session")].every((one) => one.querySelectorAll(".want-key").length === one.querySelectorAll(".is-outside").length)));
-    is("one question is asked for all that were drawn", (await asked("wanted_songs")).at(-1).songs.length >= 4 && (await asked("wanted_songs")).at(-1).songs.every((one) => one.artist && one.title));
+    const [all, more] = (await asked("wanted_songs")).slice(-2).map((one) => one.songs);
+    is("one question is asked for all that were drawn, and after unfolding one for the new rows", all.length >= 4 && more.length === 2 && [...all, ...more].every((one) => one.artist && one.title), [all.length, more.length]);
     await page.locator(".past-session").first().locator(".want-key").first().click();
     is("a press puts it on the wishlist, and every row of that song says so", await until(() => document.querySelectorAll(".past-session")[1].querySelector(".want-key.is-on")) && (await marks()) === "1100,1" && await page.evaluate(() => {
       const { kind, title, artist, album, source } = window.FAKE_ASKED.filter(([name]) => name === "want_add").at(-1)[1].what;
