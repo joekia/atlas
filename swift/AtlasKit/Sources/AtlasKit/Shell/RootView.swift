@@ -247,6 +247,8 @@ struct SidePlace: View {
     let app: AppModel
     /// The page and this place are under one another, and scroll together: the parts that fill the place are only so high.
     var isUnder = false
+    /// What the box lies on, over the map.
+    var floor: Color?
     @Environment(\.palette) private var palette
     @Environment(\.window) private var window
 
@@ -257,10 +259,15 @@ struct SidePlace: View {
             if let note = app.session?.note, !note.isEmpty { said(note).foregroundStyle(palette.inkMuted) }
         }
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
-        .background(app.staged == nil ? .clear : Color(0x050505, 0xa8 / 255.0))
     }
 
-    private func said(_ words: String) -> some View { Text(words).small().fixedSize(horizontal: false, vertical: true) }
+    /// Dark behind the box alone, and as round as it is: over the map, and over the picture of an artist.
+    private var ground: Color? { floor ?? (app.staged == nil ? nil : Color(0x050505, 0xa8 / 255.0)) }
+
+    private func said(_ words: String) -> some View {
+        Text(words).small().fixedSize(horizontal: false, vertical: true)
+            .padding(ground == nil ? 0 : 10).background(ground ?? .clear).rounded(.card)
+    }
 
     private var box: some View {
         // In the new look the queue and the words share a shell, and let the colours of Now playing through.
@@ -271,14 +278,14 @@ struct SidePlace: View {
             case .queue: QueuePanel(app: app, most: isUnder ? 0.5 * window.height : nil)
             case .credits: PeoplePanel(app: app)
             case .yours: YoursPanel(app: app)
-            case .devices: DevicesPanel(app: app)
+            case .devices: DevicesPanel(app: app, isInBox: true)
             }
         }
         .environment(\.isOnPage, false)
         .frame(maxWidth: .infinity, maxHeight: isUnder ? nil : .infinity, alignment: .topLeading)
         .padding(isShell ? EdgeInsets(top: 13, leading: 13, bottom: 1, trailing: 13) : EdgeInsets(top: 15, leading: 17, bottom: 1, trailing: 17))
         .frame(height: isUnder && app.side != .queue ? 0.6 * window.height : nil, alignment: .top)
-        .background(isShell && app.nowIsOpen ? Color(0x050505, 0.32) : .clear)
+        .background(ground ?? (isShell && app.nowIsOpen ? Color(0x050505, 0.32) : .clear))
         .edged(isShell ? .player : .box, palette.line)
     }
 }

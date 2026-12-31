@@ -1,6 +1,8 @@
 /* What the map needs of the page around it, as app.css and player.css of today's app have it. */
 :root { --deck: clamp(80px, 10.6vh, 116px); }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0a0a; overscroll-behavior: none; }
+/* Where the map gives way to the side place its ground goes on, not the darker one of the other pages (`.ma-root`). */
+.ma-root { background: #0a0a0a; }
 body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
 [hidden] { display: none !important; }
 .body { font-size: 14px; line-height: 20px; margin: 0; }

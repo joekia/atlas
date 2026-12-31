@@ -5,6 +5,8 @@ import SwiftUI
 /// whole card (Joey, Dec 29: "Show these by default instead of the condensed covers").
 struct DevicesPanel: View {
     let app: AppModel
+    /// In the box beside the page, not in a sheet.
+    var isInBox = false
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -37,6 +39,7 @@ struct DevicesPanel: View {
         }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
+        .fadesOut(isInBox)
         .task {
             #if os(macOS)
             app.settings.askSound()

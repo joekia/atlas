@@ -25,6 +25,7 @@ struct YoursPanel: View {
             }
             .scrollPosition($scroll)
             .scrollBounceBehavior(.basedOnSize)
+            .fadesOut()
             .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1).offset(y: -1) }
             .padding(.top, 9)
             .padding(.horizontal, -16)

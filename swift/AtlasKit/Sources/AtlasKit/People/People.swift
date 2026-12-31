@@ -213,6 +213,7 @@ struct PeoplePanel: View {
                     .padding(.bottom, 10)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .fadesOut()
                 .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1).offset(y: -1) }
                 .padding(.top, 15)
                 .padding(.horizontal, -16)

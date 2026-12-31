@@ -96,10 +96,29 @@ extension View {
     /// Changed only in the new look.
     @ViewBuilder func refreshed(@ViewBuilder _ change: (Self) -> some View) -> some View { if Refresh.isOn { change(self) } else { self } }
 
+    /// A list that goes on below the edge of its box fades there in the new look: a line cut through its middle stood on the round
+    /// corners (Joey, Dec 30, 2026).
+    @ViewBuilder func fadesOut(_ on: Bool = true) -> some View { if Refresh.isOn, on { modifier(FadesOut()) } else { self } }
+
     /// What is on a page comes in from a little below, once: not again when Now playing or the Settings shut over it.
     func arrives(_ page: OpenPage? = nil) -> some View { modifier(Arrives(page: page, away: .init(opacity: 0, y: 8), by: Refresh.settle)) }
     /// The parts of an album's or an artist's page that was opened. `arrives` says what they start from.
     func comes(_ part: Arrives.Part, _ page: OpenPage?) -> some View { modifier(Arrives(page: page, away: part.away, by: part.by, isPhones: false)) }
+}
+
+private struct FadesOut: ViewModifier {
+    @State private var goesOn = false
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height + $0.contentInsets.bottom - $0.visibleRect.maxY > 4 } action: { goesOn = $1 }
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(goesOn ? 0 : 1), location: 0.8)], startPoint: .top, endPoint: .bottom).frame(height: 44)
+                }
+                .animation(.easeOut(duration: 0.16), value: goesOn)
+            }
+    }
 }
 
 private struct Cut: ViewModifier {

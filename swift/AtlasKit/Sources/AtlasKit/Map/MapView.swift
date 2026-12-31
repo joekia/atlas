@@ -83,11 +83,13 @@ struct BesideMap: View {
     let edge: Double
     @Environment(\.accessibilityReduceMotion) private var calm
 
+    /// The map's own (`map.css`), so that nothing shows where the one ends and the other begins.
+    static let ground = Color(0x0a0a0a)
+
     var body: some View {
         let isOpen = app.sideIsOpen
-        SidePlace(app: app)
+        SidePlace(app: app, floor: Self.ground)
             .frame(width: 340)
-            .background(Color(0x050505))
             .offset(x: isOpen ? -edge : 352)
             .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.36), value: isOpen)
             .allowsHitTesting(isOpen)
