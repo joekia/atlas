@@ -435,7 +435,7 @@ impl Home {
             "explore" => {
                 let (day, again) = (with.text("day")?, with.get("again")?);
                 if with.get::<Option<bool>>("saved")? == Some(true) {
-                    return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str()).then_some(page)));
+                    return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str() && page["dots"].is_array()).then_some(page)));
                 }
                 page("explore", &|| daily::page(server, &self.parts.places.settings.join("daily-mix.json"), &day, again, seed()))
             }
@@ -576,7 +576,7 @@ impl Home {
             "this_day" => self.history.this_day(server, with.get("now")?, &days::Zone::new(with.get("zone")?)),
             "this_day_songs" => {
                 let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
-                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), &album)
+                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), with.get::<Option<bool>>("once")? == Some(true), &album)
             }
             "song_past" => {
                 let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);

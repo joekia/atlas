@@ -142,3 +142,37 @@ fn a_mix_leaves_out_interludes_whole_sets_and_the_same_song_twice() {
     }
     assert!(daily::mix(&[], &[], &BTreeMap::new(), &mut 1).is_empty());
 }
+
+#[test]
+fn its_cover_has_a_dot_for_each_of_the_first_eleven_albums() {
+    // Every song by somebody else, two on an album, and one album without a cover.
+    let navidrome = FakeNavidrome::start(|call| match call.path.as_str() {
+        "/auth/login" => Reply::json(r#"{"token":"t"}"#),
+        "/api/song" => Reply::json("[]"),
+        "/rest/getRandomSongs" => {
+            let songs: Vec<Value> = (0..60).map(|n| {
+                let mut song = json!({"id": format!("s{n}"), "title": format!("Song {n}"), "artist": format!("Artist {n}"), "duration": 200, "suffix": "flac", "albumId": format!("al{}", n / 2)});
+                if n / 2 != 3 {
+                    song["coverArt"] = json!(format!("c{}", n / 2));
+                }
+                song
+            }).collect();
+            Reply::ok(&format!(r#""randomSongs":{{"song":{}}}"#, json!(songs)))
+        }
+        "/rest/getAlbumList2" => Reply::ok(r#""albumList2":{}"#),
+        _ => Reply::refused(70, "not found"),
+    });
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    let dir = std::env::temp_dir().join(format!("atlas-daily-{}-d", std::process::id()));
+    let page = daily::page(&server, &dir.join("mix.json"), "2026-12-16", false, 5).unwrap();
+    let mut wanted: Vec<Value> = Vec::new();
+    for song in page["mix"].as_array().unwrap().iter().filter(|song| !song["cover"].is_null()) {
+        let dot = json!({"cover": song["cover"], "album": song["album_id"]});
+        if !wanted.contains(&dot) {
+            wanted.push(dot);
+        }
+    }
+    assert!(wanted.len() > 11, "there are more albums in it than dots: {}", wanted.len());
+    assert_eq!(page["dots"], json!(wanted[..11]));
+    let _ = std::fs::remove_dir_all(dir);
+}
