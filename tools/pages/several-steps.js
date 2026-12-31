@@ -45,6 +45,25 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("let go, they stay picked and nothing plays", (await picked()) === "1,2,3" && (await plays()) === 0);
     is("the bar stands over the player and in sight", await page.evaluate(() => { const box = document.querySelector(".several-bar").getBoundingClientRect(); return box.bottom <= byId("bar").getBoundingClientRect().top && box.top > innerHeight / 2 && box.width > 300; }));
     await shot(page, "several");
+    // What the player says stands at its left, over the page's foot.
+    is("a message over the player lies on top of the bar", await page.evaluate(() => {
+      const said = byId("bar-said"), was = said.textContent;
+      said.textContent = "Something to read that goes on for a while, so that it reaches the bar with the songs in it.";
+      const box = said.getBoundingClientRect(), bar = document.querySelector(".several-bar").getBoundingClientRect();
+      const over = box.right > bar.left && box.bottom > bar.top, at = [Math.max(box.left, bar.left) + 20, Math.max(box.top, bar.top) + 10], top = document.elementFromPoint(...at);
+      said.textContent = was;
+      return over && said.contains(top) ? true : (console.log(`over ${over}, on top: ${top.className}`), false);
+    }));
+    is("and it stands above a note that stays", await page.evaluate(() => {
+      const note = byId("bar-news"), bar = document.querySelector(".several-bar");
+      byId("bar-news-said").textContent = "Release 3 is in: Playlists with a memory, and a name that is longer than most of them are";
+      note.classList.add("is-on");
+      const clear = bar.getBoundingClientRect().bottom <= note.getBoundingClientRect().top;
+      note.classList.remove("is-on");
+      return clear;
+    }));
+    await page.locator(".several-said").click({ button: "right" });
+    is("the other button on the bar opens no menu of the song under it", await page.locator(".edit-menu").isHidden());
     await row(5).locator(".track-artist").click();
     await row(2).locator(".track-artist").click();
     is("a click picks one more, or lets one go", (await picked()) === "1,3,5" && (await plays()) === 0);
