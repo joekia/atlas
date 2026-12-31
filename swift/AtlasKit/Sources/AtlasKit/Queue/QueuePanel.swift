@@ -222,7 +222,7 @@ private struct NowCard: View {
         .overlay(alignment: .bottom) { HowFar(player: app.player, ink: .white).frame(height: 2).refreshed { $0.clipShape(.capsule).padding(.horizontal, 12).padding(.bottom, 1) }.accessibilityHidden(true) }
         .clipped()
         .edged(.field, Color(0xffffff, 0x2e / 255.0))
-        .otherPressed { _ in app.openSongMenu(nth, at: "card") }
+        .otherPressed(can: app.isOnTop) { _ in app.openSongMenu(nth, at: "card") }
     }
 }
 
@@ -301,7 +301,7 @@ private struct QueueList: View {
             }
             // The room for what shows how far it is scrolled.
             .padding(.trailing, Refresh.now(0, 16))
-            .otherPressed(inIt: true) { at in if let item = queue.plan.item(at: at.y), let nth = item.nth { app.openSongMenu(nth, at: item.id) } }
+            .otherPressed(inIt: true, can: app.isOnTop) { at in if let item = queue.plan.item(at: at.y), let nth = item.nth { app.openSongMenu(nth, at: item.id) } }
             .contentShape(.rect)
             #if os(macOS)
             .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("queue")).onChanged {
@@ -483,24 +483,27 @@ private struct PartHead: View {
 #if os(macOS)
 /// Hears a press with the mouse's other button, and where in the view it was. Everything else goes through.
 struct OtherButton {
+    let can: (CGPoint) -> Bool
     let press: (CGPoint) -> Void
 }
 
 extension OtherButton: NSViewRepresentable {
     final class Watch: NSView {
         var press: (CGPoint) -> Void = { _ in }
+        var can: (CGPoint) -> Bool = { _ in true }
         private var watch: Any?
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let watch { NSEvent.removeMonitor(watch) }
-            watch = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+            watch = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
                 nonisolated(unsafe) let event = event
                 let took = MainActor.assumeIsolated { () -> Bool in
-                    guard let self, event.window === self.window else { return false }
+                    // With Control held the other button is meant, as everywhere on the Mac.
+                    guard let self, event.window === self.window, event.type == .rightMouseDown || event.modifierFlags.contains(.control) else { return false }
                     let at = self.convert(event.locationInWindow, from: nil)
-                    guard self.visibleRect.contains(at) else { return false }
+                    guard self.visibleRect.contains(at), self.can(at) else { return false }
                     // After the press has closed what was open.
                     Task { self.press(at) }
                     return true
@@ -510,16 +513,19 @@ extension OtherButton: NSViewRepresentable {
         }
     }
     func makeNSView(context: Context) -> Watch { Watch() }
-    func updateNSView(_ view: Watch, context: Context) { view.press = press }
+    func updateNSView(_ view: Watch, context: Context) { (view.press, view.can) = (press, can) }
     static func dismantleNSView(_ view: Watch, coordinator: ()) { view.removeFromSuperview() }
 }
 #endif
 
 extension View {
-    /// The other button of the mouse, anywhere on it: where in the window that was, or `inIt`.
-    @ViewBuilder func otherPressed(inIt: Bool = false, _ press: @escaping (CGPoint) -> Void) -> some View {
+    /// The other button of the mouse, anywhere on it: where in the window that was, or `inIt`. `can`, asked with the point in the
+    /// window, leaves it to what lies over this.
+    @ViewBuilder func otherPressed(inIt: Bool = false, can: @escaping (CGPoint) -> Bool = { _ in true }, _ press: @escaping (CGPoint) -> Void) -> some View {
         #if os(macOS)
-        background { GeometryReader { room in OtherButton { at in let box = inIt ? .zero : room.frame(in: .named("window")); press(CGPoint(x: box.minX + at.x, y: box.minY + at.y)) } } }
+        background { GeometryReader { room in let inWindow = { (at: CGPoint) in let box = room.frame(in: .named("window")); return CGPoint(x: box.minX + at.x, y: box.minY + at.y) }
+            OtherButton(can: { can(inWindow($0)) }) { press(inIt ? $0 : inWindow($0)) }
+        } }
         #else
         if inIt { gesture(OtherTap(space: .local, press: press)) } else { gesture(OtherTap(space: .named("window"), press: press)) }
         #endif

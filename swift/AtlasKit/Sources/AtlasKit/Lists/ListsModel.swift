@@ -135,7 +135,8 @@ extension LibraryModel {
         guard !took.isEmpty, await changeAndShow("playlist_take", ["id": .text(page.card.id), "songs": .list(took.map(\.told))]) else { return false }
         let one = Moved(id: page.card.id, what: .songs(took))
         keeps(one)
-        handful.note = .init(words: "\(plural(took.count, "song", "songs")) taken out", took: one)
+        // Somebody who went on meanwhile finds it with Cmd+Z, once back on this page.
+        if here?.place == .playlist(page.card.id) { handful.note = .init(words: "\(plural(took.count, "song", "songs")) taken out", took: one) }
         return true
     }
 

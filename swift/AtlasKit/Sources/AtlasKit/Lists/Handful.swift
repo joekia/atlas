@@ -7,9 +7,10 @@ import SwiftUI
 /// The songs of one list on a page, by their places in it.
 @MainActor
 final class SongShelf {
-    let id = UUID().uuidString
+    /// One with a name is the same list again when it comes back.
+    let id: String
     /// Which came first on the page.
-    let nth: Int
+    fileprivate(set) var nth: Int
     private static var many = 0
     fileprivate(set) var songs: [Int: Song] = [:]
     fileprivate(set) var order: [Int] = []
@@ -24,9 +25,9 @@ final class SongShelf {
     var others: [String: () -> [PopMenu.Row]] = [:]
     /// Where it begins in the window.
     fileprivate(set) var left = 0.0
-    init() { Self.many += 1; nth = Self.many }
+    init(_ name: String? = nil) { Self.many += 1; (id, nth) = (name ?? UUID().uuidString, Self.many) }
 
-    func fill(_ songs: [Song]) { (order, self.songs) = (Array(songs.indices), Dictionary(uniqueKeysWithValues: songs.enumerated().map { ($0, $1) })) }
+    func fill(_ songs: [Song], isShort: Bool = false) { (order, self.isShort, self.songs) = (Array(songs.indices), isShort, Dictionary(uniqueKeysWithValues: songs.enumerated().map { ($0, $1) })) }
 
     /// From one place to another, whichever is above.
     func between(_ one: Int, _ other: Int) -> [Int] {
@@ -86,6 +87,7 @@ final class Handful {
     // MARK: The lists
 
     func sees(_ shelf: SongShelf) {
+        if let was = shelves[shelf.id], was !== shelf { shelf.nth = was.nth }
         shelves[shelf.id] = shelf
         away.remove(shelf.id)
         let kept = picked.filter { $0.key.shelf != shelf.id || shelf.songs[$0.key.at]?.id == $0.value }
@@ -93,6 +95,8 @@ final class Handful {
     }
     func leaves(_ shelf: SongShelf) {
         if pull?.shelf === shelf { stop() }
+        // The same list may be back already, drawn anew.
+        guard shelves[shelf.id] === shelf else { return }
         // The sessions of the history are taken away as soon as they are out of sight.
         if shelf.isShort, picked.keys.contains(where: { $0.shelf == shelf.id }) {
             away.insert(shelf.id)
@@ -246,10 +250,11 @@ extension View {
     func handful(_ app: AppModel, _ songs: [Song], play: @escaping (Int) -> Void, out: (([Int]) async -> Bool)? = nil) -> some View {
         modifier(Shelved(app: app, order: Array(songs.indices), songs: { songs[$0] }, ids: songs.map(\.id), isShort: false, play: play, out: out))
     }
-    /// The same for songs of which only the id and the names are known.
-    func handful(_ app: AppModel, past songs: [(at: Int, song: PastSong)], play: @escaping (Int) -> Void) -> some View {
+    /// The same for songs of which only the id and the names are known. Such a list comes and goes while the page scrolls, and is
+    /// known by its name on the page.
+    func handful(_ app: AppModel, _ name: String, past songs: [(at: Int, song: PastSong)], play: @escaping (Int) -> Void) -> some View {
         let known = songs.filter { $0.song.id != nil }, by = Dictionary(uniqueKeysWithValues: known.map { ($0.at, $0.song) })
-        return modifier(Shelved(app: app, order: known.map(\.at), songs: { at in
+        return modifier(Shelved(app: app, name: name, order: known.map(\.at), songs: { at in
             let one = by[at]!
             var song = Song(id: one.id!, title: one.title)
             (song.artist, song.album, song.album_id) = (one.artist, one.album, one.album_id)
@@ -271,19 +276,24 @@ private struct Shelved: ViewModifier {
     let isShort: Bool
     let play: (Int) -> Void
     let out: (([Int]) async -> Bool)?
-    @State private var shelf = SongShelf()
+    @State private var shelf: SongShelf
+
+    init(app: AppModel, name: String? = nil, order: [Int], songs: @escaping (Int) -> Song, ids: [String], isShort: Bool, play: @escaping (Int) -> Void, out: (([Int]) async -> Bool)?) {
+        (self.app, self.order, self.songs, self.ids, self.isShort, self.play, self.out) = (app, order, songs, ids, isShort, play, out)
+        _shelf = State(initialValue: SongShelf(name))
+    }
 
     func body(content: Content) -> some View {
         let handful = app.library.handful, _ = keep()
         content
             .environment(\.shelf, shelf)
             .modifier(Pulled(handful: handful, shelf: shelf))
-            .otherPressed(opens)
+            .otherPressed(can: { app.showsPage && app.isOnTop($0) && app.library.carry.room.contains($0) }, opens)
             .opensMenu(app.menu, shelf.id)
             .onGeometryChange(for: Double.self) { $0.frame(in: .named("window")).minX } action: { shelf.left = $0 }
             .onHover { if $0 { handful.pointed = shelf.id } }
             .onChange(of: ids, initial: true) { fill() }
-            .onAppear { app.library.handful.sees(shelf) }
+            .onAppear(perform: fill)
             .onDisappear { handful.leaves(shelf) }
     }
 
@@ -296,7 +306,6 @@ private struct Shelved: ViewModifier {
     private func keep() { (shelf.isShort, shelf.play, shelf.out) = (isShort, play, out) }
 
     private func opens(_ at: CGPoint) {
-        guard app.showsPage, app.library.carry.room.contains(at) else { return }
         Task {
             guard let row = await app.library.handful.row(at: at, in: shelf) else { return }
             switch row {
@@ -360,12 +369,12 @@ struct HandfulRoom: View {
 /// The keys that are held while a row is pressed.
 @MainActor var heldKeys: EventModifiers {
     #if os(macOS)
-    KeyWatch.held(NSApp.currentEvent?.modifierFlags ?? []).asCommand
+    KeyWatch.held(NSApp.currentEvent?.modifierFlags ?? [])
     #else
-    WindowKeys.with.asCommand
+    // On the Mac a click with Control is one with the other button.
+    WindowKeys.with.contains(.control) ? WindowKeys.with.union(.command) : WindowKeys.with
     #endif
 }
-private extension EventModifiers { var asCommand: EventModifiers { contains(.control) ? union(.command) : self } }
 
 // MARK: What can be done with them
 
@@ -384,7 +393,7 @@ extension AppModel {
             Task { let songs = await self.library.whole(songs: [song]); if !songs.isEmpty { then(songs) } }
         }
         var rows: [PopMenu.Row] = []
-        if let shelf, let one { rows.append(.init("play", "Play") { shelf.play(one.at) }) }
+        if let shelf, let one { rows.append(.init("play", "Play") { self.library.line.up || self.library.saved.contains(song.id) ? shelf.play(one.at) : self.library.say("This song needs a connection.") }) }
         rows += [.init("playNext", "Play next") { whole { self.library.add($0, next: true) } }, .init("playLast", "Add to queue") { whole { self.library.add($0, next: false) } }]
         guard up else { return rows + downloads.rows(song) }
         rows.append(.init("listAdd", "Add to a playlist") { self.library.addToPlaylist([song]) })
@@ -404,7 +413,10 @@ extension AppModel {
         var keys = [HandfulKey(sign: "playNext", words: "Play next") { self.withHandful { await library.adds(saying: $0, next: true) } }, HandfulKey(sign: "playLast", words: "Add to queue") { self.withHandful { await library.adds(saying: $0, next: false) } }]
         guard library.line.up else { return keys }
         keys.append(.init(sign: "listAdd", words: "Add to a playlist") { self.withHandful { await library.add($0) } })
-        if let out = handful.out { keys.append(.init(sign: "bin", words: "Take out", isRed: true) { Task { if await out() { handful.clear() } } }) }
+        if let out = handful.out { keys.append(.init(sign: "bin", words: "Take out", isRed: true) {
+            let place = library.here?.place
+            Task { if await out(), library.here?.place == place { handful.clear() } }
+        }) }
         return keys
     }
 
@@ -418,12 +430,17 @@ extension AppModel {
     }
 
     /// Whether the page with the songs is what one sees.
-    var showsPage: Bool { stage == .signedIn && !nowCovers && !settings.isOpen && !mapIsOn && !isCovered }
+    var showsPage: Bool { stage == .signedIn && !nowIsOpen && !settings.isOpen && !mapIsOn && !isCovered && !news.isOpen }
+    /// Whether nothing lies over the page at this point of the window.
+    func isOnTop(_ at: CGPoint) -> Bool { library.asks.now == nil && !isCovered && !news.isOpen && menu.own?.contains(at) != true && !floating.values.contains { $0.contains(at) } }
+    /// How far the messages over the player make way for the bar.
+    var handfulIsHigh: Double { showsPage && (library.handful.isOn || library.handful.note != nil) ? HandfulBar.high + 10 : 0 }
 }
 
 /// Over the player while songs are picked: how many, and what can be done with them. After some were taken out it says so for a
 /// while, with a key that puts them back.
 struct HandfulBar: View {
+    static let high = 56.0
     let app: AppModel
     @Environment(\.window) private var window
     @Environment(\.palette) private var palette
@@ -446,7 +463,14 @@ struct HandfulBar: View {
     private var comes: AnyTransition { calm ? .opacity : .offset(y: 12).combined(with: .opacity) }
 
     private func keys(_ handful: Handful) -> some View {
-        let small = window.isSmall, words = window.width > 760
+        // Beside an open queue there may be no room for the words.
+        Group { if window.isSmall { row(handful, words: false) } else { ViewThatFits(in: .horizontal) { row(handful, words: true); row(handful, words: false) } } }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Picked songs")
+    }
+
+    private func row(_ handful: Handful, words: Bool) -> some View {
+        let small = window.isSmall
         return HStack(spacing: small ? 2 : 8) {
             Text(plural(handful.picked.count, "song", "songs")).type(.sansSemi, 14, line: 20).foregroundStyle(palette.ink).monospacedDigit().contentTransition(.numericText()).lineLimit(1).fixedSize()
                 .padding(.trailing, 12)
@@ -457,10 +481,9 @@ struct HandfulBar: View {
             SignKey(sign: "out", words: "Let them go", size: SmallNow.key, press: handful.clear)
         }
         .padding(.leading, 18).padding(.trailing, 6)
-        .frame(maxWidth: small ? .infinity : nil).frame(height: 56)
+        .frame(maxWidth: small ? .infinity : nil).frame(height: Self.high)
         .floats(round: Refresh.now(18, Refresh.round(.player)))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Picked songs")
+        .liesOver(app, "handful")
     }
 
     private func undo(_ handful: Handful, _ note: Handful.Note) -> some View {
@@ -469,8 +492,16 @@ struct HandfulBar: View {
             // Only while nothing else was changed after it: places are counted from what it left.
             if app.library.moved.last == note.took { BracketKey(words: "Undo") { _ = app.library.undoMove() } }
         }
-        .padding(.horizontal, 18).frame(height: 56)
+        .padding(.horizontal, 18).frame(height: Self.high)
         .floats(round: Refresh.now(18, Refresh.round(.player)))
+        .liesOver(app, "handful")
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// It floats over the page: a press with the mouse's other button on it is not for the song under it.
+    func liesOver(_ app: AppModel, _ name: String) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { app.floating[name] = $0 }.onDisappear { app.floating[name] = nil }
     }
 }

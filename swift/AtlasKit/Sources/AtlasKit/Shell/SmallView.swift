@@ -69,7 +69,7 @@ struct SmallFoot: View {
             LinearGradient(stops: [.init(color: Color(0x050505, 0), location: 0), .init(color: Color(0x050505, 0.86), location: 0.62)], startPoint: .top, endPoint: .bottom)
                 .padding(.top, -18).allowsHitTesting(false)
         }
-        .overlay(alignment: .topLeading) { SmallSaid(app: app).alignmentGuide(.top) { $0.height + 8 } }
+        .overlay(alignment: .topLeading) { SmallSaid(app: app).alignmentGuide(.top) { [over = 8 + app.handfulIsHigh] in $0.height + over } }
         .foregroundStyle(palette.barInk)
         .monospacedDigit()
     }

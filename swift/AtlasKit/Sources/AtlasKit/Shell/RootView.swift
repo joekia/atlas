@@ -195,6 +195,7 @@ struct SignedIn: View {
             if isSmall { if !app.isBare, !app.nowCovers { SmallFoot(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) } } else if !app.isBare { BarView(app: app).modifier(MapChrome(app: app)).frame(maxHeight: .infinity, alignment: .bottom) }
             if app.picks.page != nil, !app.nowIsOpen {
                 PicksMenu(app: app, most: window.height - head - deck - 34)
+                    .liesOver(app, "picks")
                     .transition(calm ? .identity : .asymmetric(insertion: .offset(y: -6).combined(with: .opacity).animation(.easeOut(duration: 0.22)), removal: .identity))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, head + 14).padding(.trailing, edge)
@@ -207,7 +208,7 @@ struct SignedIn: View {
                     .padding(.top, head).padding(.bottom, isSmall ? 0 : deck)
             }
             if isSmall, !app.nowIsOpen, !app.mapIsOn, app.library.canGoBack || app.settings.isOpen { BackPull(app: app).padding(.top, head).padding(.bottom, deck) }
-            QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14)
+            QueuedNote(library: app.library).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, deck + 14 + app.handfulIsHigh)
             #endif
             if isSmall, app.nowIsOpen { NowSheet(app: app).transition(.identity) }
             if !app.isBare { HandfulBar(app: app).padding(.trailing, app.sideIsOpen && window.width > 900 ? 364 : 0).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, max(deck, keyboard) + 10) }

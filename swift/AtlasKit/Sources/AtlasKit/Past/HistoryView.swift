@@ -43,6 +43,7 @@ struct HistoryView: View {
                         }
                     }
                     .id("\(view) \(history.turn)")
+                    .onChange(of: view) { app.library.handful.clear() }
                     .transition(.asymmetric(insertion: .opacity.animation(calm ? nil : .easeOut(duration: 0.24)), removal: .identity))
                 } else {
                     Text(page.all > 0 ? "You listened to nothing like that. Try fewer words, or a longer time." : "There is nothing yet. Atlas gets what you listen to from ListenBrainz.").bodyText()
@@ -303,7 +304,7 @@ private struct MostPlayed: View {
                             }
                         }
                     }
-                    .handful(app, past: all.enumerated().map { (at: $0, song: $1) }) { at in if let id = all[at].id { Task { await library.playMost(history, from: id) } } }
+                    .handful(app, "most", past: all.enumerated().map { (at: $0, song: $1) }) { at in if let id = all[at].id { Task { await library.playMost(history, from: id) } } }
                     .padding(.top, 1)
                     .overlay(alignment: .top) { Hair() }
                 }
@@ -637,6 +638,6 @@ private struct SessionView: View {
             }
             if some.count < session.songs.count { BracketKey(words: "All \(session.songs.count) songs") { isWhole = true }.padding(.top, 12) }
         }
-        .handful(app, past: some.map { (at: $0, song: session.songs[$0]) }, play: play)
+        .handful(app, "\(session.at)", past: some.map { (at: $0, song: session.songs[$0]) }, play: play)
     }
 }

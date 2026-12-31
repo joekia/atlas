@@ -184,8 +184,8 @@ struct SongRow: View {
 
     private var one: Handful.One? { shelf.flatMap { shelf in nth.map { .init(shelf: shelf.id, at: $0) } } }
     private var isPicked: Bool { app.library.handful.has(one) }
-    private func press(_ out: Bool) {
-        if app.library.handful.takes(one, heldKeys) { return }
+    private func press(_ out: Bool, _ held: EventModifiers = heldKeys) {
+        if app.library.handful.takes(one, held) { return }
         out ? app.library.say("This song needs a connection.") : play()
     }
 
@@ -247,7 +247,7 @@ struct SongRow: View {
         .onTapGesture { press(out) }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(isPlaying ? .isSelected : [])
-        .accessibilityAction { press(false) }
+        .accessibilityAction { press(false, []) }
         .accessibilityValue(isPicked ? "Picked" : "")
     }
 
@@ -312,7 +312,7 @@ struct SongRow: View {
         .hand(!out)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isPlaying ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { press(false) }
+        .accessibilityAction { press(false, []) }
         .accessibilityValue(isPicked ? "Picked" : "")
         .accessibilityAction(named: isPicked ? "Let it go" : "Pick") { if let one { library.handful.turn(one) } }
         .accessibilityAction(named: isLoved ? "Take the heart back" : "Love") { library.love(song) }

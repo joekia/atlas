@@ -903,8 +903,9 @@ final class LibraryModel {
     /// Right after the current song, or at the end.
     func add(_ songs: [Song], next: Bool) { Task { await adds(saying: songs, next: next) } }
     @discardableResult func adds(saying songs: [Song], next: Bool) async -> Bool {
-        guard await adds(songs, next: next) else { return false }
-        say("\(plural(songs.count, "song", "songs")) added to the queue\(next ? ", to play next" : "").")
+        let some = await added(songs, next: next), all = plural(songs.count, "song", "songs")
+        guard some > 0 else { return false }
+        say("\(some < songs.count ? "\(some) of \(all)" : all) added to the queue\(next ? ", to play next" : "").\(some < songs.count ? " The others need a connection." : "")")
         return true
     }
 
@@ -916,10 +917,12 @@ final class LibraryModel {
     var queued: Queued?
 
     /// The same, and whether they were.
-    func adds(_ songs: [Song], next: Bool) async -> Bool {
+    func adds(_ songs: [Song], next: Bool) async -> Bool { await added(songs, next: next) > 0 }
+    /// How many went in. Without a line only those on this device do.
+    private func added(_ songs: [Song], next: Bool) async -> Int {
         let songs = line.up ? songs : await savedSongs(songs)
-        guard !songs.isEmpty else { return false }
-        return await player.ask("queue_add", ["songs": .of(songs), "next": .yes(next)])
+        guard !songs.isEmpty, await player.ask("queue_add", ["songs": .of(songs), "next": .yes(next)]) else { return 0 }
+        return songs.count
     }
 
     private func savedSongs(_ songs: [Song]) async -> [Song] {

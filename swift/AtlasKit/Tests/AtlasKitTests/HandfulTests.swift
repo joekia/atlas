@@ -49,6 +49,22 @@ import Testing
         #expect(!handful.isOn && handful.out == nil)
     }
 
+    /// The lists of the history are taken away while they are out of sight, and drawn anew.
+    @Test func aListThatComesBackHasItsSongsStillPicked() {
+        let handful = Handful(), songs = (0..<4).map { Song(id: "s\($0)", title: "") }
+        func drawn() -> SongShelf { let shelf = SongShelf("most"); shelf.fill(songs, isShort: true); handful.sees(shelf); return shelf }
+        let first = drawn(), one = Handful.One(shelf: first.id, at: 2)
+        handful.turn(one)
+        handful.leaves(first)
+        #expect(handful.isOn && handful.songs.all.map(\.id) == ["s2"])
+        // The new one may be there before the old one is gone.
+        let second = drawn(), third = drawn()
+        handful.leaves(second)
+        #expect(handful.has(one) && handful.takes(one, []) && !handful.isOn)
+        handful.leaves(third)
+        #expect(!handful.takeAll())
+    }
+
     @Test func aPullPicksFromTheFirstToTheOneUnderIt() {
         let handful = Handful(), shelf = shelf(8)
         handful.sees(shelf)
@@ -89,7 +105,7 @@ import Testing
         func mouse(_ kind: NSEvent.EventType, _ row: Int, x: Double = 300, _ flags: NSEvent.ModifierFlags = []) async throws {
             let event = try #require(NSEvent.mouseEvent(with: kind, location: CGPoint(x: x, y: 828 - y(row)), modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: stage.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             // The other button is heard by the app, before the window.
-            if kind == .rightMouseDown { NSApp.sendEvent(event) } else { stage.window.sendEvent(event) }
+            if kind == .rightMouseDown || flags.contains(.control) { NSApp.sendEvent(event) } else { stage.window.sendEvent(event) }
             try await Task.sleep(for: .milliseconds(40))
             stage.settle()
         }
@@ -115,6 +131,10 @@ import Testing
         try stage.keep("handful")
         #expect(app.handfulDoes.map(\.sign) == ["playNext", "playLast", "listAdd", "bin"])
 
+        // On the bar the other button is not for the song under it.
+        let bar = try #require(app.floating["handful"])
+        #expect(!app.isOnTop(CGPoint(x: bar.midX, y: bar.midY)) && app.isOnTop(CGPoint(x: 300, y: y(1))) && app.handfulIsHigh == 66)
+
         // The other button: for all of them on one that is picked, and for that one alone elsewhere.
         try await mouse(.rightMouseDown, 1)
         try await until("the menu") { app.menu.key != nil }
@@ -129,6 +149,13 @@ import Testing
         #expect(app.menu.rows.map(\.words).contains("Go to the album") && app.menu.rows.last?.words == "Pick several")
         try await Task.sleep(for: .milliseconds(300))
         try stage.keep("handful-menu")
+        app.menu.close()
+
+        // A click with Control is the same.
+        try await Task.sleep(for: .milliseconds(300))
+        try await mouse(.leftMouseDown, 4, .control)
+        try await until("the menu") { app.menu.key != nil }
+        #expect(places() == [0, 1, 2, 3])
         app.menu.close()
 
         #expect(app.shortcut(.leave) && !handful.isOn && app.shortcut(.all) && handful.picked.count == 14)

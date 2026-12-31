@@ -41,6 +41,9 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
 
     final class Hand: NSObject, UIGestureRecognizerDelegate {
         var from: CGPoint?, isOff = false, isFirst = false
+        /// Whether a finger that comes down there is somebody else's.
+        var skips: ((CGPoint) -> Bool)?
+        func gestureRecognizer(_ press: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { skips?(touch.location(in: nil)) != true }
         func gestureRecognizer(_ press: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { isFirst && !(other is UIPanGestureRecognizer) }
     }
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Hand { Hand() }
@@ -50,22 +53,24 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
         press.minimumPressDuration = after
         press.isEnabled = on
         context.coordinator.isFirst = isFirst
+        keep(context)
         press.delegate = context.coordinator
         return press
     }
 
-    func updateUIGestureRecognizer(_ press: UILongPressGestureRecognizer, context: Context) { if press.isEnabled != on { press.isEnabled = on } }
+    func updateUIGestureRecognizer(_ press: UILongPressGestureRecognizer, context: Context) {
+        keep(context)
+        if press.isEnabled != on { press.isEnabled = on }
+    }
+    private func keep(_ context: Context) {
+        let converter = context.converter, space = space
+        context.coordinator.skips = skips.map { skips in { skips(converter.convert(globalPoint: $0, to: space)) } }
+    }
 
     func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
         let hand = context.coordinator, at = context.converter.location(in: space)
         switch press.state {
         case .began, .changed:
-            if hand.from == nil, skips?(at) == true {
-                // Gives the finger up, for whoever has it there.
-                press.isEnabled = false
-                press.isEnabled = on
-                return
-            }
             let from = hand.from ?? at
             hand.from = from
             guard hand.isOff || hypot(at.x - from.x, at.y - from.y) >= least else { return }
@@ -87,6 +92,8 @@ struct OtherTap<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
     func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
         let tap = UITapGestureRecognizer()
         tap.buttonMaskRequired = .secondary
+        // A finger has no buttons, and would count.
+        tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         return tap
     }
     func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) { if tap.state == .ended { press(context.converter.location(in: space)) } }

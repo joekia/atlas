@@ -71,9 +71,9 @@ struct BarView: View {
             SideKeys(app: app, sizes: sizes)
         }
         .modifier(Deck(sizes: sizes, isClear: app.nowIsOpen, isLit: app.isLit))
-        .overlay(alignment: .topLeading) { BarSaid(player: player).alignmentGuide(.top) { $0.height + 8 } }
+        .overlay(alignment: .topLeading) { BarSaid(player: player).alignmentGuide(.top) { [over = 8 + app.handfulIsHigh] in $0.height + over } }
         // On the map it stands over the map's keys, which are in two rows when the queue leaves little room.
-        .overlay(alignment: .topLeading) { BarNews(app: app).alignmentGuide(.top) { [over = app.mapIsOn ? app.sideIsOpen && window.width <= 1250 ? 104.0 : 64 : 8] in $0.height + over } }
+        .overlay(alignment: .topLeading) { BarNews(app: app).alignmentGuide(.top) { [over = app.mapIsOn ? app.sideIsOpen && window.width <= 1250 ? 104.0 : 64 : 8 + app.handfulIsHigh] in $0.height + over } }
         .foregroundStyle(palette.barInk)
         .monospacedDigit()
         .padding(.horizontal, Refresh.now(24, window.edge - BarSizes.pad)).padding(.bottom, Refresh.now(0, BarSizes.under))

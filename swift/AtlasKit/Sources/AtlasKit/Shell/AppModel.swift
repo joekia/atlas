@@ -742,6 +742,8 @@ public final class AppModel {
 
     /// All of the window is a video's, or the picture's across the room: what lies under it rests.
     var isCovered: Bool { watch.covers || room.isOpen }
+    /// What floats over the page, by its name, and where in the window.
+    @ObservationIgnored var floating: [String: CGRect] = [:]
     private func lies() {
         (moving.allIsCovered, map.isCovered) = (isCovered, isCovered || newsLies)
         lyrics.isOnShow = wordsAreOnShow
@@ -920,7 +922,7 @@ public final class AppModel {
         case .undo:
             // Only where one sees it go back.
             return library.carry.held == nil && library.pulls?.held == nil && !mapIsOn && !nowIsOpen && !settings.isOpen ? library.undoMove() : false
-        case .all: return showsPage && library.handful.takeAll()
+        case .all: return showsPage && library.asks.now == nil && library.handful.takeAll()
         case .leave:
             if letsGo() { return true }
             if showsPage, library.handful.isOn {

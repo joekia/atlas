@@ -14,16 +14,20 @@ final class PopMenu {
     fileprivate(set) var box: CGRect?
     /// Where in the window it opens, when that is under the pointer and not at its key.
     private(set) var spot: CGRect?
+    /// Where the menu itself is in the window.
+    @ObservationIgnored fileprivate(set) var own: CGRect?
 
     /// Opens it at a key, or closes it when it is open there.
     func open(at key: String, for name: String, _ rows: [Row], spot: CGPoint? = nil) {
-        guard self.key != key else { return close() }
-        (self.rows, self.name, box, at) = (rows, name, nil, 0)
+        // Under the pointer it goes to where the pointer is now.
+        guard self.key != key || spot != nil else { return close() }
+        if self.key != key { box = nil }
+        (self.rows, self.name, at) = (rows, name, 0)
         self.spot = spot.map { CGRect(origin: $0, size: .zero) }
         self.key = key
     }
 
-    func close() { (key, rows, box, spot) = (nil, [], nil, nil) }
+    func close() { (key, rows, box, spot, own) = (nil, [], nil, nil, nil) }
 
     func press(_ row: Int) {
         guard rows.indices.contains(row) else { return }
@@ -83,6 +87,7 @@ struct PopMenuView: View {
                 .padding(Refresh.now(7, 9))
                 .background(Palette().surface1)
                 .edged(.box, Palette().lineStrong)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { if menu.key == key { menu.own = $0 } }
                 .pressedOutside(true) { if menu.key == key { menu.close() } }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Edit \(menu.name)")

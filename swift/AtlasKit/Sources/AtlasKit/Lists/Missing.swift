@@ -133,7 +133,8 @@ struct MissingRow: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(minHeight: 44)
+        // As high as the songs around it.
+        .frame(minHeight: 56)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1).offset(y: 1) }
         .overlay(alignment: .bottomLeading) { if let far = one.far { GeometryReader { room in Rectangle().fill(palette.ink).frame(width: room.size.width * far) }.frame(height: 1).offset(y: 1) } }
         .padding(.bottom, 1)
