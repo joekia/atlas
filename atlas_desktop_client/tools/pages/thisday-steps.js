@@ -414,7 +414,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.close();
 
   // Covers that did not come.
-  page = await open(WIDE, "", true);
+  page = await open({ width: 1440, height: 900 }, "", true);
   let gone = true;
   await page.route("**/cover/**", (route) => (gone ? route.fulfill({ status: 404, body: "" }) : route.fallback()));
   await page.click("#go-explore");
@@ -572,7 +572,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await see(() => { window.SEEN = []; const look = () => { const card = document.querySelector("#view > .this-day"); if (card) window.SEEN.push([Math.round(card.getBoundingClientRect().height), card.checkVisibility({ visibilityProperty: true })]); requestAnimationFrame(look); }; look(); });
   await later(3);
   await until(() => document.querySelector(".this-day-row").getAttribute("aria-label") === "Jan 1, 2024", null, 8000);
-  is("the keyboard stays in the card as the day turns", await see(() => document.activeElement === document.querySelectorAll("#view > .this-day > .this-day-row")[1]));
+  is("the keyboard stays in the card as the day turns", await see(() => document.activeElement === document.querySelectorAll("#view > .this-day .this-day-in:not(.this-day-gone) > .this-day-row")[1]));
   await wait(700);
   const highs = (await see(() => window.SEEN.map(([high]) => high))).filter((high, at, all) => high !== all[at - 1]);
   is(`and the card gets its new height step by step (${highs.length} heights, ${highs[0]} to ${highs.at(-1)})`, highs.length > 6 && highs.every((high, at) => !at || high <= highs[at - 1]) && await see(() => window.SEEN.every(([, seen]) => seen)) && await see(() => !document.querySelector(".this-day-gone, .this-day.is-easing")));
@@ -706,7 +706,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.close();
   }
   // Without covers: Navidrome has none of them.
-  page = await open(WIDE, "", true);
+  page = await open({ width: 1440, height: 900 }, "", true);
   await page.route("**/cover/al-*/**", (route) => route.fulfill({ status: 404, body: "" }));
   await page.click("#go-explore");
   await until(() => document.querySelectorAll(".this-day-covers .is-missing").length > 5);

@@ -58,6 +58,7 @@ rules, the Roadmap, the What's new screen, the panels for Credits, Devices and Y
 | The menu of a song | a right click on a song. The pencil of a playlist and the dots on Now playing open the same box | `.edit-menu`, `.edit-row` |
 | Covers in playlists and the daily mix, behind the number | any playlist | `.track.has-cover.has-number` |
 | Songs of a playlist that are not in the library yet | they are greyed between the others | `.absent`, `.absent-how` |
+| The covers of the Daily mix and On this day, a dial that moves (`docs/DIAL.md`) | first in Playlists, on Explore, and at the head of their own pages. Small while one of them plays: on the player bar and in the queue | `.made`, `.dial-cover` and what begins with `dial-` in `dial.css`; small: `.is-dial`, `.dial-small` |
 | The note that a new version is ready, and its panel | `.bar-news` over the player, then `.ask-update` | the strokes behind the panel are drawn by a script |
 
 What holds for these:
@@ -65,6 +66,8 @@ What holds for these:
 - A picked row has to be told from one that is pointed at and from the one that plays. Picked rows that follow one another are one piece, round at
   its ends only.
 - The bar stands at the foot of the page, over the list and above a note that stays. Where it is narrow (680 px) it shows its signs without words.
+- **The dial's drawing is Joey's pick and the same on every device,** so leave its shapes, its frame and its letters. What it stands in is free. Its pictures stay
+  round whatever covers get, and only `transform` and `opacity` may move on it: Joey wants nothing there that can stutter.
 - **A list of songs has two layouts.** Up to 780 px of list, as beside the queue in a small window, the artist stands under the name, and the time gives its
   place to the small keys while the row is pointed at. From 620 px down the format goes. The rules are `@container songs` in `app.css`.
   Look at both, and leave `grid-template-columns` of `.track` to them: in columns there was no room left for a song's name.

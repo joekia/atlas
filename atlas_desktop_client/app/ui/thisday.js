@@ -1,6 +1,7 @@
-// On this day: what was played on today's date in other years, on Explore (explore.js). A row for each year that has
-// listens: the year, who it was mostly, how much, a few covers. Pressed, it plays that day in the order it was heard. A
-// date with nothing has no card at all.
+// On this day: what was played on today's date in other years. It is one of ATLAS's own playlists, with a cover (dial.js), a
+// page of its own (at the end), and a card on Explore (explore.js). There it has a row for each year that has listens: the
+// year, who it was mostly, how much, a few covers. Pressed, it plays that day in the order it was heard. A date with nothing
+// has no card at all.
 //
 // Every number is the Rust side's (engine/src/history/this_day.rs), out of the same listens as the History tab. Those may
 // take a minute to come the first time, so Explore never waits for this. The card is asked for beside the page and belongs
@@ -43,7 +44,10 @@ function openThisDay() {
 // `place.thisDay.comes` is there when the answer is: with nothing, or with why there is none.
 function thisDayCard(place) {
   if (!place.thisDay) {
-    const card = el("section", "this-day"), own = (place.thisDay = { card, head: el("h3", "ma-label", "On this day"), more: press("ma-btn past-more", () => allThisDay(own)), years: [], rows: new Map(), drawn: "", all: false, comes: null, eases: null, still: 0, none: "" });
+    const card = el("section", "this-day"), inside = el("div", "this-day-in"), head = el("h2", "display-m this-day-name");
+    head.append(press("open-name", () => go({ kind: "thisday" }), "On this day"));
+    card.append(inside);
+    const own = (place.thisDay = { card, inside, cover: null, head, more: press("ma-btn past-more", () => allThisDay(own)), years: [], rows: new Map(), drawn: "", all: false, comes: null, eases: null, still: 0, none: "" });
     card.setAttribute("aria-label", "On this day");
     card.hidden = true;
     // A second press where something else stood a moment ago was not meant for what stands there now.
@@ -51,7 +55,8 @@ function thisDayCard(place) {
     if (thisDayKnown && thisDayKnown.today === today()) drawThisDay(place, thisDayKnown);
   }
   // The card stays when the page is drawn anew. Covers that did not come are asked for again, as the others on it are.
-  for (const cover of place.thisDay.card.querySelectorAll(".cover.is-missing")) cover.replaceWith(thisDayCover(cover.dataset.cover));
+  for (const cover of place.thisDay.card.querySelectorAll(".this-day-covers .is-missing")) cover.replaceWith(thisDayCover(cover.dataset.cover));
+  dialAgain(place.thisDay.card);
   place.thisDay.comes = fillThisDay(place);
   return place.thisDay.card;
 }
@@ -88,6 +93,9 @@ async function fillThisDay(place) {
 function thisDayAgain() {
   thisDayAsked = null;
   for (const place of new Set([here, ...drawn().map((was) => was.place)])) if (place && place.thisDay) place.thisDay.comes = fillThisDay(place);
+  for (const place of new Set([here, ...drawn().map((was) => was.place)])) if (place?.made) fillMade(place.made);
+  stales("thisday");
+  if (here?.kind === "thisday" && shown) refresh(true);
 }
 
 // Explore is put back as it was left (`stood` in library.js). A card that came late stands at its end, and goes to its own
@@ -108,7 +116,7 @@ function thisDayAt(own) {
 
 // Only when it says something else than before is it drawn, and only what is not as it was. Another day comes in while the
 // one before goes, and the card gets its new height softly.
-function drawThisDay(place, { today: its, years }) {
+function drawThisDay(place, { today: its, years, dots }) {
   const own = place.thisDay, { card } = own, what = JSON.stringify([its, years]), wasOld = card.classList.contains("is-old");
   card.classList.remove("is-old");
   if (own.drawn === what) return;
@@ -117,6 +125,7 @@ function drawThisDay(place, { today: its, years }) {
   // Out of sight, the card has lost the keyboard already.
   const { held, nth } = (wasOld && document.activeElement === document.body && own.hadKeys) || thisDayAt(own);
   if (turns) own.all = false;
+  if (years.length) own.cover = dialKey("thisday", dots, "On this day", its);
   Object.assign(own, { drawn: what, today: its, years });
   if (years.length) card.hidden = false;
   const came = layThisDay(own), rows = [...own.rows.values()].map(({ row }) => row);
@@ -140,16 +149,16 @@ function drawThisDay(place, { today: its, years }) {
 // Puts the rows into the card, as many as are to be there, and hands back those of days that were not there before. A row
 // that says what it said is the same one, and is not touched.
 function layThisDay(own) {
-  const { card, years, rows: had } = own, first = own.all || years.length <= THIS_DAY_YEARS + 1 ? years.length : THIS_DAY_YEARS;
+  const { inside, years, rows: had } = own, first = own.all || years.length <= THIS_DAY_YEARS + 1 ? years.length : THIS_DAY_YEARS;
   own.rows = new Map(years.slice(0, first).map((one) => {
     const what = JSON.stringify(one), was = had.get(one.day);
     return [one.day, was && was.what === what ? was : { what, row: thisDayRow(one) }];
   }));
-  const parts = years.length ? [own.head, ...[...own.rows.values()].map(({ row }) => row)] : [];
+  const parts = years.length ? [own.cover, own.head, ...[...own.rows.values()].map(({ row }) => row)] : [];
   own.more.textContent = `More · ${years.length - first}`;
   if (first < years.length) parts.push(own.more);
-  for (const one of [...card.childNodes]) if (!parts.includes(one)) one.remove();
-  parts.forEach((one, at) => card.childNodes[at] !== one && card.insertBefore(one, card.childNodes[at] || null));
+  for (const one of [...inside.childNodes]) if (!parts.includes(one)) one.remove();
+  parts.forEach((one, at) => inside.childNodes[at] !== one && inside.insertBefore(one, inside.childNodes[at] || null));
   return [...own.rows].filter(([day]) => !had.has(day)).map(([, { row }]) => row);
 }
 
@@ -163,14 +172,14 @@ function allThisDay(own) {
   focusOn(came[0]);
 }
 
-// The rows of the day before go, over those that come in their place. The heading goes with them when none come.
+// The rows of the day before go, over those that come in their place. The cover and the heading go with them when none come.
 function thisDayGoes(own, was, top) {
   const { card } = own;
   if (isCalm() || !was.length) return;
-  const over = el("div", "this-day-gone");
+  const over = el("div", "this-day-gone this-day-in");
   over.inert = true;
   over.style.setProperty("--top", `${card.contains(own.head) ? top : 0}px`);
-  over.append(...(card.contains(own.head) ? was : [own.head, ...was]));
+  over.append(...(card.contains(own.head) ? was : [own.cover, own.head, ...was]));
   card.prepend(over);
   over.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" }).finished.catch(() => {}).then(() => over.remove());
 }
@@ -287,6 +296,58 @@ async function thisDaySongs(one, does, done) {
   }
 }
 
+// ---- Its own page
+
+const thisDayFacts = (years) => [plural(years.reduce((sum, one) => sum + one.songs, 0), "song", "songs"), plural(years.length, "year", "years")];
+const fromThisDay = (songs) => ({ kind: "thisday", name: "On this day", cover: songs[0].cover });
+
+// Its songs year by year, the newest first, each year's in the order they were heard and each of them once. The page is there
+// at once, with the years. The songs come from their albums, and take their places as they do.
+async function thisDayPlace(place, have) {
+  const on = today();
+  let told = await askThisDay();
+  if (told.today !== on) told = await askThisDay();
+  place.askedOn = on;
+  const mark = JSON.stringify([told.today, told.years]);
+  if (have && have[0] === mark) return null;
+  const { years } = told, about = el("div", "about"), head = el("div", "album-head"), nodes = [head];
+  const songsOf = (one) => tauri.core.invoke("this_day_songs", { day: one.day, zone: clockAhead(), once: true });
+  // A year whose songs can't be had is left out, unless none of them can.
+  const parts = years.map((one) => ({ one, songs: one.here ? songsOf(one).catch((why) => void (place.why = String(why)) || []) : Promise.resolve([]) }));
+  const withAll = async (does) => {
+    const all = (await Promise.all(parts.map((part) => part.songs))).flat();
+    if (all.length) await does(all);
+    else said("library-said", place.why || "None of it is in your library any more.", Boolean(place.why));
+  };
+  const day = new Date(`${told.today}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  about.append(el("p", "ma-label", day), el("h2", "display-m", "On this day"));
+  if (years.length) {
+    about.append(el("p", "ma-data", thisDayFacts(years).join("  //  ")), signKeys([
+      ["play", "Play · On this day", () => withAll((all) => playSongs(all, 0, fromThisDay(all)))], ["playNext", "Play Next", () => withAll((all) => addToQueue(all, true))], ["playLast", "Play Last", () => withAll((all) => addToQueue(all, false))],
+      ["listAdd", "Keep as playlist", () => withAll(addToPlaylist), "online apart"],
+    ]));
+  }
+  head.append(dialCover("thisday", told.dots, "On this day", told.today), about);
+  for (const [nth, { one, songs }] of parts.entries()) {
+    const part = el("section", "this-day-year-part"), rows = el("div", "tracks");
+    const row = thisDayRow(one);
+    part.append(row);
+    if (one.here) part.append(rows);
+    rows.style.setProperty("--songs", one.songs);
+    songs.then((its) => {
+      rows.style.removeProperty("--songs");
+      its.forEach((song, at) => rows.append(numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => withAll(async (all) => {
+        const before = (await Promise.all(parts.slice(0, nth).map((other) => other.songs))).flat().length;
+        return playSongs(all, before + at, fromThisDay(all));
+      }))));
+      markPlaying();
+    });
+    nodes.push(part);
+  }
+  lookForListens();
+  return { title: "On this day", nodes, empty: years.length ? "" : "Nothing was played on this date in other years.", marks: [mark] };
+}
+
 // ---- Another day
 
 // The mix and this are a day's. Where Explore is on show as the day turns, it asks again. Where it is out of sight,
@@ -296,7 +357,7 @@ function lookWhatDayItIs() {
   for (const { place } of drawn()) {
     if (place === here || !isOld(place)) continue;
     place.stale = true;
-    place.thisDay.card.classList.add("is-old");
+    place.thisDay?.card.classList.add("is-old");
   }
   if (isOld(here) && shown && !pressed) refresh(true);
 }
