@@ -14,6 +14,14 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
+    "update": 78, "version": "0.4.0", "date": null, "name": "Song names in a small window",
+    "new": [],
+    "better": [
+      "In a small window with the queue open a song's name was cut to a letter or two. Now the artist stands under the name, and the time gives way to the small keys while you point at the song. In every list of songs: playlists, the daily mix, albums, the search and the rest.",
+      "\"How are these two connected?\" and a person's page no longer run off the edge in a small window."
+    ]
+  },
+  {
     "update": 77, "version": "0.4.0", "date": "2026-12-30", "name": "Backup, headphones and AirPlay",
     "new": [
       "Backup, in the Settings: choose a folder on this PC or on a drive, and ATLAS copies everything there. The music, your playlists, hearts and play history, and what Atlas keeps. Every copy is read again to check it, and the next backup copies only what is new.",

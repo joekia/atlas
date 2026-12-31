@@ -189,6 +189,34 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .track.has-cover { grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; min-height: 56px; padding-block: 7px; box-sizing: border-box; }
 .track.has-cover > .cover { width: 40px; }
 .track.has-number { grid-template-columns: 28px 40px minmax(0, 2fr) minmax(0, 1fr) auto auto 48px auto auto auto auto; }
+/* In a narrow list, as beside the queue in a small window, who a song is by stands under its name, and its time gives way to the
+   keys while the row is pointed at. In columns there was room for one letter of the name. The lists with columns of their own (an
+   album's songs, a person's, and people.css and chain.css) have them only above that width. */
+.tracks { container: songs / inline-size; }
+@container songs (max-width: 780px) {
+  .track { position: relative; gap: 0 var(--space-2); align-content: center; grid-template-columns: 28px minmax(0, 1fr) repeat(6, auto); }
+  .track.has-cover { grid-template-columns: 40px minmax(0, 1fr) repeat(6, auto); }
+  .track.has-number { grid-template-columns: 28px 40px minmax(0, 1fr) repeat(6, auto); }
+  .track > * { grid-row: 1 / 4; }
+  .track > .track-name { display: contents; }
+  .track-name > *, .track > .track-artist { grid-column: 2; justify-self: start; min-width: 0; max-width: 100%; }
+  .track.has-number :is(.track-name > *, .track-artist) { grid-column: 3; }
+  .track .track-title { grid-row: 1; }
+  .track > .track-artist { grid-row: 2; }
+  .track .facts { grid-row: 3; }
+  .track > .found-line { grid-row: 4; }
+  .track > .track-time { position: absolute; inset: 0 var(--space-2) 0 auto; height: fit-content; margin-block: auto; }
+  .month-end .track > .track-time { right: 48px; }
+  .track > .track-artist:empty { display: none; }
+  .track:has(> .track-artist:empty) .facts { grid-row: 2; }
+  body:not(.is-picking) .track:is(:hover, :focus-within) > .track-time { opacity: 0; pointer-events: none; }
+}
+@container songs (max-width: 620px) {
+  .track { grid-template-columns: 28px minmax(0, 1fr) repeat(5, auto); }
+  .track.has-cover { grid-template-columns: 40px minmax(0, 1fr) repeat(5, auto); }
+  .track.has-number { grid-template-columns: 28px 40px minmax(0, 1fr) repeat(5, auto); }
+  .track > .track-rate { display: none; }
+}
 
 /* Explore: the mix's covers, and albums in one row, as many as fit. */
 button.mix-covers { cursor: pointer; }
@@ -301,20 +329,17 @@ body:has(#now:not([hidden])) .top { background: transparent; }
 .release-actions .ma-icon { width: 39px; height: 39px; border-color: #ffffff36; }
 .release-actions .ma-icon:hover { border-color: var(--ink); }
 .release-actions :not(.online-only) + .online-only { margin-left: 8px; }
-.album-songs { container-type: inline-size; }
-.album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto auto auto 48px; gap: 4px; min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
-.album-songs .track-name { padding-left: 10px; }
-.album-songs .track-artist { max-width: 16cqw; }
-.album-songs .track-heart { margin-left: 10px; }
-.album-songs .track-rate { margin-left: 6px; }
-.album-songs .track-time { grid-column: 10; grid-row: 1; }
+.album-songs .track { min-height: 46px; padding: 4px 8px; box-sizing: border-box; }
+@container songs (width > 780px) {
+  .album-songs .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto auto auto 48px; gap: 4px; }
+  .album-songs .track-name { padding-left: 10px; }
+  .album-songs .track-artist { max-width: 16cqw; }
+  .album-songs .track-heart { margin-left: 10px; }
+  .album-songs .track-rate { margin-left: 6px; }
+  .album-songs .track-time { grid-column: 10; grid-row: 1; }
+}
 .album-songs .mini { color: #f0f1f3; border: 1px solid #ffffff40; }
 .album-songs .mini:hover { border-color: var(--ink); }
-@container (max-width: 640px) {
-  .album-songs .track-artist { display: none; }
-  .album-songs .track-heart { grid-column: 4; }
-  .album-songs .track-rate { grid-column: 5; }
-}
 @media (hover: none) {
-  .album-songs .mini { opacity: 1; }
+  @container songs (width > 780px) { .album-songs .mini { opacity: 1; } }
 }
