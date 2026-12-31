@@ -7,7 +7,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use audio_probe::playlists::{self, BIGGEST_COVER, LONGEST_NAME};
+use audio_probe::playlists::{self, BIGGEST_COVER, LONGEST_NAME, Moved, Placed};
 use audio_probe::subsonic::Server;
 use common::*;
 use serde_json::{Value, json};
@@ -39,7 +39,12 @@ fn keeping(songs: &[&str]) -> (FakeNavidrome, Server, Arc<Mutex<Vec<String>>>) {
                 Reply::json(r#"{"added":1}"#)
             }
             ("DELETE", "/api/playlist/pl-1/tracks") => {
-                songs.remove(call.param("id").unwrap().parse::<usize>().unwrap() - 1);
+                let out: Vec<usize> = call.query.iter().filter(|(key, _)| key == "id").map(|(_, place)| place.parse().unwrap()).collect();
+                let mut place = 0;
+                songs.retain(|_| {
+                    place += 1;
+                    !out.contains(&place)
+                });
                 Reply::json("{}")
             }
             ("PUT", path) if path.starts_with("/api/playlist/pl-1/tracks/") => {
@@ -165,13 +170,69 @@ fn a_song_is_moved_or_taken_out_only_while_it_is_where_the_page_shows_it() {
     assert_eq!(now(), "bcad");
     playlists::shift(&server, "pl-1", 4, "d", 0).unwrap();
     assert_eq!(now(), "dbca");
-    playlists::remove(&server, "pl-1", 2, "b").unwrap();
+    playlists::take(&server, "pl-1", &placed(&[(2, "b")])).unwrap();
     assert_eq!(now(), "dca");
     // The page still shows the list as it was.
-    assert_eq!(playlists::remove(&server, "pl-1", 3, "c").unwrap_err(), CHANGED);
-    assert_eq!(playlists::remove(&server, "pl-1", 9, "c").unwrap_err(), CHANGED);
+    assert_eq!(playlists::take(&server, "pl-1", &placed(&[(3, "c")])).unwrap_err(), CHANGED);
+    assert_eq!(playlists::take(&server, "pl-1", &placed(&[(9, "c")])).unwrap_err(), CHANGED);
     assert_eq!(playlists::shift(&server, "pl-1", 1, "a", 2).unwrap_err(), CHANGED);
     assert_eq!(now(), "dca");
+}
+
+fn placed(all: &[(usize, &str)]) -> Vec<Placed> {
+    all.iter().map(|&(at, song)| Placed { at, song: song.to_string() }).collect()
+}
+
+#[test]
+fn several_songs_are_taken_out_in_one_go_and_put_back_where_they_were() {
+    let (navidrome, server, held) = keeping(&["a", "b", "c", "d", "e", "f"]);
+    let now = || held.lock().unwrap().join("");
+    // The sign-in is one request more.
+    playlists::one(&server, "pl-1").unwrap();
+    // In whatever order they were picked, next to each other or not, from the first to the last.
+    for (some, left) in [(vec![(5, "e"), (2, "b"), (3, "c")], "adf"), (vec![(1, "a"), (6, "f")], "bcde"), (vec![(1, "a"), (2, "b")], "cdef"), (vec![(5, "e"), (6, "f")], "abcd"), ((1..=6).zip(["a", "b", "c", "d", "e", "f"]).collect(), "")] {
+        let before = navidrome.calls().len();
+        playlists::take(&server, "pl-1", &placed(&some)).unwrap();
+        assert_eq!(now(), left);
+        assert_eq!(navidrome.calls().len(), before + 2, "one look, and one request for all of them");
+        playlists::back(&server, "pl-1", &placed(&some)).unwrap();
+        assert_eq!(now(), "abcdef", "after {some:?}");
+    }
+    // One that is not where the page shows it any more: then none goes.
+    assert_eq!(playlists::take(&server, "pl-1", &placed(&[(1, "a"), (2, "c")])).unwrap_err(), CHANGED);
+    assert_eq!(now(), "abcdef");
+    let before = navidrome.calls().len();
+    playlists::take(&server, "pl-1", &[]).unwrap();
+    playlists::back(&server, "pl-1", &[]).unwrap();
+    assert_eq!(navidrome.calls().len(), before, "nothing picked, nothing asked");
+}
+
+#[test]
+fn several_songs_are_moved_together_and_back_again() {
+    let (navidrome, server, held) = keeping(&["a", "b", "c", "d", "e", "f"]);
+    let now = || held.lock().unwrap().join("");
+    let moved = |all: &[(usize, usize)], turned: bool| {
+        let songs: Vec<String> = held.lock().unwrap().clone();
+        all.iter().map(|&(at, to)| if turned { (to, at) } else { (at, to) }).map(|(at, to)| Moved { from: Placed { at, song: songs[at - 1].clone() }, to }).collect::<Vec<_>>()
+    };
+    // Every pile of the six, in front of every other song and at the end.
+    for picked in 1..64_usize {
+        let pile: Vec<usize> = (1..=6).filter(|place| picked >> (place - 1) & 1 == 1).collect();
+        let rest: Vec<usize> = (1..=6).filter(|place| !pile.contains(place)).collect();
+        for gap in 0..=rest.len() {
+            let ways: Vec<(usize, usize)> = pile.iter().enumerate().map(|(nth, &at)| (at, gap + nth + 1)).collect();
+            let wanted: String = rest[..gap].iter().chain(&pile).chain(&rest[gap..]).map(|place| char::from(b'`' + u8::try_from(*place).unwrap())).collect();
+            let before = navidrome.calls().len();
+            playlists::places(&server, "pl-1", moved(&ways, false)).unwrap();
+            assert_eq!(now(), wanted, "{ways:?}");
+            assert!(navidrome.calls().len() - before <= pile.len() + 2, "no more moves than songs, one look and the sign-in");
+            playlists::places(&server, "pl-1", moved(&ways, true)).unwrap();
+            assert_eq!(now(), "abcdef", "back from {ways:?}");
+        }
+    }
+    let stale = vec![Moved { from: Placed { at: 1, song: "b".to_string() }, to: 4 }];
+    assert_eq!(playlists::places(&server, "pl-1", stale).unwrap_err(), CHANGED);
+    assert_eq!(now(), "abcdef");
 }
 
 #[test]

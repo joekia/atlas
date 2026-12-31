@@ -200,26 +200,94 @@ pub fn add(server: &Server, id: &str, songs: &[String]) -> Result<Json, String> 
     Ok(json!({"added": new.len(), "had": songs.len() - new.len()}))
 }
 
-/// Nothing when `song` is at the place `at`, or else why the change is not made. Gives how many places there
-/// are.
-fn still_there(server: &Server, id: &str, at: usize, song: &str) -> Result<usize, String> {
+/// A song in a playlist: its place, from 1, as `one` tells it, and its id.
+#[derive(serde::Deserialize)]
+pub struct Placed {
+    pub at: usize,
+    pub song: String,
+}
+
+/// Nothing when each song is at its place, or else why the change is not made. Gives how many places there are.
+fn still_there(server: &Server, id: &str, all: &[Placed]) -> Result<usize, String> {
     let songs = server.playlist_songs(id).map_err(in_words)?;
-    if !songs.iter().any(|(place, found)| *place == at && found.id == song) {
+    if !all.iter().all(|one| songs.iter().any(|(place, found)| *place == one.at && found.id == one.song)) {
         return Err("The playlist was changed from somewhere else meanwhile. Nothing was done. Refresh, then try again.".to_string());
     }
     Ok(songs.iter().map(|(place, _)| *place).max().unwrap_or(0))
 }
 
-/// Takes the song at the place `at` out.
-pub fn remove(server: &Server, id: &str, at: usize, song: &str) -> Result<Json, String> {
-    still_there(server, id, at, song)?;
-    server.playlist_remove(id, at).map_err(in_words)?;
+/// Takes these songs out, all of them or none.
+pub fn take(server: &Server, id: &str, songs: &[Placed]) -> Result<Json, String> {
+    if songs.is_empty() {
+        return Ok(Json::Null);
+    }
+    still_there(server, id, songs)?;
+    server.playlist_remove(id, &songs.iter().map(|one| one.at).collect::<Vec<_>>()).map_err(in_words)?;
     Ok(Json::Null)
+}
+
+/// Puts songs that `take` took out back at the places they had: at the end first, and from there each to its place.
+pub fn back(server: &Server, id: &str, songs: &[Placed]) -> Result<Json, String> {
+    if songs.is_empty() {
+        return Ok(Json::Null);
+    }
+    let last = still_there(server, id, &[])?;
+    server.playlist_add(id, &songs.iter().map(|one| one.song.clone()).collect::<Vec<_>>()).map_err(in_words)?;
+    let ways: Vec<(usize, usize)> = songs.iter().enumerate().map(|(nth, one)| (last + nth + 1, one.at)).collect();
+    bring(server, id, last + songs.len(), &ways)
+}
+
+/// A song in a playlist, and the place it is to have.
+#[derive(serde::Deserialize)]
+pub struct Moved {
+    #[serde(flatten)]
+    pub from: Placed,
+    pub to: usize,
+}
+
+/// Gives these songs other places, all of them or none. The others stay in their order round them. The same songs with
+/// `at` and `to` the other way round take it back.
+pub fn places(server: &Server, id: &str, songs: Vec<Moved>) -> Result<Json, String> {
+    let ways: Vec<(usize, usize)> = songs.iter().map(|one| (one.from.at, one.to)).collect();
+    let last = still_there(server, id, &songs.into_iter().map(|one| one.from).collect::<Vec<_>>())?;
+    bring(server, id, last, &ways)
+}
+
+fn bring(server: &Server, id: &str, last: usize, ways: &[(usize, usize)]) -> Result<Json, String> {
+    for (from, to) in moves(last, ways) {
+        server.playlist_move(id, from, to).map_err(in_words)?;
+    }
+    Ok(Json::Null)
+}
+
+/// The single moves, one after the other, that bring each of `ways` from its place to the one it is to have, in a list of
+/// `last` songs. Navidrome moves one at a time, so there are no more than songs. Each goes right behind the one it will stand
+/// behind in the end, the first one first.
+fn moves(last: usize, ways: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut ways = ways.to_vec();
+    ways.sort_by_key(|&(_, to)| to);
+    let mut now: Vec<usize> = (1..=last).collect();
+    let mut end: Vec<usize> = now.iter().copied().filter(|place| !ways.iter().any(|(from, _)| from == place)).collect();
+    for &(from, to) in &ways {
+        end.insert((to.max(1) - 1).min(end.len()), from);
+    }
+    let mut all = Vec::new();
+    for (one, _) in ways {
+        let before = end.iter().position(|&place| place == one).and_then(|at| at.checked_sub(1)).map(|at| end[at]);
+        let Some(from) = now.iter().position(|&place| place == one) else { continue };
+        now.remove(from);
+        let to = before.and_then(|before| now.iter().position(|&place| place == before)).map_or(0, |at| at + 1);
+        now.insert(to, one);
+        if from != to {
+            all.push((from + 1, to + 1));
+        }
+    }
+    all
 }
 
 /// Moves the song at the place `at` to the place `to`.
 pub fn shift(server: &Server, id: &str, at: usize, song: &str, to: usize) -> Result<Json, String> {
-    let last = still_there(server, id, at, song)?;
+    let last = still_there(server, id, &[Placed { at, song: song.to_string() }])?;
     let to = to.clamp(1, last);
     if to != at {
         server.playlist_move(id, at, to).map_err(in_words)?;
