@@ -14,12 +14,14 @@
 const view = byId("view");
 // Where Back goes: what was on show before, each as it was drawn.
 const trail = [];
+// Where Forward goes: what Back left, the last of it first, until somebody goes anywhere new.
+const ahead = [];
 // The tabs as they were left, by their kind: `{place, nodes, title, scroll}`, as in `trail`. A press on one puts it back at once,
 // and what is new is asked for behind it (Joey, Dec 27: "Clicking between tabs takes 1 second and is not instant").
 const stood = new Map();
 const STANDS = ["orbits", "explore", "library", "playlists", "favorites", "inbox", "history"];
 // Everything that is drawn and out of sight.
-const drawn = () => [...new Set([...trail, ...stood.values()])];
+const drawn = () => [...new Set([...trail, ...ahead, ...stood.values()])];
 
 // What is on show, to be put back later. A tab is kept for the next press on it too.
 function keepsShown() {
@@ -359,7 +361,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Albums"],
   explore: ["Albums"], favorites: ["Albums"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -545,6 +547,8 @@ const places = {
   soulseek: (place, have) => trayPlace(place, have),
   review: (place, have) => trayPlace(place, have),
   mix: (place, have) => mixPlace(place, have),
+  // This one is in thisday.js.
+  thisday: (place, have) => thisDayPlace(place, have),
   // This one is in vibe.js.
   vibe: (place, have) => vibePlace(place, have),
 
@@ -777,6 +781,7 @@ async function go(place, keep = true) {
   if (place.kind !== "search") {
     searchBox.value = "";
   }
+  ahead.length = 0;
   // Only what was drawn is kept for Back. A place that was still being asked for, or that failed, is not.
   if (here && shown) {
     const kept = keepsShown();
@@ -870,22 +875,35 @@ function back() {
     closeSettings();
     return;
   }
-  const was = trail.pop();
+  returnTo(trail, ahead);
+}
+
+// And what Back left.
+function forward() {
+  if (byId("settings").hidden && !nowIsOpen()) returnTo(ahead, trail);
+}
+
+// Puts on show the last of `from`. What is on show now is kept in `to`.
+function returnTo(from, to) {
+  const was = from.pop();
   if (!was) {
     return;
   }
   if (!was.nodes) {
     // It was drawn by the page before this one (updates.js). It is asked for again.
+    const left = [...ahead, ...(here && shown ? [keepsShown()] : [])];
     go(was.place, false).then(() => {
       if (here === was.place) scroller().scrollTop = was.scroll;
     });
+    ahead.push(...left);
+    drawBack();
     return;
   }
-  const from = performance.now();
+  const began = performance.now();
   clearTimeout(typing);
-  if (here && shown) keepsShown();
+  if (here && shown) to.push(keepsShown());
   putBack(was, was.scroll);
-  timed(`back to ${here.kind}`, from);
+  timed(`${from === trail ? "back" : "forward"} to ${here.kind}`, began);
   // Something in it was changed since it was drawn.
   if (here.stale) {
     here.stale = false;
@@ -900,11 +918,9 @@ function back() {
 // Back does not lead to what is gone any more.
 function leave(place) {
   const gone = here;
-  for (let at = trail.length - 1; at >= 0; at -= 1) {
-    if (samePlace(trail[at].place, gone)) {
-      trail.splice(at, 1);
-    }
-  }
+  for (const all of [trail, ahead]) all.splice(0, all.length, ...all.filter((was) => !samePlace(was.place, gone)));
+  // It is not kept for Forward either.
+  shown = false;
   const last = trail[trail.length - 1];
   if (last && (!place || samePlace(last.place, place))) {
     back();
@@ -1017,7 +1033,7 @@ async function refresh(quiet = false, lit = !quiet) {
 
 // Keep offline startup immediately usable with an older Explore snapshot.
 async function openLibrary() {
-  trail.length = 0;
+  trail.length = ahead.length = 0;
   stood.clear();
   here = null;
   byId("page").classList.remove("map-queue");
@@ -1047,6 +1063,12 @@ function refreshLibrary() {
   }
 }
 
+// The new look has a key for Forward beside the one for Back. The keyboard has it in both.
+const forwardKey = press("ma-icon", () => turnPage(forward));
+forwardKey.id = "sw-forward";
+buttonIcon(forwardKey, "back", "Forward");
+if (refreshOn) byId("back").after(forwardKey);
+
 // Back can be pressed when there is somewhere to go back to. The key of the part of the library that is on
 // show has a line round it.
 function drawBack() {
@@ -1056,7 +1078,8 @@ function drawBack() {
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
-  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  forwardKey.disabled = ahead.length === 0 || settings;
+  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   const map = part === "orbits";
   // These two say what they are with their own headings.
   byId("where-line").hidden = Boolean(here) && ["library", "inbox"].includes(here.kind);
@@ -1075,7 +1098,7 @@ function drawBack() {
   }
 }
 
-byId("back").addEventListener("click", back);
+byId("back").addEventListener("click", () => turnPage(back));
 byId("go-orbits").addEventListener("click", () => go({ kind: "orbits" }));
 byId("go-explore").addEventListener("click", () => go({ kind: "explore" }));
 byId("go-favorites").addEventListener("click", () => go({ kind: "favorites" }));

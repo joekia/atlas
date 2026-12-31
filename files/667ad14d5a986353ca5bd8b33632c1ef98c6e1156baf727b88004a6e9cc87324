@@ -1,0 +1,1166 @@
+/* Canary loads this last, only when The new look is on. Keep the measurements
+   together for the native clients. Existing --space-* steps are multiples of 4. */
+:root {
+  --round-xs: 4px;
+  --round-s: 6px;
+  --round-m: 10px;
+  --round-key: 8px;
+  --round-field: 12px;
+  --round-l: 16px;
+  --round-player: 24px;
+  --radius-0: var(--round-s);
+  --radius-sm: var(--round-s);
+  --radius-cover: var(--round-m);
+
+  --rule: 1px;
+  --tab-dot: 4px;
+  --tab-step: clamp(72px, 6.6vw, 116px);
+  --tab-pc: clamp(72px, 5.8vw, 108px);
+  --tab-icons: clamp(44px, 4vw, 64px);
+  --tab-compact: 68px;
+  --tab-wide: 144px;
+  --key: 36px;
+  --play-key: 40px;
+  --panel-key: 32px;
+  --panel-gap: var(--space-1);
+  --launcher-gap: var(--space-3);
+  --wave-min: 104px;
+  --song-share: 27%;
+  --deck: clamp(96px, 12vh, 112px);
+  --deck-gap: var(--space-2);
+  --deck-pad: var(--space-3);
+  --deck-height: calc(var(--deck) - 2 * var(--deck-gap));
+  --sleeve: calc(var(--deck-height) - 2 * var(--deck-pad));
+  --deck-space: clamp(12px, 1.25vw, 24px);
+  --shelf-heading: 30px;
+  --shelf-target: 176px;
+  --shelf-side: 364px; /* SIDE_TAKES in grids.js */
+  --shelf-press: .975;
+  --shelf-key: 28px;
+  --setting-heading: 26px;
+  --setting-copy: 13px;
+  --setting-leading: 18px;
+  --setting-tab: 104px;
+  --setting-tab-small: 88px;
+  --setting-step: 36px;
+  --switch-width: 40px;
+  --switch-height: 24px;
+  --thumb: 16px;
+
+  --section-title: clamp(28px, 2.4vw, 40px);
+  --collection-radius: var(--round-player);
+  --collection-pad: var(--space-3);
+  --tool-height: calc(var(--key) + 2 * var(--space-1));
+  --month-art: 176px;
+  --month-small: 108px;
+  --month-title: clamp(36px, 6cqw, 56px);
+  --playlist-art: clamp(152px, 17vw, 264px);
+  --playlist-title: clamp(40px, 5vw, 80px);
+  --pin-art: 104px;
+  --tile-title: 15px;
+  --favorite-title: clamp(60px, 12cqw, 128px);
+  --favorite-cover: clamp(108px, 15cqw, 164px);
+  --tray-width: 640px;
+  --tray-type: clamp(20px, 3cqw, 26px);
+  --tray-title: 18px;
+  --tray-search: clamp(180px, 24cqw, 280px);
+  --tray-art: 120px;
+  --tray-state: 8px;
+  --reading-title: 30px;
+  --queue-pad: var(--space-3);
+  --queue-art: 56px;
+  --queue-line: 2px;
+  --queue-count: 24px;
+  --lyric-type: clamp(22px, 2.4vw, 44px);
+
+  /* Swipe distances use CSS pixels. The input handler supplies progress from 0 to 1. */
+  --sw-start: 11px;
+  --sw-go: 100px;
+  --sw-open: 38px;
+  --sw-toggle: 84px;
+  --sw-arrow: 52px;
+  --sw-arrow-inset: var(--space-1);
+  --sw-arrow-travel: 23px;
+  --sw-arrow-start: .36;
+  --sw-flash: 146ms;
+  --sw-retract: 132ms;
+  --sw-page: 282ms;
+  --sw-cover: 270ms;
+  --sw-land: 200ms;
+  --sw-short: 56px;
+  --sw-inset: var(--space-1);
+  --sw-key: 112px;
+  --sw-queue: 132px;
+  --sw-love: 112px;
+  --sw-icon: var(--space-4);
+  --sw-corner: var(--round-field);
+  --sw-loves: #7a2a1e;
+  --sw-notice: 510px;
+  --sw-type: 13px;
+  --sw-step: 30px;
+  --sw-compact: 27px;
+  --sw-label-room: 130px;
+
+  --settle: cubic-bezier(.22, .8, .24, 1);
+  --travel: 240ms var(--settle);
+  --detail-time: 320ms;
+  --detail-fade: 160ms;
+  --detail-inset: clamp(12px, 2vw, 32px);
+  --sleeve-start: .9;
+  --heading-start: .97;
+  --update-press: 1.08;
+  --press-time: 120ms;
+  --press: var(--press-time) ease-out;
+  --down: .94;
+  --lift: 2px;
+  --focus-gap: 2px;
+}
+
+@media (max-width: 1100px) {
+  :root { --deck-space: var(--space-2); --panel-gap: 0px; --launcher-gap: var(--space-2); --song-share: 26%; }
+}
+@media (max-width: 960px) {
+  :root { --panel-key: 28px; --deck-space: var(--space-1); --song-share: 23%; }
+}
+
+/* Covers. In a list they are small, on a card and a page they are large. */
+.cover, .cover-key { border-radius: var(--round-m); }
+:is(.track, .past-row, .bar, .queue-song, .queue-now, .device-what) .cover { border-radius: var(--round-key); }
+.folder-covers { border-radius: var(--round-m); overflow: hidden; }
+.folder-covers .cover { border-radius: var(--round-xs); }
+
+/* What opens over the page, and what the bar says. */
+.menu, .edit-menu, .picks-fonts, .bar-news, .signal-detail, .bar-said:not(:empty), .carry-foot, .carry-offer, .in-hand { border-radius: var(--round-m); }
+.ask { border-radius: var(--round-l); overflow: hidden; }
+
+/* Cards and boxes. */
+.device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .want-over, .wish-out, .log { border-radius: var(--round-m); }
+.frame, .fav-band, .past-band, .road-screen, .road-view { border-radius: var(--round-l); }
+.month, .fav-band, .past-band, .road-screen, .queue-now, .device-card { overflow: hidden; }
+/* What lies in a round box, or behind one, ends where that box does. */
+.side > :is(.people-box, .yours-box, .devices-box) { overflow: clip; }
+.tray-bundle { border-radius: var(--collection-radius); overflow: hidden; }
+.tray-bundle .tray-card { border-radius: 0; }
+.import-cover, .wish-sleeve, .mix-covers { border-radius: var(--round-m); }
+:is(.import-cover.is-four, .mix-covers) .cover { border-radius: 0; }
+/* A row with only a line under it: the fill is round, the line stays straight. As a border it would curl up at both ends. */
+:is(.track, .name, .want-row, .picks-own .queue-out) { border-image: linear-gradient(var(--line) 0 0) 0 0 1; }
+.track:is(.is-before, .is-after), .link { border-radius: 0; }
+/* Picked rows that follow one another are one piece, round at its ends only. */
+.tracks .track.is-picked { border-radius: 0; }
+.tracks :is(.track.is-picked:first-child, :not(.is-picked) + .track.is-picked) { border-top-left-radius: var(--round-m); border-top-right-radius: var(--round-m); }
+.tracks .track.is-picked:not(:has(+ .is-picked)) { border-bottom-left-radius: var(--round-m); border-bottom-right-radius: var(--round-m); }
+.track.is-picked::before { border-radius: var(--round-xs); }
+.several-bar { border-radius: var(--round-l); }
+.several-key { border-radius: var(--round-field); }
+.photo, .face, .chain-line > .artist-card { border-radius: var(--round-m); }
+.photo-letter { border-bottom-right-radius: var(--round-s); }
+
+/* Keys and chips. */
+.ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare { border-radius: var(--round-s); }
+:is(.top, .fix-song, .tray-came, .tray-keys, .watch) .ma-icon { border-radius: var(--round-s); }
+.set-some .set-key { border-radius: var(--round-s); }
+
+/* Photos of artists, and what they stand in. */
+.photo-of { border-radius: var(--round-m); overflow: hidden; }
+.fav-artist, .fav-artist:hover::after { border-radius: var(--round-m); }
+.tray-cover, .tray-cover > * { border-radius: var(--round-s); overflow: hidden; }
+
+/* What a setting is set with. */
+.set-list { border-radius: var(--round-s); }
+.switch { border-radius: var(--radius-pill); }
+.switch::before { border-radius: 50%; }
+
+/* One dot belongs to the whole row. The six hit areas share a pitch, so
+   switching between names, icons and both needs no measured text widths. */
+.top::after, .top nav .is-on::before { content: none; }
+.top nav {
+  --step: var(--tab-step);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, var(--step));
+}
+.top nav:is(.shows-both, .shows-names, .shows-icons) { gap: 0; }
+.top nav.shows-icons { --step: var(--tab-icons); }
+.has-keys .top nav { --tab-step: var(--tab-pc); }
+@media (max-width: 1080px) {
+  .top nav { --step: var(--tab-compact); }
+}
+@media (min-width: 2101px) {
+  .top nav.shows-both { --step: var(--tab-wide); }
+  .top nav.shows-both button .tab-count { left: auto; right: var(--space-1); }
+}
+.top nav button { margin-inline: var(--space-1); justify-content: center; color: var(--ink-muted); border-radius: var(--round-key); }
+.top nav .is-on, .top nav button:hover { color: var(--ink); }
+.top nav button .tab-count { border-radius: var(--radius-pill); }
+.top nav.shows-names .tab-count { left: auto; right: 0; }
+.top nav:has(#go-explore.is-on) { --column: 1; }
+.top nav:has(#go-library.is-on) { --column: 2; }
+.top nav:has(#go-playlists.is-on) { --column: 3; }
+.top nav:has(#go-favorites.is-on) { --column: 4; }
+.top nav:has(#go-inbox.is-on) { --column: 5; }
+.top nav::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: var(--tab-dot);
+  height: var(--tab-dot);
+  left: calc((var(--step) - var(--tab-dot)) / 2);
+  bottom: calc(-1 * var(--tab-dot));
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translateX(calc(var(--column, 0) * var(--step)));
+  opacity: 0;
+}
+.top nav:has(.is-on)::after { opacity: 1; }
+
+/* The right edge has a single search field with the submit key inside. */
+.top .search, #settings-search {
+  box-sizing: border-box;
+  height: var(--key);
+  background: var(--surface-1);
+  border: var(--rule) solid var(--line);
+  border-radius: var(--round-field);
+}
+.top .search:focus-within, #settings-search:focus { border-color: var(--ink-muted); }
+.top .search .field, .top #search-go { border: 0; }
+.top #search-go { flex: none; border-radius: calc(var(--round-field) - var(--rule)); }
+.top #search-go:focus-visible { outline-offset: calc(-1 * var(--focus-gap)); }
+.top .ma-icon { border-radius: var(--round-field); }
+
+/* The player sits in the room the app already reserves for it. Cover,
+   text and right-hand controls line up with the library above. */
+#bar {
+  inset-inline: calc(var(--edge) - var(--deck-pad));
+  bottom: var(--deck-gap);
+  height: var(--deck-height);
+  gap: var(--deck-space);
+  padding-inline: var(--deck-pad);
+  border: 0;
+  outline: var(--rule) solid var(--line);
+  border-radius: var(--round-player);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+}
+body:has(#now:not([hidden])) #bar { background: transparent; }
+/* Keep the waveform usable even with both Devices and the launcher visible. */
+@media (min-width: 900px) {
+  #bar { grid-template-columns: minmax(0, var(--song-share)) auto minmax(min-content, 1fr) auto auto auto; }
+  .bar .time-scale { min-width: var(--wave-min); }
+}
+/* With the Devices key and the video key both there, a narrow window shares what is left with the song's name. */
+@media (max-width: 1200px) {
+  #bar:has(.device-place:not([hidden])):has(#watch-key:not([hidden])) { --wave-min: 64px; }
+}
+.bar-song { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto; }
+.bar-song:has(#watch-key:not([hidden])) { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto auto; }
+.bar :is(.cover, .cover-key) { border-radius: calc(var(--round-player) - var(--deck-pad)); }
+.bar .ma-icon.is-main { width: var(--play-key); height: var(--play-key); }
+.bar .ma-icon:enabled:hover:not(.is-main) { background-color: var(--line); border-color: transparent; }
+#signal-path summary { padding: var(--space-1); border-radius: var(--round-key); }
+#signal-path[open] summary, #signal-path summary:hover { background: var(--line); }
+#signal-path summary:hover #readout { text-decoration: none; }
+.time-scale { border-radius: var(--round-xs); outline-offset: var(--focus-gap); }
+
+/* A single travelling key follows the selected panel. Credits goes away
+   in Now playing. Devices is optional and Mini is a separate window. */
+.bar-side {
+  --step: calc(var(--panel-key) + var(--panel-gap));
+  --credits: 1;
+  isolation: isolate;
+  position: relative;
+  align-items: center;
+  gap: var(--panel-gap);
+  padding: var(--space-1);
+  margin-inline-end: calc(var(--launcher-gap) + var(--panel-key));
+  background: var(--ground);
+  border-radius: var(--round-l);
+}
+.bar-side:has(#toggle-people[hidden]) { --credits: 0; }
+.bar-side:has(#toggle-people[aria-pressed=true]) { --column: 1; }
+.bar-side:has(#toggle-yours[aria-pressed=true]) { --column: calc(1 + var(--credits)); }
+.bar-side:has(#toggle-queue[aria-expanded=true]) { --column: calc(2 + var(--credits)); }
+.bar-side:has(#toggle-devices[aria-pressed=true]) { --column: calc(3 + var(--credits)); }
+.bar-side::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: var(--space-1);
+  width: var(--panel-key);
+  height: var(--panel-key);
+  border-radius: calc(var(--round-l) - var(--space-1));
+  background: var(--ink);
+  transform: translateX(calc(var(--column, 0) * var(--step)));
+  opacity: 0;
+}
+.bar-side:has([aria-pressed=true]:not(#toggle-pop), [aria-expanded=true])::before { opacity: 1; }
+#bar .bar-side .ma-icon {
+  width: var(--panel-key);
+  height: var(--panel-key);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--round-l) - var(--space-1));
+  background: transparent;
+  /* Contrast follows the key itself, including the icons it passes. */
+  mix-blend-mode: difference;
+}
+#bar .bar-side .ma-icon:hover { color: var(--ink); }
+#bar .bar-side :is([aria-pressed=true], [aria-expanded=true]):not(#toggle-pop) { color: var(--ink); }
+/* Reserve the rightmost spot for the window launcher outside the panel rail. */
+#bar #toggle-pop {
+  position: absolute;
+  inset-inline-start: calc(100% + var(--launcher-gap));
+  mix-blend-mode: normal;
+}
+#bar #toggle-pop:is(:hover, [aria-pressed=true]) { background: var(--line); }
+#bar .ma-icon:focus-visible { outline: var(--rule) solid var(--ink); outline-offset: var(--focus-gap); }
+
+/* Library. Every shelf has its own scroll position. The dotted rule
+   fills as it moves, wherever the web view supports scroll timelines. */
+.shelf { container: shelf / inline-size; timeline-scope: --shelf; }
+.shelf-head { align-items: center; gap: var(--space-3); }
+.shelf-name { font-size: var(--shelf-heading); color: var(--ink); }
+.shelf-head .ma-data { color: var(--ink-muted); }
+.shelf-head::after {
+  content: "";
+  flex: 1;
+  border-top: var(--rule) dotted var(--line-strong);
+}
+.shelf-all {
+  order: 1;
+  min-height: var(--shelf-key);
+  padding-inline: var(--space-3);
+  border: var(--rule) solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+}
+.shelf-all:hover, .shelf-name:hover ~ .shelf-all { background: var(--surface-2); border-color: var(--line-strong); }
+.shelf .grid.one-row {
+  display: flex;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  scroll-timeline: --shelf inline;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.shelf .one-row::-webkit-scrollbar { display: none; }
+/* Fit whole sleeves. The fallback for older web views uses the app's
+   own grid measure. Flex keeps queue grid animations off the scroller. */
+.shelf .one-row > * { flex: 0 0 var(--card); scroll-snap-align: start; }
+@supports (width: calc(1px * (1px / 1px))) {
+  .shelf .one-row > * {
+    --room: 100cqw;
+    --visible: max(1, round(nearest, var(--room) / var(--shelf-target), 1));
+    flex-basis: calc((var(--room) + var(--space-4)) / var(--visible) - var(--space-4));
+  }
+  /* Aim at the final width once, without recounting on each frame of the queue slide. */
+  @media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+    .queue-moves.side-shut .shelf { --shelf-side: 0px; }
+    .queue-moves .shelf .one-row > * {
+      --room: calc(100vw - 2 * var(--edge) - var(--shelf-side));
+      transition: flex-basis var(--slide);
+    }
+  }
+}
+.shelf :is(.card, .artist-card) { border-radius: var(--round-l); }
+.shelf :is(.cover, .photo) { border-radius: var(--round-l); }
+.shelf .photo-of { border-radius: inherit; }
+.shelf :is(.card-title, .artist-card-name, .card > .small, .artist-card > .ma-data) {
+  padding-inline: var(--space-1);
+}
+.shelf .card-title { font-weight: 600; }
+.shelf :is(.card, .artist-card):focus-visible { outline: none; }
+.shelf :is(.card, .artist-card):focus-visible :is(.cover, .photo) {
+  outline: var(--focus-gap) solid var(--ink);
+  outline-offset: calc(-1 * var(--focus-gap));
+}
+.shelf :is(.card, .artist-card):hover :is(.card-title, .artist-card-name) { text-decoration: none; }
+.shelf .track { border-radius: var(--round-field); }
+.shelf .track:focus-within { background: var(--surface-2); }
+.shelf .track .cover { border-radius: calc(var(--round-field) - var(--space-2)); }
+
+/* A common heading and rule across the collections and the Inbox. Keep
+   the grid gaps used to measure card positions in grids.js. */
+:is(.fav-columns, .tray, .month-end, .view:has(> .pins, > .month)) .artist-kind h3 {
+  font-size: var(--section-title);
+}
+:is(.fav-columns, .tray, .month-end, .view:has(> .pins, > .month)) .artist-kind::after {
+  content: "";
+  flex: 1;
+  align-self: center;
+  border-top: var(--rule) dotted var(--line-strong);
+}
+.tray .artist-kind .line { order: 1; }
+:is(.month, .fav-band, .pins, .tray) .ma-btn, #now-follow {
+  border-radius: var(--round-m);
+  min-height: var(--panel-key);
+}
+:is(.month, .fav-band, .pins, .tray) .ma-btn::before,
+:is(.month, .fav-band, .pins, .tray) .ma-btn::after,
+#now-follow::before, #now-follow::after { content: none; }
+:is(.fav-band, .fav-artist, .pin, .month, .tray-card, .fix-card, .wish-out) .box-light {
+  border-radius: inherit;
+}
+
+/* Playlists. In the normal list the creation tools fit beside the
+   title. When a notice or import tabs intervene, give them their own row. */
+#where-line:has(~ #view > .release-actions [data-sign=listAdd]) #where {
+  font: 700 var(--section-title)/1 var(--font-display);
+  letter-spacing: normal;
+  color: var(--ink);
+}
+#view > .release-actions:has([data-sign=listAdd]) {
+  align-self: flex-start;
+  margin: 0;
+  padding: var(--space-1);
+  gap: var(--space-1);
+  background: var(--surface-1);
+  border-radius: var(--round-l);
+}
+#view > .release-actions:has([data-sign=listAdd]) .ma-icon {
+  width: var(--key);
+  height: var(--key);
+  border-color: transparent;
+  border-radius: var(--round-field);
+}
+#view > .release-actions:has([data-sign=listAdd]) .ma-icon:enabled:hover { background: var(--line); }
+#where-line:has(+ #library-said:empty + #view > .release-actions:first-child [data-sign=listAdd]) {
+  min-height: var(--tool-height);
+}
+#library-said:empty + #view > .release-actions:first-child:has([data-sign=listAdd]) {
+  align-self: flex-end;
+  position: relative;
+  margin: calc(-1 * (var(--tool-height) + var(--space-3))) calc(var(--key) + var(--space-3)) 0 0;
+}
+.offline #view > .release-actions:has([data-sign=listAdd]):first-child { display: none; }
+
+.month, .fav-band, .pin { border-radius: var(--collection-radius); }
+.month { --side: calc(var(--month-art) + var(--collection-pad)); }
+.month-cover {
+  width: var(--month-art);
+  height: var(--month-art);
+  margin: var(--collection-pad) 0 var(--collection-pad) var(--collection-pad);
+  border-radius: calc(var(--collection-radius) - var(--collection-pad));
+  overflow: hidden;
+  align-self: center;
+}
+.month-cover .cover { border-radius: inherit; }
+.month-cover.is-new { border: var(--rule) dashed var(--line-strong); }
+.month-in { justify-content: center; gap: var(--space-4); padding: var(--space-3) 0 var(--space-3) var(--space-6); }
+.month-name { font-size: var(--month-title); }
+.month-top { align-items: center; padding-right: var(--space-4); flex-wrap: wrap; gap: var(--space-2); }
+.month-top .ma-btn { color: var(--ink-inverse); background: var(--ink); }
+.month-top .ma-btn:hover { background: white; }
+.month-more .month-strip { margin-left: calc(var(--space-6) - var(--rule)); }
+.month-strip:has(> p:only-child) {
+  display: block;
+  padding: 0 var(--space-4) 0 0;
+  mask-image: none;
+}
+.month-strip .cover { border-radius: var(--round-key); }
+.month-more .mini { border-radius: var(--radius-pill); }
+.month-old, .list-spot :is(.cover, .folder-covers) { border-radius: var(--round-l); }
+.month-old { overflow: hidden; }
+.month-old .cover { border-radius: 0; }
+.months-old, .month-strip, .fav-strip { scroll-snap-type: x proximity; }
+.month-old, .month-song, .fav-song { scroll-snap-align: start; }
+.view > :is(.month, .months-old, .pins) + .artist-kind { margin-top: var(--space-3); }
+.pin { padding: var(--collection-pad); }
+.pin-open { grid-template-columns: var(--pin-art) minmax(0, 1fr); gap: var(--space-4); }
+.pin-open .cover { border-radius: calc(var(--collection-radius) - var(--collection-pad)); }
+.pin .mini { top: calc(var(--collection-pad) + var(--space-2)); left: calc(var(--pin-art) + var(--collection-pad) - var(--play-key)); }
+.pin .mini[data-sign=edit] { left: calc(var(--pin-art) + var(--collection-pad) - 2 * var(--play-key)); }
+.list-spot .folder-covers .cover { border-radius: var(--round-xs); }
+:is(.list-spot, .fav-song, .fav-columns) .card-title { font-size: var(--tile-title); font-weight: 600; }
+:is(.list-spot, .fav-columns) .card > :is(.card-title, .small) { padding-inline: var(--space-1); }
+.edit-menu { border-radius: var(--round-l); padding: var(--space-2); }
+.edit-row { border-radius: calc(var(--round-l) - var(--space-2)); }
+.album-head:has(> .edit-cover) { gap: var(--space-6); grid-template-columns: var(--playlist-art) minmax(0, 1fr); }
+.edit-cover :is(.cover, .edit-over) { border-radius: var(--round-l); }
+.album-head:has(> .edit-cover) .display-m { font-size: var(--playlist-title); }
+:where(.album-head:has(> .edit-cover) + .tracks) .track { border-radius: var(--round-m); }
+@container (max-width: 620px) {
+  .month { --month-art: var(--month-small); }
+  .month-in { padding-left: var(--space-4); }
+  .month-more .month-strip { margin-left: var(--space-4); }
+  .month-top .artist-keys { gap: var(--space-1); }
+}
+
+/* Favorites. Use the actual title in the colour band once. Keep the
+   list settings accessible above the transport keys. */
+#where-line:has(+ #library-said:empty + #view > .fav-band) {
+  align-self: flex-end;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: 2;
+  margin-bottom: calc(-1 * (var(--key) + var(--space-3)));
+}
+#where-line:has(+ #library-said:empty + #view > .fav-band) #where { display: none; }
+#where-line:has(~ #view > .fav-band) #shows { background: var(--scrim); border-radius: var(--round-field); }
+.fav-band { padding: var(--space-6) 0 var(--space-6) var(--space-6); }
+.fav-top { margin-bottom: var(--space-6); padding-right: var(--space-6); }
+.fav-name { font-size: var(--favorite-title); }
+.fav-strip, .fav-artists { gap: var(--space-4); }
+.fav-song { flex-basis: var(--favorite-cover); }
+.fav-song .cover, .fav-artist, .fav-artist:hover::after,
+.fav-columns .grid .cover { border-radius: var(--round-l); }
+.fav-artist-words { left: var(--space-4); bottom: var(--space-4); gap: var(--space-2); }
+.fav-columns { margin-top: var(--space-3); }
+@container (max-width: 760px) {
+  .fav-top { flex-wrap: wrap; align-items: center; }
+  .fav-top > :first-child { width: calc(100% - var(--key)); }
+  .fav-top .artist-keys .is-main { width: var(--space-12); height: var(--space-12); }
+}
+
+/* Inbox and the optional Apple Music import tab. The highlight follows
+   the active button without measuring the names or replacing hit targets. */
+.box-head { align-items: center; justify-content: space-between; border: 0; gap: var(--space-4); }
+/* The Settings' tabs have the same classes, and a shape of their own further down. */
+.box-head .wish-tabs, .wish-tabs.list-tabs:where(:not(#settings-tabs)) {
+  --choices: 5;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--choices), minmax(0, 1fr));
+  align-items: center;
+  box-sizing: border-box;
+  max-width: var(--tray-width);
+  gap: 0;
+  margin: 0;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--round-l);
+  background: var(--surface-1);
+}
+.wish-tabs.list-tabs:where(:not(#settings-tabs)) { --choices: 2; max-width: calc(var(--tray-width) / 2); }
+.offline .wish-tabs.list-tabs:where(:not(#settings-tabs)) { display: none; }
+.wish-tabs:is(.list-tabs, .box-head > *):where(:not(#settings-tabs))::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: var(--space-1) auto var(--space-1) var(--space-1);
+  width: calc((100% - 2 * var(--space-1)) / var(--choices));
+  transform: translateX(calc(var(--column, 0) * 100%));
+  border-radius: calc(var(--round-l) - var(--space-1));
+  background: var(--line);
+}
+.wish-tabs:has(> :nth-child(2).is-on) { --column: 1; }
+.wish-tabs:has(> :nth-child(3).is-on) { --column: 2; }
+.wish-tabs:has(> :nth-child(4).is-on) { --column: 3; }
+.wish-tabs:has(> :nth-child(5).is-on) { --column: 4; }
+:is(.box-head, .list-tabs:where(:not(#settings-tabs))) .past-view {
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--key);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--round-field);
+  font-size: var(--tray-type);
+}
+.wish-tabs .past-view:focus-visible { outline-offset: calc(-1 * var(--focus-gap)); }
+.wish-tabs .past-view.has-news::after { border-radius: var(--radius-pill); }
+.box-head .past-ask { flex-basis: var(--tray-search); padding-bottom: 0; }
+.box-head .past-ask .field {
+  height: var(--key);
+  border-color: var(--line);
+  border-radius: var(--round-field);
+  background: var(--surface-1);
+}
+.box-head .past-ask .field:focus-visible { border-color: var(--ink-muted); }
+.box-head .past-ask .ma-icon { inset: var(--space-1) var(--space-1) auto auto; }
+.tray, .tray > .tray-panel { gap: var(--space-6); }
+.box-slim { margin: 0 0 calc(-1 * var(--space-2)); flex-wrap: wrap; gap: var(--space-2); }
+.box-slim > .ma-data { flex: 1 1 auto; }
+.tray-card, .fix-card, .wish-out {
+  border-radius: var(--collection-radius);
+  padding: var(--collection-pad);
+}
+.tray-card { grid-template-columns: var(--tray-art) minmax(0, 1fr); gap: var(--space-4); }
+.tray-card > .tray-keys { flex-wrap: wrap; }
+.tray-words { gap: var(--space-1); }
+.tray-state::before { width: var(--tray-state); height: var(--tray-state); border-radius: var(--radius-pill); }
+.tray-title { font-size: var(--tray-title); line-height: 1.2; }
+.tray :is(.tray-cover, .wish-sleeve) { border-radius: calc(var(--collection-radius) - var(--collection-pad)); }
+.tray :is(.tray-cover, .wish-sleeve) > :is(.cover, .wish-bare, .wish-sleeve) { border-radius: inherit; }
+.tray :is(.tray-came, .wish-card) .wish-sleeve { border-radius: var(--round-l); }
+.tray-came.is-news::before { border-radius: var(--radius-pill); }
+.tray .box-row .wish-sleeve, .tray :is(.ma-icon, .mini) { border-radius: var(--round-key); }
+.tray .tray-keys .ma-icon { width: var(--panel-key); height: var(--panel-key); }
+.tray .box-row { border-radius: var(--round-m); }
+.tray .box-row:is(:hover, :focus-within) { background-color: var(--surface-1); }
+@container (max-width: 800px) {
+  .box-head { flex-wrap: wrap; }
+  .box-head .past-views { max-width: none; flex: 1 0 100%; order: 1; }
+  .box-head .past-ask { margin-left: auto; }
+}
+@container (max-width: 620px) {
+  .tray-card { --tray-art: var(--month-small); }
+  .box-head .past-view { height: var(--space-12); flex-direction: column; gap: var(--space-1); }
+  .box-head .past-view.has-news::after { position: absolute; top: var(--space-1); right: var(--space-1); }
+}
+
+/* Queue and Lyrics share a shell. Let the cover colour through it when
+   Now playing is open. Keep the scroll area separate from the footer. */
+.side > :is(.queue-box, .words-box) {
+  border-radius: var(--collection-radius);
+  padding: var(--queue-pad) var(--queue-pad) 0;
+}
+#page:has(#now:not([hidden])) .queue-box { background: rgb(5 5 5 / .32); }
+.queue-box { gap: var(--space-2); }
+.queue-top, .now-words > .line { gap: var(--space-1); }
+.queue-top > .ma-data { align-self: center; padding: 0 0 0 var(--space-1); }
+.queue-name, #now-words > .line > .ma-label {
+  margin: 0;
+  font: 700 var(--reading-title)/1 var(--font-display);
+  letter-spacing: normal;
+  color: var(--ink);
+}
+.queue-box .ma-icon, .now-words > .line > .ma-icon,
+.queue-before, .queue-grip, .queue-more, .queue-row .queue-out {
+  border-radius: var(--round-m);
+}
+:is(.queue-top, .now-words > .line) .ma-icon.is-on {
+  background: var(--ink);
+  color: var(--ink-inverse);
+  border-color: transparent;
+}
+:is(.queue-top, .now-words > .line) .ma-icon:enabled:hover:not(.is-on, .is-danger),
+.queue-before:enabled:hover, .queue-more:hover, .queue-row .queue-out:hover { background: var(--line); }
+.queue-now-part { gap: var(--space-1); }
+.queue-before { margin-right: 0; }
+.queue-now {
+  grid-template-columns: var(--queue-art) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-radius: calc(var(--collection-radius) - var(--queue-pad));
+}
+.queue-now > .cover {
+  width: var(--queue-art);
+  border-radius: calc(var(--collection-radius) - var(--queue-pad) - var(--space-2));
+}
+.queue-now .queue-title { font-size: var(--space-4); }
+.queue-far { right: var(--collection-radius); left: var(--collection-radius); height: var(--queue-line); }
+.queue { margin: 0 calc(-1 * var(--queue-pad)) 0 0; padding-right: var(--space-4); }
+.queue > .queue-part { padding: var(--space-3) 0 var(--space-2); }
+.queue-part-words { gap: var(--space-1); }
+.queue-part-cover, .queue-part-cover .cover, .queue-row:not(.queue-now) > .cover { border-radius: var(--round-key); }
+.queue > .queue-row {
+  grid-template-columns: var(--queue-count) var(--play-key) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-1) var(--space-2) 0;
+  border-radius: var(--round-field);
+}
+.queue > .queue-row:focus-within:not(.is-held) { background: var(--surface-2); }
+.queue > .queue-row .queue-title { font-weight: 500; }
+.queue-foot { padding: var(--space-2) 0; margin: calc(-1 * var(--space-2)) 0 0; gap: var(--space-2); }
+.queue-foot #queue-sleep { margin-left: auto; }
+
+/* Keep the lyric follower's geometry, including the first and final lines.
+   Use legible falloff instead of blurring every line during a seek. */
+#now-album { border-radius: var(--round-s); }
+#now-words > .line {
+  padding-bottom: var(--space-3);
+  border-bottom: var(--rule) solid var(--line);
+}
+#now > #now-words > .line { padding-top: var(--queue-pad); }
+#now > #now-words .is-timed > :is(.word-line, .word-break) { font-size: var(--lyric-type); }
+#words .word-line { border-radius: var(--round-field); }
+#words.is-timed > button.word-line { filter: none; }
+#words.is-timed:not(.is-read) > button:not(.is-now, :focus-visible, :hover) {
+  opacity: max(.42, calc(1 - var(--far) * .11));
+}
+#words button:is(:focus-visible, :hover) { background: rgb(255 255 255 / .07); }
+#now-follow { margin-inline: var(--space-1); }
+@media (prefers-reduced-motion: no-preference) {
+  .wish-tabs::before { transition: transform var(--travel), opacity var(--press); }
+  :is(.month, .pins, .fav-band, .fav-artist, .tray) .box-light { transition: opacity var(--travel); }
+  :is(.list-spot, .fav-columns, .fav-song, .month-play, .month-open) .cover,
+  .pin .mini, .list-spot .mini {
+    transition: scale var(--press), opacity var(--press);
+  }
+  :is(.list-spot .card, .fav-columns .card, .fav-song, .month-play, .month-open):hover .cover {
+    scale: var(--shelf-press);
+  }
+  :is(.tray, .queue-box, .now-words, .fav-band, .pin, .month, .release-actions:has([data-sign=listAdd])) :is(.ma-btn, .ma-icon) {
+    transition: scale var(--press), background-color var(--press), color var(--press);
+  }
+  :is(.tray, .queue-box, .now-words, .fav-band, .pin, .month, .release-actions:has([data-sign=listAdd])) :is(.ma-btn, .ma-icon):enabled:active { scale: var(--down); }
+  #words.is-timed > button { transition: opacity var(--press), color var(--press), background-color var(--press); }
+  #words .word-piece::after { transition-duration: var(--press-time); }
+}
+
+/* Settings shares the player's inset selector. Search stays right as
+   the sections change. The update opens into a single continuous outline. */
+#settings-tabs {
+  --step: var(--setting-tab);
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  gap: 0;
+  padding: var(--space-1) 0 var(--space-1) var(--space-1);
+  border: 0;
+  margin-bottom: var(--space-1);
+}
+#settings-tabs::before, #settings-tabs::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+#settings-tabs::before {
+  inset: 0 auto 0 0;
+  width: calc(3 * var(--step) + 2 * var(--space-1));
+  border-radius: var(--round-l);
+  background: var(--surface-1);
+}
+#settings-tabs::after {
+  left: var(--space-1);
+  width: var(--step);
+  height: var(--key);
+  background: var(--line);
+  border-radius: calc(var(--round-l) - var(--space-1));
+  transform: translateX(calc(var(--column, 0) * var(--step)));
+}
+#settings-tabs:has(.past-view:nth-child(2).is-on) { --column: 1; }
+#settings-tabs:has(.past-view:nth-child(3).is-on) { --column: 2; }
+#settings-tabs .past-view {
+  width: var(--step);
+  height: var(--key);
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(var(--round-l) - var(--space-1));
+  padding: 0;
+  margin: 0;
+  border: 0;
+  font-size: var(--setting-heading);
+}
+#settings-search { margin-bottom: 0; }
+@container settings (max-width: 560px) {
+  #settings-tabs { --step: var(--setting-tab-small); }
+}
+.settings-all { gap: var(--space-6); }
+.drop-now { border-radius: var(--round-l); border-color: var(--line); }
+.drop-open { border-radius: var(--round-l); }
+.drop-now:has(.drop-open:hover) { border-color: var(--line-strong); }
+.drop-now:has([aria-expanded=true]) { border-end-start-radius: 0; border-end-end-radius: 0; }
+.drop-words { border-inline-color: var(--line); border-bottom-color: var(--line); }
+.drops-before { border-radius: 0 0 var(--round-l) var(--round-l); }
+.drop-figure, .drop-title, .set-title { color: var(--ink); }
+.set-jump {
+  border: 0;
+  height: var(--setting-step);
+  padding: 0 var(--space-3);
+  border-radius: var(--round-field);
+}
+.set-jump:enabled:hover:not(.is-on) { background: var(--surface-1); }
+.set-jump.is-on { font-weight: 600; }
+/* Follow the current section while scrolling, counting only the sections
+   available on this computer. Leave room for additional sections. */
+.settings-index { isolation: isolate; }
+.settings-index:has(.is-on:nth-child(2 of :not([hidden]))) { --row: 1; }
+.settings-index:has(.is-on:nth-child(3 of :not([hidden]))) { --row: 2; }
+.settings-index:has(.is-on:nth-child(4 of :not([hidden]))) { --row: 3; }
+.settings-index:has(.is-on:nth-child(5 of :not([hidden]))) { --row: 4; }
+.settings-index:has(.is-on:nth-child(6 of :not([hidden]))) { --row: 5; }
+.settings-index:has(.is-on:nth-child(7 of :not([hidden]))) { --row: 6; }
+.settings-index:has(.is-on:nth-child(8 of :not([hidden]))) { --row: 7; }
+.settings-index:has(.is-on:nth-child(9 of :not([hidden]))) { --row: 8; }
+.settings-index:has(.is-on:nth-child(10 of :not([hidden]))) { --row: 9; }
+.settings-index:has(.is-on:nth-child(-n+10 of :not([hidden])))::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: var(--setting-step);
+  border-radius: var(--round-field);
+  background: var(--line);
+  transform: translateY(calc(var(--row, 0) * 100%));
+}
+.set-jump.is-on:nth-child(n+11 of :not([hidden])) { background: var(--line); }
+.set-name { font-weight: 500; }
+.set-what { font-size: var(--setting-copy); line-height: var(--setting-leading); }
+.set-row { padding-block: var(--space-3); }
+.set-among {
+  padding: var(--space-1);
+  gap: var(--space-1);
+  background: var(--surface-1);
+  border: 0;
+  border-radius: var(--round-field);
+  overflow: visible;
+}
+.set-among .set-key { border-radius: calc(var(--round-field) - var(--space-1)); }
+.set-among .set-key + .set-key { border-left: 0; }
+.set-key:enabled:hover:not(.is-on) { background: var(--line); }
+.settings .switch {
+  width: var(--switch-width);
+  height: var(--switch-height);
+  border: 0;
+  background: var(--line);
+}
+.settings .switch::before {
+  left: var(--space-1);
+  top: var(--space-1);
+  width: var(--thumb);
+  height: var(--thumb);
+  background: var(--ink-muted);
+}
+.settings .switch:checked { background: var(--ink); }
+.settings .switch:checked::before {
+  background: var(--ink-inverse);
+  transform: translateX(calc(var(--switch-width) - var(--switch-height)));
+}
+.settings .switch:enabled:hover { outline: var(--rule) solid var(--ink-muted); }
+
+@supports (animation-timeline: scroll()) and (timeline-scope: --shelf) {
+  @media (prefers-reduced-motion: no-preference) {
+    .shelf:has(.one-row) .shelf-head::after {
+      /* A solid line under the dots. The rule is still visible at rest. */
+      background: linear-gradient(var(--ink-muted) 0 0) left / 0% 100% no-repeat border-box;
+      animation: shelf-position linear both;
+      animation-timeline: --shelf;
+    }
+  }
+}
+@keyframes shelf-position {
+  from { background-size: 0% 100%; }
+  to { background-size: 100% 100%; }
+}
+
+/* Sliding state, local press feedback and quiet arrivals. Nothing here
+   intercepts taps, scroll events or the live position of the volume dial. */
+@media (prefers-reduced-motion: no-preference) {
+  .top nav::after, .bar-side::before, #settings-tabs::after {
+    transition: opacity var(--press);
+  }
+  .top nav:has(.is-on)::after,
+  .bar-side:has([aria-pressed=true]:not(#toggle-pop), [aria-expanded=true])::before,
+  #settings-tabs::after {
+    transition: transform var(--travel), opacity var(--press);
+  }
+  .top nav button, .bar .ma-icon, .shelf-all, .set-jump, .set-key, #settings-tabs .past-view {
+    transition: color var(--press), background-color var(--travel), border-color var(--travel), scale var(--press);
+  }
+  .settings-index::before { transition: transform var(--travel); }
+  .top .search, #settings-search, .drop-now { transition: border-color var(--travel); }
+  .top nav svg, .shelf-all::after { transition: translate var(--travel); }
+  .shelf .track .mini { transition: opacity var(--press); }
+  .shelf :is(.cover, .photo), .top .ma-icon { transition: scale var(--press); }
+  .drop-sign { transition: transform var(--travel); }
+  .top nav button:hover svg { translate: 0 calc(-1 * var(--lift)); }
+  .shelf-all:hover::after { translate: var(--lift) 0; }
+  .shelf :is(.card, .artist-card):hover :is(.cover, .photo) { scale: var(--shelf-press); }
+  :is(.top, .bar, .shelf-head, .settings) button:enabled:active,
+  .shelf :is(.card, .artist-card):active :is(.cover, .photo) { scale: var(--down); }
+  .shelf, .settings-all, .settings-log {
+    animation: refresh-arrive var(--travel);
+  }
+  /* Keep the top bar, queue and transport steady. Move the sleeve wrapper
+     once, even when its small image is replaced by the full-size cover. */
+  #view > .album-head.release > .release-cover {
+    animation: sleeve-enter var(--detail-time) var(--settle) backwards;
+  }
+  #view > .album-head.release > .about, #view > .artist-page > .artist-hero {
+    transform-origin: right top;
+    animation: heading-enter var(--travel);
+  }
+  /* Show content on the first frame. Keep row and grid targets still. */
+  #view > .artist-page > :is(.artist-kind, .grid), #view > .album-songs {
+    animation: detail-reveal var(--detail-fade) ease-out;
+  }
+  #view > .sleeve-light, #view > .sleeve-light .artist-stage {
+    transition-duration: var(--detail-time);
+  }
+  /* Press the moving strokes without moving the icon, facts or actions. */
+  .ask-update .update-ground { transition: scale var(--press); }
+  .ask-update .update-ground:active { scale: var(--update-press); }
+}
+/* It came in once (refresh.js). When Now playing or the Settings shut over it, it just stands there. */
+#view .has-come { animation: none !important; }
+@keyframes sleeve-enter {
+  from { opacity: .65; transform: translate(var(--detail-inset), var(--space-2)) scale(var(--sleeve-start)); }
+}
+@keyframes heading-enter {
+  from { opacity: .45; transform: scale(var(--heading-start)); }
+}
+@keyframes detail-reveal {
+  from { opacity: .45; }
+}
+@keyframes refresh-arrive {
+  from { opacity: 0; translate: 0 var(--space-2); }
+}
+
+/* Sliding across a group of keys (app/ui/slide.js). A piece of glass goes
+   with the pointer and takes the place of the group's own light. How much of
+   it a key has is --near, from 0 to 1. */
+:root { --slide-grows: .14; --glass-rim: rgb(255 255 255 / .18); --glass-shine: rgb(255 255 255 / .38); }
+.top nav, .bar-side, .wish-tabs, .set-among, #view > .release-actions:has([data-sign=listAdd]) {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.top nav.is-slid::after, #bar .bar-side.is-slid::before, .wish-tabs.is-slid:not(#settings-tabs)::before, #settings-tabs.is-slid::after {
+  opacity: 0;
+  transition: opacity var(--press);
+}
+.is-slid :is(button, .ma-icon):not(#toggle-pop) {
+  color: color-mix(in srgb, var(--ink) calc(100% * var(--near, 0)), var(--ink-muted)) !important;
+  background-color: transparent !important;
+  scale: calc(1 + var(--slide-grows) * var(--near, 0)) !important;
+  transition: none !important;
+}
+.is-slid button svg { translate: none !important; }
+#slide-glass {
+  position: fixed;
+  z-index: 70;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(rgb(255 255 255 / .1), rgb(255 255 255 / .02) 50%, rgb(255 255 255 / .07));
+  box-shadow: inset 0 0 0 var(--rule) var(--glass-rim), inset 0 1px 1px var(--glass-shine), inset 0 -1px 1px var(--glass-rim), 0 6px 20px rgb(0 0 0 / .36);
+  transition: opacity var(--detail-fade), visibility var(--detail-fade);
+}
+#slide-glass.is-there { opacity: 1; visibility: visible; }
+#slide-glass.lands { transition: opacity var(--detail-fade), visibility var(--detail-fade), transform var(--detail-fade) var(--settle); }
+@media (prefers-reduced-motion: reduce) {
+  :root { --slide-grows: 0; }
+  #slide-glass, #slide-glass.lands { transition: none; }
+}
+
+/* History and song gestures. Only take horizontal input once the page has
+   installed the controls. Leave the shelves and the map to their own input. */
+html:has(#sw-forward), body:has(#sw-forward), #page:has(#sw-forward), #page:has(#sw-forward) #library {
+  overscroll-behavior-x: none;
+}
+.identity:has(#sw-forward) { gap: var(--space-1); }
+#sw-forward svg { transform: rotate(180deg); }
+.identity:has(#sw-forward) .ma-icon:disabled { opacity: .34; }
+@media (max-width: 1030px) {
+  .top .identity:has(#sw-forward) { gap: var(--focus-gap); }
+  .top .identity:has(#sw-forward) .ma-icon { width: var(--sw-step); height: var(--sw-step); }
+}
+@media (max-width: 950px) {
+  .top:has(#sw-forward) { column-gap: var(--space-2); }
+  .top .identity:has(#sw-forward) .ma-icon { width: var(--sw-compact); padding: 0; }
+}
+
+/* The edge stays still until the ring fills. Mirror both the arrow and
+   its travel on Forward. The panel starts moving as the disc fades. */
+.sw-arrow {
+  --sw-progress: 0;
+  --sw-direction: 1;
+  --sw-distance: calc(var(--sw-arrow-inset) + var(--sw-progress) * var(--sw-arrow-travel));
+  --sw-scale: calc(var(--sw-arrow-start) + (1 - var(--sw-arrow-start)) * var(--sw-progress));
+  position: fixed;
+  z-index: 14;
+  pointer-events: none;
+  width: var(--sw-arrow);
+  height: var(--sw-arrow);
+  margin: calc(var(--sw-arrow) / -2);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink);
+  opacity: min(1, var(--sw-progress) * 4);
+  transform: translateX(calc(var(--sw-direction) * var(--sw-distance))) scale(var(--sw-scale));
+}
+.sw-arrow svg { display: block; width: 100%; height: 100%; }
+.sw-arrow .sw-arc {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - 100 * var(--sw-progress));
+}
+.sw-arrow.sw-ahead { --sw-direction: -1; }
+.sw-ahead svg { transform: scaleX(-1); }
+.sw-arrow.sw-fired {
+  background: var(--ink);
+  color: var(--ground);
+  animation: swipe-pass var(--sw-flash) ease-in-out forwards;
+}
+.sw-fired circle { opacity: 0; }
+.sw-arrow.sw-dismiss { animation: swipe-retract var(--sw-retract) var(--settle) forwards; }
+@keyframes swipe-pass {
+  30% { transform: translateX(calc(var(--sw-direction) * var(--space-6))) scale(1.04); }
+  to { opacity: 0; transform: translateX(calc(var(--sw-direction) * var(--sw-arrow-inset))) scale(.73); }
+}
+@keyframes swipe-retract {
+  to { opacity: 0; transform: translateX(calc(var(--sw-direction) * var(--focus-gap))) scale(.32); }
+}
+
+/* One page over another (turnPage in swipe.js). The browser keeps a picture of the page that goes, so nothing is built twice. The
+   one on top leaves to the right, or comes from there, and the other shows only where that one is not. What stands around the page
+   lies over it and stays, and the colours of an album lie under it and turn into the next ones in their place. */
+.is-turning:not(.turns-map) {
+  view-transition-name: none;
+  #library { view-transition-name: page; }
+  .sleeve-light { view-transition-name: page-light; }
+  .sw-sleeve { view-transition-name: page-sleeve; }
+  .top { view-transition-name: page-top; }
+  .side { view-transition-name: page-side; }
+  #bar { view-transition-name: page-bar; }
+  .sw-arrow { view-transition-name: page-arrow; }
+  .sw-feedback { view-transition-name: page-says; }
+}
+/* Beside a page in an album's colours the row at the top is black, and beside the others too: it would stand out as a band. */
+.is-turning .top { background: transparent; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--sw-page); }
+::view-transition-group(page) { overflow: clip; }
+::view-transition-group(page-light) { z-index: -1; }
+::view-transition-group(page-sleeve) { animation-duration: var(--sw-cover); animation-timing-function: var(--settle); }
+::view-transition-old(page), ::view-transition-new(page) { mix-blend-mode: normal; animation-timing-function: var(--settle); animation-fill-mode: both; }
+.turns-back::view-transition-old(page) { animation-name: page-off; }
+.turns-back::view-transition-new(page) { animation-name: page-from-under; }
+.turns-on::view-transition-new(page) { animation-name: page-on; }
+.turns-on::view-transition-old(page) { animation-name: page-under; }
+/* Where it would land is scrolled out of sight: the cover goes with its page. */
+.no-sleeve::view-transition-group(page-sleeve) { animation: sleeve-off var(--sw-page) var(--settle) both; }
+.turns-on.no-sleeve::view-transition-group(page-sleeve) { animation-name: sleeve-under; }
+@keyframes sleeve-off { to { translate: var(--sw-pane) 0; opacity: 0; } }
+@keyframes sleeve-under { to { translate: calc(-.24 * var(--sw-pane)) 0; opacity: 0; } }
+@keyframes page-off { to { transform: translateX(100%); } }
+@keyframes page-on { from { transform: translateX(100%); } }
+@keyframes page-under { from { clip-path: inset(0); } to { transform: translateX(-24%); clip-path: inset(0 76% 0 0); opacity: .55; } }
+@keyframes page-from-under { from { transform: translateX(-24%); clip-path: inset(0 76% 0 0); opacity: .55; } to { clip-path: inset(0); } }
+.sw-drag { user-select: none; -webkit-user-select: none; }
+
+/* Move the contents within each row, keeping both responsive song layouts.
+   A short tray uses icons and retains the accessible name of each key. */
+#page:has(#sw-forward) :is(#library, #settings, .queue-row) { touch-action: pan-y pinch-zoom; }
+#view .track.sw-active {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  border-radius: var(--sw-corner);
+  border-image: none;
+  border-bottom-color: transparent;
+  background: transparent;
+  cursor: default;
+}
+#view .sw-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--sw-corner);
+  background: #1b1b1d;
+}
+#view .sw-active::after, #view .sw-active > :not(.sw-tray, .track-name), #view .sw-active > .track-name > * {
+  translate: var(--sw-x, 0px) 0;
+}
+#view .sw-active > :not(.sw-tray), #view .sw-active::after { pointer-events: none; }
+#view .sw-active :is(.mini, .track-rate) { opacity: 0; }
+#view .sw-active .track-artist { white-space: nowrap; }
+#view .sw-active:not(.sw-left) :is(.track-artist, .track-title) {
+  max-width: min(100%, calc(100cqw - var(--sw-reveal) - var(--sw-label-room)));
+}
+#view .sw-active:not(.sw-left) .track-time { opacity: 0; }
+#view .sw-active.sw-left .track-time { opacity: 1; visibility: visible; translate: calc(var(--sw-x) - var(--sw-inset)) 0; }
+#view .sw-active.sw-left :is(.track-number, .cover, .past-mark) { opacity: .12; }
+#view .sw-active.sw-left :is(.track-artist, .track-name > *, .past-words) { translate: var(--sw-lead) 0; }
+#view .sw-active.sw-left .track-title { max-width: var(--sw-title); }
+#view .sw-active .sw-tray { grid-row: auto; }
+#queue-box .queue-row.sw-active { background: #171719; border-radius: var(--sw-corner); overflow: clip; }
+#queue-box .queue-row.sw-active > :not(.sw-tray, .queue-light) { translate: var(--sw-x) 0; pointer-events: none; }
+#queue-box .queue-row.sw-active .sw-tray { background: var(--ground); }
+#queue-box .queue-row.sw-active:not(.sw-left) .queue-song {
+  max-width: calc(var(--sw-row) - var(--sw-reveal) - var(--sw-text-start) - var(--space-2));
+}
+#queue-box .queue-row.sw-active.sw-left .queue-song {
+  translate: var(--sw-lead) 0;
+  max-width: calc(var(--sw-row) - var(--sw-reveal) - var(--space-6));
+}
+#queue-box .queue-row.sw-active.sw-left :is(.cover, .queue-grip, .queue-end) { opacity: 0; }
+.sw-tray {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--sw-inset);
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--sw-corner);
+  width: var(--sw-reveal);
+  padding-right: var(--sw-inset);
+}
+.sw-left .sw-tray { inset: 0 0 0 auto; padding: 0 0 0 var(--sw-inset); }
+.sw-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--ink-inverse);
+  background: var(--ink);
+  font: 600 var(--sw-type)/1 var(--font-sans);
+  gap: var(--space-2);
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  border-radius: var(--sw-corner);
+}
+.sw-action svg, .sw-feedback > svg { flex: none; width: var(--sw-icon); height: var(--sw-icon); }
+.sw-action:nth-child(2) { flex-grow: 1.18; color: var(--ink); background: #353538; }
+.sw-action:hover { background: white; }
+.sw-action:nth-child(2):hover { background: #505055; }
+.sw-action:focus-visible { outline: var(--focus-gap) solid currentColor; outline-offset: calc(-1 * var(--sw-inset)); }
+.sw-action span { opacity: var(--sw-letter); }
+.sw-short .sw-action span { display: none; }
+.sw-short .sw-action { flex-grow: 1; }
+.sw-action.sw-heart { background: #3b201e; color: #ff8776; }
+.sw-action.sw-heart:hover, .sw-ready .sw-action.sw-heart { background: var(--sw-loves); color: var(--ink); }
+/* Pulled further than both keys, the first one takes the place of the second. */
+.sw-ready:not(.sw-left) .sw-action:nth-child(2) { flex-grow: 0; margin-left: calc(-1 * var(--sw-inset)); }
+
+/* Undo applies to the affected song, even if it already had a copy in the queue. */
+.sw-feedback {
+  position: fixed;
+  z-index: 23;
+  left: 50%;
+  translate: -50% 0;
+  bottom: calc(var(--deck) + var(--space-4));
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  max-width: min(75vw, var(--sw-notice));
+  min-height: var(--panel-key);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: var(--rule) solid var(--line-strong);
+  border-radius: var(--round-l);
+  background: #1a1a1c;
+  color: var(--ink);
+  font: 500 var(--sw-type)/1.3 var(--font-sans);
+}
+.sw-feedback[hidden] { display: none; }
+.sw-feedback .sw-ink { color: var(--signal); }
+.sw-feedback span { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; white-space: nowrap; }
+.sw-feedback b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.sw-feedback button {
+  min-height: var(--panel-key);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--round-key);
+  background: #333336;
+  color: var(--ink);
+  font: 500 var(--sw-type)/1 var(--font-sans);
+  cursor: pointer;
+}
+.sw-feedback button:hover, .sw-feedback button:focus-visible { color: var(--ink-inverse); background: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .sw-action, .sw-action svg { transition: background-color var(--press), scale var(--press), flex-grow var(--press); }
+  .sw-action:active { scale: var(--down); }
+  .sw-ready .sw-action.sw-heart svg { scale: 1.14; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sw-arrow { display: none; }
+}

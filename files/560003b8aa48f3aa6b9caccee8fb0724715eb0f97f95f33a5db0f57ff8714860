@@ -36,6 +36,7 @@
   <link rel="stylesheet" href="several.css">
   <link rel="stylesheet" href="imports.css">
   <link rel="stylesheet" href="history.css">
+  <link rel="stylesheet" href="dial.css">
   <link rel="stylesheet" href="thisday.css">
   <link rel="stylesheet" href="inbox.css">
   <link rel="stylesheet" href="fixes.css">
@@ -396,6 +397,7 @@
   <script src="carry.js"></script>
   <script src="playlists.js"></script>
   <script src="explore.js"></script>
+  <script src="dial.js"></script>
   <script src="colours.js"></script>
   <script src="orbit-map.js"></script>
   <script src="orbit-grain.js"></script>
@@ -441,5 +443,6 @@
   <script src="pop.js"></script>
   <script src="update-note.js"></script>
   <script src="slide.js"></script>
+  <script src="swipe.js"></script>
 </body>
 </html>
