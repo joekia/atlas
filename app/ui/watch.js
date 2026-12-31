@@ -138,7 +138,7 @@ async function openWatch(song, { from = null, video = null, row = null, at = 0 }
   note(`video: "${song.title}", ${video.width} x ${video.height}, ${clock(video.seconds)}`);
   setPlaying(false);
   // After the song was held: the media keys are the video's from here on.
-  tauri.core.invoke("video_shown", { on: true }).catch((why) => note(`video: ${why}`));
+  watchTold(true);
   closeEdit();
   const page = byId("page"), bar = byId("bar");
   watch.was = { focus: document.activeElement, films: [...page.querySelectorAll("video")].filter((one) => !one.still && !one.paused) };
@@ -206,7 +206,7 @@ async function closeWatch(over = false) {
   for (const one of was.under) one.inert = false;
   if (on.gone && on.from) on.from.closest(".clip")?.remove();
   if (was.focus && was.focus.isConnected) was.focus.focus({ preventScroll: true });
-  tauri.core.invoke("video_shown", { on: false }).catch((why) => note(`video: ${why}`));
+  watchTold(false);
   for (const film of was.films) if (film.isConnected) film.play().catch(() => {});
   followMoving();
   tendSmalls();
@@ -264,6 +264,11 @@ function dressWatch() {
   cover.addEventListener("load", () => watch.on && watch.on.song === song && watchFilm.readyState < 2 && glowWatch(cover, 1));
   if (song.cover) cover.src = mediaBase + coverAddress(song.cover);
   tellSystem(false);
+}
+
+// The Rust side hears that a video is on show, and whether it goes: the keys in Windows' taskbar show Play or Pause by it.
+function watchTold(on) {
+  tauri.core.invoke("video_shown", { on, goes: on && !watchFilm.paused }).catch((why) => note(`video: ${why}`));
 }
 
 function loadWatch(at = null) {
@@ -569,6 +574,7 @@ for (const happening of ["play", "pause", "playing"]) {
     drawWatch();
     tendGlow();
     wakeWatch();
+    watchTold(true);
     tellSystem(!watchFilm.paused);
   });
 }

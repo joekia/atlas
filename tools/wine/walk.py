@@ -119,6 +119,15 @@ is_("a pause stands still", at() == stood, f"{stood}, then {at()}")
 page.click("#play")
 time.sleep(3)
 is_("and it goes on, bit-perfect as before", at() != stood and text("mode") == "Bit-perfect", f"{at()} | {text('mode')} | {text('engine-readout')}")
+
+# The keys under its picture in the taskbar. Wine has no taskbar: a press is what Windows would send for one.
+name = os.environ["PROGRAM_NAME"].removesuffix(".exe")
+under = lambda place: subprocess.run(["wine", "/tmp/taskbar.exe", name, str(place)]).returncode
+is_("Play in the taskbar makes it stand", under(1) == 0 and page.wait("!isGoing()", 5), at())
+is_("and go on", under(1) == 0 and page.wait("isGoing()", 5), at())
+now = page.js("current().title")
+is_("Next goes to the song after it", under(2) == 0 and page.wait(f"current().title !== '{now}'", 5), page.js("current().title"))
+is_("and Previous comes back", under(0) == 0 and page.wait(f"current().title === '{now}'", 5), page.js("current().title"))
 call("sound_alone", "{ on: false }")
 play("Second Wind")
 is_("with exclusive mode off it says that Windows mixes", page.wait("/Second Wind/.test(byId('bar').textContent) && byId('mode').textContent !== 'Bit-perfect' && /is off in Settings/.test(byId('engine-readout').textContent)", 15), f"{text('mode')} | {text('engine-readout')}")

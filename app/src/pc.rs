@@ -6,8 +6,11 @@
 //! Only then does the panel show "ATLAS" and its icon, and not "Unknown app".
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use audio_probe::system::Press;
+use audio_probe::taskbar::{self, Key};
 
 use windows::Media::{MediaPlaybackType, SystemMediaTransportControls};
 use windows::Storage::StorageFile;
@@ -18,13 +21,18 @@ use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject};
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::Win32::UI::Shell::{DefSubclassProc, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SIGDN_FILESYSPATH, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink};
+use windows::Win32::UI::Shell::{
+    DefSubclassProc, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellLinkW, ITaskbarList3, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SIGDN_FILESYSPATH,
+    SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink, THB_FLAGS, THB_ICON, THB_TOOLTIP, THBF_DISABLED, THBF_ENABLED, THBN_CLICKED, THUMBBUTTON, TaskbarList,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
+    ASFW_ANY, AllowSetForegroundWindow, CreateIcon, DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON,
+    SendMessageW, WM_COMMAND, WM_DPICHANGED, WM_SETICON, WM_SETTINGCHANGE,
 };
 use windows::core::{HSTRING, Interface, PCWSTR, factory, w};
 
@@ -194,7 +202,85 @@ pub fn number(window: &tauri::WebviewWindow, count: i64) {
     let _ = window.set_overlay_icon(audio_probe::badge::picture(count).map(|dots| tauri::image::Image::new_owned(dots, side, side)));
 }
 
-/// Listens for a new button. Run once, on the main thread, with the window that is there for as long as the app runs.
+/// The keys under ATLAS's picture in the taskbar, as they were told last. Windows forgets them with the button too.
+static KEYS: Mutex<Option<[Key; 3]>> = Mutex::new(None);
+/// Whether the button that is there now has them: a button is given keys once, and from then on they are changed.
+static GIVEN: AtomicBool = AtomicBool::new(false);
+/// Who is told of a press on one.
+static PRESSED: OnceLock<Box<dyn Fn(Press) + Send + Sync>> = OnceLock::new();
+
+/// Tells this of each press on a key under the picture. It is called on the window's own thread, so it must not wait.
+pub fn when_pressed(tell: impl Fn(Press) + Send + Sync + 'static) {
+    let _ = PRESSED.set(Box::new(tell));
+}
+
+/// Shows these keys under ATLAS's picture in the taskbar.
+pub fn keys(window: &tauri::WebviewWindow, keys: [Key; 3]) {
+    *KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(keys);
+    keys_anew(window);
+}
+
+/// Hands them to Windows, in the size and the colour that suit the taskbar as it is now. On the thread the window is on: the
+/// taskbar is spoken to from there.
+fn keys_anew(window: &tauri::WebviewWindow) {
+    let own = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let keys = KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let (Some(keys), Ok(own)) = (keys, own.hwnd()) else { return };
+        if let Err(why) = unsafe { give_keys(own, &keys) } {
+            // Once: it would be said again with every song.
+            static SAID: AtomicBool = AtomicBool::new(false);
+            if !SAID.swap(true, Ordering::SeqCst) {
+                eprintln!("The taskbar shows no keys for what plays: {why}");
+            }
+        }
+    });
+}
+
+unsafe fn give_keys(own: HWND, keys: &[Key; 3]) -> windows::core::Result<()> {
+    unsafe {
+        let bar: ITaskbarList3 = CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER)?;
+        bar.HrInit()?;
+        let (side, on_light) = (GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(own)).max(16), light_taskbar());
+        let mut buttons = [THUMBBUTTON::default(); 3];
+        for (place, (button, key)) in buttons.iter_mut().zip(keys).enumerate() {
+            button.dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
+            button.iId = place as u32;
+            button.hIcon = icon(taskbar::picture(key.sign, side as usize, on_light, key.can), side)?;
+            button.dwFlags = if key.can { THBF_ENABLED } else { THBF_DISABLED };
+            // It ends with a nought, so one place less than there is.
+            for (to, letter) in button.szTip.iter_mut().take(259).zip(key.words.encode_utf16()) {
+                *to = letter;
+            }
+        }
+        let done = if GIVEN.load(Ordering::SeqCst) { bar.ThumbBarUpdateButtons(own, &buttons) } else { bar.ThumbBarAddButtons(own, &buttons) };
+        // The taskbar has its own by now.
+        for button in &buttons {
+            let _ = DestroyIcon(button.hIcon);
+        }
+        done?;
+    }
+    GIVEN.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+/// An icon of these dots: red, green, blue and how solid.
+unsafe fn icon(mut dots: Vec<u8>, side: i32) -> windows::core::Result<HICON> {
+    // Windows wants blue first, and beside it a mask, which it leaves alone when the dots say themselves how solid they are.
+    dots.chunks_exact_mut(4).for_each(|dot| dot.swap(0, 2));
+    let mask = vec![0; ((side as usize).div_ceil(16) * 2) * side as usize];
+    unsafe { CreateIcon(None, side, side, 1, 32, mask.as_ptr(), dots.as_ptr()) }
+}
+
+/// Whether the taskbar is light. Windows has a setting for it beside the one for programs, and writes both here.
+fn light_taskbar() -> bool {
+    let (mut light, mut size) = (0u32, size_of::<u32>() as u32);
+    let place = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, place, w!("SystemUsesLightTheme"), RRF_RT_REG_DWORD, None, Some((&raw mut light).cast()), Some(&mut size)) };
+    read.is_ok() && light == 1
+}
+
+/// Listens for a new button, and for presses on its keys. Run once, on the main thread, with the window that is there for as long as the app runs.
 pub fn follow(window: &tauri::WebviewWindow) {
     let Ok(own) = window.hwnd() else { return };
     let word = unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) };
@@ -204,11 +290,26 @@ pub fn follow(window: &tauri::WebviewWindow) {
 }
 
 unsafe extern "system" fn hears(own: HWND, what: u32, wide: WPARAM, long: LPARAM, _: usize, _: usize) -> LRESULT {
-    if let Some((_, window)) = BUTTON.get().filter(|(word, _)| *word == what)
-        && NUMBER.load(Ordering::SeqCst) > 0
-    {
+    if let Some((word, window)) = BUTTON.get() {
         // Not from here: this is in the middle of whatever Windows and Tauri are doing with the window.
-        std::thread::spawn(|| number(window, NUMBER.load(Ordering::SeqCst)));
+        if what == *word {
+            GIVEN.store(false, Ordering::SeqCst);
+            std::thread::spawn(|| {
+                keys_anew(window);
+                if NUMBER.load(Ordering::SeqCst) > 0 {
+                    number(window, NUMBER.load(Ordering::SeqCst));
+                }
+            });
+        } else if matches!(what, WM_SETTINGCHANGE | WM_DPICHANGED) {
+            // The taskbar may have gone from dark to light, or the window to a sharper screen.
+            std::thread::spawn(|| keys_anew(window));
+        }
+    }
+    if what == WM_COMMAND && wide.0 >> 16 & 0xffff == THBN_CLICKED as usize {
+        if let (Some(tell), Some(press)) = (PRESSED.get(), taskbar::press(wide.0 & 0xffff)) {
+            tell(press);
+        }
+        return LRESULT(0);
     }
     unsafe { DefSubclassProc(own, what, wide, long) }
 }
