@@ -18,7 +18,7 @@
 .people-box > .queue-top { min-height: 32px; }
 .people-song { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people-song:empty { display: none; }
-.people { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); padding-bottom: 10px; }
+.people { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: none; margin: 8px -16px 0; border-top: 1px solid var(--line); padding-bottom: 28px; }
 .people-part { flex: none; }
 .people-part h3 { margin: 0; padding: 16px 16px 7px; }
 #people-said:not(:empty) { margin: 8px 0 0; }
@@ -32,6 +32,7 @@
 .person-hero .artist-name.is-foreign { font-size: clamp(34px, min(185cqw / var(--letters), 13vh / (.2 + .8 * var(--lines))), 150px); }
 .person-did { margin: 0; color: #f0f1f3; }
 .person-did:empty { display: none; }
+.person-hero .artist-keys { flex-wrap: wrap; }
 .artist-keys > .ma-btn { background: #0505054d; border-color: #ffffff4d; }
 .person-album { margin-top: var(--space-4); }
 .person-album-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
@@ -41,13 +42,10 @@
 .person-album-words .link:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .person-album-words .small { margin-top: 3px; }
 /* What they did has the room that an album's page gives to the title. */
-.person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto auto auto 48px; }
-.person-songs .track-artist { max-width: none; padding-left: 14px; white-space: normal; }
-@container (max-width: 760px) {
-  .person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto auto 48px; }
-  .person-songs .track-artist { display: block; }
-  .person-songs .track-rate { display: none; }
-  .person-songs .track-time { grid-column: 9; }
+.person-songs .track-artist { white-space: normal; }
+@container songs (width > 780px) {
+  .person-songs .track { grid-template-columns: 28px minmax(0, 5fr) minmax(0, 6fr) auto auto auto auto auto auto 48px; }
+  .person-songs .track-artist { max-width: none; padding-left: 14px; }
 }
 .person-with, .connected { margin-top: var(--space-6); }
 .person-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin-top: 14px; }
