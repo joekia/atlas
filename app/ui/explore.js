@@ -12,8 +12,10 @@ function today() {
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
-function askExplore(have, again = false) {
-  return tauri.core.invoke("explore", { day: today(), again, have, saved: false });
+async function askExplore(have, again = false) {
+  const got = await tauri.core.invoke("explore", { day: today(), again, have, saved: false });
+  if (got.page) mixKnown = got.page;
+  return got;
 }
 
 // Makes another mix for today, and shows it.
@@ -24,7 +26,7 @@ async function anotherMix(event) {
   try {
     await askExplore(null, true);
     // Explore may lie under the mix's own page. It shows the new mix when it comes back.
-    stales("explore", "mix");
+    stales("explore", "mix", "playlists");
     refresh();
   } catch (why) {
     said("library-said", String(why), true);
@@ -35,16 +37,16 @@ async function anotherMix(event) {
 // Where the mix's songs come from, for the queue to say.
 const fromMix = (songs) => ({ kind: "mix", name: "Daily mix", cover: songs[0].cover });
 
-// Up to four covers of the songs, each once. With something to `open`, they are pressed.
-function mixCovers(songs, open) {
-  const covers = open ? press("mix-covers", open) : el("div", "mix-covers");
+// Up to four covers of the songs, each once.
+function mixCovers(songs) {
+  const covers = el("div", "mix-covers");
   const once = new Map(songs.filter((song) => song.cover).map((song) => [song.album_id || song.cover, song]));
   for (const song of [...once.values()].slice(0, 4)) covers.append(songCover(song));
   return covers;
 }
 
-// The mix's covers, its name and its keys, as a playlist has them. `whole` is true on the mix's own page: elsewhere its
-// name and its covers open that.
+// The mix's cover, its name and its keys, as a playlist has them. `whole` is true on the mix's own page: elsewhere its
+// name and its cover open that.
 function mixHead(page, whole) {
   const songs = page.mix;
   const about = el("div", "about");
@@ -70,12 +72,7 @@ function mixHead(page, whole) {
     about.append(el("p", "body", "There are no songs to make a mix from yet."));
   }
   const head = el("div", "album-head");
-  const covers = mixCovers(songs, whole || !songs.length ? null : open);
-  if (!whole && songs.length) {
-    covers.title = "Open the daily mix";
-    covers.setAttribute("aria-label", covers.title);
-  }
-  head.append(covers, about);
+  head.append((whole || !songs.length ? dialCover : dialKey)("mix", page.dots, "Daily mix", page.day), about);
   return head;
 }
 
@@ -88,6 +85,7 @@ async function explorePlace(place, have) {
   if (got.same) {
     return null;
   }
+  mixKnown = got.page;
   const nodes = [mixHead(got.page, false), vibeBand()], pair = [chainBand()];
   for (const row of [{ label: "Picked for today", albums: got.page.albums }, ...got.page.rows]) {
     if (row.albums.length) {

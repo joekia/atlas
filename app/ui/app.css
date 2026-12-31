@@ -120,7 +120,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* A name in that size that opens what it names. */
 .display-m > .open-name { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
 .open-name:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
-:is(.open-name, button.mix-covers):focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+.open-name:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 .display-m { font-family: var(--font-display); font-size: 40px; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; overflow-wrap: anywhere; }
 
 /* What the library shows. */
@@ -218,8 +218,7 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
   .track > .track-rate { display: none; }
 }
 
-/* Explore: the mix's covers, and albums in one row, as many as fit. */
-button.mix-covers { cursor: pointer; }
+/* The covers of songs that were picked, and albums in one row, as many as fit. */
 .mix-covers { font: inherit; border: 0; padding: 0; margin: 0; color: inherit; display: grid; grid-template-columns: 1fr 1fr; width: 100%; aspect-ratio: 1; background: var(--surface-2); overflow: hidden; }
 .mix-covers > .cover:only-child, .mix-covers > .is-moving:first-child + .cover:last-child { grid-column: 1 / -1; }
 .grid.one-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }

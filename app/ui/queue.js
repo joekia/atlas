@@ -28,12 +28,12 @@ let letRowGo = null;
 
 // ---- Where the songs come from
 
-const FROM_NAMES = { mix: "Daily mix", favorites: "Favorites", songs: "Songs", history: "History", vibe: "Talk a vibe", chain: "How are these two connected?" };
+const FROM_NAMES = { mix: "Daily mix", favorites: "Favorites", songs: "Songs", history: "History", thisday: "On this day", vibe: "Talk a vibe", chain: "How are these two connected?" };
 
 // The place in the library that `from` names, or null.
 function fromPlace({ kind, id }) {
   if (["album", "artist", "person", "playlist"].includes(kind)) return id ? { kind, id } : null;
-  return { month: { kind: "playlists" }, mix: { kind: "mix" }, favorites: { kind: "favorites" }, songs: { kind: "songs", order: id || "title" }, history: { kind: "history", words: id || "" }, vibe: { kind: "vibe", words: id || "" }, chain: { kind: "chain", id: id || "" } }[kind] || null;
+  return { month: { kind: "playlists" }, mix: { kind: "mix" }, favorites: { kind: "favorites" }, songs: { kind: "songs", order: id || "title" }, history: { kind: "history", words: id || "" }, thisday: { kind: "thisday" }, vibe: { kind: "vibe", words: id || "" }, chain: { kind: "chain", id: id || "" } }[kind] || null;
 }
 
 // Which part of the queue a song belongs to: added by hand, lined up by autoplay, or from where it was played.
@@ -76,7 +76,14 @@ function partHead(part, songs, again) {
       const cover = place ? press("queue-part-cover", () => goTo(place)) : el("span", "queue-part-cover");
       if (place) cover.title = `Open ${name || "it"}`;
       if (place) cover.setAttribute("aria-label", cover.title);
-      cover.append(coverImage(from.cover, 0, from.kind === "album" ? from.id : ""));
+      if (DIAL_WAYS[from.kind]) {
+        // The song that plays, or the last one of them that did (dial.js).
+        const at = Math.max(0, done - 1);
+        cover.append(songCover(theirs[at][0]));
+        smallDial(cover, dialPlace(at, theirs.length));
+      } else {
+        cover.append(coverImage(from.cover, 0, from.kind === "album" ? from.id : ""));
+      }
       head.append(cover);
     }
     return head;

@@ -2055,7 +2055,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const queued = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop());
   await page.getByRole("button", { name: "Play · Daily mix" }).click();
   is("Play plays the whole mix", (await queued())[1].songs.length === 30);
-  is("there is no key for its songs: its name and its covers open it", !(await page.getByText("See the songs").count()) && (await page.locator("#view button.mix-covers").count()) === 1);
+  is("there is no key for its songs: its name and its cover open it", !(await page.getByText("See the songs").count()) && (await page.locator("#view .album-head > .dial-key").count()) === 1);
   await page.locator("#view .open-name").click();
   await page.waitForTimeout(300);
   is("the mix has a page of its own", (await page.locator("#view .track").count()) === 30);
@@ -2068,9 +2068,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#back");
   await page.waitForTimeout(300);
   is("and Explore has the new one too", (await page.evaluate(() => here.marks[0])).endsWith(" m1"));
-  await page.locator("#view button.mix-covers").click();
+  await page.locator("#view .album-head > .dial-key").click();
   await page.waitForTimeout(300);
-  is("a press on its covers opens it as well", await page.evaluate(() => here.kind === "mix"));
+  is("a press on its cover opens it as well", await page.evaluate(() => here.kind === "mix"));
   await page.click("#back");
   await page.waitForTimeout(300);
   await whole(page, "albums");
@@ -5399,4 +5399,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./backup-steps.js")({ part, open, is, shot });
   await require("./slide-steps.js")({ part, open, is, shot });
   await require("./several-steps.js")({ part, open, whole, is, shot });
+  await require("./dial-steps.js")({ part, open, is, shot });
 };
