@@ -22,6 +22,8 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
         view.drawsCovered()
         let pages = view.configuration.userContentController
         pages.addScriptMessageHandler(self, contentWorld: .page, name: "ask")
+        // In the look that the app has.
+        pages.addUserScript(WKUserScript(source: "try { localStorage.setItem('design-refresh', '\(Refresh.isOn ? "on" : "off")'); } catch (unused) {}", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         pages.addUserScript(WKUserScript(source: Self.shell, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
@@ -94,7 +96,7 @@ final class Today: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply
             }
             return
         }
-        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../app/ui\(url.path())").standardized
+        let file = SameTests.pages.appending(path: url.path()).standardized
         let kinds = ["html": "text/html", "js": "text/javascript", "css": "text/css", "woff2": "font/woff2"]
         let body = try? Data(contentsOf: file)
         answers(body == nil ? 404 : 200, ["Content-Type": kinds[file.pathExtension] ?? "application/octet-stream"], body ?? Data())

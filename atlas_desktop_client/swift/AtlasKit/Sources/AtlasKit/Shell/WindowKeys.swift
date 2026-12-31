@@ -16,6 +16,8 @@ enum WindowKeys {
     /// The keys that were taken, until they are let go. One that is held down repeats, which iOS leaves to the app.
     private static var held: [UIKeyboardHIDUsage: Task<Void, Never>?] = [:]
     private static var listens = false
+    /// Command, Shift and the like, as they were with the last touch or click.
+    private(set) static var with: EventModifiers = []
 
     static func listen() {
         guard !listens, let way = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.sendEvent(_:))) else { return }
@@ -23,6 +25,7 @@ enum WindowKeys {
         typealias Sends = @convention(c) (UIWindow, Selector, UIEvent) -> Void
         let before = unsafeBitCast(method_getImplementation(way), to: Sends.self)
         let mine: @convention(block) (UIWindow, UIEvent) -> Void = { window, event in
+            MainActor.assumeIsolated { with = flags(event.modifierFlags) }
             if let event = event as? UIPressesEvent, MainActor.assumeIsolated({ took(event, window) }) { return }
             before(window, #selector(UIWindow.sendEvent(_:)), event)
         }
@@ -63,9 +66,14 @@ enum WindowKeys {
         }
     }
 
-    private static func struck(_ key: UIKey, _ window: UIWindow) -> Struck? {
+    private static func flags(_ held: UIKeyModifierFlags) -> EventModifiers {
         var flags = EventModifiers()
-        for (one, same) in [(.command, .command), (.control, .control), (.alternate, .option), (.shift, .shift)] as [(UIKeyModifierFlags, EventModifiers)] where key.modifierFlags.contains(one) { flags.insert(same) }
+        for (one, same) in [(.command, .command), (.control, .control), (.alternate, .option), (.shift, .shift)] as [(UIKeyModifierFlags, EventModifiers)] where held.contains(one) { flags.insert(same) }
+        return flags
+    }
+
+    private static func struck(_ key: UIKey, _ window: UIWindow) -> Struck? {
+        let flags = flags(key.modifierFlags)
         let code = code(key.keyCode), first = window.first
         // The volume is the iPad's own there, and there is no dial to turn it back with.
         if [126, 125].contains(code), flags.contains(.command) || flags.contains(.control) { return nil }
@@ -80,6 +88,8 @@ enum WindowKeys {
         case .keyboardReturnOrEnter: 36
         case .keypadEnter: 76
         case .keyboardEscape: 53
+        case .keyboardDeleteOrBackspace: 51
+        case .keyboardDeleteForward: 117
         case .keyboardUpArrow: 126
         case .keyboardDownArrow: 125
         case .keyboardRightArrow: 124

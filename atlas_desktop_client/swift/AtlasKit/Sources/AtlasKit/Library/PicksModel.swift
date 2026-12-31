@@ -17,7 +17,12 @@ final class PicksModel {
         var types: [UTType] {
             let endings = switch self {
             case .font: ["ttf", "otf", "woff", "woff2"]
+            #if os(macOS)
             case .logo: ["png", "svg", "jpg", "webp"]
+            #else
+            // Nothing on an iPhone or an iPad draws an SVG that comes as a file.
+            case .logo: ["png", "jpg", "webp"]
+            #endif
             case .back: ["jpg", "png", "webp", "heic"]
             }
             return endings.compactMap { UTType(filenameExtension: $0) }
@@ -188,9 +193,15 @@ struct PickPicture: Sendable {
     /// The most a side measures: a logo, and what lies behind a page.
     static let mostLogo = 1600, mostBack = 2560
 
+    #if os(macOS)
+    private static let works = "A PNG, a JPEG or an SVG works."
+    #else
+    private static let works = "A PNG or a JPEG works."
+    #endif
+
     @concurrent static func read(_ bytes: Data, isDrawn: Bool, isLogo: Bool) async throws(Because) -> PickPicture {
         let most = isLogo ? mostLogo : mostBack
-        guard let picture = isDrawn ? drawn(bytes, most) : dotted(bytes, most) else { throw Because(why: "That picture can't be read. A PNG, a JPEG or an SVG works.") }
+        guard let picture = isDrawn ? drawn(bytes, most) : dotted(bytes, most) else { throw Because(why: "That picture can't be read. \(works)") }
         let (wide, high) = (picture.width, picture.height)
         // What is behind a page has nothing behind it: what can be seen through is black.
         guard let pen = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: (isLogo ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue) else { throw Because(why: "That picture is too large to be used here.") }

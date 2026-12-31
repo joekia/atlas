@@ -9,8 +9,10 @@ TEAM=$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier | sed -n
 IDS=$(xcrun devicectl list devices 2>/dev/null | grep physical | grep -wE 'connected|available' | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}' || true)
 [ -n "$IDS" ] || { echo "install-phone: no iPhone or iPad is connected. Unlock it, and press Trust if it asks"; exit 1; }
 TO=(); for ID in $IDS; do TO+=(-destination "id=$ID"); done
+# What it was built from: the Mac's ATLAS knows by it whether the phone has the newest (phone/put.sh). Work that is in no commit counts as the last one.
+COMMIT="$(git rev-parse HEAD)" WRITTEN="$(git show -s --format=%ct HEAD)"
 xcodebuild -quiet -project ATLAS.xcodeproj -scheme ATLAS -configuration Release "${TO[@]}" -derivedDataPath build/xcode-device \
-  DEVELOPMENT_TEAM="$TEAM" -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+  ATLAS_COMMIT="$COMMIT" ATLAS_WRITTEN="$WRITTEN" DEVELOPMENT_TEAM="$TEAM" -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 ./forget-builds.sh
 for ID in $IDS; do
   xcrun devicectl device install app --device "$ID" "build/xcode-device/Build/Products/Release-iphoneos/ATLAS.app" >/dev/null

@@ -37,7 +37,7 @@ final class OtherPlayer {
         if sound.volume != loud { sound.volume = loud }
         if player.shown.by == "engine", player.shown.moves, player.at != engineAt?.at { engineAt = (player.at, .now) }
         guard let to = player.shown.other else {
-            if !lingers || !player.shown.goes || player.shown.moves { stop() }
+            if number != 0, !lingers || !player.shown.goes || player.shown.moves { clear() }
             return
         }
         lingers = false
@@ -143,11 +143,6 @@ final class OtherPlayer {
     }
 
     private var loadsNow: Bool { sound.currentItem?.status == .unknown }
-
-    private func stop() {
-        guard number != 0 else { return }
-        clear()
-    }
 
     private func clear() {
         (number, song, on, starts, ready) = (0, "", false, 0, false)

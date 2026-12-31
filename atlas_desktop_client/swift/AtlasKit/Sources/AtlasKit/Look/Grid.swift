@@ -9,7 +9,13 @@ struct Cards: Equatable, Sendable {
 
     /// How much room a page has now.
     let room: Double
-    let card, artist, photo, wide, pin: Double
+    /// Up to this wide a list has no room for a name and an artist beside each other: the fixed parts of a row take 490 on the Mac,
+    /// and in the smallest window with the queue open there are 481. On Windows it changes at the same two widths.
+    var isTight: Bool { Self.isTight(room) }
+    nonisolated static func isTight(_ room: Double) -> Bool { room <= 780 }
+    /// No room for what kind of file it is, either.
+    nonisolated static func isTightest(_ room: Double) -> Bool { room <= 620 }
+    let card, artist, photo, pin: Double
     /// Playlists drawn small, three beside each other on an iPhone.
     let small: Double
     /// Favorites has its albums in one of two columns, in a narrow place in one.
@@ -23,7 +29,6 @@ struct Cards: Equatable, Sendable {
         artist = Self.width(shut, open, clamp(140, shut * 0.13, 185))
         // Two beside each other on a small screen.
         photo = Self.width(shut, open, window.isSmall ? 150 : 206)
-        wide = Self.width(shut, open, 226)
         pin = Self.width(shut, open, 330)
         let side = { (room: Double) in room <= 680 ? room : (room - 36) / 2 }
         half = Self.width(side(shut), side(open), clamp(120, shut * 0.14, 190))

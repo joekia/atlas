@@ -87,12 +87,14 @@
   --sw-page: 282ms;
   --sw-cover: 270ms;
   --sw-land: 200ms;
+  --sw-short: 56px;
   --sw-inset: var(--space-1);
   --sw-key: 112px;
   --sw-queue: 132px;
   --sw-love: 112px;
   --sw-icon: var(--space-4);
   --sw-corner: var(--round-field);
+  --sw-loves: #7a2a1e;
   --sw-notice: 510px;
   --sw-type: 13px;
   --sw-step: 30px;
@@ -993,58 +995,46 @@ html:has(#sw-forward), body:has(#sw-forward), #page:has(#sw-forward), #page:has(
   to { opacity: 0; transform: translateX(calc(var(--sw-direction) * var(--focus-gap))) scale(.32); }
 }
 
-/* The destination occupies the library pane. The player, top bar and
-   queue keep their positions. Only one copy of a moving sleeve is visible. */
-.sw-deck, .sw-flight {
-  position: fixed;
-  pointer-events: none;
-  contain: strict;
-  overflow: clip;
-  z-index: 7;
+/* One page over another (turnPage in swipe.js). The browser keeps a picture of the page that goes, so nothing is built twice. The
+   one on top leaves to the right, or comes from there, and the other shows only where that one is not. What stands around the page
+   lies over it and stays, and the colours of an album lie under it and turn into the next ones in their place. */
+.is-turning:not(.turns-map) {
+  view-transition-name: none;
+  #library { view-transition-name: page; }
+  .sleeve-light { view-transition-name: page-light; }
+  .sw-sleeve { view-transition-name: page-sleeve; }
+  .top { view-transition-name: page-top; }
+  .side { view-transition-name: page-side; }
+  #bar { view-transition-name: page-bar; }
+  .sw-arrow { view-transition-name: page-arrow; }
+  .sw-feedback { view-transition-name: page-says; }
 }
-.sw-deck, .sw-moving { background: var(--ground); isolation: isolate; }
-.sw-flight { z-index: 8; }
-.sw-sleeve { display: block; transform-origin: top left; object-fit: cover; will-change: transform; }
-.sw-away { visibility: hidden !important; }
-.sw-opening::after { content: ""; position: absolute; inset: 0; background: var(--ground); opacity: var(--sw-dim, 0); }
-.sw-moving, .sw-incoming { will-change: transform, clip-path; }
-.sw-under:not(:has(.sleeve-light)) { background: var(--ground); }
-.sw-deck .sw-copy { position: absolute; inset: 0; overflow: hidden; margin-right: 0; }
-.sw-deck .sw-title {
-  position: absolute;
-  top: 45%;
-  width: 100%;
-  padding: var(--space-6);
-  box-sizing: border-box;
-  text-align: center;
-  text-transform: uppercase;
-  font: 700 var(--space-12)/1 var(--font-display);
-}
-.sw-deck .one-row { scroll-snap-type: none; }
-.sw-deck .one-row img, body:has(.sw-deck) .shelf .one-row :is(.cover, .photo) { scale: 1; transition: none; }
-.sw-deck *, .sw-wash, .sw-wash *, .sw-moving .sleeve-light, .sw-moving .sleeve-light * {
-  animation: none !important;
-  transition: none !important;
-}
-.sw-moving #view > .sleeve-light, .sw-deck > .sleeve-light {
-  width: 100vw;
-  height: 100vh;
-  inset: var(--sw-page-top) auto auto var(--sw-page-left);
-}
-body > .sw-wash { z-index: 0; pointer-events: none; }
-body:has(> .sw-wash) #page { position: relative; z-index: 1; }
-body:has(> .sw-wash) .top { background: transparent; }
-.sw-deck:has(.sw-wash) { --ink-muted: #e8e9eb; --ink-faint: #e8e9eb; --line: #ffffff2e; }
-.sw-deck:not(:has(.sw-wash)) { --ink-muted: #9a9893; --ink-faint: #85837d; --line: #2a2a2a; }
-body:has(.sw-deck) #view .track:hover:not(.is-picked) { background: transparent; }
-:is(.sw-copy, body:has(.sw-deck) #view) .track .mini { opacity: 0; }
-:is(.sw-copy, body:has(.sw-deck) #view) .track.is-loved .track-heart { opacity: 1; }
-.sw-drag { user-select: none; -webkit-user-select: none; cursor: grabbing; }
-.sw-drag #page * { cursor: grabbing; }
+/* Beside a page in an album's colours the row at the top is black, and beside the others too: it would stand out as a band. */
+.is-turning .top { background: transparent; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--sw-page); }
+::view-transition-group(page) { overflow: clip; }
+::view-transition-group(page-light) { z-index: -1; }
+::view-transition-group(page-sleeve) { animation-duration: var(--sw-cover); animation-timing-function: var(--settle); }
+::view-transition-old(page), ::view-transition-new(page) { mix-blend-mode: normal; animation-timing-function: var(--settle); animation-fill-mode: both; }
+.turns-back::view-transition-old(page) { animation-name: page-off; }
+.turns-back::view-transition-new(page) { animation-name: page-from-under; }
+.turns-on::view-transition-new(page) { animation-name: page-on; }
+.turns-on::view-transition-old(page) { animation-name: page-under; }
+/* Where it would land is scrolled out of sight: the cover goes with its page. */
+.no-sleeve::view-transition-group(page-sleeve) { animation: sleeve-off var(--sw-page) var(--settle) both; }
+.turns-on.no-sleeve::view-transition-group(page-sleeve) { animation-name: sleeve-under; }
+@keyframes sleeve-off { to { translate: var(--sw-pane) 0; opacity: 0; } }
+@keyframes sleeve-under { to { translate: calc(-.24 * var(--sw-pane)) 0; opacity: 0; } }
+@keyframes page-off { to { transform: translateX(100%); } }
+@keyframes page-on { from { transform: translateX(100%); } }
+@keyframes page-under { from { clip-path: inset(0); } to { transform: translateX(-24%); clip-path: inset(0 76% 0 0); opacity: .55; } }
+@keyframes page-from-under { from { transform: translateX(-24%); clip-path: inset(0 76% 0 0); opacity: .55; } to { clip-path: inset(0); } }
+.sw-drag { user-select: none; -webkit-user-select: none; }
 
 /* Move the contents within each row, keeping both responsive song layouts.
    A short tray uses icons and retains the accessible name of each key. */
-#page:has(#sw-forward) #view .track[data-song] { touch-action: pan-y pinch-zoom; }
+#page:has(#sw-forward) :is(#library, #settings, .queue-row) { touch-action: pan-y pinch-zoom; }
 #view .track.sw-active {
   position: relative;
   isolation: isolate;
@@ -1128,7 +1118,9 @@ body:has(.sw-deck) #view .track:hover:not(.is-picked) { background: transparent;
 .sw-short .sw-action span { display: none; }
 .sw-short .sw-action { flex-grow: 1; }
 .sw-action.sw-heart { background: #3b201e; color: #ff8776; }
-.sw-action.sw-heart:hover, .sw-ready .sw-action.sw-heart { background: var(--signal); color: var(--ink-inverse); }
+.sw-action.sw-heart:hover, .sw-ready .sw-action.sw-heart { background: var(--sw-loves); color: var(--ink); }
+/* Pulled further than both keys, the first one takes the place of the second. */
+.sw-ready:not(.sw-left) .sw-action:nth-child(2) { flex-grow: 0; margin-left: calc(-1 * var(--sw-inset)); }
 
 /* Undo applies to the affected song, even if it already had a copy in the queue. */
 .sw-feedback {
@@ -1165,10 +1157,10 @@ body:has(.sw-deck) #view .track:hover:not(.is-picked) { background: transparent;
 }
 .sw-feedback button:hover, .sw-feedback button:focus-visible { color: var(--ink-inverse); background: var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
-  .sw-action, .sw-action svg { transition: background-color var(--press), scale var(--press); }
+  .sw-action, .sw-action svg { transition: background-color var(--press), scale var(--press), flex-grow var(--press); }
   .sw-action:active { scale: var(--down); }
   .sw-ready .sw-action.sw-heart svg { scale: 1.14; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sw-arrow, .sw-flight, .sw-deck { display: none; animation: none; }
+  .sw-arrow { display: none; }
 }

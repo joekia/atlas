@@ -23,8 +23,8 @@ struct Flow {
     private var spare = Dots(repeating: .zero, count: wide * high)
 
     /// The colours of another cover. They come out of the ones on show now, also when those were still on their way.
-    mutating func turn(to cover: Dots, atOnce: Bool = false) {
-        if next.isEmpty || atOnce {
+    mutating func turn(to cover: Dots) {
+        if next.isEmpty {
             (was, next, mix) = (cover, cover, 1)
         } else {
             (was, next, mix) = (shown, cover, 0)

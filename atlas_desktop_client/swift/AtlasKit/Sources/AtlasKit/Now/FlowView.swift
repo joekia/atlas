@@ -10,28 +10,18 @@ struct FlowView {
     let of: String
     let goes: Bool
     let calm: Bool
+}
 
-    @MainActor func update(_ view: FlowCanvas) {
+extension FlowView: HostedView {
+    func make() -> FlowCanvas { FlowCanvas() }
+    func update(_ view: FlowCanvas) {
         view.show(dots, of: of, calm: calm)
         view.goes = goes
     }
+    static func ends(_ view: FlowCanvas) { view.stop() }
 }
 
-#if os(macOS)
-extension FlowView: NSViewRepresentable {
-    func makeNSView(context: Context) -> FlowCanvas { FlowCanvas() }
-    func updateNSView(_ view: FlowCanvas, context: Context) { update(view) }
-    static func dismantleNSView(_ view: FlowCanvas, coordinator: ()) { view.stop() }
-}
-#else
-extension FlowView: UIViewRepresentable {
-    func makeUIView(context: Context) -> FlowCanvas { FlowCanvas() }
-    func updateUIView(_ view: FlowCanvas, context: Context) { update(view) }
-    static func dismantleUIView(_ view: FlowCanvas, coordinator: ()) { view.stop() }
-}
-#endif
-
-final class FlowCanvas: PlatformView {
+final class FlowCanvas: SeenView {
     private var flow = Flow()
     private var of = ""
     private var link: CADisplayLink?
@@ -77,40 +67,21 @@ final class FlowCanvas: PlatformView {
 
     private func fits() {
         guard metal.frame != bounds, bounds.width > 0 else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        metal.frame = bounds
-        metal.drawableSize = CGSize(width: bounds.width.rounded(), height: bounds.height.rounded())
-        CATransaction.commit()
+        withoutActions {
+            metal.frame = bounds
+            metal.drawableSize = CGSize(width: bounds.width.rounded(), height: bounds.height.rounded())
+        }
         run()
     }
 
     #if os(macOS)
     override func layout() { super.layout(); fits() }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
-        guard let window else { return stop() }
-        NotificationCenter.default.addObserver(self, selector: #selector(seen), name: NSWindow.didChangeOcclusionStateNotification, object: window)
-        run()
-    }
-
-    @objc private func seen() { run() }
-    private var isSeen: Bool { window?.occlusionState.contains(.visible) ?? false }
+    // Behind other windows it draws once more, and then rests by itself.
+    override func sightChanged() { window == nil ? stop() : run() }
     private func makeLink() -> CADisplayLink { displayLink(target: self, selector: #selector(step)) }
     #else
     override func layoutSubviews() { super.layoutSubviews(); fits() }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
-        if window != nil { NotificationCenter.default.addObserver(self, selector: #selector(seen), name: Sight.changed, object: nil) }
-        window == nil ? stop() : run()
-    }
-
-    @objc private func seen() { isSeen ? run() : stop() }
-    private var isSeen: Bool { window != nil && !Sight.shared.isOut }
+    override func sightChanged() { isSeen ? run() : stop() }
     private func makeLink() -> CADisplayLink { CADisplayLink(target: self, selector: #selector(step)) }
     #endif
 

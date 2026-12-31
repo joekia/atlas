@@ -10,14 +10,13 @@ struct ArtistTouch: View {
     @Environment(\.window) private var window
     @Environment(\.edges) private var edges
     @Environment(\.cards) private var cards
-    @Environment(\.palette) private var palette
 
     private var wide: Double { window.isSmall ? 150 : clamp(150, 0.2 * window.width, 196) }
 
     var body: some View {
         let kinds = artist.kinds(app.library.order).filter { !$0.albums.isEmpty }
         VStack(alignment: .leading, spacing: 32) {
-            top
+            top.comes(.heading, page)
             if artist.albums.count > 1, let newest = artist.newest { Newest(app: app, album: newest) }
             if let top = page.top {
                 if !top.all.isEmpty { TopPart(app: app, page: page, artist: artist, top: top) }
@@ -29,6 +28,7 @@ struct ArtistTouch: View {
                     TouchHead(words: kind.label.isEmpty ? "Releases" : kind.label, count: kind.albums.count) { if at == 0, artist.albums.count > 1 { OrderKey(library: app.library) } }
                     PushedRow(isLong: true) { ForEach(kind.albums) { AlbumCard(app: app, album: $0, withArtist: false).frame(width: wide) } }.id(app.library.order)
                 }
+                .comes(.songs, page)
             }
             if !page.clips.isEmpty { ClipsRow(app: app, clips: page.clips).transition(.opacity) }
             AboutPart(page: page, artist: artist)
@@ -79,8 +79,8 @@ struct ArtistMore: View {
             Button { app.picks.toggle(page) } label: { PopoutRow("look", "Change the look") }
         } label: {
             SignView(name: "dots", size: 14).foregroundStyle(palette.ink).frame(width: 40, height: 40)
-                .background(Color(0x050505, 0x66 / 255.0), in: .rect(cornerRadius: 3))
-                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
+                .background(Color(0x050505, 0x66 / 255.0), in: .rect(cornerRadius: Refresh.corner(3, .field)))
+                .overlay { RoundedRectangle(cornerRadius: Refresh.corner(3, .field)).strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
                 .contentShape(.rect)
         }
         .menuOrder(.fixed)
@@ -94,12 +94,10 @@ private struct TouchHead<End: View>: View {
     var count: Int?
     @ViewBuilder let end: End
     @Environment(\.palette) private var palette
-    @Environment(\.window) private var window
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            let size = clamp(24, 0.02 * window.width, 36)
-            Text(words).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+            PeopleHead(words: words)
             if let count { Text("\(count)").data().foregroundStyle(palette.inkMuted) }
             Spacer(minLength: 0)
             end
@@ -156,7 +154,7 @@ private struct Newest: View {
             }
             .padding(10)
             .background(Color(0x050505, 0x66 / 255.0))
-            .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+            .edged(.box, palette.lineStrong)
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -177,10 +175,7 @@ private struct TopPart: View {
         VStack(alignment: .leading, spacing: 6) {
             TouchHead(words: top.areKnownBest ? "Top songs" : "Most played") {
                 if top.hasMore, library.line.up {
-                    Button {
-                        asks = true
-                        Task { await library.moreTop(artist, on: page); asks = false }
-                    } label: { Text(asks ? "Getting more" : "More").type(.sansSemi, 12, line: 28).foregroundStyle(palette.inkMuted).padding(.leading, 24).contentShape(.rect) }
+                    Button { $asks.during { await library.moreTop(artist, on: page) } } label: { Text(asks ? "Getting more" : "More").type(.sansSemi, 12, line: 28).foregroundStyle(palette.inkMuted).padding(.leading, 24).contentShape(.rect) }
                         .buttonStyle(Plain()).disabled(asks)
                 }
             }
@@ -189,12 +184,13 @@ private struct TopPart: View {
                     HStack(spacing: 12) {
                         Text("\(at + 1)").data().foregroundStyle(palette.inkMuted).frame(width: at < 9 ? 9 : 16, alignment: .leading).accessibilityHidden(true)
                         switch one {
-                        case .here(let song): SongRow(app: app, song: song, who: song.album ?? "") { library.play(songs, at: songs.firstIndex(of: song) ?? 0, from: from) }
-                        case .missing(let release): MissingSong(app: app, one: release)
+                        case .here(let song): SongRow(app: app, song: song, nth: songs.firstIndex(of: song), who: song.album ?? "") { library.play(songs, at: songs.firstIndex(of: song) ?? 0, from: from) }
+                        case .missing(let release): MissingSong(app: app, one: release).besideHandful(app, one.id) { library.line.up ? library.wants(release, source: "top-songs") : [] }
                         }
                     }
                 }
             }
+            .handful(app, songs) { library.play(songs, at: $0, from: from) }
         }
     }
 }
@@ -259,7 +255,7 @@ private struct AboutPart: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                .edged(.box, palette.lineStrong)
             }
             .transition(.opacity)
         }

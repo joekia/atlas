@@ -9,8 +9,23 @@ struct HistoryView: View {
     @Environment(\.cards) private var cards
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
+    /// Those of which is known whether they are wanted.
+    @State private var asked: Set<String> = []
+
+    /// The songs of the page that are not in the library, each once.
+    private var missing: [Release] {
+        var seen = Set<String>()
+        return ((history.page?.top.songs ?? []) + history.sessions.flatMap(\.songs)).compactMap(\.missing).filter { seen.insert($0.names).inserted }
+    }
 
     var body: some View {
+        content.task(id: missing.map(\.names)) {
+            let some = missing.filter { !asked.contains($0.names) }
+            if await app.library.askWanted(some) { asked.formUnion(some.map(\.names)) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if let page = history.page {
             let isOneDay = page.calendar.to - page.calendar.from == 1
             // Until one was pressed, a single day is shown session by session and anything longer by what was played most.
@@ -28,6 +43,7 @@ struct HistoryView: View {
                         }
                     }
                     .id("\(view) \(history.turn)")
+                    .onChange(of: view) { app.library.handful.clear() }
                     .transition(.asymmetric(insertion: .opacity.animation(calm ? nil : .easeOut(duration: 0.24)), removal: .identity))
                 } else {
                     Text(page.all > 0 ? "You listened to nothing like that. Try fewer words, or a longer time." : "There is nothing yet. Atlas gets what you listen to from ListenBrainz.").bodyText()
@@ -115,7 +131,7 @@ private struct PastHead: View {
             .padding(EdgeInsets(top: 0, leading: 13, bottom: 0, trailing: 36))
             .frame(height: 34)
             .background(palette.surface1)
-            .overlay { Rectangle().strokeBorder(types ? palette.ink : palette.lineStrong) }
+            .edged(.key, types ? palette.ink : palette.lineStrong)
             .overlay(alignment: .trailing) {
                 if !history.words.isEmpty { SignKey(sign: "out", words: "Clear", size: CGSize(width: 28, height: 28), rests: palette.inkMuted) { app.library.empty(history) }.padding(.trailing, 3) }
             }
@@ -164,7 +180,7 @@ private struct ReadAs: View {
         var body: some View {
             Button(action: press) {
                 Text(label).type(.sans, 13, line: 18).foregroundStyle(palette.ink).padding(EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11))
-                    .background(palette.surface2).overlay { Rectangle().strokeBorder(hovered ? palette.ink : palette.lineStrong) }.contentShape(.rect)
+                    .background(palette.surface2).edged(.key, hovered ? palette.ink : palette.lineStrong).contentShape(.rect)
             }
             .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help(words)
         }
@@ -192,9 +208,9 @@ private struct Band: View {
         }
         .padding(pad + 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { ZStack { BoxLight(covers: app.covers, of: cover.isEmpty ? [] : [cover]).id(cover).transition(.opacity.animation(calm ? nil : .easeOut(duration: 0.7))) }.padding(1) }
+        .background { ZStack { BoxLight(covers: app.covers, of: cover.isEmpty ? [] : [cover], isQuick: false).id(cover).transition(.opacity.animation(calm ? nil : .easeOut(duration: 0.7))) }.refreshed { $0.clipShape(.rect(cornerRadius: Refresh.round(.box) - 1, style: .continuous)) }.padding(1) }
         .animation(calm ? nil : .easeOut(duration: 0.7), value: cover)
-        .overlay { Rectangle().strokeBorder(palette.line).allowsHitTesting(false) }
+        .edged(.box, palette.line)
         .clipped()
         .environment(\.palette, palette)
     }
@@ -234,27 +250,16 @@ private struct PartHead: View {
     let label: String
     let more: String
     var play: (() -> Void)?
-    @Environment(\.window) private var window
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let size = clamp(24, 0.02 * window.width, 36)
         HStack(spacing: 12) {
-            Text(label).type(.display, size, line: size, tracking: 0.012).textCase(.uppercase).accessibilityAddTraits(.isHeader)
+            PeopleHead(words: label)
             Text(more).data()
             Spacer(minLength: 0)
-            if let play { BoxedSign(sign: "play", words: "Play these · the most played songs", press: play) }
+            if let play { SignKey(sign: "play", words: "Play these · the most played songs", rests: palette.ink, rim: palette.lineStrong, press: play) }
         }
     }
-}
-
-/// A round sign with a line round it.
-private struct BoxedSign: View {
-    let sign: String, words: String
-    let press: () -> Void
-    @State private var hovered = false
-    @Environment(\.palette) private var palette
-    var body: some View { SignKey(sign: sign, words: words, rests: palette.ink, rim: hovered ? palette.ink : palette.lineStrong, press: press).onHover { hovered = $0 } }
 }
 
 private struct MostPlayed: View {
@@ -294,11 +299,12 @@ private struct MostPlayed: View {
                         ForEach([0..<half, half..<all.count].filter { !$0.isEmpty }, id: \.self) { some in
                             VStack(spacing: 0) {
                                 ForEach(some, id: \.self) { at in
-                                    PastRow(app: app, song: all[at], mark: "\(at + 1)", more: grouped(all[at].times ?? 0), share: Double(all[at].times ?? 0) / most) { if let id = all[at].id { Task { await library.playMost(history, from: id) } } }
+                                    PastRow(app: app, song: all[at], nth: at, mark: "\(at + 1)", more: grouped(all[at].times ?? 0), share: Double(all[at].times ?? 0) / most) { if let id = all[at].id { Task { await library.playMost(history, from: id) } } }
                                 }
                             }
                         }
                     }
+                    .handful(app, "most", past: all.enumerated().map { (at: $0, song: $1) }) { at in if let id = all[at].id { Task { await library.playMost(history, from: id) } } }
                     .padding(.top, 1)
                     .overlay(alignment: .top) { Hair() }
                 }
@@ -354,7 +360,7 @@ private struct OutsideCard: View {
                         Text(name(one.title)).type(.display, size, line: 0.95 * size).textCase(.uppercase).foregroundStyle(palette.inkMuted).padding(0.08 * room.size.width).frame(width: room.size.width, height: room.size.height, alignment: .bottomLeading)
                     }
                 }
-                .overlay { Rectangle().strokeBorder(palette.line) }
+                .edged(.key, palette.line)
                 .clipped()
             Text(name(one.title)).type(.sansMedium, 14, line: 20).padding(.top, 4)
             Text(one.artist ?? "").small().foregroundStyle(palette.inkMuted)
@@ -372,6 +378,8 @@ private struct OutsideCard: View {
 private struct PastRow: View {
     let app: AppModel
     let song: PastSong
+    /// Its place in the list around it.
+    let nth: Int
     let mark: String
     var markWide = 34.0
     var more: String?
@@ -382,12 +390,21 @@ private struct PastRow: View {
     let play: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.shelf) private var shelf
+
+    private var one: Handful.One? { song.id == nil ? nil : shelf.map { .init(shelf: $0.id, at: nth) } }
 
     var body: some View {
+        let isPicked = app.library.handful.has(one)
+        let row = row(isPicked).background { if isPicked { PickedGround(round: .key) } }
+        if song.id != nil { row.inHandful(app, nth) } else { row.besideHandful(app, "\(nth)") { song.missing.map { app.library.line.up ? app.library.wants($0, source: "stats") : [] } ?? [] } }
+    }
+
+    private func row(_ isPicked: Bool) -> some View {
         let library = app.library, title = name(song.title, or: "No title"), isPlaying = song.id != nil && app.player.song?.id == song.id, isHere = song.id.map(library.saved.contains) ?? false, away = song.id != nil && !library.line.up && !isHere
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             Text(mark).data().foregroundStyle(isPlaying ? palette.signal : palette.inkFaint).fixedSize().frame(width: markWide, alignment: .trailing)
-            Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { Color.clear.overlay { Rectangle().strokeBorder(palette.line) } } }.frame(width: 40, height: 40)
+            Group { if let album = song.album_id { Sleeve(app: app, cover: album, of: album) } else { Color.clear.edged(.small, palette.line) } }.overlay { if isPicked { SignView(name: "here", size: 18).foregroundStyle(Color(0xf6f6f4)).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(0x050505, 0.66)).rounded(.small) } }.frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 0) {
                 (Text(title).font((isPlaying ? Face.sansSemi : .sans).font(14)) + (isHere ? Text(" ↓").font(Face.mono.font(14)).foregroundStyle(palette.inkMuted) : Text("")))
                     .foregroundStyle(song.id == nil ? palette.inkMuted : away ? palette.inkFaint : palette.ink).frame(height: 20)
@@ -402,11 +419,13 @@ private struct PastRow: View {
                 }
                 .opacity(hovered.orTouch ? 1 : 0)
             }
+            // As a top song of an artist that is not here. It stays while nobody points at the row: it says whether it is wanted.
+            if let one = song.missing, library.line.up { WantKey(app: app, one: one, source: "stats", isBare: true).padding(.vertical, -2) }
             if let more { Text(more).data().foregroundStyle(palette.inkMuted).fixedSize() }
         }
         .padding(8)
         .frame(height: 56)
-        .background(hovered && song.id != nil ? palette.surface2 : .clear)
+        .background(hovered && song.id != nil && !isPicked ? palette.surface2 : .clear, in: KeyShape(round: Refresh.now(0, 6)))
         .padding(.bottom, 1)
         .overlay(alignment: .bottomLeading) {
             Hair()
@@ -414,13 +433,14 @@ private struct PastRow: View {
         }
         .opacity(isAround ? 0.5 : 1)
         .contentShape(.rect)
-        .onTapGesture { if song.id != nil { away ? library.say("This song needs a connection.") : play() } }
+        .onTapGesture { if song.id != nil, !library.handful.takes(one, heldKeys) { away ? library.say("This song needs a connection.") : play() } }
         .onHover { hovered = $0 }
         .hand(song.id != nil)
         .help(song.id == nil ? "Not in your library" : "")
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: song.missing == nil ? .combine : .contain)
         .accessibilityAddTraits(song.id == nil ? [] : isPlaying ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { if song.id != nil { play() } }
+        .accessibilityAction { if song.id != nil, !library.handful.takes(one, []) { play() } }
+        .accessibilityValue(isPicked ? "Picked" : "")
     }
 }
 
@@ -527,7 +547,6 @@ private struct DayByDay: View {
     let app: AppModel
     let history: History
     @Environment(\.cards) private var cards
-    @Environment(\.palette) private var palette
 
     private struct Line: Identifiable {
         enum Kind { case day(String), session(PastPage.Session) }
@@ -604,7 +623,7 @@ private struct SessionView: View {
                 Text(session.found < session.listens ? "\(grouped(session.found)) of \(many(session.listens, "song", "songs"))" : "\(many(session.listens, "song", "songs")) // \(longClock(session.seconds))").data().foregroundStyle(palette.inkFaint)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if session.songs.contains(where: { $0.id != nil }) { BoxedSign(sign: "play", words: "Play this session · \(session.name)") { play(0) } }
+            if session.songs.contains(where: { $0.id != nil }) { SignKey(sign: "play", words: "Play this session · \(session.name)", rests: palette.ink, rim: palette.lineStrong) { play(0) } }
         }
         .padding(.top, 12)
     }
@@ -615,9 +634,10 @@ private struct SessionView: View {
         let some = some
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(some, id: \.self) { nth in
-                PastRow(app: app, song: session.songs[nth], mark: session.songs[nth].time ?? "", markWide: wide, isAround: session.found < session.listens && session.songs[nth].hit != true) { play(nth) }
+                PastRow(app: app, song: session.songs[nth], nth: nth, mark: session.songs[nth].time ?? "", markWide: wide, isAround: session.found < session.listens && session.songs[nth].hit != true) { play(nth) }
             }
             if some.count < session.songs.count { BracketKey(words: "All \(session.songs.count) songs") { isWhole = true }.padding(.top, 12) }
         }
+        .handful(app, "\(session.at)", past: some.map { (at: $0, song: session.songs[$0]) }, play: play)
     }
 }

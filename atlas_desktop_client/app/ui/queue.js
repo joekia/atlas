@@ -129,6 +129,23 @@ function songMenu(from, row, song, at) {
   openEdit(from, `"${song.title || "No title"}"`, all, at);
 }
 
+// The song on the player bar has the same menu, on its name, its cover and the line under them (Joey, Dec 31, 2026: "make it so a right
+// click on the song name will give the same submenu"). A finger that is held there does it too.
+document.querySelector(".bar-song").addEventListener("contextmenu", (event) => {
+  const { song } = onBar(), row = event.currentTarget, from = byId("title");
+  if (!song || event.target.closest(".ma-icon")) return;
+  event.preventDefault();
+  const box = from.getBoundingClientRect(), at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: box.left, y: box.top };
+  if (!farHeld()) {
+    row.dataset.at = queue.at;
+    return songMenu(from, row, song, at);
+  }
+  // The queue of another device, and its radio, are not this one's to change.
+  const leads = songLeads(song).filter(([sign]) => ["albums", "artists"].includes(sign));
+  if (lineUp) leads.unshift(["listAdd", "Add to a playlist", () => addToPlaylist([song])]);
+  if (leads.length) openEdit(from, `"${song.title || "No title"}"`, leads, at);
+});
+
 function queueRow(song) {
   const row = el("div", "queue-row");
   row.dataset.song = song.id;

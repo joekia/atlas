@@ -24,23 +24,25 @@ function markAlbums(id, loved) {
   for (const card of everywhere(".card[data-album]")) if (card.dataset.album === id) card.classList.toggle("is-loved", loved);
 }
 
+// Loves a song, or takes that back. An error is thrown, but for the one that plays: the player bar says that one's.
+async function loveSong(song, on) {
+  if (current()?.id === song.id) {
+    if (Boolean(current().loved) !== on) await pressLove();
+    return Boolean(current()?.loved) === on;
+  }
+  took(await tauri.core.invoke("love_song", { id: song.id, on }));
+  markSongs(song.id, on);
+  lovesChanged();
+  note(`love: "${song.title}" is ${on ? "loved now" : "not loved any more"}. Navidrome was told`);
+  return true;
+}
+
 // The heart of a song's row. The song that plays has its own on the player bar, and this one does what that one does.
 // `row.heart` draws how the song stands now.
 function songHeart(row, song) {
   const key = press("mini track-heart", (event) => {
     event.stopPropagation();
-    if (!lineUp) return;
-    if (current() && current().id === song.id) {
-      pressLove();
-      return;
-    }
-    const on = !song.loved;
-    does(key, async () => {
-      took(await tauri.core.invoke("love_song", { id: song.id, on }));
-      markSongs(song.id, on);
-      lovesChanged();
-      note(`love: "${song.title}" is ${on ? "loved now" : "not loved any more"}. Navidrome was told`);
-    });
+    if (lineUp) does(key, () => loveSong(song, !song.loved));
   });
   row.heart = (loved) => {
     song.loved = loved;

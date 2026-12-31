@@ -61,11 +61,5 @@ elif [ -e "$WAS" ]; then
   rm -rf "$KEEP/before/ATLAS.kept"
   mv "$WAS" "$KEEP/before/ATLAS.kept"
 fi
-if [ "$APPS" = /Applications ]; then
-  # What was built and is lying around goes by the same name. In a folder that ends like this the Mac's search does not look. The
-  # one that was used from there until now is taken away: the Dock would go on opening it.
-  if [ -d build ] && [ ! -L build ] && [ ! -e build.noindex ]; then mv build build.noindex && ln -s build.noindex build; fi
-  rm -rf "build/ATLAS Swift.app"
-fi
-[ ! -x forget-builds.sh ] || ./forget-builds.sh
+./forget-builds.sh
 say "ATLAS is in $APPS"

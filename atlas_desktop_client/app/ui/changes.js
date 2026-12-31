@@ -14,7 +14,17 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 78, "version": "0.4.0", "date": null, "name": "Covers for the Daily mix and On this day",
+    "update": 79, "version": "0.4.0", "date": null, "name": "Swipes",
+    "new": [
+      "In the new look, swipe with two fingers on a trackpad, or one on a touch screen: to the right goes back, to the left forward. The pages slide over each other, and an album's cover flies to its place.",
+      "Swipe a song to the right for Play next and Add to queue, to the left for Love. In the queue: Play next and Take out. A note says what was done, with an Undo.",
+      "Forward, beside Back in the new look. Alt with the right arrow, or Ctrl+], does it in both looks.",
+      "Right-click the song on the player bar for its menu, the same as in the queue: Add to a playlist, Go to the album or the artist, Song radio, Take out of the queue."
+    ],
+    "better": []
+  },
+  {
+    "update": 78, "version": "0.4.0", "date": "2026-12-31", "name": "Covers for the Daily mix and On this day",
     "new": [
       "The Daily mix and On this day have covers of their own that move: ATLAS's dial, with the day's albums or the years on it. The pointer goes from one to the next, and its cover comes up in the middle.",
       "Both are playlists now. They stand first in Playlists, under Made for you, and on Explore.",

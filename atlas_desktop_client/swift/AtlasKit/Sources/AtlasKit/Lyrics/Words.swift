@@ -28,13 +28,16 @@ struct Words: Decodable, Equatable, Sendable {
     var says: String?
     var sound: Bool?
     var english: Bool?
-    var english_by: String?
     /// Why how they sound, or what they mean, could not be asked for.
     var no_sound: String?
     var no_english: String?
+    /// Atlas is still to make it.
+    var english_waits: Bool?
     var lines: [Line]
 
     var isTimed: Bool { timing == "lines" }
+    /// There may be more to have under the lines a little later.
+    var isUnfinished: Bool { english_waits == true || no_english != nil || no_sound != nil }
 }
 
 /// The clock the light goes by. The engine says four times a second where the song is; between two of its answers this runs

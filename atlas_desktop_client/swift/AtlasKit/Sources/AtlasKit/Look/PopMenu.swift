@@ -12,15 +12,22 @@ final class PopMenu {
     /// Which row the keyboard is on.
     var at = 0
     fileprivate(set) var box: CGRect?
+    /// Where in the window it opens, when that is under the pointer and not at its key.
+    private(set) var spot: CGRect?
+    /// Where the menu itself is in the window.
+    @ObservationIgnored fileprivate(set) var own: CGRect?
 
     /// Opens it at a key, or closes it when it is open there.
-    func open(at key: String, for name: String, _ rows: [Row]) {
-        guard self.key != key else { return close() }
-        (self.rows, self.name, box, at) = (rows, name, nil, 0)
+    func open(at key: String, for name: String, _ rows: [Row], spot: CGPoint? = nil) {
+        // Under the pointer it goes to where the pointer is now.
+        guard self.key != key || spot != nil else { return close() }
+        if self.key != key { box = nil }
+        (self.rows, self.name, at) = (rows, name, 0)
+        self.spot = spot.map { CGRect(origin: $0, size: .zero) }
         self.key = key
     }
 
-    func close() { (key, rows, box) = (nil, [], nil) }
+    func close() { (key, rows, box, spot, own) = (nil, [], nil, nil, nil) }
 
     func press(_ row: Int) {
         guard rows.indices.contains(row) else { return }
@@ -67,19 +74,21 @@ struct PopMenuView: View {
     let menu: PopMenu
     /// Where the player bar begins.
     let foot: Double
+    @Environment(\.edges) private var edges
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         if let box = menu.box, let key = menu.key {
-            AtKey(box: box, foot: foot - 8) {
+            AtKey(box: menu.spot ?? box, head: edges.top + 8, foot: foot - 8) {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(width: 190, height: 0)
                     ForEach(Array(menu.rows.enumerated()), id: \.offset) { at, row in MenuRow(row: row, on: menu.at == at, points: { menu.at = at }) { menu.press(at) } }
                 }
                 .fixedSize()
-                .padding(7)
+                .padding(Refresh.now(7, 9))
                 .background(Palette().surface1)
-                .overlay { Rectangle().strokeBorder(Palette().lineStrong) }
+                .edged(.box, Palette().lineStrong)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { if menu.key == key { menu.own = $0 } }
                 .pressedOutside(true) { if menu.key == key { menu.close() } }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Edit \(menu.name)")
@@ -104,7 +113,7 @@ private struct MenuRow: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .background(on ? Color(0xffffff, 0x14 / 255.0) : .clear)
+            .background(on ? Color(0xffffff, 0x14 / 255.0) : .clear, in: .rect(cornerRadius: Refresh.corner(0, .small), style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(Plain())
@@ -113,25 +122,27 @@ private struct MenuRow: View {
     }
 }
 
-/// Under the key, or over it where there is no room under it. On a cover, in its middle.
+/// Under the key, or over it where there is no room under it, or beside both where it is long. On a cover, in its middle.
 struct AtKey: Layout {
     let box: CGRect
+    /// Between these two, clear of the clock on an iPhone.
+    var head = 8.0
     let foot: Double
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for one in subviews {
-            let to = Self.place(one.sizeThatFits(.unspecified), at: box, in: bounds.width, foot: foot)
+            let to = Self.place(one.sizeThatFits(.unspecified), at: box, in: bounds.width, head: head, foot: foot)
             one.place(at: CGPoint(x: bounds.minX + to.x, y: bounds.minY + to.y), proposal: .unspecified)
         }
     }
 
-    static func place(_ size: CGSize, at box: CGRect, in wide: Double, foot: Double) -> CGPoint {
+    static func place(_ size: CGSize, at box: CGRect, in wide: Double, head: Double = 8, foot: Double) -> CGPoint {
         let large = box.height > 90
         let left = large ? box.midX - size.width / 2 : box.minX
         var top = large ? box.midY - size.height / 2 : box.maxY + 6
-        if top + size.height > foot { top = large ? foot - size.height : box.minY - size.height - 6 }
-        return CGPoint(x: max(8, min(left, wide - size.width - 8)), y: max(8, top))
+        if top + size.height > foot { top = large || box.minY - size.height - 6 < head ? foot - size.height : box.minY - size.height - 6 }
+        return CGPoint(x: max(8, min(left, wide - size.width - 8)), y: max(head, top))
     }
 }

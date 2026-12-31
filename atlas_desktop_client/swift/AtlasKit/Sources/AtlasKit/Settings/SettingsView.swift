@@ -12,14 +12,14 @@ struct SettingsView: View {
         // field can go on typing when that leads to another tab.
         let fills = settings.tab == .log && window.width > 900
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: Refresh.now(28, 16)) {
                 SettingsHead(app: app)
                 switch settings.tab {
-                case .log: LogPart(app: app).frame(height: fills ? nil : 400)
+                case .log: LogPart(app: app).frame(height: fills ? nil : 400).arrives()
                 case .roadmap: RoadmapView(app: app)
-                default: SettingsList(app: app)
+                default: SettingsList(app: app).arrives()
                 }
-                if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, -12) }
+                if window.width <= 900, !window.isSmall, app.sideIsOpen { SidePlace(app: app, isUnder: true).padding(.top, Refresh.now(-12, 0)) }
             }
             .padding(.bottom, 16)
             .containerRelativeFrame(fills ? .vertical : [], alignment: .top)
@@ -32,7 +32,7 @@ struct SettingsView: View {
         .onScrollGeometryChange(for: [Double].self) { [$0.contentOffset.y, $0.contentSize.height, $0.containerSize.height] } action: { _, now in
             settings.scrolled = now[0]
             settings.room = (now[1], now[2])
-            app.markSettings()
+            settings.mark()
         }
         .contentMargins(.trailing, 16, for: .scrollContent)
         .padding(.trailing, -16)
@@ -63,66 +63,67 @@ private struct SettingsHead: View {
             if window.isSmall {
                 VStack(alignment: .leading, spacing: 16) {
                     field
-                    HStack(spacing: 24) { names }
+                    if Refresh.isOn { names } else { HStack(spacing: 24) { names } }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(alignment: .bottom, spacing: 32) {
+                HStack(alignment: Refresh.now(.bottom, .center), spacing: 32) {
                     names
                     Spacer(minLength: 0)
                     field
                 }
             }
         }
-        .background(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+        .background(alignment: .bottom) { if !Refresh.isOn { Rectangle().fill(palette.line).frame(height: 1) } }
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { wide = $0 }
         .onChange(of: types) { settings.types = types }
         .zIndex(2)
     }
 
-    private var names: some View { ForEach(SettingsModel.Tab.allCases, id: \.self) { tab in PageTab(words: tab.rawValue, on: app.settings.tab == tab) { app.settings.turn(to: tab) } } }
+    /// In the new look on one ground, with a light that travels to the one that is open.
+    @ViewBuilder private var names: some View {
+        let all = SettingsModel.Tab.allCases
+        let keys = ForEach(all, id: \.self) { tab in TabName(words: tab.rawValue, size: Refresh.now(30, 26), on: app.settings.tab == tab) { app.settings.turn(to: tab) } }
+        if Refresh.isOn { Rail(at: app.settings.tab.flatMap { all.firstIndex(of: $0) }, wide: wide <= 560 && !false.orTouch ? 88 : 104) { keys } } else { keys }
+    }
 
     private var field: some View {
-        let settings = app.settings
-        return TextField("", text: Binding { settings.typed } set: { settings.type($0) }, prompt: Text("Find a setting").foregroundStyle(palette.inkFaint))
+        let settings = app.settings, high = Refresh.now(33.0, 36)
+        return outlined(TextField("", text: Binding { settings.typed } set: { settings.type($0) }, prompt: Text("Find a setting").foregroundStyle(palette.inkFaint))
             .textFieldStyle(.plain).autocorrectionDisabled()
             .font(Face.sans.font(14)).foregroundStyle(palette.ink)
             .focused($types)
-            .padding(.leading, 12)
+            .padding(.leading, Refresh.now(12, 13))
             .padding(.trailing, 30)
-            .frame(height: 33)
+            .frame(height: high)
             .overlay(alignment: .trailing) {
                 if !settings.typed.isEmpty {
-                    Button { settings.type("") } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(palette.inkFaint).frame(width: 30, height: 33).contentShape(.rect) }
-                        .buttonStyle(Plain()).hand().help("Clear").accessibilityLabel("Clear")
+                    Button { settings.type("") } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(palette.inkFaint).frame(width: 30, height: high).contentShape(.rect) }
+                        .buttonStyle(KeyStyle()).hand().help("Clear").accessibilityLabel("Clear")
                 }
-            }
-            .overlay(alignment: .bottom) { Rectangle().fill(types ? palette.ink : Color(0xffffff, 0x33 / 255.0)).frame(height: 1).offset(y: 1) }
+            })
             .frame(width: window.isSmall ? nil : clamp(140, 0.28 * wide, 240))
-            .padding(.bottom, window.isSmall ? 0 : 9)
+            .padding(.bottom, window.isSmall || Refresh.isOn ? 0 : 9)
             .accessibilityLabel("Find a setting")
+    }
+
+    /// A line under it, and in the new look one round it.
+    @ViewBuilder private func outlined(_ field: some View) -> some View {
+        if Refresh.isOn { field.background(palette.surface1).edged(.field, types ? palette.inkMuted : palette.line).eases(with: types) } else {
+            field.overlay(alignment: .bottom) { Rectangle().fill(types ? palette.ink : Color(0xffffff, 0x33 / 255.0)).frame(height: 1).offset(y: 1) }
+        }
     }
 }
 
-/// One of the names along the top of a page.
-struct PageTab: View {
-    let words: String
-    var size = 30.0
-    let on: Bool
-    let press: () -> Void
-    @State private var hovered = false
-    @Environment(\.palette) private var palette
+private extension View {
+    /// In the new look it changes little by little when `one` does, and in today's at once.
+    func eases<One: Equatable>(_ by: Animation = Refresh.settle, with one: One) -> some View { modifier(Eases(by: by, one: one)) }
+}
 
-    var body: some View {
-        Button(action: press) {
-            Text(words).type(.display, size, line: size).textCase(.uppercase).foregroundStyle(on || hovered ? Color(0xf6f6f4) : palette.inkMuted)
-                .fixedSize()
-                .padding(.bottom, 12)
-                .overlay(alignment: .bottom) { if on { Rectangle().fill(Color(0xf6f6f4)).frame(height: 2) } }
-                .contentShape(.rect)
-        }
-        .buttonStyle(Plain()).onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
-    }
+private struct Eases<One: Equatable>: ViewModifier {
+    let by: Animation, one: One
+    @Environment(\.accessibilityReduceMotion) private var calm
+    func body(content: Content) -> some View { if Refresh.isOn { content.animation(calm ? nil : by, value: one) } else { content } }
 }
 
 // MARK: The list
@@ -139,7 +140,7 @@ private struct SettingsList: View {
             let rows = part.rows.filter { $0.fits(wanted, in: part.name) }
             return rows.isEmpty ? nil : SettingsPart(name: part.name, note: part.note, rows: rows)
         }
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: Refresh.now(32, 24)) {
             // Only settings are found here, so the changelog steps aside.
             if wanted.isEmpty { Drops(app: app, wide: wide) }
             if parts.isEmpty { Text("No setting says that. The field at the top of the window searches your music.").bodyText() }
@@ -148,13 +149,13 @@ private struct SettingsList: View {
                 VStack(alignment: .leading, spacing: 32) {
                     ForEach(parts) { part in
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(part.name).type(.display, 26, line: 26).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).accessibilityAddTraits(.isHeader)
-                            VStack(spacing: 0) { ForEach(part.rows) { SettingRow(app: app, setting: $0, wanted: wanted, isNarrow: wide <= 560) } }
+                            Text(part.name).type(.display, 26, line: 26).textCase(.uppercase).foregroundStyle(Refresh.now(Color(0xf6f6f4), palette.ink)).accessibilityAddTraits(.isHeader)
+                            VStack(spacing: 0) { ForEach(part.rows) { SettingRow(setting: $0, wanted: wanted, isNarrow: wide <= 560) } }
                             if !part.note.isEmpty { Text(part.note).small().foregroundStyle(palette.inkMuted).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 13).overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) } }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("settings")).minY } action: {
                             settings.tops[part.name] = $0
-                            app.markSettings()
+                            settings.mark()
                         }
                     }
                 }
@@ -164,17 +165,28 @@ private struct SettingsList: View {
         .frame(maxWidth: 1080, alignment: .leading)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { wide = $0 }
         .onChange(of: settings.typed) { settings.scroll.scrollTo(edge: .top) }
+        .onChange(of: parts.map(\.name), initial: true) {
+            settings.parts = $1
+            settings.mark()
+        }
     }
 
-    /// The parts, at the left. It stays while the settings go by.
+    /// The parts, at the left. It stays while the settings go by. In the new look one light travels to the part that is at the top.
     private func index(_ names: [String]) -> some View {
-        let high = 34.0 * Double(names.count)
+        let step = Refresh.now(34.0, 36), high = step * Double(names.count), at = app.settings.marked.flatMap { names.firstIndex(of: $0) }
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(names, id: \.self) { name in
                 Jump(words: name, on: app.settings.marked == name) {
                     let to = (app.settings.tops[name] ?? 0) - 16
                     withAnimation(calm ? nil : .smooth(duration: 0.4)) { app.settings.scroll.scrollTo(y: max(0, to)) }
                 }
+            }
+        }
+        .refreshed {
+            $0.background(alignment: .top) {
+                RoundedRectangle(cornerRadius: Refresh.round(.field), style: .continuous).fill(palette.line).frame(height: step)
+                    .offset(y: step * Double(at ?? 0)).animation(calm ? nil : Refresh.settle, value: at)
+                    .opacity(at == nil ? 0 : 1)
             }
         }
         .frame(width: 150)
@@ -190,27 +202,18 @@ private struct SettingsList: View {
         @Environment(\.palette) private var palette
         var body: some View {
             Button(action: press) {
-                Text(words).type(.sans, 14, line: 20).foregroundStyle(on || hovered ? palette.ink : palette.inkMuted)
-                    .padding(.vertical, 7).padding(.leading, 15).frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(alignment: .leading) { Rectangle().fill(on ? palette.ink : palette.line).frame(width: 1) }
+                Text(words).type(on ? Refresh.now(.sans, .sansSemi) : .sans, 14, line: 20).foregroundStyle(on || hovered ? palette.ink : palette.inkMuted).eases(Refresh.press, with: on || hovered)
+                    .padding(.vertical, Refresh.now(7, 8)).padding(.leading, Refresh.now(15, 12)).frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .leading) { if !Refresh.isOn { Rectangle().fill(on ? palette.ink : palette.line).frame(width: 1) } }
+                    .refreshed { $0.background { RoundedRectangle(cornerRadius: Refresh.round(.field), style: .continuous).fill(hovered && !on ? palette.surface1 : .clear).eases(with: hovered && !on) } }
                     .contentShape(.rect)
             }
-            .buttonStyle(Plain()).onHover { hovered = $0 }.hand()
+            .buttonStyle(KeyStyle()).onHover { hovered = $0 }.hand()
         }
     }
 }
 
-extension AppModel {
-    /// Marks the part of the settings that is at the top, in the list at the left.
-    func markSettings() {
-        guard settings.tab == .settings else { return }
-        let wanted = settings.wanted
-        settings.mark(allSettings.filter { part in part.rows.contains { $0.fits(wanted, in: part.name) } }.map(\.name))
-    }
-}
-
 private struct SettingRow: View {
-    let app: AppModel
     let setting: Setting
     let wanted: [String]
     let isNarrow: Bool
@@ -223,7 +226,7 @@ private struct SettingRow: View {
             switch setting.kind {
             case .on(let now, let set):
                 // All of the row is the switch.
-                Button { set(!now()) } label: { HStack(spacing: 24) { words; SwitchSign(on: now(), hovered: hovered) }.contentShape(.rect) }
+                Button { set(!now()) } label: { HStack(spacing: 24) { words; SwitchSign(on: now(), hovered: hovered, isSetting: true) }.contentShape(.rect) }
                     .buttonStyle(Plain()).hand().onHover { hovered = $0 }
                     .accessibilityRepresentation { Toggle(setting.name, isOn: Binding(get: now, set: set)).accessibilityHint(setting.what()) }
             case .some(let all, let has, let set):
@@ -238,16 +241,16 @@ private struct SettingRow: View {
         }
         .disabled(off)
         .opacity(off ? 0.45 : 1)
-        .padding(.vertical, 13)
+        .padding(.vertical, Refresh.now(13, 12))
         .overlay(alignment: .top) { Rectangle().fill(palette.line).frame(height: 1) }
         .padding(.top, 1)
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
-            lit(setting.name).type(.sans, 15, line: 21).foregroundStyle(palette.ink)
+            lit(setting.name).type(Refresh.now(.sans, .sansMedium), 15, line: 21).foregroundStyle(palette.ink)
             // 60 of the letter 0, at this size.
-            lit(setting.what()).small().foregroundStyle(setting.wrong() ? palette.signal : palette.inkMuted).frame(maxWidth: 432, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            lit(setting.what()).type(.sans, Refresh.now(12, 13), line: Refresh.now(16, 18)).foregroundStyle(setting.wrong() ? palette.signal : palette.inkMuted).frame(maxWidth: Refresh.now(432, 468), alignment: .leading).fixedSize(horizontal: false, vertical: true)
             setting.under?()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -272,31 +275,51 @@ private struct SettingRow: View {
         switch setting.kind {
         case .slide(let now, let set, let says): SettingSlide(name: setting.name, now: now(), set: set, says: says)
         case .among(let all, let now, let set):
-            HStack(spacing: 0) {
-                ForEach(all, id: \.value) { one in
-                    if one.value != all.first?.value { Rectangle().fill(Color(0xffffff, 0x26 / 255.0)).frame(width: 1) }
-                    ChoiceKey(words: one.words, on: now() == one.value) { set(one.value) }
+            if Refresh.isOn {
+                Rail(at: all.firstIndex { $0.value == now() }, isEven: false, gap: 4, round: Refresh.round(.field), rests: false) {
+                    ForEach(all, id: \.value) { one in ChoiceKey(words: one.words, on: now() == one.value) { set(one.value) }.slidTo { set(one.value) } }
                 }
+                .fixedSize()
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(all, id: \.value) { one in
+                        if one.value != all.first?.value { Rectangle().fill(Color(0xffffff, 0x26 / 255.0)).frame(width: 1) }
+                        ChoiceKey(words: one.words, on: now() == one.value) { set(one.value) }
+                    }
+                }
+                .fixedSize()
+                .padding(1)
+                .edged(.key, Color(0xffffff, 0x40 / 255.0))
             }
-            .fixedSize()
-            .padding(1)
-            .overlay { Rectangle().strokeBorder(Color(0xffffff, 0x40 / 255.0)) }
         case .from(let all, let now, let set): SettingList(name: setting.name, all: all(), now: now(), press: set)
         default: EmptyView()
         }
     }
 }
 
-/// The square switch.
+/// The square switch. In the new look it is round, and in the Settings larger, without a line.
 struct SwitchSign: View {
     let on: Bool
     var hovered = false
+    var isSetting = false
+    @Environment(\.isEnabled) private var can
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
-    var body: some View {
-        Rectangle().fill(on ? palette.ink : .clear)
-            .overlay { Rectangle().strokeBorder(on || hovered ? palette.ink : Color(0xffffff, 0x80 / 255.0)) }
-            .overlay(alignment: .leading) { Rectangle().fill(on ? Color(0x0a0a0a) : Color(0xa3a8b1)).frame(width: 12, height: 12).offset(x: on ? 22 : 4) }
+    var body: some View { if isSetting, Refresh.isOn { large } else { small } }
+
+    private var large: some View {
+        Capsule().fill(on ? palette.ink : palette.line)
+            .overlay(alignment: .leading) { Circle().fill(on ? palette.inkInverse : palette.inkMuted).frame(width: 16, height: 16).offset(x: on ? 20 : 4) }
+            .overlay { if hovered, can { Capsule().inset(by: -0.5).stroke(palette.inkMuted) } }
+            .frame(width: 40, height: 24)
+            .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.16), value: on)
+    }
+
+    private var small: some View {
+        let round = Refresh.corner(0) > 0 ? 10.0 : 0
+        return RoundedRectangle(cornerRadius: round).fill(on ? palette.ink : .clear)
+            .overlay { RoundedRectangle(cornerRadius: round).strokeBorder(on || hovered ? palette.ink : Color(0xffffff, 0x80 / 255.0)) }
+            .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: round).fill(on ? Color(0x0a0a0a) : Color(0xa3a8b1)).frame(width: 12, height: 12).offset(x: on ? 22 : 4) }
             .frame(width: 38, height: 20)
             .animation(calm ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.16), value: on)
     }
@@ -307,17 +330,22 @@ private struct ChoiceKey: View {
     let words: String, on: Bool
     var isApart = false
     let press: () -> Void
-    @State private var hovered = false
+    @State private var points = false
+    @Environment(\.isSlidOver) private var slidOver
+    @Environment(\.isEnabled) private var can
     @Environment(\.palette) private var palette
     var body: some View {
+        // While somebody slides, the glass says which one is meant.
+        let on = self.on && slidOver == nil, hovered = slidOver ?? points
+        let shape = RoundedRectangle(cornerRadius: Refresh.corner(0, isApart ? .key : .small), style: .continuous), look = [on, hovered]
         Button(action: press) {
-            Text(words).type(.sans, 13, line: 18).lineLimit(1).foregroundStyle(on ? palette.inkInverse : hovered ? palette.ink : palette.inkMuted)
+            Text(words).type(.sans, 13, line: 18).lineLimit(1).foregroundStyle(on ? palette.inkInverse : hovered ? palette.ink : palette.inkMuted).eases(Refresh.press, with: look)
                 .padding(.vertical, 6).padding(.horizontal, 12).padding(isApart ? 1 : 0)
-                .background(on ? palette.ink : .clear)
-                .overlay { if isApart { Rectangle().strokeBorder(on ? palette.ink : Color(0xffffff, 0x33 / 255.0)) } }
+                .background { shape.fill(on ? palette.ink : hovered && slidOver == nil && can ? Refresh.now(.clear, palette.line) : .clear).eases(with: look) }
+                .overlay { if isApart { shape.strokeBorder(on ? palette.ink : Color(0xffffff, 0x33 / 255.0)).eases(with: look) } }
                 .contentShape(.rect)
         }
-        .buttonStyle(Plain()).fixedSize().onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(KeyStyle()).fixedSize().onHover { points = $0 }.hand().accessibilityAddTraits(self.on ? .isSelected : [])
     }
 }
 
@@ -364,7 +392,7 @@ private struct SettingList: View {
                     Path { $0.addLines([.init(x: 1.5, y: 5), .init(x: 5, y: 1.5), .init(x: 8.5, y: 5)]); $0.addLines([.init(x: 1.5, y: 9), .init(x: 5, y: 12.5), .init(x: 8.5, y: 9)]) }
                         .stroke(palette.ink).frame(width: 10, height: 14).padding(.trailing, 11)
                 }
-                .overlay { Rectangle().strokeBorder(hovered ? palette.ink : Color(0xffffff, 0x40 / 255.0)) }
+                .edged(.key, hovered ? palette.ink : Color(0xffffff, 0x40 / 255.0))
                 .frame(maxWidth: 260, alignment: .trailing)
                 .contentShape(.rect)
         }
@@ -392,7 +420,7 @@ private struct Drops: View {
         let settings = app.settings, isNarrow = wide <= 720, side = isNarrow ? 16.0 : 24.0
         if let now = Change.shown.first {
             VStack(alignment: .leading, spacing: 0) {
-                Group {
+                boxed(Group {
                     if isNarrow {
                         VStack(alignment: .leading, spacing: 0) {
                             line(now, gap: 16).padding(.horizontal, 16).padding(.vertical, 12)
@@ -407,8 +435,7 @@ private struct Drops: View {
                     }
                 }
                 .padding(1)
-                .background(palette.surface1)
-                .overlay { Rectangle().strokeBorder(palette.lineStrong) }
+                .background(palette.surface1))
                 if settings.dropsAreOpen {
                     VStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: 12) {
@@ -419,19 +446,18 @@ private struct Drops: View {
                         .padding(.horizontal, side + 1).padding(.top, isNarrow ? 12 : 16).padding(.bottom, isNarrow ? 13 : 17)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(palette.surface1)
-                        .overlay { Frame().stroke(palette.lineStrong, lineWidth: 1) }
+                        .overlay { Frame().stroke(Refresh.now(palette.lineStrong, palette.line), lineWidth: 1) }
                         let before = Change.shown.dropFirst(), rows = settings.showsAllDrops ? before : before.prefix(Self.first)
-                        VStack(spacing: 0) {
+                        ended(VStack(spacing: 0) {
                             ForEach(rows) { drop in
-                                if !drop.isMacs, drop.id == Change.all.first?.id, now.isMacs {
-                                    Text("Before the Mac's app updated itself").label().foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, side).padding(.top, 16).padding(.bottom, 6)
+                                if !drop.isMacs, drop.id == Change.before.first?.id {
+                                    Text(Change.isMac ? "Before the Mac's app updated itself" : "Before this app").label().foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, side).padding(.top, 16).padding(.bottom, 6)
                                 }
                                 if drop.id != rows.first?.id { Rectangle().fill(palette.line).frame(height: 1) }
                                 DropBefore(app: app, drop: drop, isNarrow: isNarrow)
                             }
                         }
-                        .padding(.bottom, 1).padding(.horizontal, 1)
-                        .overlay { Frame().stroke(palette.line, lineWidth: 1) }
+                        .padding(.bottom, 1).padding(.horizontal, 1))
                         if before.count > Self.first, !settings.showsAllDrops { BracketKey(words: "All \(Change.shown.count) updates") { settings.showsAllDrops = true }.padding(.top, 12) }
                     }
                     .transition(.asymmetric(insertion: .opacity.animation(calm ? nil : .easeOut(duration: 0.32)), removal: .identity))
@@ -440,23 +466,41 @@ private struct Drops: View {
         }
     }
 
+    /// The box of the newest one. In the new look it is round, and goes on in what opens under it.
+    @ViewBuilder private func boxed(_ box: some View) -> some View {
+        if Refresh.isOn {
+            let round = Refresh.round(.box), foot = app.settings.dropsAreOpen ? 0 : round
+            let shape = UnevenRoundedRectangle(topLeadingRadius: round, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: round, style: .continuous)
+            box.clipShape(shape).overlay { shape.strokeBorder(hovered ? palette.lineStrong : palette.line).eases(with: hovered).allowsHitTesting(false) }
+        } else { box.edged(.key, palette.lineStrong) }
+    }
+
+    /// The ones before, which end it.
+    @ViewBuilder private func ended(_ list: some View) -> some View {
+        if Refresh.isOn {
+            let shape = UnevenRoundedRectangle(bottomLeadingRadius: Refresh.round(.box), bottomTrailingRadius: Refresh.round(.box), style: .continuous)
+            // Its line at the top lies outside, and is cut off.
+            list.clipShape(shape).overlay { shape.strokeBorder(palette.line).padding(.top, -1).clipped().allowsHitTesting(false) }
+        } else { list.overlay { Frame().stroke(palette.line, lineWidth: 1) } }
+    }
+
     private func line(_ now: Change, gap: Double) -> some View {
         let open = app.settings.dropsAreOpen
         return Button { app.settings.openDrops(!open) } label: {
             HStack(spacing: gap) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    if wide > 720 { Text(now.isMacs ? "Mac update" : "Update").label().foregroundStyle(palette.inkFaint) }
-                    Text("\(now.update)").type(.display, 40, line: 34.4).foregroundStyle(Color(0xf6f6f4))
+                    if wide > 720 { Text(Change.isMac ? "Mac update" : "Update").label().foregroundStyle(palette.inkFaint) }
+                    Text("\(now.update)").type(.display, 40, line: 34.4).foregroundStyle(Refresh.now(Color(0xf6f6f4), palette.ink))
                     if wide > 720 { Text("Version \(now.version)").data().foregroundStyle(palette.inkMuted) }
                 }
                 .fixedSize()
-                Balanced { Text(now.name).type(.display, 22, line: 23.1).textCase(.uppercase).foregroundStyle(Color(0xf6f6f4)).multilineTextAlignment(.leading) }.frame(maxWidth: .infinity, alignment: .leading)
+                Balanced { Text(now.name).type(.display, 22, line: 23.1).textCase(.uppercase).foregroundStyle(Refresh.now(Color(0xf6f6f4), palette.ink)).multilineTextAlignment(.leading) }.frame(maxWidth: .infinity, alignment: .leading)
                 Path { $0.addLines([.init(x: 0, y: 0), .init(x: 5.5, y: 5.5), .init(x: 11, y: 0)]) }.stroke(hovered ? palette.ink : palette.inkMuted, lineWidth: 1.5).frame(width: 11, height: 5.5)
-                    .rotationEffect(.degrees(open ? 180 : 0)).frame(width: 12)
+                    .rotationEffect(.degrees(open ? 180 : 0)).eases(with: open).frame(width: 12)
             }
             .contentShape(.rect)
         }
-        .buttonStyle(Plain()).onHover { hovered = $0 }.hand().help(open ? "" : "What changed, and the updates before")
+        .buttonStyle(KeyStyle()).onHover { hovered = $0 }.hand().help(open ? "" : "What changed, and the updates before")
         .accessibilityValue(open ? "open" : "shut")
     }
 
@@ -466,6 +510,7 @@ private struct Drops: View {
         return VStack(alignment: wide > 720 ? .trailing : .leading, spacing: 8) {
             Text(updates.words(Self.app)).small().foregroundStyle(updates.isWrong ? palette.signal : palette.inkMuted)
             if updates.isReady { BracketKey(words: "Restart now") { updates.restart() } }
+            if updates.stand.state == "key" { BracketKey(words: "Add the key", press: app.askKey) }
             if let last = updates.stand.last_time { Text(last).small().foregroundStyle(palette.signal) }
         }
     }
@@ -561,9 +606,10 @@ private struct LogPart: View {
             }
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.top, for: .alignment)
+            .fadesOut(top: true)
             .frame(minHeight: 200, maxHeight: .infinity)
             .background(palette.surface1)
-            .overlay { Rectangle().strokeBorder(palette.line) }
+            .edged(.card, palette.line)
         }
     }
 }

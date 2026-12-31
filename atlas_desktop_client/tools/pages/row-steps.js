@@ -133,12 +133,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const placed = () => page.evaluate(() => { const { left, top, width, height } = byId("window-enlarge").getBoundingClientRect(); return [left, top, width, height].map((one) => Math.round(one * devicePixelRatio)).join(); });
   is("on Windows there are three keys at the right, and no room at the left", (await keys()) === "Minimize,Maximize,Close" && await page.evaluate(() => byId("back").getBoundingClientRect().left === byId("top").getBoundingClientRect().left && !document.documentElement.classList.contains("has-buttons")));
   const crowded = [];
+  // (the new look has Forward beside Back, and a little less room round its tabs in the smallest window)
+  const room = await page.evaluate(() => refreshOn) ? 8 : 12;
   for (const [width, height] of [[2560, 1440], [1920, 1080], [1280, 828], [1080, 700], [900, 600]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(350);
     const [back, nav, search, settings, shrink, close] = [await spot("#back"), await spot(".top nav"), await spot("#search"), await spot("#go-settings"), await spot("#window-shrink"), await spot("#window-close")];
     const sign = await spot("#window-close svg path"), row = await spot("#top");
-    const fits = nav.left - back.right >= 12 && search.left - nav.right >= 12 && shrink.left - settings.right >= 12 && close.right === width && close.top === 0 && Math.abs(close.height - row.height) <= 1 &&
+    const fits = nav.left - back.right >= 12 && search.left - nav.right >= room && shrink.left - settings.right >= 12 && close.right === width && close.top === 0 && Math.abs(close.height - row.height) <= 1 &&
       Math.abs(sign.top + sign.height / 2 - settings.top - settings.height / 2) <= 1.5 && (await snaps()) === (await placed());
     if (!fits) crowded.push(`${width}: ${JSON.stringify({ back: back.right, nav: [nav.left, nav.right], search: search.left, settings: settings.right, shrink: shrink.left, close, sign, snaps: await snaps(), placed: await placed() })}`);
     await shot(page, `row-pc-${width}`);

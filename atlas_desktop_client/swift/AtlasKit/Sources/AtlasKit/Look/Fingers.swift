@@ -11,6 +11,15 @@ extension Bool {
         self
         #endif
     }
+
+    /// For what is so only where there is a finger.
+    var andTouch: Bool {
+        #if os(iOS)
+        self
+        #else
+        false
+        #endif
+    }
 }
 
 #if os(iOS)
@@ -24,13 +33,18 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
     /// What it lies on, a button or a list, waits until it is clear that the finger is not held. It is as soon as it moves or lifts.
     var isFirst = false
     let space: Space
+    /// Places where a hold is somebody else's.
+    var skips: ((CGPoint) -> Bool)?
     let moves: (_ from: CGPoint, _ to: CGPoint) -> Void
     /// Also when iOS takes the finger away.
     let ends: () -> Void
 
     final class Hand: NSObject, UIGestureRecognizerDelegate {
         var from: CGPoint?, isOff = false, isFirst = false
-        func gestureRecognizer(_ press: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { isFirst }
+        /// Whether a finger that comes down there is somebody else's.
+        var skips: ((CGPoint) -> Bool)?
+        func gestureRecognizer(_ press: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { skips?(touch.location(in: nil)) != true }
+        func gestureRecognizer(_ press: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { isFirst && !(other is UIPanGestureRecognizer) }
     }
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Hand { Hand() }
 
@@ -39,11 +53,19 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
         press.minimumPressDuration = after
         press.isEnabled = on
         context.coordinator.isFirst = isFirst
+        keep(context)
         press.delegate = context.coordinator
         return press
     }
 
-    func updateUIGestureRecognizer(_ press: UILongPressGestureRecognizer, context: Context) { if press.isEnabled != on { press.isEnabled = on } }
+    func updateUIGestureRecognizer(_ press: UILongPressGestureRecognizer, context: Context) {
+        keep(context)
+        if press.isEnabled != on { press.isEnabled = on }
+    }
+    private func keep(_ context: Context) {
+        let converter = context.converter, space = space
+        context.coordinator.skips = skips.map { skips in { skips(converter.convert(globalPoint: $0, to: space)) } }
+    }
 
     func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
         let hand = context.coordinator, at = context.converter.location(in: space)
@@ -61,6 +83,19 @@ struct HeldDrag<Space: CoordinateSpaceProtocol>: UIGestureRecognizerRepresentabl
         default: break
         }
     }
+}
+
+/// The other button of a mouse or a trackpad on an iPad.
+struct OtherTap: UIGestureRecognizerRepresentable {
+    let press: (_ inWindow: CGPoint, _ inIt: CGPoint) -> Void
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let tap = UITapGestureRecognizer()
+        tap.buttonMaskRequired = .secondary
+        // A finger has no buttons, and would count.
+        tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+        return tap
+    }
+    func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) { if tap.state == .ended { press(context.converter.location(in: .named("window")), context.converter.location(in: .local)) } }
 }
 
 extension View {

@@ -32,12 +32,12 @@ function openEdit(from, name, rows, at) {
   }));
   editMenu.hidden = false;
   from.setAttribute("aria-expanded", "true");
-  // Under the key, or over it where there is no room under it. On a cover, in its middle.
+  // Under the key, or over it where there is no room under it. On a cover, in its middle. Never on the player bar, which would hide it.
   const box = from.getBoundingClientRect(), { offsetWidth: wide, offsetHeight: high } = editMenu, foot = byId("bar").getBoundingClientRect().top - 8;
   const large = box.height > 90;
   let left = large ? box.left + (box.width - wide) / 2 : box.left, top = large ? box.top + (box.height - high) / 2 : box.bottom + 6;
   if (at) [left, top] = [at.x, at.y];
-  if (top + high > foot) top = at ? (at.y - high > 8 ? at.y - high : foot - high) : large ? foot - high : box.top - high - 6;
+  if (top + high > foot) top = at ? (at.y <= foot && at.y - high > 8 ? at.y - high : foot - high) : large ? foot - high : box.top - high - 6;
   left = Math.max(8, Math.min(left, innerWidth - wide - 8));
   Object.assign(editMenu.style, { left: `${left}px`, top: `${Math.max(8, top)}px` });
   editMenu.firstElementChild.focus({ preventScroll: true });

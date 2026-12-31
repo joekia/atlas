@@ -10,6 +10,7 @@ struct ExploreView: View {
     var body: some View {
         MixHead(app: app, page: page, told: told, isWhole: false)
         if app.library.line.up { VibeBand(app: app) }
+        if !page.thisDayIsLast { ThisDayCard(app: app, page: page) }
         ForEach([ExplorePage.Row(label: "Picked for today", albums: told.albums)] + told.rows, id: \.label) { row in
             if !row.albums.isEmpty {
                 Text(row.label).label().foregroundStyle(palette.inkFaint).padding(.top, 16).accessibilityAddTraits(.isHeader)
@@ -17,6 +18,7 @@ struct ExploreView: View {
             }
             if row.label == "Picked for today", let pair = page.pair { ChainBand(app: app, pair: pair).transition(.opacity) }
         }
+        if page.thisDayIsLast { ThisDayCard(app: app, page: page) }
     }
 }
 
@@ -32,9 +34,10 @@ struct MixView: View {
         LazyVStack(spacing: 0) {
             Rectangle().fill(palette.line).frame(height: 1)
             ForEach(Array(told.mix.enumerated()), id: \.offset) { at, song in
-                SongRow(app: app, song: song, look: .numbered, number: String(at + 1), who: [song.artist, song.album].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")) { app.library.play(told.mix, at: at, from: told.from) }
+                SongRow(app: app, song: song, nth: at, look: .numbered, number: String(at + 1), who: who(song)) { app.library.play(told.mix, at: at, from: told.from) }
             }
         }
+        .handful(app, told.mix) { app.library.play(told.mix, at: $0, from: told.from) }
     }
 }
 
@@ -54,6 +57,10 @@ private struct MixHead: View {
     let isWhole: Bool
     @State private var hovered = false
     @Environment(\.palette) private var palette
+    @Environment(\.cards) private var cards
+    @Environment(\.window) private var window
+    /// On a small screen its own page has it as wide as there is room.
+    private var side: Double { window.isSmall ? min(isWhole ? 360 : 260, cards.room) : 240 }
 
     var body: some View {
         let library = app.library, songs = told.mix, opens = !isWhole && !songs.isEmpty
@@ -74,9 +81,7 @@ private struct MixHead: View {
                     Text("\(plural(songs.count, "song", "songs")) // \(longClock(songs.reduce(0) { $0 + ($1.seconds ?? 0) }))").data()
                     if !isWhole { Text(told.artists).small().foregroundStyle(palette.inkMuted) }
                     HStack(spacing: 8) {
-                        HeadKey(sign: "play", words: "Play · Daily mix", main: true) { library.play(songs, at: 0, from: told.from) }
-                        HeadKey(sign: "playNext", words: "Play Next") { library.add(songs, next: true) }
-                        HeadKey(sign: "playLast", words: "Play Last") { library.add(songs, next: false) }
+                        ListenKeys(app: app, songs: songs, from: told.from, words: "Play · Daily mix")
                         if library.line.up {
                             HeadKey(sign: "again", words: "Get a new one", can: !page.asksMore) { library.anotherMix() }.padding(.leading, 12)
                             HeadKey(sign: "listAdd", words: "Keep as playlist") { library.addToPlaylist(songs) }
@@ -90,7 +95,7 @@ private struct MixHead: View {
         .padding(.bottom, 16)
     }
 
-    private var covers: some View { MixCovers(app: app, covers: Covers.once(told.mix), of: Covers.albums(told.mix), side: 200).contentShape(.rect) }
+    private var covers: some View { DayCover(app: app, dial: told.dial).frame(width: side).contentShape(.rect) }
 }
 
 /// One of the keys under the name of an album, a mix or a playlist.
@@ -118,6 +123,16 @@ struct ExplorePage: Decodable, Sendable {
     var mix: [Song]
     var albums: [Album]
     var rows: [Row]
+    /// The albums its cover has for dots. A page that was kept from before there were any has none.
+    var dots: [Dot]?
+    struct Dot: Decodable, Equatable, Sendable { var cover: String?; var album: String? }
+
+    var dial: DayDial {
+        var albums: Set<String> = []
+        let dots = dots ?? mix.filter { $0.cover?.isEmpty == false && albums.insert($0.album_id ?? $0.cover!).inserted }.prefix(11).map { Dot(cover: $0.cover, album: $0.album_id) }
+        let many = String(format: "%02d", dots.count)
+        return DayDial(title: "Daily mix", day: day, dots: dots.enumerated().map { .init(cover: $1.cover, words: String(format: "%02d", $0 + 1) + " / " + many) })
+    }
 
     /// Where its songs come from, for the queue to say.
     var from: Lineup.From { .init(kind: "mix", name: "Daily mix", cover: mix.first?.cover) }

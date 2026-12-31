@@ -167,6 +167,8 @@ impl Upkeep {
     fn told(&self) -> Json {
         let mut told = self.updates.told(lock(&self.key).is_some());
         told["commit"] = self.itself.commit.as_str().into();
+        // Which version the new app is, for one that is ready.
+        told["version"] = self.updates.ready().and_then(|(app, _)| about(&app, "CFBundleShortVersionString").ok()).into();
         told
     }
 
