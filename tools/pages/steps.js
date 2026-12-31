@@ -1636,6 +1636,17 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await row(1).click({ button: "right" });
     is("the other button opens the same menu", (await says()).startsWith("Play next"));
     await page.keyboard.press("Escape");
+    for (const [on, what] of [["#title", "its name"], ["#bar-artist", "the line under it"], ["#open-now", "its cover"]]) {
+      await page.click(on, { button: "right" });
+      is(`on the player bar it is the song's menu too: ${what}`, (await says()) === "Add to a playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
+      if (on === "#title") {
+        await shot(page, "queue-menu-bar");
+        is("it stands over the bar", await page.evaluate(() => { const menu = document.querySelector(".edit-menu").getBoundingClientRect(); return menu.left >= 8 && menu.top >= 8 && menu.bottom <= innerHeight; }));
+      }
+      await page.keyboard.press("Escape");
+    }
+    await page.click("#love", { button: "right" });
+    is("but not on the heart", await page.evaluate(() => document.querySelector(".edit-menu").hidden));
     await row(2).hover();
     await row(2).getByRole("button", { name: /out of the queue$/ }).click();
     await page.waitForTimeout(400);
@@ -4810,7 +4821,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // Back goes on working with what was put back.
     await press("favorites");
     await page.click("#back");
-    is("Back goes to the tab before", await page.evaluate(() => here.kind === "orbits" && shown));
+    is("Back goes to the tab before", await until(() => here.kind === "orbits" && shown));
     const opens = await page.evaluate(() => {
       const from = performance.now();
       byId("go-settings").click();

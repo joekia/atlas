@@ -461,6 +461,7 @@ module.exports = async ({ part, open, is, shot }) => {
   const now = await see(() => view.textContent);
   is(`an answer that comes late lands on no other page${now === albums ? "" : `: it said "${albums.slice(0, 300)}", and then "${now.slice(0, 300)}"`}`, await see(() => here.kind === "library" && !document.querySelector(".this-day")) && now === albums);
   await page.click("#back");
+  await until(() => here.kind !== "library");
   is("but Back has it", (await rows()).startsWith("2020 | Mira Vale"));
   await page.close();
 
