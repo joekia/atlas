@@ -54,6 +54,61 @@ import Testing
         #expect(pressed.all == [1, 3, 0])
     }
 
+    /// Held on a key for long it is a press like any other, also on the one that is on. From there it can be slid without going far first.
+    @Test(.mouse) func aLongHoldIsAPress() async throws {
+        let sliding = Sliding(), pressed = Pressed(), stage = Stage(NSHostingView(rootView: Keys(pressed: pressed).environment(\.sliding, sliding)), size: CGSize(width: 400, height: 200), front: true)
+        try await Task.sleep(for: .milliseconds(100))
+        for nth in [1, 1] {
+            try await mouse(stage, .leftMouseDown, x(nth))
+            try await Task.sleep(for: .milliseconds(400))
+            try await mouse(stage, .leftMouseUp, x(nth))
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        #expect(pressed.all == [1, 1])
+        // Up and down it stays on its key, and then it goes along them.
+        try await mouse(stage, .leftMouseDown, x(0)); try await mouse(stage, .leftMouseDragged, x(0), 110)
+        try await Task.sleep(for: .milliseconds(400))
+        try await mouse(stage, .leftMouseDragged, x(3), 110); try await mouse(stage, .leftMouseUp, x(3), 110)
+        #expect(pressed.all == [1, 1, 3])
+        // Escape ends it, and the next one is as ever.
+        try await mouse(stage, .leftMouseDown, x(3)); try await mouse(stage, .leftMouseDragged, x(1))
+        #expect(sliding.leaves() && !sliding.leaves())
+        try await mouse(stage, .leftMouseDragged, x(0)); try await mouse(stage, .leftMouseUp, x(0))
+        #expect(pressed.all == [1, 1, 3] && !sliding.leaves())
+        try await slides(stage, from: x(3), to: x(0))
+        #expect(pressed.all == [1, 1, 3, 0])
+    }
+
+    /// The tabs of the header, and a setting with several keys: the light is only there while somebody slides.
+    @Test(.mouse, .enabled(if: Bench.isNewLook)) func theTabsAndASetting() async throws {
+        let server = try Server(), bench = Bench()
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app, front: true), was = stage.window.frame
+        await app.start()
+        app.library.go(.playlists)
+        try await until("the playlists") { app.library.here?.place == .playlists && app.library.here?.isDrawn == true }
+        try await Task.sleep(for: .milliseconds(900))
+        for x in [682.0, 670, 600, 513] { try await mouse(stage, x == 682 ? .leftMouseDown : .leftMouseDragged, x, 828 - 38) }
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("slide-tabs")
+        try await mouse(stage, .leftMouseUp, 513, 828 - 38)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(app.library.here?.place == Tab.explore.place)
+        app.settings.open(.settings)
+        try await Task.sleep(for: .milliseconds(600))
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { try await mouse(stage, kind, 91, 828 - 408) }
+        try await Task.sleep(for: .milliseconds(900))
+        let look = app.tabLook
+        for x in [680.0, 690, 740, 775] { try await mouse(stage, x == 680 ? .leftMouseDown : .leftMouseDragged, x, 828 - 177) }
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("slide-setting")
+        try await mouse(stage, .leftMouseUp, 775, 828 - 177)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(app.tabLook == .icons)
+        app.tabLook = look
+        #expect(stage.window.frame == was)
+    }
+
     /// The player's keys and the tools of Playlists in the whole window, held halfway: to be looked at, and let go.
     @Test(.mouse, .enabled(if: Bench.isNewLook)) func inTheApp() async throws {
         let server = try Server(), bench = Bench()
@@ -84,23 +139,70 @@ import Testing
     }
 
     @Test func theLightGoesWithTheFinger() {
-        var slide = Slide()
-        for nth in 0..<3 { slide.keys.places[nth] = CGRect(x: 4 + 50 * Double(nth), y: 4, width: 50, height: 40) }
-        let can = [true, true, false]
-        slide.moves(to: CGPoint(x: 29, y: 20), over: can)
-        #expect(slide.isNew && slide.over == 0 && slide.light?.midX == 29 && slide.grows(0) > 1.13 && slide.grows(1) == 1)
-        slide.moves(to: CGPoint(x: 50, y: 20), over: can)
-        #expect(!slide.isNew && slide.over == 0 && slide.light?.midX == 50 && slide.grows(0) > slide.grows(1) && slide.grows(1) > 1)
+        let slide = Slide(), ids = [UUID(), UUID(), UUID()], keys: [SlidKey] = [.init(id: ids[0], act: {}), .init(id: ids[1], act: {}), .init(id: ids[2], act: nil)]
+        for nth in 0..<3 { slide.places[ids[nth]] = CGRect(x: 4 + 50 * Double(nth), y: 4, width: 50, height: 40) }
+        func to(_ x: Double, _ y: Double = 20, isCalm: Bool = false) { slide.moves(to: CGPoint(x: x, y: y), over: keys, isCalm: isCalm) }
+        to(29)
+        #expect(slide.isNew && slide.over == ids[0] && slide.light?.midX == 29 && slide.grows(ids[0]) > 1.13 && slide.grows(ids[1]) == 1)
+        to(50)
+        #expect(!slide.isNew && slide.over == ids[0] && slide.light?.midX == 50 && slide.grows(ids[0]) > slide.grows(ids[1]) && slide.grows(ids[1]) > 1)
         // Past the end it gives a little.
-        slide.moves(to: CGPoint(x: 9, y: 20), over: can)
-        #expect(slide.over == 0 && abs((slide.light?.midX ?? 0) - 26.6) < 0.01)
-        slide.moves(to: CGPoint(x: 130, y: 20), over: can)
-        #expect(slide.over == nil)
-        slide.moves(to: CGPoint(x: 70, y: 20), over: can, isCalm: true)
-        #expect(slide.over == 1 && slide.light?.midX == 79)
-        slide.moves(to: CGPoint(x: 70, y: 120), over: can)
-        #expect(slide.over == nil)
-        slide.ends()
-        #expect(slide.x == nil && slide.over == nil)
+        to(9)
+        #expect(slide.over == ids[0] && abs((slide.light?.midX ?? 0) - 26.6) < 0.01)
+        // On one that can do nothing now, and off the keys.
+        to(130)
+        #expect(slide.over == nil && slide.isOn)
+        to(70, isCalm: true)
+        #expect(slide.over == ids[1] && slide.light?.midX == 79)
+        to(70, 120)
+        #expect(slide.over == nil && slide.grows(ids[1]) == 1)
+        slide.ends(stays: true)
+        #expect(!slide.isOn && slide.light != nil)
+        slide.ends(stays: false)
+        #expect(slide.light == nil)
+    }
+
+    /// The key under the mouse goes while it is held: neither the one that has its place now is pressed, nor one that is not there.
+    @Test(.mouse) func aKeyThatGoesIsNotPressed() async throws {
+        let some = Some(), stage = Stage(NSHostingView(rootView: Fewer(some: some)), size: CGSize(width: 400, height: 200), front: true)
+        try await Task.sleep(for: .milliseconds(100))
+        try await mouse(stage, .leftMouseDown, x(0)); try await mouse(stage, .leftMouseDragged, x(2)); try await mouse(stage, .leftMouseDragged, x(3))
+        some.all = [0, 1]
+        try await Task.sleep(for: .milliseconds(200))
+        try await mouse(stage, .leftMouseUp, x(3))
+        #expect(some.pressed.isEmpty)
+        // Slid to, the gap before a key is not part of it, and its menu's place stands still.
+        some.all = [0, 1, 2]
+        try await Task.sleep(for: .milliseconds(200))
+        try await slides(stage, from: 160, to: 280)
+        #expect(some.pressed == [2])
+    }
+
+    @Observable final class Some { var all = [0, 1, 2, 3]; var pressed: [Int] = [] }
+    private struct Fewer: View {
+        let some: Some
+        var body: some View {
+            Rail(at: nil, wide: 60) {
+                ForEach(some.all, id: \.self) { nth in Color.white.frame(width: 60, height: 40).slidTo { some.pressed.append(nth) } }
+            }
+            .frame(width: 400, height: 200)
+        }
+    }
+
+    /// The Edit key of a folder opens a menu at its place. That place is not to grow, or the menu goes at once.
+    @Test(.mouse, .enabled(if: Bench.isNewLook)) func aMenuOpensUnderTheGlass() async throws {
+        let server = try Server(), bench = Bench()
+        #expect(try await bench.signIn(server).signed_in)
+        let app = AppModel(engine: bench.engine), stage = Stage(app, front: true)
+        await app.start()
+        app.library.go(.folder("f-1"))
+        try await until("the folder") { app.library.here?.place == .folder("f-1") && app.library.here?.isDrawn == true }
+        try await Task.sleep(for: .milliseconds(900))
+        for (kind, x) in [(NSEvent.EventType.leftMouseDown, 62.0), (.leftMouseDragged, 90), (.leftMouseDragged, 150), (.leftMouseDragged, 193)] { try await mouse(stage, kind, x, 828 - 247) }
+        try await Task.sleep(for: .milliseconds(400))
+        try stage.keep("slide-folder")
+        try await mouse(stage, .leftMouseUp, 193, 828 - 247)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(app.menu.key == "folder" && app.menu.box != nil)
     }
 }

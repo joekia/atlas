@@ -275,15 +275,22 @@ private struct SettingRow: View {
         switch setting.kind {
         case .slide(let now, let set, let says): SettingSlide(name: setting.name, now: now(), set: set, says: says)
         case .among(let all, let now, let set):
-            let row = HStack(spacing: Refresh.now(0, 4)) {
-                ForEach(all, id: \.value) { one in
-                    if !Refresh.isOn, one.value != all.first?.value { Rectangle().fill(Color(0xffffff, 0x26 / 255.0)).frame(width: 1) }
-                    ChoiceKey(words: one.words, on: now() == one.value) { set(one.value) }
+            if Refresh.isOn {
+                Rail(at: all.firstIndex { $0.value == now() }, isEven: false, gap: 4, round: Refresh.round(.field), rests: false) {
+                    ForEach(all, id: \.value) { one in ChoiceKey(words: one.words, on: now() == one.value) { set(one.value) }.slidTo { set(one.value) } }
                 }
+                .fixedSize()
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(all, id: \.value) { one in
+                        if one.value != all.first?.value { Rectangle().fill(Color(0xffffff, 0x26 / 255.0)).frame(width: 1) }
+                        ChoiceKey(words: one.words, on: now() == one.value) { set(one.value) }
+                    }
+                }
+                .fixedSize()
+                .padding(1)
+                .edged(.key, Color(0xffffff, 0x40 / 255.0))
             }
-            .fixedSize()
-            .padding(Refresh.now(1, 4))
-            if Refresh.isOn { row.background(palette.surface1, in: .rect(cornerRadius: Refresh.round(.field), style: .continuous)) } else { row.edged(.key, Color(0xffffff, 0x40 / 255.0)) }
         case .from(let all, let now, let set): SettingList(name: setting.name, all: all(), now: now(), press: set)
         default: EmptyView()
         }
@@ -323,19 +330,22 @@ private struct ChoiceKey: View {
     let words: String, on: Bool
     var isApart = false
     let press: () -> Void
-    @State private var hovered = false
+    @State private var points = false
+    @Environment(\.isSlidOver) private var slidOver
     @Environment(\.isEnabled) private var can
     @Environment(\.palette) private var palette
     var body: some View {
+        // While somebody slides, the glass says which one is meant.
+        let on = self.on && slidOver == nil, hovered = slidOver ?? points
         let shape = RoundedRectangle(cornerRadius: Refresh.corner(0, isApart ? .key : .small), style: .continuous), look = [on, hovered]
         Button(action: press) {
             Text(words).type(.sans, 13, line: 18).lineLimit(1).foregroundStyle(on ? palette.inkInverse : hovered ? palette.ink : palette.inkMuted).eases(Refresh.press, with: look)
                 .padding(.vertical, 6).padding(.horizontal, 12).padding(isApart ? 1 : 0)
-                .background { shape.fill(on ? palette.ink : hovered && can ? Refresh.now(.clear, palette.line) : .clear).eases(with: look) }
+                .background { shape.fill(on ? palette.ink : hovered && slidOver == nil && can ? Refresh.now(.clear, palette.line) : .clear).eases(with: look) }
                 .overlay { if isApart { shape.strokeBorder(on ? palette.ink : Color(0xffffff, 0x33 / 255.0)).eases(with: look) } }
                 .contentShape(.rect)
         }
-        .buttonStyle(KeyStyle()).fixedSize().onHover { hovered = $0 }.hand().accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(KeyStyle()).fixedSize().onHover { points = $0 }.hand().accessibilityAddTraits(self.on ? .isSelected : [])
     }
 }
 

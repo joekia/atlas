@@ -57,7 +57,7 @@ public struct RootView: View {
             .frame(width: whole.width, height: whole.height)
             .ignoresSafeArea()
             #endif
-            .environment(\.window, size)
+            .environment(\.window, size).environment(\.sliding, app.sliding)
             .environment(\.edges, edges)
             #if !os(macOS)
             .environment(\.keyboard, keyboard.high)

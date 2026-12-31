@@ -64,6 +64,7 @@ public final class AppModel {
     }
     /// The small menu at a key.
     let menu = PopMenu()
+    let sliding = Sliding()
 
     private(set) var stage = Stage.starting("Checking the sign-in.")
     private(set) var session: Session?

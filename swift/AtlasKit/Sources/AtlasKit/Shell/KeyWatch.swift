@@ -50,7 +50,7 @@ final class KeyWatch {
 
     static func took(_ event: Struck, _ app: AppModel) -> Bool {
         // What is in the hand goes back first, wherever the keyboard is.
-        if event.code == 53, app.letsGo() { return true }
+        if event.code == 53, app.sliding.leaves() || app.letsGo() { return true }
         if app.watch.on != nil { return watchTook(event, app.watch) }
         if app.room.wanted { return roomTook(event, app) }
         app.room.touched = .now

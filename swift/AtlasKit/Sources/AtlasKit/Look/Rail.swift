@@ -1,4 +1,8 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+#endif
 
 /// Keys beside each other on one ground, and one light behind them that travels to the key that is on.
 ///
@@ -16,56 +20,63 @@ struct Rail<Keys: View>: View {
     var ground: Color?, lit: Color?
     /// What is drawn over the light turns to its opposite, also while the light goes by.
     var turns = false
+    /// The light lies behind the one that is on. Otherwise that key shows it by itself, and the light is there only while somebody slides.
+    var rests = true
     @ViewBuilder let keys: Keys
     @State private var last = 0
     @State private var slide = Slide()
-    @State private var over = SlideOver()
+    @Environment(\.sliding) private var sliding
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
-        Group(subviews: keys.environment(\.slideOver, over)) { keys in
-            let known = keys.map(\.containerValues.slidKey), acts = known.map { $0?.act }
-            (isEven ? AnyLayout(Evenly(wide: wide, gap: gap)) : AnyLayout(HStackLayout(spacing: gap))) {
-                ForEach(Array(keys.enumerated()), id: \.element.id) { nth, key in
-                    key.scaleEffect(calm ? 1 : slide.grows(nth))
-                        .animation(calm ? nil : Refresh.follows, value: slide.x)
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Slide.room)) }) { slide.keys.places[nth] = $0 }
-                }
-            }
-            .blendMode(turns ? .difference : .normal)
-            .padding(inset)
-            .background(alignment: .topLeading) { ZStack(alignment: .topLeading) { light(of: keys.count); if !turns { drop } } }
-            .refreshed { if turns { $0.compositingGroup().overlay(alignment: .topLeading) { drop } } else { $0 } }
-            .coordinateSpace(.named(Slide.room))
-            .modifier(Slides(on: acts.contains { $0 != nil }) { spot in
-                slide.moves(to: spot, over: acts.map { $0 != nil }, isCalm: calm)
-                over.says(slide.over.flatMap { known[$0]?.id }, isOn: slide.over != nil)
-            } ends: { isMeant in
-                let under = slide.over
-                slide.ends()
-                over.says(nil, isOn: false)
-                // The one that is on already is not pressed: that would close it.
-                if isMeant, let under, under != at { acts[under]?() }
-            })
+        Group(subviews: keys.environment(\.slide, slide)) { all in
+            let keys = all.map(\.containerValues.slidKey)
+            (isEven ? AnyLayout(Evenly(wide: wide, gap: gap)) : AnyLayout(HStackLayout(spacing: gap))) { all }
+                .blendMode(turns ? .difference : .normal)
+                .padding(inset)
+                // Over the ground, and not beside it: the glass is larger, and the ground would grow with it.
+                .background { light(of: all.count).overlay(alignment: .topLeading) { if !turns { drop } } }
+                .refreshed { if turns { $0.compositingGroup().overlay(alignment: .topLeading) { drop } } else { $0 } }
+                .coordinateSpace(.named(Slide.room))
+                .modifier(Slides(on: keys.contains { $0?.act != nil }) { spot in
+                    slide.moves(to: spot, over: keys.compactMap(\.self), isCalm: calm)
+                    sliding?.along = slide
+                } ends: { how in
+                    // By its name and not its number: the keys may be others by now.
+                    let under = slide.over, nth = keys.firstIndex { $0 != nil && $0?.id == under }
+                    slide.ends(stays: lies == nil)
+                    sliding?.along = nil
+                    // Slid to, the one that is on already is not pressed: that would close it. One that was only held is, as by a click.
+                    if how != .taken, let nth, nth != at || how == .held { keys[nth]?.act?() }
+                })
         }
-        .onChange(of: at, initial: true) { if let at { last = at } }
+        .onChange(of: at, initial: true) {
+            guard let at else { return }
+            last = at
+            if !slide.isOn { slide.ends(stays: false) }
+        }
         #if os(iOS)
         .sensoryFeedback(.selection, trigger: slide.over) { $0 != nil && $1 != nil }
         #endif
     }
 
+    /// The key the light lies behind when nobody slides.
+    private var lies: Int? { rests ? at : nil }
+
     private func light(of many: Int) -> some View {
         GeometryReader { room in
-            let step = (room.size.width - 2 * inset + gap) / Double(max(1, many)), held = slide.x == nil || slide.over == nil ? nil : slide.light
+            let step = (room.size.width - 2 * inset + gap) / Double(max(1, many)), isHeld = slide.over != nil
+            // Where no key is on, it goes out where it was let go.
+            let place = (isHeld || lies == nil ? slide.light : nil) ?? CGRect(x: inset + Double(lies ?? last) * step, y: inset, width: step - gap, height: 0)
             RoundedRectangle(cornerRadius: round - inset, style: .continuous).fill(lit ?? palette.line)
-                .frame(width: max(0, held?.width ?? step - gap), height: max(0, room.size.height - 2 * inset))
-                .offset(x: held?.minX ?? inset + Double(at ?? last) * step, y: inset)
-                .animation(calm || at == nil ? nil : Refresh.settle, value: at)
+                .frame(width: max(0, place.width), height: max(0, room.size.height - 2 * inset))
+                .offset(x: place.minX, y: inset)
+                .animation(calm || lies == nil ? nil : Refresh.settle, value: lies)
                 // Where none was on, it does not come from the one that was on last.
-                .animation(calm || at == nil && slide.isNew ? nil : held == nil ? Refresh.settle : Refresh.follows, value: held)
-                .opacity(at == nil && held == nil ? 0 : 1)
-                .animation(calm ? nil : Refresh.press, value: at == nil && held == nil)
+                .animation(calm || lies == nil && !isHeld || lies == nil && slide.isNew ? nil : isHeld ? Refresh.follows : Refresh.settle, value: isHeld ? place : nil)
+                .opacity(lies == nil && !isHeld ? 0 : 1)
+                .animation(calm ? nil : Refresh.press, value: lies == nil && !isHeld)
         }
         .background(ground ?? palette.surface1)
         .clipShape(.rect(cornerRadius: round, style: .continuous))
@@ -87,38 +98,71 @@ struct Rail<Keys: View>: View {
     }
 }
 
+/// Which row of keys somebody slides along in a window, for Escape.
+@MainActor final class Sliding {
+    fileprivate(set) weak var along: Slide?
+    func leaves() -> Bool { along?.leaves() ?? false }
+}
+
+/// A key on a `Rail`, and what it does when a finger that slid there is lifted. None: it can do nothing now.
+struct SlidKey {
+    let id: UUID
+    let act: (@MainActor () -> Void)?
+}
+
 /// Where the finger is on a row of keys, and which key is under it.
-struct Slide {
-    static let room = "rail"
+@MainActor @Observable
+final class Slide {
+    nonisolated static let room = "rail"
     /// How far beside the keys the finger still counts as on them.
-    static let slack = true.andTouch ? 40.0 : 24
+    static let slack = 24.0
+    /// Said when a finger begins to slide. A menu that is open closes, as it does for a press.
+    nonisolated static let begins = Notification.Name("atlas.slide")
 
     /// Where the keys are. They tell it when they are laid out, and nothing is drawn anew for that.
-    final class Places { var places: [Int: CGRect] = [:] }
-    let keys = Places()
-    private(set) var x: Double?, over: Int?, light: CGRect?
+    @ObservationIgnored var places: [UUID: CGRect] = [:]
+    /// It was ended by Escape, and the finger or the button is still down.
+    private var isLeft = false
+    /// Somebody slides, on the keys or off them.
+    private(set) var isOn = false
+    private(set) var over: UUID?
+    private(set) var light: CGRect?
     /// It has only begun, so there is nothing for the light to come from.
     private(set) var isNew = false
 
-    /// `can` says of each key whether it does something.
-    mutating func moves(to spot: CGPoint, over can: [Bool], isCalm: Bool = false) {
-        let all = can.indices.compactMap { nth in keys.places[nth].map { (nth: nth, place: $0) } }
-        guard let first = all.first?.place, let end = all.last?.place else { return }
-        isNew = x == nil
-        x = spot.x
+    func moves(to spot: CGPoint, over keys: [SlidKey], isCalm: Bool = false) {
+        let all = keys.compactMap { key in places[key.id].map { (key: key, place: $0) } }
+        guard !isLeft, let first = all.first?.place, let end = all.last?.place else { return }
+        if !isOn { NotificationCenter.default.post(name: Self.begins, object: nil) }
+        isNew = !isOn
+        isOn = true
         let whole = first.union(end).insetBy(dx: -Self.slack, dy: -Self.slack)
-        guard whole.contains(spot), let under = all.min(by: { abs($0.place.midX - spot.x) < abs($1.place.midX - spot.x) }), can[under.nth] else { return over = nil }
-        over = under.nth
+        guard whole.contains(spot), let under = all.min(by: { abs($0.place.midX - spot.x) < abs($1.place.midX - spot.x) }), under.key.act != nil else {
+            if over != nil { over = nil }
+            return
+        }
+        if over != under.key.id { over = under.key.id }
         // At the ends it gives a little. With Reduce Motion it stands on the key.
         let least = first.midX, most = end.midX, held = min(max(spot.x, least), most), middle = isCalm ? under.place.midX : held + (spot.x - held) * 0.12
         light = CGRect(x: middle - under.place.width / 2, y: under.place.minY, width: under.place.width, height: under.place.height)
     }
 
-    mutating func ends() { (x, over, isNew) = (nil, nil, false) }
+    /// With `stays` the light goes out where it is, and else it goes back to the key that is on.
+    func ends(stays: Bool) {
+        (over, isOn, isNew, isLeft) = (nil, false, false, false)
+        if !stays { light = nil }
+    }
+
+    /// Escape: nothing is pressed when it is let go. False when nobody slides.
+    func leaves() -> Bool {
+        guard isOn, !isLeft else { return false }
+        (over, isLeft) = (nil, true)
+        return true
+    }
 
     /// A key is larger the nearer the glass is to it.
-    func grows(_ nth: Int) -> Double {
-        guard over != nil, let light, let place = keys.places[nth], place.width > 0 else { return 1 }
+    func grows(_ key: UUID) -> Double {
+        guard over != nil, let light, let place = places[key], place.width > 0 else { return 1 }
         return 1 + 0.14 * max(0, 1 - abs(light.midX - place.midX) / place.width)
     }
 }
@@ -133,89 +177,165 @@ private struct Drop: View {
     }
 }
 
-/// Moved along: with the mouse at once, with a finger once it goes sideways, so that one that goes up or down scrolls the page.
+/// How it ended: slid and let go, held on one key and let go, or taken away.
+private enum Ends { case slid, held, taken }
+
+/// Held and moved sideways, or held for a moment: then it is a slide. By the same numbers as in Windows (`docs/REFRESH.md`).
+/// Until then the key has it, and a finger that goes up or down scrolls the page.
 private struct Slides: ViewModifier {
+    static let from = 5.0, hold = Duration.milliseconds(220)
     let on: Bool
     let moves: (CGPoint) -> Void
-    /// False when it was taken away.
-    let ends: (Bool) -> Void
+    let ends: (Ends) -> Void
+
+    #if os(iOS)
+    func body(content: Content) -> some View { content.gesture(KeySlide(on: on, moves: moves, ends: ends)) }
+    #else
+    /// The button stays with the key until the mouse has moved, so a key that was only held is pressed by itself.
+    @GestureState private var isDown: CGPoint?
+    @GestureState private var isPulled = false
+    @State private var hand = Hand()
+
+    @MainActor private final class Hand { var hold: Task<Void, Never>?; var shows = false, pulls = false, sideways = false }
 
     func body(content: Content) -> some View {
-        #if os(iOS)
-        content.gesture(FingerAlong(on: on, moves: moves, ends: ends))
-        #else
-        content.highPriorityGesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(Slide.room)).onChanged { moves($0.location) }.onEnded { moves($0.location); ends(true) }, isEnabled: on)
-        #endif
+        content
+            .highPriorityGesture(DragGesture(minimumDistance: Self.from, coordinateSpace: .named(Slide.room)).updating($isPulled) { _, pulled, _ in pulled = true }
+                .onChanged { pull in
+                    hand.pulls = true
+                    if abs(pull.translation.width) > Self.from { hand.sideways = true }
+                    moves(pull.location)
+                }
+                .onEnded { pull in
+                    moves(pull.location)
+                    done(hand.sideways ? .slid : .held)
+                }, isEnabled: on)
+            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Slide.room)).updating($isDown) { pull, at, _ in at = pull.startLocation }, isEnabled: on)
+            .onChange(of: isDown) { _, at in
+                hand.hold?.cancel()
+                if let at {
+                    hand.hold = Task {
+                        try? await Task.sleep(for: Self.hold)
+                        guard !Task.isCancelled, !hand.pulls else { return }
+                        hand.shows = true
+                        moves(at)
+                    }
+                } else if hand.shows, !hand.pulls { done(.taken) }
+            }
+            .onChange(of: isPulled) { _, pulled in if !pulled, hand.pulls { done(.taken) } }
     }
+
+    private func done(_ how: Ends) {
+        hand.hold?.cancel()
+        (hand.shows, hand.pulls, hand.sideways) = (false, false, false)
+        ends(how)
+    }
+    #endif
 }
 
 #if os(iOS)
-private struct FingerAlong: UIGestureRecognizerRepresentable {
+private struct KeySlide {
     let on: Bool
     let moves: (CGPoint) -> Void
-    let ends: (Bool) -> Void
+    let ends: (Ends) -> Void
 
-    final class Hand: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ pull: UIGestureRecognizer) -> Bool {
-            guard let pull = pull as? UIPanGestureRecognizer else { return false }
-            let speed = pull.velocity(in: nil)
-            return abs(speed.x) > abs(speed.y)
+    final class Hand: UIGestureRecognizer {
+        private var from: CGPoint?
+        private var hold: Task<Void, Never>?
+        private(set) var wanders = false
+        private var finger: UITouch?
+
+        private func down(_ at: CGPoint) {
+            (from, wanders) = (at, false)
+            hold = Task { [weak self] in
+                try? await Task.sleep(for: Slides.hold)
+                if !Task.isCancelled, let self, state == .possible { state = .began }
+            }
         }
+
+        private func goes(_ to: CGPoint) {
+            guard let from else { return }
+            let x = to.x - from.x, y = to.y - from.y
+            if max(abs(x), abs(y)) > Slides.from { wanders = true }
+            guard state == .possible else {
+                if state == .began || state == .changed { state = .changed }
+                return
+            }
+            if abs(x) > Slides.from, abs(x) > abs(y) { state = isWayBack(from.x, x) ? .failed : .began }
+            if state == .possible, abs(y) > Slides.from { state = .failed }
+        }
+
+        private func up() { state = state == .possible ? .failed : .ended }
+
+        /// The button under it has the touch from the start, and would shut this out.
+        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer && super.canBePrevented(by: other) }
+
+        override func reset() {
+            super.reset()
+            hold?.cancel()
+            (from, hold, finger) = (nil, nil, nil)
+        }
+
+        /// From the screen's edge inwards a swipe goes back.
+        private func isWayBack(_ from: Double, _ by: Double) -> Bool { by > 0 && view?.window.map { from <= Swipe.edge($0.bounds.size.isSmall) } == true }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            for one in touches { if finger == nil { finger = one; down(one.location(in: nil)) } else if one !== finger { ignore(one, for: event) } }
+        }
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { if let finger, touches.contains(finger) { goes(finger.location(in: nil)) } }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { if let finger, touches.contains(finger) { up() } }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .cancelled }
         /// The page and the way back wait until it is clear that this is not meant.
-        func gestureRecognizer(_ pull: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
+        override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
     }
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Hand { Hand() }
 
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pull = UIPanGestureRecognizer()
-        (pull.maximumNumberOfTouches, pull.isEnabled, pull.delegate) = (1, on, context.coordinator)
-        return pull
-    }
-    func updateUIGestureRecognizer(_ pull: UIPanGestureRecognizer, context: Context) { if pull.isEnabled != on { pull.isEnabled = on } }
-
-    func handleUIGestureRecognizerAction(_ pull: UIPanGestureRecognizer, context: Context) {
-        switch pull.state {
-        case .began, .changed: moves(context.converter.location(in: .named(Slide.room)))
-        case .ended: ends(true)
-        case .cancelled, .failed: ends(false)
+    @MainActor private func hears(_ hand: Hand, at spot: () -> CGPoint) {
+        switch hand.state {
+        case .began, .changed: moves(spot())
+        case .ended:
+            moves(spot())
+            ends(hand.wanders ? .slid : .held)
+        case .cancelled, .failed: ends(.taken)
         default: break
         }
     }
 }
+
+extension KeySlide: UIGestureRecognizerRepresentable {
+    func makeUIGestureRecognizer(context: Context) -> Hand {
+        let hand = Hand()
+        hand.isEnabled = on
+        return hand
+    }
+    func updateUIGestureRecognizer(_ hand: Hand, context: Context) { if hand.isEnabled != on { hand.isEnabled = on } }
+    func handleUIGestureRecognizerAction(_ hand: Hand, context: Context) { hears(hand) { context.converter.location(in: .named(Slide.room)) } }
+}
 #endif
 
-/// What the keys on a `Rail` are told of the glass.
-@MainActor @Observable
-final class SlideOver {
-    private(set) var key: UUID?
-    private(set) var isOn = false
-    fileprivate func says(_ key: UUID?, isOn: Bool) {
-        if self.key != key { self.key = key }
-        if self.isOn != isOn { self.isOn = isOn }
-    }
-}
-
-/// A key on a `Rail`, and what it does when a finger that slid there is lifted.
-struct SlidKey {
-    let id: UUID
-    let act: @MainActor () -> Void
-}
-
+/// It grows by itself, so that what stands round it, a gap or the place of its menu, does not.
 private struct SlidTo: ViewModifier {
     let can: Bool
     let act: @MainActor () -> Void
     @State private var id = UUID()
-    @Environment(\.slideOver) private var over
+    @Environment(\.slide) private var slide
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     func body(content: Content) -> some View {
-        content.environment(\.isSlidOver, over?.isOn == true ? over?.key == id : nil).containerValue(\.slidKey, can ? SlidKey(id: id, act: act) : nil)
+        if let slide {
+            content.environment(\.isSlidOver, slide.over == nil ? nil : slide.over == id)
+                .scaleEffect(calm ? 1 : slide.grows(id)).animation(calm ? nil : Refresh.follows, value: slide.over == nil ? nil : slide.light)
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Slide.room)) }) { slide.places[id] = $0 }
+                .onDisappear { slide.places[id] = nil }
+                .containerValue(\.slidKey, SlidKey(id: id, act: can ? act : nil))
+        } else { content }
     }
 }
 
 extension ContainerValues { @Entry var slidKey: SlidKey? }
 
 extension EnvironmentValues {
-    @Entry fileprivate var slideOver: SlideOver?
+    @Entry fileprivate var slide: Slide?
+    @Entry var sliding: Sliding?
     /// Whether the glass is over this key, while somebody slides along the `Rail` that it is on. None: nobody does.
     @Entry var isSlidOver: Bool?
 }

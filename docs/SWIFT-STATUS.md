@@ -116,8 +116,9 @@ Branch `swift/first-run`. The plan is `docs/SWIFT.md`. Last brought up to date: 
 ## Dec 30, evening: your own album from a download, and sliding along the keys
 
 - **A download of an album that is here** names it, in the head and under "You have this already", and the name opens it. Back comes back with the release that was picked. The engine says which album it is (`have[].album`, the app session's).
-- **Sliding along keys that stand together** (`Look/Rail.swift`), in the new look only: the player bar's, the tabs of the Inbox, Settings and Playlists, the tools of Playlists, and on the iPhone the tab bar and the keys on Now playing. Not on it: the tabs at the top of the Mac and the iPad, which stand on no ground of their own, and the row of play, next and shuffle.
-- **Choices:** the glass lies under the keys, as over them it bent their names until nobody could read them. Let go on the key that is on already, nothing happens. With Reduce Motion the light steps from key to key.
+- **Sliding along keys that stand together** (`Look/Rail.swift`), in the new look only: the six tabs, the player bar's keys, the tabs of the Inbox, Settings and Playlists, the tools of Playlists, a setting with several keys, and the keys on Now playing of the iPhone. The rules are the ones of Windows (`docs/REFRESH.md`): 5 points sideways or 220 ms held begins it, more than 24 points beside the keys presses nothing, Escape ends it. Not on it: the row of play, next and shuffle.
+- **Choices:** the glass lies under the keys, as over them it bent their names until nobody could read them. Let go on the key that is on already, nothing happens. With Reduce Motion the light steps from key to key. A slide to the right from the left edge of an iPhone or iPad stays the way back.
+- **What a download has already** (`has`, `whole`, `ask` of `inbox_review`): the page names the song the album has, offers to throw the folder out, or asks whether it is the same song. Atlas on the NAS says so after its next install; until then the page is as before.
 
 ## Dec 30: Astra's design, and what Joey found in Mac Canary 16
 

@@ -134,7 +134,10 @@ struct RedKey: View {
     var size = 32.0
     var hasRing = true
     let press: () -> Void
-    @State private var hovered = false
+    @State private var points = false
+    /// While somebody slides along the keys, the glass says which one is meant.
+    @Environment(\.isSlidOver) private var slidOver
+    private var hovered: Bool { points && slidOver == nil }
     @Environment(\.palette) private var palette
     @Environment(\.keyRound) private var round
 
@@ -150,7 +153,7 @@ struct RedKey: View {
         }
         .buttonStyle(KeyStyle())
         .disabled(!can)
-        .onHover { hovered = $0 }
+        .onHover { points = $0 }
         .hand(can)
         .help(words)
         .accessibilityLabel(words)
@@ -193,7 +196,9 @@ struct BoxKey: View {
     @Environment(\.palette) private var palette
     @Environment(\.keyRound) private var round
     @Environment(\.accessibilityReduceMotion) private var calm
-    @State private var hovered = false
+    @State private var points = false
+    @Environment(\.isSlidOver) private var slidOver
+    private var hovered: Bool { points && slidOver == nil }
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -213,7 +218,7 @@ struct BoxKey: View {
             $0.focused($focused).focusEffectDisabled()
                 .keyRing(focused) { RoundedRectangle(cornerRadius: corner + 2.5, style: .continuous).inset(by: -2.5).stroke(palette.ink) }
         }
-        .onHover { hovered = $0 }
+        .onHover { points = $0 }
         .hand(can)
         .help(words)
         .accessibilityLabel(words)
@@ -230,13 +235,15 @@ struct LinkWords: View {
     var ink: Color?
     /// How far above and below its words a press counts, where the line stays as low as it is.
     var reach = 0.0
+    /// Goes over more than one line where it has to.
+    var wraps = false
     let press: () -> Void
     @State private var hovered = false
     @Environment(\.palette) private var palette
 
     var body: some View {
         Button(action: press) {
-            Group { if isLined, can {
+            Group { if isLined, can, wraps { Text(words).underline(color: palette.lineStrong).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) } else if isLined, can {
                 Text(words).lineLimit(1).truncationMode(.tail).foregroundStyle(hovered ? palette.ink : ink ?? palette.inkMuted)
                     .overlay(alignment: .bottom) { Rectangle().fill(palette.lineStrong).frame(height: 1).offset(y: 1) }
             } else { Text(words).underline(hovered && can).lineLimit(1).truncationMode(.tail) } }
@@ -345,7 +352,11 @@ private struct Outside: UIViewRepresentable {
             tap.cancelsTouchesInView = false
             window.addGestureRecognizer(tap)
             self.tap = tap
+            NotificationCenter.default.removeObserver(self)
+            NotificationCenter.default.addObserver(self, selector: #selector(slid), name: Slide.begins, object: nil)
         }
+        /// A finger that slides along keys is no tap.
+        @objc private func slid() { press() }
         @objc private func pressed(_ tap: UITapGestureRecognizer) { if !bounds.contains(tap.location(in: self)), !also.contains(tap.location(in: self)) { press() } }
     }
     func makeUIView(context: Context) -> Watch { Watch() }

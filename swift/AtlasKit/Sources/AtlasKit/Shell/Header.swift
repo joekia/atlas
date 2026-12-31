@@ -157,7 +157,7 @@ private struct TabRow: View {
     var body: some View {
         let wide = window.width, open = Tab.allCases.firstIndex { app.isOpen($0) }
         let step = app.tabLook == .icons ? clamp(44, 0.04 * wide, 64) : app.tabLook == .both && wide > 2100 ? 144 : wide <= 820 ? (false.orTouch ? 66 : 60) : wide <= 1080 ? 68 : clamp(72, 0.066 * wide, 116)
-        HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { TabKey(app: app, tab: $0, wide: step - 8).padding(.horizontal, 4) } }
+        Rail(at: open, wide: step, inset: 0, ground: .clear, rests: false) { ForEach(Tab.allCases, id: \.self) { tab in TabKey(app: app, tab: tab, wide: step - 8).slidTo { app.library.go(tab.place) }.padding(.horizontal, 4) } }
             .overlay(alignment: .bottomLeading) {
                 Circle().fill(Palette().ink).frame(width: 4, height: 4)
                     .offset(x: (step - 4) / 2 + Double(open ?? last) * step, y: 4)
@@ -201,7 +201,7 @@ struct TabKey: View {
                 case .both: if isBeside { HStack(spacing: 8) { sign(16); name } } else { VStack(spacing: 6) { sign(window.isSmall ? 20 : 16); name } }
                 }
             }
-            .foregroundStyle(isUnder || hovered ? .white : app.pageIsLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
+            .foregroundStyle(isUnder || hovered && slidOver == nil ? .white : app.pageIsLit ? Color(0xe8e9eb) : Color(0xa3a4a6))
             .padding(.vertical, look == .both && !isBeside ? 6 : 12)
             .frame(width: across.map { CGFloat($0) })
             .overlay(alignment: look == .names || isBeside ? .topTrailing : .top) { waiting(isAtEnd: look == .names || isBeside, by: look == .names ? 6 : 4) }

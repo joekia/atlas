@@ -846,6 +846,13 @@ struct PictureTests {
         stage.window.setContentSize(CGSize(width: 720, height: 800))
         try await Task.sleep(for: .milliseconds(1200))
         try stage.keep("bundles-narrow")
+        // One that the album has already, and one that Doctor asks about.
+        for (key, name) in [("k404", "review-here"), ("k402", "review-asks")] {
+            app.library.go(.review(key))
+            try await until("the folder") { if case .review(let page)? = app.library.here?.content { page.key == key } else { false } }
+            try await Task.sleep(for: .milliseconds(900))
+            try stage.keep(name + "-narrow")
+        }
     }
 
     @Test func theSearchAndTheFolder() async throws {

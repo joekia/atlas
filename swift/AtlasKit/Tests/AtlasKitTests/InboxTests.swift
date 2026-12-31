@@ -289,6 +289,26 @@ import Testing
         #expect(library.here === folder && page.option(release)?.id == other.id && page.chosen == .keep)
     }
 
+    /// The album has the song already, under a title in signs: nothing is there to add, and the folder can go.
+    @Test func nothingInTheFolderIsNew() async throws {
+        let server = try Server(bundles: 3), (library, _) = try await inbox(.waiting, at: server), page = try await review(library, "k404")
+        let have = try #require(page.have.first)
+        #expect(have.has?.hasPrefix("It has this song already: 8 · L☰W T1DE") == true && have.whole == true)
+        #expect(page.isHere && page.ways == [.replace, .keep] && page.asks.isEmpty)
+        page.pick(.keep)
+        #expect(!page.isHere && page.chosen == .keep)
+    }
+
+    /// Doctor could not tell whether it is a song the album has. A yes adds it, with which file was asked about.
+    @Test func aYesIsTheSameSong() async throws {
+        let server = try Server(bundles: 3), (library, _) = try await inbox(.waiting, at: server), page = try await review(library, "k402")
+        let ask = try #require(page.asks.first)
+        #expect(page.asks.count == 1 && ask.says?.contains("is as long as track 3, “Flood Season”") == true && ask.id == .text("01 Song 1.flac"))
+        await library.imports(page, same: page.asks.map(\.id))
+        #expect(page.notes.notes["folder"]?.isWrong != true)
+        #expect(page.waits ? page.asks.isEmpty : page.told.gone == true || library.here?.place != .review("k402"))
+    }
+
     @Test func aFolderSaysWhatIsBestDone() async throws {
         let (library, _) = try await inbox(.waiting), page = try await review(library, "k3"), album = page.album!
         #expect(page.have.count == 1 && page.chosen == .merge && page.ways.count == 3)
