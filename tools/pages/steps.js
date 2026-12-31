@@ -2483,9 +2483,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => (scroller().scrollTop = 99999));
     await now300(page);
     await shot(page, "chain-steps");
-    is("what they did fits beside each song", await page.evaluate(() => [...document.querySelectorAll(".chain-step .track")].every((row) => {
-      const [title, did, time] = [".track-name", ".track-artist", ".track-time"].map((one) => row.querySelector(one).getBoundingClientRect()), box = row.getBoundingClientRect();
-      return did.width > 120 && title.right <= did.left + 1 && did.right <= time.left && time.right <= box.right && did.bottom <= box.bottom + 1;
+    is("what they did stands under each song's name, and fits", await page.evaluate(() => [...document.querySelectorAll(".chain-step .track")].every((row) => {
+      const [title, did, time] = [".track-title", ".track-artist", ".track-time"].map((one) => row.querySelector(one).getBoundingClientRect()), box = row.getBoundingClientRect();
+      return did.width > 60 && title.bottom <= did.top + 1 && Math.abs(title.left - did.left) < 1 && did.right <= time.left && time.right <= box.right && did.bottom <= box.bottom + 1;
     })));
     await page.locator(".chain-step .track").nth(2).click();
     await now300(page);
