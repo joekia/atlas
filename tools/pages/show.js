@@ -179,7 +179,10 @@ async function runPart(name) {
     const browser = await browserHere();
     await require(STEPS)({
       part: (one) => one === name, is, open: (size, hash, strict, more) => open(browser, size, hash, strict, more), whole,
-      shot: async (page, picture) => page.screenshot({ path: `/out/${picture}.png` }),
+      shot: async (page, picture) => {
+        if (process.env.ATLAS_NEW_LOOK) for (const one of await page.evaluate(require("./round.js"))) is(`${picture}: ${one}`, false);
+        await page.screenshot({ path: `/out/${picture}.png` });
+      },
     });
     await browser.close();
   } catch (why) {

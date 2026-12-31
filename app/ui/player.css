@@ -12,6 +12,7 @@
   .queue-moves { --slide: .36s cubic-bezier(.3, 0, .1, 1); transition: grid-template-columns var(--slide), column-gap var(--slide); }
   .queue-moves .side { transition: right var(--slide), transform var(--slide), visibility .36s; }
   .queue-moves atlas-orbits { transition: right var(--slide); }
+  .queue-moves atlas-orbits::after { transition: opacity var(--slide); }
   /* The cards are in the rows they will be in from the start (grids.js), so some may stand out at the right. */
   .queue-moves .library { overflow-x: hidden; }
 }

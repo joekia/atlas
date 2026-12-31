@@ -109,6 +109,24 @@
 .device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .want-over, .wish-out, .log { border-radius: var(--round-m); }
 .frame, .fav-band, .past-band, .road-screen, .road-view { border-radius: var(--round-l); }
 .month, .fav-band, .past-band, .road-screen, .queue-now, .device-card { overflow: hidden; }
+/* What lies in a round box, or behind one, ends where that box does. */
+.side > :is(.people-box, .yours-box, .devices-box) { overflow: clip; }
+.tray-bundle { border-radius: var(--collection-radius); overflow: hidden; }
+.tray-bundle .tray-card { border-radius: 0; }
+.import-cover, .wish-sleeve, .mix-covers { border-radius: var(--round-m); }
+:is(.import-cover.is-four, .mix-covers) .cover { border-radius: 0; }
+/* A row with only a line under it: the fill is round, the line stays straight. As a border it would curl up at both ends. */
+:is(.track, .name, .want-row, .picks-own .queue-out) { border-image: linear-gradient(var(--line) 0 0) 0 0 1; }
+.track:is(.is-before, .is-after), .link { border-radius: 0; }
+/* Picked rows that follow one another are one piece, round at its ends only. */
+.tracks .track.is-picked { border-radius: 0; }
+.tracks :is(.track.is-picked:first-child, :not(.is-picked) + .track.is-picked) { border-top-left-radius: var(--round-m); border-top-right-radius: var(--round-m); }
+.tracks .track.is-picked:not(:has(+ .is-picked)) { border-bottom-left-radius: var(--round-m); border-bottom-right-radius: var(--round-m); }
+.track.is-picked::before { border-radius: var(--round-xs); }
+.several-bar { border-radius: var(--round-l); }
+.several-key { border-radius: var(--round-field); }
+.photo { border-radius: var(--round-m); }
+.photo-letter { border-bottom-right-radius: var(--round-s); }
 
 /* Keys and chips. */
 .ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare { border-radius: var(--round-s); }
@@ -434,7 +452,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 .album-head:has(> .edit-cover) { gap: var(--space-6); grid-template-columns: var(--playlist-art) minmax(0, 1fr); }
 .edit-cover :is(.cover, .edit-over) { border-radius: var(--round-l); }
 .album-head:has(> .edit-cover) .display-m { font-size: var(--playlist-title); }
-.album-head:has(> .edit-cover) + .tracks .track { border-radius: var(--round-m); }
+:where(.album-head:has(> .edit-cover) + .tracks) .track { border-radius: var(--round-m); }
 @container (max-width: 620px) {
   .month { --month-art: var(--month-small); }
   .month-in { padding-left: var(--space-4); }
@@ -599,7 +617,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   border-radius: calc(var(--collection-radius) - var(--queue-pad) - var(--space-2));
 }
 .queue-now .queue-title { font-size: var(--space-4); }
-.queue-far { height: var(--queue-line); }
+.queue-far { right: var(--collection-radius); left: var(--collection-radius); height: var(--queue-line); }
 .queue { margin: 0 calc(-1 * var(--queue-pad)) 0 0; padding-right: var(--space-4); }
 .queue > .queue-part { padding: var(--space-3) 0 var(--space-2); }
 .queue-part-words { gap: var(--space-1); }

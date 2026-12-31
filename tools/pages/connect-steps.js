@@ -184,6 +184,26 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.click("#toggle-devices");
   is("its key puts the queue back", await until(() => byId("queue-box").checkVisibility() && !byId("devices-box").checkVisibility()));
 
+  // What lies under a panel ends where the panel does, round corners and all, and beside the map there is one black (Joey, Dec 30, 2026).
+  await page.click("#go-orbits");
+  await until(() => document.querySelector("atlas-orbits"));
+  if (!(await see(() => byId("page").classList.contains("map-queue")))) await page.click("#toggle-queue");
+  await tells(mac, phone, pad);
+  await until(() => byId("toggle-devices").checkVisibility());
+  await page.click("#toggle-devices");
+  await until(() => byId("devices-box").checkVisibility());
+  await wait(600);
+  is("beside the map the window has the map's own black", await see(() => new Set([document.body, document.querySelector("atlas-orbits")].map((one) => getComputedStyle(one).backgroundColor)).size === 1 && getComputedStyle(byId("side")).backgroundColor === "rgba(0, 0, 0, 0)"));
+  await shot(page, "devices-map");
+  await see(() => {
+    window.FAKE_LOOK = { still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
+    return go({ kind: "artist", id: "ar-2" });
+  });
+  await until(() => document.querySelector(".artist-stage.is-lit"));
+  await wait(900);
+  is("over an artist's picture the dark behind a panel is the panel's own", await see(() => getComputedStyle(byId("side")).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(byId("devices-box")).backgroundColor !== "rgba(0, 0, 0, 0)"));
+  await shot(page, "devices-artist");
+
   // Where the scripts take a while to be read, nothing asks one that is not there yet.
   const wrong = [];
   page.on("pageerror", (why) => wrong.push(why.message));
