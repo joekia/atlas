@@ -70,6 +70,8 @@ What holds for these:
 - The bar stands at the foot of the page, over the list and above a note that stays. Where it is narrow (680 px) it shows its signs without words.
 - **The dial's drawing is Joey's pick and the same on every device,** so leave its shapes, its frame and its letters. What it stands in is free. Its pictures stay
   round whatever covers get, and only `transform` and `opacity` may move on it: Joey wants nothing there that can stutter.
+- **The volume knob is Joey's pick too** (`docs/VOLUME.md`): "something that looks like it's been carried over the versions but stays as the stable unique feature of
+  the app". It is the same in both looks and on every device. Leave it, its light and its size as they are, and its words under it.
 - **A list of songs has two layouts.** Up to 780 px of list, as beside the queue in a small window, the artist stands under the name, and the time gives its
   place to the small keys while the row is pointed at. From 620 px down the format goes. The rules are `@container songs` in `app.css`.
   Look at both, and leave `grid-template-columns` of `.track` to them: in columns there was no room left for a song's name.

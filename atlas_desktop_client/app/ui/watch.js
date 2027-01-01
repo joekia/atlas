@@ -322,12 +322,10 @@ function jumpWatch(seconds) {
   drawWatch();
 }
 
-// The same loudness as the music has at the same place of the dial: the engine's goes by the cube too (play.rs).
+// The same loudness as the music has at the same place of the knob: the engine's goes by the cube too (play.rs).
 function watchVolume() {
   const loud = Number(byId("volume").value);
   if (!watch.closing) watchFilm.volume = (loud / 100) ** 3;
-  byId("watch-volume").value = String(loud);
-  byId("watch-volume").style.setProperty("--at", `${loud}%`);
 }
 
 // The keys and the times as they stand.
@@ -511,12 +509,12 @@ window.addEventListener("keydown", (event) => {
   if (!watch.on || /^(Shift|Meta|Control|Alt|CapsLock|Audio|Media|Brightness|Tab|Enter)/.test(event.key)) return;
   // The page under it hears nothing.
   event.stopImmediatePropagation();
-  const { key } = event, command = event.metaKey || event.ctrlKey, louder = (by) => setVolume(Number(byId("volume").value) + by);
+  const { key } = event, command = event.metaKey || event.ctrlKey;
   wakeWatch();
   let does = null, repeats = false;
   if (key === "Escape") does = () => (watch.whole ? wholeWatch() : closeWatch());
   else if (event.altKey) return;
-  else if (key === "ArrowUp" || key === "ArrowDown") [does, repeats] = [() => louder(key === "ArrowUp" ? 5 : -5), true];
+  else if (key === "ArrowUp" || key === "ArrowDown") [does, repeats] = [() => notchVolume(key === "ArrowUp" ? 1 : -1), true];
   else if (command && key === "ArrowRight") does = () => watchPressed({ press: "next" });
   else if (command && key === "ArrowLeft") does = previousWatch;
   // Others with Command are the Mac's own. These would do something to the page.
@@ -556,7 +554,6 @@ watchSeek.addEventListener("change", () => {
   jumpWatch(Number(watchSeek.value));
   wakeWatch();
 });
-byId("watch-volume").addEventListener("input", () => setVolume(Number(byId("watch-volume").value)));
 
 watchFilm.addEventListener("loadedmetadata", () => {
   if (watch.start > 0) watchFilm.currentTime = Math.min(watch.start, Math.max(0, watchFilm.duration - 1));
@@ -597,4 +594,3 @@ byId("now-watch").insertAdjacentHTML("afterbegin", `<svg width="16" height="16" 
 byId("now-watch").addEventListener("click", () => openWatch(current(), { from: byId("now-album") }));
 byId("watch-wrong").addEventListener("click", notThisVideo);
 document.addEventListener("DOMContentLoaded", drawWatchKeys);
-byId("watch-loud").innerHTML = `<svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true">${SIGNS.speaker}</svg>`;

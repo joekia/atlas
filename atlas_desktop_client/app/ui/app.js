@@ -682,7 +682,7 @@ function drawBar() {
   byId("signal-path").classList.toggle("lab", signal.tone === "lab");
   byId("engine-readout").textContent = signal.more;
   byId("volume-value").textContent = playing.volume.words;
-  // While the dial is turned it knows better.
+  // While the knob is turned it knows better.
   if (!volumeAsks && Number(byId("volume").value) !== playing.volume.percent) turnVolume(playing.volume.percent);
   for (const [key, { sign: name, words, can, on }] of Object.entries(keys)) {
     sign(key, name, words);
@@ -692,7 +692,7 @@ function drawBar() {
   markPlaying();
   followMoving();
   // Those scripts are read after this one.
-  if (document.readyState !== "loading") drawWatchKeys(), drawMix(), mapHears(), drawDialOnBar();
+  if (document.readyState !== "loading") drawWatchKeys(), drawMix(), mapHears(), drawDialOnBar(), lampOf(song);
   // Another song has another waveform. The one of the song before goes at once.
   if (followWave(song)) drawTime();
   tellSystem(playing.goes);
@@ -1007,7 +1007,7 @@ function setPlaying(want) {
 let volumeAsks = 0;
 async function setVolume(percent) {
   const loud = Math.min(Math.max(0, Math.round(percent)), 100);
-  turnVolume(loud);
+  turnVolume(loud, true);
   volumeAsks += 1;
   try {
     await steer("volume", loud);
@@ -1016,13 +1016,15 @@ async function setVolume(percent) {
   }
 }
 
-// Shows how loud it is on the dial, and has whatever plays on this page play that loud.
-function turnVolume(loud) {
-  byId("volume").value = String(loud);
-  paintVolume(loud);
+// Shows how loud it is on the knobs, and has whatever plays on this page play that loud. `byHand` when somebody turned it.
+function turnVolume(loud, byHand) {
+  for (const id of ["volume", "watch-volume"]) drawKnob(byId(id), loud, byHand);
   player.volume = loud / 100;
   watchVolume();
 }
+
+// To the next notch, louder or quieter.
+const notchVolume = (way) => setVolume(knobNext(Number(byId("volume").value), way));
 
 // The address of the cover on show, without its start. Kept so that a failure can be looked into.
 let coverPath = "";
@@ -1170,7 +1172,7 @@ function letGo() {
 for (const happening of ["change", "pointerup", "keyup", "blur"]) {
   seek.addEventListener(happening, letGo);
 }
-byId("volume").addEventListener("input", () => setVolume(Number(byId("volume").value)));
+for (const id of ["volume", "watch-volume"]) byId(id).addEventListener("input", (event) => setVolume(Number(event.target.value)));
 
 // ---- The line to Navidrome
 //
@@ -1340,10 +1342,10 @@ document.addEventListener("keydown", (event) => {
     } else if (key === "ArrowLeft") {
       does = () => pressBar("previous");
     } else if (key === "ArrowUp") {
-      does = () => farHeld() || setVolume(Number(byId("volume").value) + 5);
+      does = () => farHeld() || notchVolume(1);
       repeats = true;
     } else if (key === "ArrowDown") {
-      does = () => farHeld() || setVolume(Number(byId("volume").value) - 5);
+      does = () => farHeld() || notchVolume(-1);
       repeats = true;
     } else if (key === "[") {
       does = () => turnPage(back);

@@ -8,7 +8,7 @@ Build traps, in short:
 2. Its inset is a fixed 24 left and right; the page above uses `--edge` = clamp(24, 3.1vw, 66) (orbits.css:3), so the two do not line up in wide windows.
 3. Icons are drawn at 16×16 from a 14 box (the `width="14"` attribute is overridden), so strokes are 1.714 pt.
 4. The heart always has margin-left −8.
-5. The dial is horizontal drag only, no wheel; the volume label comes from the engine, not from the dial.
+5. The dial is another one since Dec 31, 2026: `docs/VOLUME.md` goes before all that is said of it here. The volume label comes from the engine, not from the dial.
 6. There is no hover state, time bubble or thumb on the waveform.
 
 ---

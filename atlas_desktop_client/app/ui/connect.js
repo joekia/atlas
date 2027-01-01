@@ -193,7 +193,7 @@ function drawFar() {
   const held = farHeld();
   byId("device-held").textContent = held ? farName(held) : "";
   byId("volume").disabled = Boolean(held);
-  byId("volume").closest(".dial").classList.toggle("is-elsewhere", Boolean(held));
+  byId("volume").closest(".bar-loud").classList.toggle("is-elsewhere", Boolean(held));
   const words = held && !nowIsOpen() ? "Devices" : "Now playing and lyrics";
   byId("open-now").title = words;
   byId("open-now").setAttribute("aria-label", words);
