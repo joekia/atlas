@@ -185,14 +185,13 @@ async function openWatch(song, { from = null, video = null, row = null, at = 0 }
   tendSmalls();
 }
 
-// Where the video stands when its song is at `seconds`, or with `back` the other way round. Null when nobody knows, or not
-// soon: neither the video nor the music waits for an Atlas that is slow to answer.
+// Where the video stands when its song is at `seconds`, or with `back` the other way round. Null when nobody knows, or when it is
+// over by then. Undefined when there is no answer, or not soon: neither the video nor the music waits for an Atlas that is slow.
 async function besideWatch(song, seconds, back) {
   try {
-    return await Promise.race([tauri.core.invoke("video_beside", { id: song.id, seconds, back }), roomPause(WATCH_BESIDE).then(() => null)]);
+    return await Promise.race([tauri.core.invoke("video_beside", { id: song.id, seconds, back }), roomPause(WATCH_BESIDE)]);
   } catch (why) {
-    note(`video: where it is in "${song.title}" could not be asked: ${why}`);
-    return null;
+    noteOnce(`video: where it is in "${song.title}" could not be asked: ${why}`);
   }
 }
 
@@ -245,7 +244,7 @@ async function musicBack(on, over) {
   // (unless another video was opened meanwhile, by a quick hand)
   if (current() && queue.serials[queue.at] === serial && !isGoing() && (!watch.on || watch.on === on)) {
     // (the video has gone on meanwhile)
-    if (place !== null) await jumpTo(Math.min(place + Math.max(0, watchFilm.currentTime - at), playing.length - 1));
+    if (Number.isFinite(place)) await jumpTo(Math.min(place + Math.max(0, watchFilm.currentTime - at), playing.length - 1));
     if (music && over && theirs) await change(tauri.core.invoke("queue_ended"));
     else if (music) await setPlaying(true);
   }

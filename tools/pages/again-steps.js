@@ -81,6 +81,33 @@ module.exports = async ({ part, open, is, shot }) => {
     is("a video that ends on its way out does not skip one", await on(2) && await see(() => watch.on.at === 1));
     await see(() => closeWatch());
     await until(() => watchBox.hidden && !watch.on);
+
+    // Across the room. The song's clock runs here, and can be put somewhere else.
+    await see(() => {
+      window.isGoing = () => true;
+      window.FAKE_SONG_AT = (at) => (window.FAKE_CLOCK = performance.now() - at * 1000);
+      window.playingAt = () => (performance.now() - window.FAKE_CLOCK) / 1000;
+      Object.assign(window, { FAKE_ROOM: "stay", FAKE_VIDEOS: [7, 8], FAKE_BESIDE: 1 });
+      window.FAILS.video_of = "Atlas can't be reached.";
+      return Promise.all([whoHasVideos(), setRoom({ shows: "videos" })]);
+    });
+    await plays(7);
+    await page.keyboard.press("f");
+    const scene = (kind, n) => until(([kind, n]) => roomOn.kind === kind && roomOn.scene.includes(`s-${n}"`) && byId("room-stage").classList.contains("is-lit") && (kind === "cover" ? !byId("room-cover").hidden && !document.querySelector("#room-film video") : document.querySelector("#room-film.is-lit video.is-lit")), [kind, n], 9000);
+    is("a video that could not be asked for leaves the song to the cover", await scene("cover", 7));
+    await see(() => { delete window.FAILS.video_of; window.FAKE_SONG_AT(0); });
+    await plays(8);
+    await scene("video", 8);
+    await see(() => window.FAKE_SONG_AT(0));
+    await plays(7);
+    is("and comes the next time the song plays", await scene("video", 7));
+    await see(() => { window.FAKE_SONG_AT(1); window.LATE.video_beside = 1900; });
+    await page.waitForTimeout(2600);
+    await see(() => { window.LATE.video_beside = 0; window.FAILS.video_beside = "Atlas can't be reached."; });
+    await page.waitForTimeout(700);
+    is("an Atlas that is slow, or away for a moment, does not take it off", await see(() => roomOn.kind === "video" && Boolean(document.querySelector("#room-film.is-lit video.is-lit")) && !document.querySelector("#room-film video").paused));
+    await see(() => { delete window.FAILS.video_beside; window.FAKE_SONG_AT(10.5); });
+    is("its end still does", await scene("cover", 7));
     await page.close();
   }
 };
