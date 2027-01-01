@@ -84,10 +84,9 @@ function favoriteSongs(songs, seconds) {
   top.append(words, keys);
   const strip = el("div", "fav-strip");
   strip.append(...songs.map((song, at) => {
-    const one = press("fav-song", () => {
-      if (!lineUp && !savedIds.has(song.id)) said("library-said", "This song needs a connection.", false);
-      else playSongs(songs, at, FROM_LOVED);
-    });
+    const one = el("button", "fav-song");
+    one.type = "button";
+    pressPlays(one, song, () => playSongs(songs, at, FROM_LOVED));
     one.title = `Play "${song.title || "No title"}"`;
     one.append(songCover(song), el("span", "card-title", song.title || "No title"), el("span", "small", song.artist));
     return one;

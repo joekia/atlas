@@ -241,16 +241,17 @@ const songLeads = (song, cover, whole = async () => song) => [
 ];
 
 function severalMenu(row, at) {
-  const picked = several.rows.has(row) ? severalPicked() : [], rows = picked.length > 1 ? picked : [row], { song, play, past } = row.several, title = row.querySelector(".track-title");
+  const picked = several.rows.has(row) ? severalPicked() : [], rows = picked.length > 1 ? picked : [row], { song, play, past } = row.several, title = row.querySelector(".track-title") || row;
   const ways = severalWays(rows).filter(([, , , online]) => lineUp || !online);
   if (rows.length > 1) return openEdit(title, plural(rows.length, "song", "songs"), [["play", "Play", () => severalPlay(rows)], ...ways, ["less", "Let them go", severalLetGo]], at);
   const pick = picked.length ? ["less", "Let it go", severalLetGo] : ["more", "Pick several", () => {
     several.last = row;
     severalPick(new Set([...several.rows, row]));
   }];
-  // Of a song of the past it is not known whether it is loved. Beside the page a song has its menu and can't be picked.
+  // Of a song of the past it is not known whether it is loved. Only in a list of songs can it be picked: not beside the page, and
+  // not in the band of Favorites.
   const heart = lineUp && !past ? [[song.loved ? "loved" : "love", song.loved ? "Take the heart back" : "Love", () => loveOrSay(song, !song.loved)]] : [];
-  openEdit(title, `"${song.title || "No title"}"`, [["play", "Play", play], ...ways, ...heart, ...songLeads(song, row.querySelector(".cover"), async () => (await severalSongs([row]))[0]), ...(view.contains(row) ? [pick] : [])], at);
+  openEdit(title, `"${song.title || "No title"}"`, [["play", "Play", play], ...ways, ...heart, ...songLeads(song, row.querySelector(".cover"), async () => (await severalSongs([row]))[0]), ...(row.matches(".track") ? [pick] : [])], at);
 }
 
 // They play in the order they stand in, in the place of what was lined up.
@@ -260,11 +261,11 @@ const severalPlay = (rows) => severalDo(rows, async (songs) => {
 });
 
 document.addEventListener("contextmenu", (event) => {
-  const row = event.target.closest?.(".track, .absent, .yours-row");
+  const row = event.target.closest?.(".track, .absent, .yours-row, .fav-song");
   if (!row) return;
   event.preventDefault();
-  // A finger that holds a song picks it.
-  if (event.pointerType === "touch" || several.pull?.goes) return;
+  // A finger that holds a song picks it, where it can be picked.
+  if ((event.pointerType === "touch" && row.matches(".track")) || several.pull?.goes) return;
   // From the keyboard it comes without a place.
   const box = row.getBoundingClientRect(), at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: box.left + 48, y: box.bottom };
   if (row.several) return severalMenu(row, at);
