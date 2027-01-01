@@ -87,6 +87,14 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.waitForTimeout(600);
     await shot(page, "again-sounds");
     await page.click("#open-now");
+
+    // A small cover that moves: the one on the player bar stays for as long as the album plays.
+    await see(() => { window.FAKE_SMALLS = ["al-3"]; smalls.albums = new Set(["al-3"]); moving.again = 300; window.FAILS.moving_small = "Atlas can't be reached."; });
+    await plays(68, { cover: "c-3", album_id: "al-3" });
+    await until(() => smalls.on.has(cover));
+    await page.waitForTimeout(300);
+    await see(() => delete window.FAILS.moving_small);
+    is("a small cover whose video did not come moves a little later", await until(() => cover.classList.contains("is-moving")));
     await page.close();
   }
 
