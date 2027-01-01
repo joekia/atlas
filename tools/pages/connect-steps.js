@@ -64,7 +64,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("Now playing, the queue and the system's keys stay with this PC", await see((own) => current().title === own && navigator.mediaSession.metadata?.title !== "Lanterns", own));
 
   await page.locator("#title").click({ button: "right", force: true });
-  is("its song has a menu on the bar, without what is the Mac's own", await until(() => !editMenu.hidden) && await see(() => [...editMenu.children].map((row) => row.textContent)).then((all) => all.length > 0 && !all.some((one) => /radio|Take out/.test(one)) && all[0] === "Add to a playlist"));
+  is("its song has a menu on the bar, without what is the Mac's own", await until(() => !editMenu.hidden) && await see(() => [...editMenu.children].map((row) => row.textContent)).then((all) => all.length > 0 && !all.some((one) => /radio|Take out/.test(one)) && all[0] === "Add to playlist"));
   await page.keyboard.press("Escape");
   await page.click("#open-now");
   is("its cover on the bar leads to the devices, not to this PC's Now playing", await until(() => !devicesOnShow() && !nowIsOpen()));

@@ -176,7 +176,7 @@ Icon names, words, `can` and `on` all come from the engine as `keys` (bar.rs:78-
 - "Pause" shows whenever `goes` is true, also while a song opens. There is no loading sign in the bar.
 - Songs that follow each other within 300 ms wait (`settles`): the sound stops and only the one landed on is fetched (player.rs:21, :393-406).
 - Heart: while Navidrome is asked, the key is disabled; the icon changes only when the answer is in (playing.rs:421-448). A refusal is said on the bar in red.
-- A refusal of Shuffle is **not** said on the bar: it goes to the queue panel's line `queue-said`, red (app.js:312-322, :697-699). The other keys' refusals go to the bar (app.js:407-413, :712-714).
+- A refusal of Shuffle, and of anything else that is asked of the queue, goes to the queue panel's line `queue-said`, red. While that is out of sight (the queue is shut, or the lyrics stand in its place) the bar says it too, for 8 seconds (app.js, `queueRefuses`). The other keys' refusals go to the bar (app.js:407-413, :712-714).
 
 ### 4.3 Side keys (column 6, index.html:348-354)
 

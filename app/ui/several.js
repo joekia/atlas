@@ -224,7 +224,7 @@ async function severalOut(rows) {
 const severalWays = (rows) => [
   ["playNext", "Play next", () => severalDo(rows, (songs) => addToQueue(songs, true))],
   ["playLast", "Add to queue", () => severalDo(rows, (songs) => addToQueue(songs, false))],
-  ["listAdd", "Add to a playlist", () => severalDo(rows, addToPlaylist), true],
+  ["listAdd", "Add to playlist", () => severalDo(rows, addToPlaylist), true],
   ...(severalListed(rows) ? [["out", "Take out of the playlist", () => severalOut(rows), true]] : []),
 ];
 

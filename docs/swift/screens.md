@@ -332,7 +332,7 @@ Song rows here: at least 46 high, gap 4, padding 4/8, artist at most 16cqw, smal
 
 **Controls**
 - Press a row: plays it. Number is the grip: pull after 6 px, within 36 px of an edge the list moves exactly 7 px a frame (queue.js:448-456), Esc puts it back, arrows move by one. Held row `#1b1d21` with shadow `0 6px 22px #000a`, others make room in .18s (:74-76).
-- Dots or the other mouse button: Play next, Watch the video, Go to the album, Go to the artist, Add to a playlist, Take out of the queue. Cross: takes it out.
+- Dots or the other mouse button: Play next, Watch the video, Go to the album, Go to the artist, Add to playlist, Take out of the queue. Cross: takes it out.
 - Clear: Undo stays 12 s (queue.js:17) with "n songs cleared."
 - Moon: After this song, In 15 minutes, In 30 minutes, In 45 minutes, In an hour, Switch it off.
 - Rows slide to their place in 300 ms cubic-bezier(.25,.7,.2,1) (queue.js:307), go in 200 ms ease-in, 14 px to the right (:321), parts unfold in 240 ms cubic-bezier(.3,0,.1,1) (:357).
@@ -435,12 +435,12 @@ Folders and pins come from Atlas, playlists from Navidrome: both can be away on 
 ### Several songs at once, and a song's menu (several.js, several.css; Joey, Dec 30, 2026)
 
 - Everywhere a song stands in a list of the page: albums, playlists, daily mix, Songs, search, favorites, months, History.
-- **Picking:** a pull over the rows (8 px up or down, or 24 aside), Ctrl and a click for one more, Shift and a click up to there, Ctrl+A for all on show. While some are picked a plain click picks or lets go. A pull that begins on a picked row lets go of what it passes. Within reach of an edge the page scrolls and goes on picking. A finger holds a song for 420 ms, then taps others or pulls over them.
+- **Picking:** a pull over the rows (8 px up or down, or 24 aside), Ctrl and a click for one more, Shift and a click up to there, Ctrl+A for all of the list: the one where some are picked, or that is pointed at, or the longest. Where a page has several lists, each of these keeps to one; the years of On this day and the albums of a person are one. While some are picked a plain click picks or lets go. A pull that begins on a picked row lets go of what it passes. Within reach of an edge the page scrolls and goes on picking. A finger holds a song for 420 ms, then taps others or pulls over them.
 - **The number moves, the rest of the row picks.** Pulling the number of a picked row moves all that are picked.
 - **Letting go:** Escape during a pull voids that pull, Escape again lets go of all, and so do another page and anything done with them. An open menu takes the Escape first.
-- **The bar** stands at the foot of the page: "3 songs", Play next, Add to queue, Add to a playlist, Take out of the playlist (only in one that can be changed), and a cross. Signs alone where it has 680 px or less.
+- **The bar** stands at the foot of the page: "3 songs", Play next, Add to queue, Add to playlist, Take out of the playlist (only in one that can be changed), and a cross. Signs alone where it has 680 px or less.
 - **Undo:** "3 songs taken out" with Undo, or Ctrl+Z. The same for a row's own x and for moves.
-- **The menu** (right-click, at the pointer): Play, Play next, Add to queue, Add to a playlist, Take out of the playlist, Watch the video, Go to the album, Go to the artist, Song radio, Pick several. On a picked one it is for all of them: the first five, and Let them go. A song that is not here yet has what its own key does.
+- **The menu** (right-click, at the pointer): Play, Play next, Add to queue, Add to playlist, Take out of the playlist, Love or Take the heart back (not in the History), Watch the video, Go to the album, Go to the artist (neither on that page itself), Song radio, Pick several. The covers on Favorites have it too, without the last. On a picked one it is for all of them: the first five, and Let them go. A song that is not here yet has what its own key does.
 - In a playlist, the daily mix and a month's list the cover (40) stands behind the number.
 - Checks: tools/pages/several-steps.js.
 

@@ -1607,7 +1607,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await row(1).hover();
     await row(1).getByRole("button", { name: /^More ·/ }).click();
     const says = () => page.locator(".edit-menu").innerText().then((text) => text.split("\n").filter(Boolean).join());
-    is("a song's menu", (await says()) === "Play next,Add to a playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
+    is("a song's menu", (await says()) === "Play next,Add to playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
     await shot(page, "queue-menu");
     await page.getByRole("menuitem", { name: "Play next" }).click();
     await page.waitForTimeout(400);
@@ -1617,7 +1617,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.keyboard.press("Escape");
     for (const [on, what] of [["#title", "its name"], ["#bar-artist", "the line under it"], ["#open-now", "its cover"]]) {
       await page.click(on, { button: "right" });
-      is(`on the player bar it is the song's menu too: ${what}`, (await says()) === "Add to a playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
+      is(`on the player bar it is the song's menu too: ${what}`, (await says()) === "Add to playlist,Go to the album,Go to the artist,Song radio,Take out of the queue");
       if (on === "#title") {
         await page.waitForTimeout(250);
         await shot(page, "queue-menu-bar");

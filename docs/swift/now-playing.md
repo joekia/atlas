@@ -492,7 +492,7 @@ On the card and on each row, also by right-click. Title "More · <song>". In thi
 | Words | Sign | When |
 |---|---|---|
 | Play next | playNext | the song comes after the next one (not for the next, the one that plays, or those before it) |
-| Add to a playlist | listAdd | connected |
+| Add to playlist | listAdd | connected |
 | Watch the video | video | it has one |
 | Go to the album | albums | `album_id` |
 | Go to the artist | artists | `artist_id` |
