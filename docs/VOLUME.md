@@ -69,17 +69,20 @@ The knob is traced, light by light, and not drawn by the apps: there is a pictur
 | Light | its own light by itself: white, with the light in the alpha channel. How strong and how soft it is at that percent is in it |
 
 - Put together: `screen(room, colour x alpha)`, which is `1 - (1 - room)(1 - alpha x colour)`. The colour itself never gets whiter, so a red stays red at full.
-- The marks are 156 across in a picture of 200. Windows shows the picture at 68, a whole number of dots at 100, 125, 150, 175 and 200 percent, so that nothing
+- The marks are 156 across in a picture of 200. As shares of half the picture's width: the long ones from 0.695 to 0.79, the short ones from 0.717 to 0.762, 0.021 wide.
+  What lights up on them is a little wider, 0.036, so that it is seen. Windows shows the picture at 68, a whole number of dots at 100, 125, 150, 175 and 200 percent, so that nothing
   wobbles as it turns; its marks are then 53 across. 56 on the video page.
 - Turned by hand it shows the percent it is at, at once. Changed by a wheel, a key or from elsewhere it goes through the pictures between in 90 ms, ease-out. At
   once when less motion is asked for.
 - Under the pointer of a mouse the room's picture is 1.14 times as bright, in 120 ms.
 
-How they were made, on Joey's Mac (the tracer and the packer are in `tools/knob/`; on Windows `tools/knob-sheet.py` puts them on two sheets of ten in a row):
+How they were made, on Joey's Mac (the tracer `knob.rs` and the packer `pack.swift` are in `tools/knob/`; for Windows `tools/knob-sheet.py` puts them on two sheets of ten in a row):
 
 - Strength of the light: 0 at nothing, else `0.28 + 2.6 x share^1.7`. Glare: `0.85 + 0.6 x share`, three blurs of 0.006, 0.020 and 0.065 of the picture's width,
   weighing 0.55, 0.40 and 0.30.
 - `alpha = film(strength x (light + glare x blurs))`, `room = film(the room's light)`, and over it in white `screen(room, 0.25 x alpha^10)`.
+- Again: `rustc -O knob.rs`, `swiftc -O pack.swift`, then for each percent `knob 2 PERCENT top 400 150 P.raw` and `pack top P.raw 400 400 PERCENT 200 0.25 small-room-000.png
+  small-light-000.png`. About 3 seconds a picture on the Mac. The names have three digits.
 
 ## The colour
 
@@ -97,7 +100,7 @@ From one colour to the next it takes 600 ms. At once when less motion is asked f
 
 - **The player bar** on Windows, Mac and iPad: about 52 across its marks, the words under it in IBM Plex Mono 10, #bac2cb.
 - **The video page** on Windows and Mac: about 44 across its marks, in place of the line it had there. No words.
-- **iPhone, Now playing:** 44 across, among the keys at the foot, with room to both sides.
-- **By finger, on iPhone and iPad,** the hand covers a small one. So when a small one is touched the large one comes up over it, on the raised landing of Joey's
-  third picture, with the words above the hand. Pulling goes on from the small one in the same movement. Let go, the large one stays for 2 seconds and can be
-  turned round its middle; a touch beside it sends it away. On a knob a pull never closes Now playing.
+- **iPhone, Now playing:** 38 across its marks, in a field of at least 44, among the keys at the foot. It turns where it stands when it is pulled. On a knob a pull
+  never closes Now playing.
+- **Large, on iPhone and iPad:** a press on the small one brings it up, on the raised landing of Joey's third picture: in a sheet on the iPhone, in a popover on
+  the iPad. It can be turned round its middle too, and stays until it is sent away.

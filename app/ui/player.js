@@ -116,12 +116,6 @@ function drawScale(length, at) {
   if (length > 0) bar(Math.min(width - 2, Math.max(0, here - 1)), 2, height - 2, "#ffca85");
 }
 
-function paintVolume(value) {
-  const input = byId("volume");
-  input.parentElement.style.setProperty("--angle", (-135 + 2.7 * value) + "deg");
-  input.setAttribute("aria-valuetext", value + "%");
-}
-
 function connectPlayer() {
   // The bar's width changes with the window, also while nothing plays, and the bar can come back into sight.
   new ResizeObserver(() => drawTime()).observe(byId("wave"));
@@ -137,34 +131,6 @@ function connectPlayer() {
     }
   });
 
-  // Keep fractional steps across pointer moves. The face never follows the pointer.
-  const input = byId("volume");
-  const wheel = input.parentElement;
-  let grip;
-  paintVolume(Number(input.value));
-  input.addEventListener("pointerdown", event => {
-    if (event.button !== 0 || !event.isPrimary || grip) return;
-    event.preventDefault();
-    input.focus({ preventScroll: true });
-    input.setPointerCapture(event.pointerId);
-    grip = { id: event.pointerId, x: event.clientX, value: Number(input.value) };
-    wheel.classList.add("held");
-  });
-  input.addEventListener("pointermove", event => {
-    if (!grip || grip.id !== event.pointerId) return;
-    const delta = (event.clientX - grip.x) * 100 / (event.shiftKey ? 1200 : 240);
-    grip.x = event.clientX;
-    grip.value = Math.max(0, Math.min(100, grip.value + delta));
-    if (Math.round(grip.value) !== Number(input.value)) setVolume(grip.value);
-  });
-  function release(event) {
-    if (!grip || (event.type !== "blur" && grip.id !== event.pointerId)) return;
-    const { id } = grip;
-    grip = null;
-    wheel.classList.remove("held");
-    if (input.hasPointerCapture(id)) input.releasePointerCapture(id);
-  }
-  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) input.addEventListener(event, release);
-  window.addEventListener("blur", release);
-  input.addEventListener("dblclick", () => setVolume(100));
+  // The bar's knob and the video page's turn the same volume.
+  for (const id of ["volume", "watch-volume"]) knob(byId(id), (percent) => setVolume(percent));
 }

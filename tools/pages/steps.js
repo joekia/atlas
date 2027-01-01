@@ -1491,32 +1491,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
   page = await open({ width: 900, height: 600 });
   await page.click("#go-explore");
-  is("transport, scale and dial fit at minimum size", await page.evaluate(() => {
+  is("transport, scale and knob fit at minimum size", await page.evaluate(() => {
     const bar = document.getElementById("bar");
     return bar.scrollWidth <= bar.clientWidth && ["volume", "love", "repeat", "seek", "toggle-queue"]
       .every(id => document.getElementById(id).offsetWidth > 0);
   }));
-  const dial = page.locator("#volume");
-  const rect = await dial.boundingBox();
-  const x = rect.x + rect.width / 2;
-  const y = rect.y + rect.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y - 80);
-  is("vertical drag has no effect on the dial", (await dial.inputValue()) === "100");
-  await page.mouse.move(x - 120, y - 80);
-  is("horizontal travel changes the volume and tells the engine", (await dial.inputValue()) === "50" &&
-    await page.evaluate(() => window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what === "volume").pop()[1].to === 50));
-  is("half volume reports the engine gain", (await page.locator("#volume-value").textContent()) === "-18.1 dB");
-  await page.keyboard.down("Shift");
-  await page.mouse.move(x - 60, y);
-  await page.keyboard.up("Shift");
-  await page.mouse.up();
-  is("Shift makes the dial five times finer", (await dial.inputValue()) === "55");
-  await dial.press("ArrowLeft");
-  is("the dial keeps native arrow keys and exposes the value", (await dial.getAttribute("aria-valuetext")) === "54%");
-  await dial.dblclick();
-  is("double click returns to full volume", (await dial.inputValue()) === "100");
   await page.click("#toggle-queue");
   await page.waitForTimeout(600);
   is("queue collapses without clearing it", !(await shown(page, "side")) && (await page.locator("#queue-box .queue-row").count()) === 4);
@@ -4848,6 +4827,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.evaluate(() => {
       window.GOING = false;
       window.isGoing = () => window.GOING;
+      // The knob has asked for the colours of the one before.
+      coloursKept.clear();
       window.FAKE_SLEEVE = ["#ffffff", "#d8231f"];
       window.FAKE_LOOK = { video: null, still: { f: "white.webp", w: 1600, h: 900, kind: "wide" }, logo: { f: "logo.webp", w: 600, h: 200 } };
       window.FAKE_PICKS["ar-1"] = { font: { face: "IBM Plex Mono" }, caps: false };
@@ -5417,6 +5398,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./swipe-steps.js")({ part, open, is, shot });
   await require("./opening-steps.js")({ part, open, is, shot });
   await require("./notices-steps.js")({ part, open, is, shot });
+  await require("./knob-steps.js")({ part, open, is, shot });
   await require("./several-steps.js")({ part, open, whole, is, shot });
   await require("./dial-steps.js")({ part, open, is, shot });
 };

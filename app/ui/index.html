@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="knob.css">
   <link rel="stylesheet" href="orbits.css">
   <link rel="stylesheet" href="artist.css">
   <link rel="stylesheet" href="story.css">
@@ -305,8 +306,7 @@
           <button class="ma-icon" id="watch-next" type="button" hidden></button>
         </div>
         <div class="watch-end">
-          <span class="watch-loud" id="watch-loud"></span>
-          <input class="watch-line" id="watch-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+          <span class="knob" title="Volume"><input id="watch-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume"></span>
           <button class="ma-icon" id="watch-whole" type="button"></button>
         </div>
       </div>
@@ -351,12 +351,8 @@
         <p class="small" id="engine-readout"></p>
       </div>
     </details>
-    <div class="dial">
-      <span class="dial-wheel" title="Drag left or right · Shift for fine adjustment · Double-click for full volume">
-        <span class="dial-scale"></span>
-        <span class="socket"><span class="dial-grip"><span class="dial-face"></span><span class="needle"></span></span></span>
-        <input class="slide" id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
-      </span>
+    <div class="bar-loud">
+      <span class="knob" title="Drag right or up, or turn the wheel · Shift for fine adjustment · Double-click for full volume"><input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume"></span>
       <span id="volume-value" aria-hidden="true">0.0 dB</span>
     </div>
     <div class="bar-side">
@@ -390,6 +386,7 @@
   <script src="lyrics.js"></script>
   <script src="sung.js"></script>
   <script src="moving.js"></script>
+  <script src="knob.js"></script>
   <script src="player.js"></script>
   <script src="connect.js"></script>
   <!-- Drawn on Windows only (window-row.js). As on any window there, Tab does not stop at them. -->

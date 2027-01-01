@@ -14,8 +14,9 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 79, "version": "0.4.0", "date": null, "name": "Notifications and swipes",
+    "update": 79, "version": "0.4.0", "date": null, "name": "A new volume knob, notifications and swipes",
     "new": [
+      "The volume knob is new: spun metal, and round its foot a ring of light that fills as you turn it and gets stronger to the right, in the colour of the cover that plays. It has 21 notches. Pull it to the right or up, or turn the mouse wheel over it: one click is one notch.",
       "In the new look, swipe with two fingers on a trackpad, or one on a touch screen: to the right goes back, to the left forward. The pages slide over each other, and an album's cover flies to its place.",
       "Swipe a song to the right for Play next and Add to queue, to the left for Love. In the queue: Play next and Take out. A note says what was done, with an Undo.",
       "Notifications at the bottom left: when an album lands in your Inbox, a note says so, and its key plays it. Up to three stand there, with the update's and the Undo of a swipe, and they leave by themselves.",
