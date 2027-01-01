@@ -37,5 +37,18 @@ module.exports = async ({ part, open, is, shot }) => {
   is("Back leads to Favorites", await until(() => here.kind === "favorites" && shown && document.querySelector(".fav-strip")));
   await page.click(".fav-name");
   is("its name leads there too", await until(() => here.kind === "loved" && shown));
+
+  // One album on two pages that are kept for Back.
+  await to({ kind: "album", id: "al-1" });
+  await to({ kind: "artist", id: "ar-1" });
+  await to({ kind: "album", id: "al-1" });
+  await page.locator(".release-actions .love-key").click();
+  await until(() => /^Loved/.test(document.querySelector(".release-actions .love-key").getAttribute("aria-label")));
+  await see(() => back());
+  await see(() => back());
+  is("the heart of an album is the same on the page that was left before", await see(() => here.kind === "album") && /^Loved/.test(await page.locator(".release-actions .love-key").getAttribute("aria-label")));
+  await page.locator(".release-actions .love-key").click();
+  await page.waitForTimeout(200);
+  is("and it takes it back", (await asked("love_mark")).pop().on === false);
   await page.close();
 };

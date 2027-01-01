@@ -7,15 +7,21 @@
 
 // ---- Hearts
 
-// The heart of an album or an artist. `thing` is what the page shows of it.
+// The heart of an album or an artist. `thing` is what the page shows of it. Every page of it that is kept for Back says the same.
 function loveKey(kind, thing) {
   const key = press("ma-icon online-only love-key", () => does(key, async () => {
-    thing.loved = (await tauri.core.invoke("love_mark", { kind, id: thing.id, on: !thing.loved })).loved;
-    if (kind === "album") markAlbums(thing.id, thing.loved);
+    const { loved } = await tauri.core.invoke("love_mark", { kind, id: thing.id, on: !thing.loved });
+    key.drawLove(loved);
+    for (const other of everywhere(".love-key")) if (other.dataset.love === key.dataset.love) other.drawLove(loved);
+    if (kind === "album") markAlbums(thing.id, loved);
     lovesChanged();
-  }).then(draw));
-  const draw = () => buttonIcon(key, thing.loved ? "loved" : "love", thing.loved ? "Loved. Press to take it back" : `Love this ${kind}`);
-  draw();
+  }));
+  key.dataset.love = `${kind} ${thing.id}`;
+  key.drawLove = (loved) => {
+    thing.loved = loved;
+    buttonIcon(key, loved ? "loved" : "love", loved ? "Loved. Press to take it back" : `Love this ${kind}`);
+  };
+  key.drawLove(Boolean(thing.loved));
   return key;
 }
 
