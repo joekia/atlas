@@ -113,11 +113,21 @@ async function changeList(command, about) {
   } catch (why) {
     saidHere(String(why), true);
     note(`playlists: ${command} FAILED. ${why}`);
+    asItIsNow(String(why));
     return undefined;
   }
 }
 
-// Makes a playlist, in this folder or at the top, and goes to it.
+// What was not taken was most likely changed from another device meanwhile, or the line went in the middle of it: the page is
+// asked for again, so that the next press goes by what is there. Why it was not taken stays said.
+async function asItIsNow(why) {
+  const place = here, atTop = byId("library-said").textContent === why;
+  if (!shown || !["playlists", "playlist"].includes(place.kind)) return;
+  await refreshUnasked();
+  if (atTop && here === place && shown && several.said?.words !== why) said("library-said", why, true);
+}
+
+// Makes a playlist, in this folder or at the top, and goes to it. When it did not get into the folder, its page says so.
 async function newPlaylist(folder) {
   const name = await askName("New playlist", "", "Make it");
   if (name === null) {
