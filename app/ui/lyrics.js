@@ -179,8 +179,13 @@ async function askWords(song) {
     wordsOf.delete(wordsOf.keys().next().value);
   }
   if (told.failed) {
-    // A failure is not kept: the next look asks again.
-    setTimeout(() => wordsOf.get(song.id) === told && wordsOf.delete(song.id), 5000);
+    // A failure is not kept: the next look asks again, and the song that is on does so by itself. When the line is away it
+    // is asked for once that is back (`refreshLibrary`).
+    setTimeout(() => {
+      if (wordsOf.get(song.id) !== told) return;
+      wordsOf.delete(song.id);
+      if (lineUp && wordsOnShow() && nowFor?.id === song.id) askWords(song);
+    }, 5000);
   }
   if (wordsOnShow() && nowFor && nowFor.id === song.id) {
     drawNow();

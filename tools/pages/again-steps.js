@@ -53,6 +53,18 @@ module.exports = async ({ part, open, is, shot }) => {
     await noCover("c-73");
     broken = null;
     is("and after a break too short to be seen it comes by itself", await coverIs("c-73", 9000));
+
+    // The words.
+    await see(() => {
+      window.SAID = [];
+      new MutationObserver(() => byId("now-said").textContent !== window.SAID.at(-1) && window.SAID.push(byId("now-said").textContent)).observe(byId("now-said"), { childList: true, characterData: true, subtree: true });
+      window.FAILS.lyrics = "Navidrome did not answer.";
+    });
+    await plays(66);
+    is("words that could not be asked for say so", await until(() => byId("now-said").textContent === "The lyrics could not be asked for. Navidrome did not answer."));
+    await page.waitForTimeout(5600);
+    await see(() => delete window.FAILS.lyrics);
+    is("and come by themselves, with nothing blinking meanwhile", await until(() => document.querySelectorAll("#words .word-line").length > 5, null, 9000) && await see(() => window.SAID.join("|") === "Looking for the lyrics.|The lyrics could not be asked for. Navidrome did not answer.|"));
     await page.click("#open-now");
     await page.close();
   }
