@@ -211,34 +211,43 @@ pub struct Placed {
     pub song: String,
 }
 
-/// Nothing when each song is at its place, or else why the change is not made. Gives how many places there are.
-fn still_there(server: &Server, id: &str, all: &[Placed]) -> Result<usize, String> {
-    let songs = server.playlist_songs(id).map_err(in_words)?;
-    if !all.iter().all(|one| songs.iter().any(|(place, found)| *place == one.at && found.id == one.song)) {
-        return Err("The playlist was changed from somewhere else meanwhile. Nothing was done. Refresh, then try again.".to_string());
-    }
-    Ok(songs.iter().map(|(place, _)| *place).max().unwrap_or(0))
+const CHANGED: &str = "The playlist was changed from somewhere else meanwhile. Nothing was done. Try again.";
+
+/// Whether each of `all` is at its place. `there` are the ids of the songs by their places.
+fn at_their_places<'a>(there: &[String], all: impl IntoIterator<Item = &'a Placed>) -> bool {
+    all.into_iter().all(|one| one.at > 0 && there.get(one.at - 1) == Some(&one.song))
 }
 
-/// Takes these songs out, all of them or none.
+/// Takes these songs out, all of them or none: `{left}`, how many places there are without them, for `back`.
 pub fn take(server: &Server, id: &str, songs: &[Placed]) -> Result<Json, String> {
     if songs.is_empty() {
         return Ok(Json::Null);
     }
-    still_there(server, id, songs)?;
+    let there = server.playlist_ids(id).map_err(in_words)?;
+    if !at_their_places(&there, songs) {
+        return Err(CHANGED.to_string());
+    }
     server.playlist_remove(id, &songs.iter().map(|one| one.at).collect::<Vec<_>>()).map_err(in_words)?;
-    Ok(Json::Null)
+    Ok(json!({"left": there.len() - songs.len()}))
 }
 
-/// Puts songs that `take` took out back at the places they had: at the end first, and from there each to its place.
-pub fn back(server: &Server, id: &str, songs: &[Placed]) -> Result<Json, String> {
+/// Puts songs that `take` took out back at the places they had: at the end first, and from there each to its place. `left` is
+/// what `take` said. With it one that stopped halfway goes on from there when it is asked for again.
+pub fn back(server: &Server, id: &str, songs: &[Placed], left: Option<usize>) -> Result<Json, String> {
     if songs.is_empty() {
         return Ok(Json::Null);
     }
-    let last = still_there(server, id, &[])?;
+    let there = server.playlist_ids(id).map_err(in_words)?;
+    let from = |end: usize| moves(end + songs.len(), &songs.iter().enumerate().map(|(nth, one)| (end + nth + 1, one.at)).collect::<Vec<_>>());
+    if let Some(left) = left.filter(|left| there.len() == left + songs.len()) {
+        // There are as many as there are to be. Are they the same ones, at the end or on their way from there?
+        let at_the_end = |there: &[String]| there[left..].iter().eq(songs.iter().map(|one| &one.song));
+        if let Some(rest) = to_go(&there, from(left), at_the_end) {
+            return step(server, id, &rest);
+        }
+    }
     server.playlist_add(id, &songs.iter().map(|one| one.song.clone()).collect::<Vec<_>>()).map_err(in_words)?;
-    let ways: Vec<(usize, usize)> = songs.iter().enumerate().map(|(nth, one)| (last + nth + 1, one.at)).collect();
-    bring(server, id, last + songs.len(), &ways)
+    step(server, id, &from(there.len()))
 }
 
 /// A song in a playlist, and the place it is to have.
@@ -250,15 +259,30 @@ pub struct Moved {
 }
 
 /// Gives these songs other places, all of them or none. The others stay in their order round them. The same songs with
-/// `at` and `to` the other way round take it back.
-pub fn places(server: &Server, id: &str, songs: Vec<Moved>) -> Result<Json, String> {
-    let ways: Vec<(usize, usize)> = songs.iter().map(|one| (one.from.at, one.to)).collect();
-    let last = still_there(server, id, &songs.into_iter().map(|one| one.from).collect::<Vec<_>>())?;
-    bring(server, id, last, &ways)
+/// `at` and `to` the other way round take it back. One that stopped halfway goes on from there when it is asked for again.
+pub fn places(server: &Server, id: &str, songs: &[Moved]) -> Result<Json, String> {
+    let there = server.playlist_ids(id).map_err(in_words)?;
+    let all = moves(there.len(), &songs.iter().map(|one| (one.from.at, one.to)).collect::<Vec<_>>());
+    let rest = to_go(&there, all, |there| at_their_places(there, songs.iter().map(|one| &one.from))).ok_or(CHANGED)?;
+    step(server, id, &rest)
 }
 
-fn bring(server: &Server, id: &str, last: usize, ways: &[(usize, usize)]) -> Result<Json, String> {
-    for (from, to) in moves(last, ways) {
+/// Navidrome makes one move at a time, and the line can go in between. Those of `all` that are still to be made: the
+/// playlist is as it was before them (`is_before`), or as it is after the first so many.
+fn to_go(there: &[String], mut all: Vec<(usize, usize)>, is_before: impl Fn(&[String]) -> bool) -> Option<Vec<(usize, usize)>> {
+    let made = (0..=all.len()).find(|&made| {
+        let mut before = there.to_vec();
+        for &(from, to) in all[..made].iter().rev() {
+            let song = before.remove(to - 1);
+            before.insert(from - 1, song);
+        }
+        is_before(&before)
+    })?;
+    Some(all.split_off(made))
+}
+
+fn step(server: &Server, id: &str, moves: &[(usize, usize)]) -> Result<Json, String> {
+    for &(from, to) in moves {
         server.playlist_move(id, from, to).map_err(in_words)?;
     }
     Ok(Json::Null)
@@ -291,12 +315,7 @@ fn moves(last: usize, ways: &[(usize, usize)]) -> Vec<(usize, usize)> {
 
 /// Moves the song at the place `at` to the place `to`.
 pub fn shift(server: &Server, id: &str, at: usize, song: &str, to: usize) -> Result<Json, String> {
-    let last = still_there(server, id, &[Placed { at, song: song.to_string() }])?;
-    let to = to.clamp(1, last);
-    if to != at {
-        server.playlist_move(id, at, to).map_err(in_words)?;
-    }
-    Ok(Json::Null)
+    places(server, id, &[Moved { from: Placed { at, song: song.to_string() }, to }])
 }
 
 /// Gives the playlist this picture as its cover, or with none takes its own cover off.

@@ -539,8 +539,8 @@ impl Home {
             // One song, as the Mac's asks for it. With `playlist_take` it can be put back.
             "playlist_remove" => playlists::take(server, &with.text("id")?, &[playlists::Placed { at: with.get("at")?, song: with.text("song")? }]),
             "playlist_take" => playlists::take(server, &with.text("id")?, &with.get::<Vec<playlists::Placed>>("songs")?),
-            "playlist_back" => playlists::back(server, &with.text("id")?, &with.get::<Vec<playlists::Placed>>("songs")?),
-            "playlist_places" => playlists::places(server, &with.text("id")?, with.get("songs")?),
+            "playlist_back" => playlists::back(server, &with.text("id")?, &with.get::<Vec<playlists::Placed>>("songs")?, with.get("left")?),
+            "playlist_places" => playlists::places(server, &with.text("id")?, &with.get::<Vec<playlists::Moved>>("songs")?),
             "playlist_move" => playlists::shift(server, &with.text("id")?, with.get("at")?, &with.text("song")?, with.get("to")?),
             "playlist_cover" => playlists::cover(server, &with.text("id")?, with.get::<Option<Vec<u8>>>("picture")?.as_deref()),
             "playlist_put" => folders::put(server, &with.text("id")?, with.get::<Option<String>>("folder")?.as_deref()),

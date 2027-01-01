@@ -294,6 +294,19 @@ impl Server {
             .collect())
     }
 
+    /// The ids of the songs in a playlist by their places, those whose file is gone too.
+    pub fn playlist_ids(&self, id: &str) -> Result<Vec<String>, SubsonicError> {
+        let answer = native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
+        let mut rows: Vec<(usize, String)> = answer
+            .as_array()
+            .ok_or_else(|| SubsonicError::BadAnswer("no list of songs in it".into()))?
+            .iter()
+            .filter_map(|row| Some((text(row, "id")?.parse().ok()?, text(row, "mediaFileId").unwrap_or_default())))
+            .collect();
+        rows.sort_by_key(|(place, _)| *place);
+        Ok(rows.into_iter().map(|(_, song)| song).collect())
+    }
+
     /// Adds songs at the end.
     pub fn playlist_add(&self, id: &str, songs: &[String]) -> Result<(), SubsonicError> {
         self.send_json("POST", &format!("/api/playlist/{}/tracks", written_out(id)), &serde_json::json!({"ids": songs})).map(|_| ())

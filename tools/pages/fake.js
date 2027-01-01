@@ -850,10 +850,10 @@
     },
     playlist_take: ({ id, songs }) => {
       const list = inList(id), out = songs.map(({ at, song }) => list.tracks.find((one) => one.at === at && one.id === song));
-      if (window.FAKE_CHANGED || out.includes(undefined)) throw "The playlist was changed from somewhere else meanwhile. Nothing was done. Refresh, then try again.";
+      if (window.FAKE_CHANGED || out.includes(undefined)) throw "The playlist was changed from somewhere else meanwhile. Nothing was done. Try again.";
       list.tracks = list.tracks.filter((one) => !out.includes(one));
       count(list);
-      return null;
+      return { left: list.tracks.length };
     },
     playlist_back: ({ id, songs }) => {
       const list = inList(id);
