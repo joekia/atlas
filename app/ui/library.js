@@ -19,7 +19,7 @@ const ahead = [];
 // The tabs and the whole lists as they were left, by their kind: `{place, nodes, title, scroll}`, as in `trail`. A press on one puts it back at once,
 // and what is new is asked for behind it (Joey, Dec 27: "Clicking between tabs takes 1 second and is not instant").
 const stood = new Map();
-const STANDS = ["orbits", "explore", "library", "albums", "songs", "artists", "playlists", "favorites", "inbox", "history"];
+const STANDS = ["orbits", "explore", "library", "albums", "songs", "artists", "playlists", "favorites", "loved", "inbox", "history"];
 // Everything that is drawn and out of sight.
 const drawn = () => [...new Set([...trail, ...ahead, ...stood.values()])];
 
@@ -44,9 +44,9 @@ function stales(...kinds) {
 
 // The first look at a tab since the start (`have` is null then): what this computer has of it, or else the answer. Where one
 // is led to after a change (`leave`), only the answer will do.
-async function atHand(place, given, have) {
-  const saved = !have && !place.anew && lineUp ? await tauri.core.invoke(place.kind, { ...given, have: null, saved: true }) : null;
-  return saved ? { ...saved, saved: true } : tauri.core.invoke(place.kind, { ...given, have: have ? have[0] : null, saved: false });
+async function atHand(place, given, have, what = place.kind) {
+  const saved = !have && !place.anew && lineUp ? await tauri.core.invoke(what, { ...given, have: null, saved: true }) : null;
+  return saved ? { ...saved, saved: true } : tauri.core.invoke(what, { ...given, have: have ? have[0] : null, saved: false });
 }
 // What is on show: { kind: "artists" }, { kind: "artist", id }, { kind: "albums", order }, { kind: "album", id }
 // or { kind: "search", words }. Once it is drawn it also has `marks`, the marks that came with what is on
@@ -383,7 +383,7 @@ const SHOWS = [
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
   artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Albums"],
-  explore: ["Albums"], favorites: ["Albums"], search: ["Songs", "Albums"], playlists: ["Playlists"],
+  explore: ["Albums"], favorites: ["Albums"], loved: ["Songs"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
 let shows = new Set(SHOWN_AT_FIRST);
@@ -643,8 +643,9 @@ const places = {
   orbits: (place, have) => orbitPlace(place, have),
   // And these in explore.js.
   explore: (place, have) => explorePlace(place, have),
-  // favorites.js, history.js, inbox-page.js, and the two of inbox.js.
+  // The two of favorites.js, history.js, inbox-page.js, and the two of inbox.js.
   favorites: (place, have) => favoritesPlace(place, have),
+  loved: (place, have) => lovedPlace(place, have),
   history: (place, have) => historyPlace(place, have),
   inbox: (place, have) => inboxPlace(place, have),
   soulseek: (place, have) => trayPlace(place, have),
@@ -1138,7 +1139,7 @@ function drawBack() {
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   forwardKey.disabled = ahead.length === 0 || settings;
-  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", loved: "favorites", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   drawSeen();
   for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
     const active = button.id === "go-" + part;
