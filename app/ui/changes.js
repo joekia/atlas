@@ -26,7 +26,8 @@ const CHANGES = [
       "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never."
     ],
     "better": [
-      "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name."
+      "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",
+      "In the new look, the panel of a new version is new, by Astra: a wave of dots with the strokes moving over it, and two large keys."
     ]
   },
   {

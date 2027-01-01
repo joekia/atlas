@@ -177,7 +177,6 @@ body:has(.ask[open] .ask-update) #bar-update { opacity: 0; transition: none; }
   width: var(--update-width);
   border-radius: var(--update-radius);
   background: var(--ground);
-  overflow-y: auto;
 }
 .ask:has(.ask-update) .ask-inside { padding: 0; }
 .ask-update {

@@ -61,7 +61,7 @@ rules, the Roadmap, the What's new screen, the panels for Credits, Devices and Y
 | The covers of the Daily mix and On this day, a dial that moves (`docs/DIAL.md`) | first in Playlists, on Explore, and at the head of their own pages. Small while one of them plays: on the player bar and in the queue | `.made`, `.dial-cover` and what begins with `dial-` in `dial.css`; small: `.is-dial`, `.dial-small` |
 | The notes at the bottom left (`docs/NOTICES.md`) | swipe a song for a short one; the others come with an update, or when an album arrives | `.note`, `.note.is-short`, `.note-lead`, `.note-left` (the line that runs out), `.note.is-tinted` |
 | The list behind the bell | the bell at the top right | `.hub`, `.hub-row`, `#go-notices.has-news` for its mark |
-| The panel of a new version | See it, on its note | `.ask-update`; the strokes behind it are drawn by a script |
+| The panel of a new version | See it, on its note | `.ask-update`, and the names that begin with `--update-`; the strokes over its wave (`contours.svg`) are drawn by a script |
 
 What holds for these:
 
@@ -106,6 +106,22 @@ it. How it behaves is in `docs/SWIPES.md`, for all four versions. Four things ar
 - A row under 480 px has its keys as signs, 56 px each (`--sw-short`), in the queue too.
 
 The checks are `tools/pages/swipe-steps.js`.
+
+## The panel of a new version
+
+Astra's pull request 7 (Jan 1, 2027), on every device. The numbers are at the top of `look.css`, under the names that begin with `--update-`.
+
+- 448 wide with round corners of 24, and on a narrower screen as wide as there is room. On top a field of 23 % of the window's height, at least 132 and at most 184,
+  with the wave (`contours.svg`: 48 lines of round dots) as wide as the panel. The moving strokes go on over it, fainter, and end below the field.
+- Under it, from the left: the logo at 52 with the name at 36 beside it, the two versions with the new one bright and the other faint, the sentence, and two keys of
+  one size, 44 high with corners of 12 and no brackets. Update is light with dark words. A key alone takes the whole width.
+- The note that it came from is away while it is open. It opens from 97 % of its size in 240 ms, and not when movement is reduced.
+- Held, the strokes come nearer, as before. **One thing is not as in the pull request:** the panel cannot be scrolled. On Windows a bar to scroll by came up beside the
+  strokes while they were held. The smallest window has room for all of it.
+- **Nothing makes a release's own picture yet.** `.has-release-art`, `.release-art` and `--update-reach`, `-ripple`, `-return` and `-reveal` wait for it. What is drawn for a
+  release, who draws it, and what a touch does to it is Joey's to choose first; then it needs a script here and the same in `swift/`.
+
+The checks are in `tools/pages/refresh-steps.js`.
 
 ## From one page to the next
 

@@ -11,7 +11,7 @@ const { chromium, webkit } = require("playwright-core");
 const fs = require("fs");
 const path = require("path");
 const UI = "/work/app/ui";
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf", ".svg": "image/svg+xml" };
 const wrong = [];
 // The Mac's web view is WebKit. Windows' is Chromium, which tools/nas-show-pages.sh --chromium asks for. A player there may
 // begin without a press, as Tauri has it. On Linux it makes each letter a whole number of dots wide, and words come out
