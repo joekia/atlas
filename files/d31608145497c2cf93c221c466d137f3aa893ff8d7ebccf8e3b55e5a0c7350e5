@@ -1,0 +1,75 @@
+/* The notes at the bottom left, over the player bar, and the list behind the bell at the top right (notices.js). By the drawing in
+   hub/notifications-draft. How they look in the new look is in refresh/look.css. */
+.notes { position: absolute; left: 0; bottom: calc(100% + 8px); width: 372px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.notes > * { box-sizing: border-box; pointer-events: auto; background: #101215; border: 1px solid #ffffff30; }
+/* On the map they stand over the map's keys, which are in two rows when the queue leaves little room (orbits.css). */
+.on-map ~ .bar .notes { bottom: calc(100% + 64px); }
+@media (max-width: 1250px) { .on-map.map-queue ~ .bar .notes { bottom: calc(100% + 104px); } }
+/* What the player itself has to say is always the lowest. */
+.bar-said { order: 1; width: max-content; max-width: min(50vw, 580px); padding: 13px 16px; overflow-wrap: anywhere; }
+.bar-said:empty { position: absolute; visibility: hidden; }
+
+.note { position: relative; display: none; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 68px; padding: 11px 8px 11px 11px; box-shadow: 0 12px 32px rgb(0 0 0 / .55); cursor: pointer; }
+.note.is-on, .note.is-going { display: grid; }
+.note.is-going { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.note.is-tinted { background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 26%, #101215), #101215 62%); }
+.note p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note .ma-label { font-size: 10px; }
+.note-title { font: 600 14px/20px var(--font-sans); color: var(--ink); }
+/* With nothing under it, it has room for two lines. */
+.note-words > .note-title:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+.note-more { font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.note-more.ma-data { font: 11px/16px var(--font-mono); }
+.note-keys { display: flex; align-items: center; gap: 2px; }
+.note-keys .ma-btn { padding-block: 7px; }
+.note-keys .ma-icon { width: 30px; height: 30px; color: #a5a9b1; }
+.note-keys .ma-icon:hover { color: var(--ink); }
+.note-keys .note-do { margin-right: 4px; color: var(--ink); border-color: var(--line-strong); }
+.note-keys .note-do:hover { border-color: var(--ink); }
+/* One that leaves by itself: the line at its foot runs out. */
+.note-left { position: absolute; left: -1px; right: -1px; bottom: -1px; height: 2px; background: var(--ink); opacity: .82; transform-origin: left; pointer-events: none; }
+/* A short one: what was just done, in one line. */
+.note.is-short { grid-template-columns: 20px minmax(0, 1fr) auto; min-height: 46px; padding: 7px 8px 7px 14px; cursor: default; }
+.is-short > .note-title { display: flex; gap: 4px; font-weight: 500; }
+.is-short b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+
+/* What stands at the left of a note and of a row: a cover, ATLAS's own sign, or the sign of where it is. */
+.note-lead { position: relative; width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink); }
+.note-lead > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(.note-lead.is-sign, .note-lead.is-logo) { box-sizing: border-box; border: 1px solid var(--line); }
+.note-lead.is-logo { background: #000; }
+.note-lead.is-logo > img { width: 78%; height: 78%; }
+.note-lead.is-some > img { position: absolute; width: 30px; height: 30px; outline: 1px solid #101215; }
+.note-lead.is-some > :nth-child(1) { left: 0; top: 0; }
+.note-lead.is-some > :nth-child(2) { left: 7px; top: 7px; }
+.note-lead.is-some > :nth-child(3) { left: 14px; top: 14px; }
+.is-short .note-lead { width: 20px; height: 20px; }
+.note-lead .is-loved { color: var(--signal); }
+
+/* The mark on the bell, until the list is opened, and on the Settings key while a release that came in is not seen (news-screen.js). */
+:is(#go-notices, #go-settings) { position: relative; }
+:is(#go-notices, #go-settings).has-news::after { content: ""; position: absolute; right: -4px; top: -4px; width: 9px; height: 9px; background: var(--ink); outline: 2px solid var(--ground); }
+
+.hub { position: fixed; z-index: 11; box-sizing: border-box; width: 392px; display: flex; flex-direction: column; background: #0c0d0f; border: 1px solid #ffffff30; box-shadow: var(--shadow-float); outline: 0; }
+.hub[hidden] { display: none; }
+.hub-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 12px; }
+.hub-head h2 { margin: 0; font: 700 28px/30px var(--font-display); text-transform: uppercase; }
+.hub-head .ma-data { margin-left: 10px; font-weight: 400; color: var(--ink-faint); text-transform: uppercase; }
+.hub-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.hub-list > .ma-label { padding: 12px 16px 8px; border-top: 1px solid var(--line); }
+.hub-row { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 7px 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 16px; text-align: left; color: inherit; background: none; border: 0; cursor: pointer; }
+.hub-row:last-child { margin-bottom: 6px; }
+.hub-row:hover { background: #ffffff0c; }
+.hub-row:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
+.hub-row.is-new::before { background: var(--ink); }
+.hub-row::before { content: ""; width: 7px; height: 7px; }
+.hub-row .note-lead { width: 36px; height: 36px; }
+.hub-row .note-words > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-row .note-title { font: 500 14px/19px var(--font-sans); color: #c3c2bd; }
+.hub-row.is-new .note-title { font-weight: 600; color: var(--ink); }
+.hub-row > .ma-data { font-size: 11px; color: var(--ink-faint); white-space: nowrap; }
+.hub-none { margin: 0; padding: 34px 16px 40px; text-align: center; color: var(--ink-muted); border-top: 1px solid var(--line); }
+.hub-foot { flex: none; margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); font: 12px/16px var(--font-sans); color: var(--ink-faint); }
+.hub-foot button { padding: 0; font: inherit; color: var(--ink-muted); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; cursor: pointer; }
+.hub-foot button:hover { color: var(--ink); }
+.hub-foot button:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
