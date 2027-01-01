@@ -44,6 +44,16 @@ module.exports = async ({ part, open, is, shot }) => {
   const later = await ran();
   is("the time runs on where music plays, and stands where it is paused", later[0] > first && later[1] === still);
   is("the sound of this PC is under them", seen.length === 3 && /^What the system plays through \| in use$/i.test(seen[0]) && seen[1] === "Scarlett Solo USB");
+  const gone = () => see(() => document.querySelectorAll(".device-card")[3].querySelector(".ma-data").textContent);
+  await tells(mac, phone, { ...pad, away: 58500 });
+  const justNow = await gone();
+  await wait(2200);
+  is("how long one has been gone goes on by itself", justNow === "Just now" && (await gone()) === "1 min ago");
+  await tells(mac, phone, { ...pad, away: 58500 });
+  await see(() => { far.told -= 2000, farSettle("mac", farOthers()[0]); });
+  await wait(400);
+  is("also after a press on another one", (await gone()) === "1 min ago");
+  await tells(mac, phone, pad);
   is("one that is gone can't be pressed", await see(() => !document.querySelectorAll(".device-card")[3].querySelector("button")));
   await page.locator(".device-row button", { hasText: "Scarlett" }).click();
   is("an output is picked there", await see(() => window.FAKE_ASKED.some(([name, given]) => /^sound_/.test(name) && Object.values(given || {}).includes("Scarlett Solo USB"))));
