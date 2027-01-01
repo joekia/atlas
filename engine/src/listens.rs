@@ -201,8 +201,9 @@ impl Listens {
         }
     }
 
-    /// Tells Navidrome of the kept listens, the oldest first, and gives how many it has now. It stops at the first one that
-    /// can't be told: that one and the rest stay. One whose song is gone from the library goes.
+    /// Tells Navidrome of the kept listens, the oldest first, and gives how many it has now. It stops when Navidrome can't be
+    /// reached: that one and the rest stay. One it refuses stays too, and holds up no other. One whose song is gone from the
+    /// library goes.
     pub fn send_kept(&self, server: &Server) -> (usize, Option<String>) {
         let whose = whose(server);
         {
@@ -213,13 +214,20 @@ impl Listens {
             kept.sending = true;
         }
         let (mut told, mut why) = (0, None);
+        let mut refused: Vec<Later> = Vec::new();
         loop {
             // Nothing is held while Navidrome is asked: a listen may be added meanwhile.
-            let Some(next) = self.kept().listens.iter().find(|one| one.whose == whose).cloned() else { break };
+            let Some(next) = self.kept().listens.iter().find(|one| one.whose == whose && !refused.contains(one)).cloned() else { break };
             let done = server.last_played(&next.id).and_then(|last| if last.is_some_and(|last| last.abs_diff(next.since_ms) < 1000) { Ok(()) } else { server.listened(&next.id, next.since_ms) });
             match done {
                 Ok(()) => told += 1,
                 Err(SubsonicError::Refused { code: 70, .. }) => {}
+                // Not the sign-in, which every other one would be refused for as well.
+                Err(failed @ SubsonicError::Refused { code, .. }) if code != 40 => {
+                    why = Some(sentence(&failed.to_string()));
+                    refused.push(next);
+                    continue;
+                }
                 Err(failed) => {
                     why = Some(sentence(&failed.to_string()));
                     break;

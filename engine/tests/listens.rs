@@ -199,7 +199,7 @@ fn the_calls_are_navidromes_scrobble_with_the_song_as_a_value() {
 // ---- Kept for later
 
 /// A Navidrome that counts, as the real one does: it says when a song was last played. `down`: it can't be reached, "lost":
-/// it counts and its answer does not arrive, "gone": it has no such song.
+/// it counts and its answer does not arrive, "gone": it has no such song, "picky": it won't have s-1.
 fn counting(state: &Arc<Mutex<&'static str>>) -> FakeNavidrome {
     let (state, last) = (state.clone(), Mutex::new(None::<String>));
     FakeNavidrome::start(move |call| {
@@ -209,6 +209,9 @@ fn counting(state: &Arc<Mutex<&'static str>>) -> FakeNavidrome {
         }
         if state == "gone" {
             return Reply::refused(70, "data not found");
+        }
+        if state == "picky" && call.param("id") == Some("s-1") {
+            return Reply::refused(0, "something went wrong");
         }
         if call.path == "/rest/getSong" {
             let played = last.as_ref().map(|last| format!(r#","played":"{last}""#)).unwrap_or_default();
@@ -283,6 +286,24 @@ fn a_kept_listen_of_a_song_that_is_gone_goes_too() {
     assert!(listens.heard(&server, play, 100.0, 200.0).is_err());
     *state.lock().unwrap() = "gone";
     assert_eq!((listens.send_kept(&server), listens.waiting(&server)), ((0, None), 0));
+}
+
+#[test]
+fn a_kept_listen_that_is_refused_holds_up_no_other() {
+    let (state, folder) = (Arc::new(Mutex::new("down")), Folder::new());
+    let navidrome = counting(&state);
+    let server = sign_in(&navidrome);
+    let listens = Listens::new();
+    listens.keep_in(&folder.0.join("listens-kept.json"));
+    for (song, at) in [("s-1", 1000), ("s-2", 2000)] {
+        let (play, _) = listens.started(&server, song, at);
+        assert!(listens.heard(&server, play, 100.0, 200.0).is_err());
+    }
+    *state.lock().unwrap() = "picky";
+    let (told, why) = listens.send_kept(&server);
+    assert_eq!((told, why.is_some(), listens.waiting(&server), listens.may_send(&server)), (1, true, 1, false), "the refused one stays, for later");
+    *state.lock().unwrap() = "up";
+    assert_eq!((listens.send_kept(&server), listens.waiting(&server)), ((1, None), 0));
 }
 
 // ---- The engine's songs
