@@ -188,7 +188,7 @@ def fake_lb(path, params=None):
     if path.endswith("listen-count"):
         return {"payload": {"count": len(there)}}
     top = (params or {}).get("max_ts") or 9e9
-    return {"payload": {"listens": [{"listened_at": r[0], "track_metadata": {"artist_name": r[1], "track_name": r[2], "release_name": r[3]}} for r in there if r[0] < top]}}
+    return {"payload": {"listens": [{"listened_at": r[0], "track_metadata": {"artist_name": r[1], "track_name": r[2], "release_name": r[3]}} for r in there if r[0] < top][:1000]}}
 
 
 real_lb, atlas.lb_get, atlas.time.sleep = atlas.lb_get, fake_lb, (lambda s, _real=atlas.time.sleep: _real(min(s, 0.01)))
@@ -206,10 +206,52 @@ atlas.STATUS["listens"]["synced"] -= 100
 code, res = atlas.listens_check()
 check("nothing new: the file keeps its time, so the library isn't put together again", code == 200 and len(asked) > n and os.path.getmtime(atlas.LISTENS_FILE) == 1700000000
       and json.load(open(atlas.LISTENS_FILE))["synced"] > 1700000000, (code, res))
+
+# Listens that arrive late (0.6.83): the phone had no connection, and the PC played on meanwhile.
+there[:] = [[1700000000 + n * 300, "Weezer", "Song %d" % n, "Pinkerton", ""] for n in reversed(range(4000))]
+json.dump({"user": "somebody", "rows": there, "full": 9e9, "count": 4000}, open(atlas.LISTENS_FILE, "w"))
+
+
+def look(*more):
+    """(which ones came in, in order, how many pages were read) when these get to ListenBrainz and Atlas looks."""
+    had = {tuple(r[:3]) for r in json.load(open(atlas.LISTENS_FILE))["rows"]}
+    there.extend([at, who, title, "", ""] for at, who, title in more)
+    there.sort(key=lambda r: -r[0])
+    del asked[:]
+    atlas.STATUS["listens"]["synced"] -= 100
+    atlas.listens_check()
+    rows = json.load(open(atlas.LISTENS_FILE))["rows"]
+    come = [r[2] for r in rows if tuple(r[:3]) not in had]
+    return come if [r[0] for r in rows] == sorted((r[0] for r in rows), reverse=True) else "out of order", len([p for p in asked if p.endswith("/listens")])
+
+
+last = there[0][0]
+late = [(last + 600 + n * 240, "On the phone", "Late %d" % n) for n in range(20)]
+check("a listen that is newer comes in", look((last + 9000, "Weezer", "On the PC")) == (["On the PC"], 1))
+got = look(*late)
+check("the ones from before it that arrive later come in too, in their places, and for no more than one page", got == (["Late %d" % n for n in reversed(range(20))], 1), got)
+got = look((last + 600, "Weezer", "The same second"))
+check("  also one in the same second as another", got == (["The same second"], 1), got)
+got = look((1700000000 + 1500 * 300 + 7, "On the phone", "Weeks ago"))
+check("one that is further back is looked for when ListenBrainz has more than is here", got[0] == ["Weeks ago"] and 2 <= got[1] <= 1 + atlas.LATE_PAGES, got)
+got = look((1700000000 + 1400 * 300 + 7, "On the phone", "Weeks ago too"))
+check("  and the next one too", got[0] == ["Weeks ago too"], got)
+got = look(*[(1699000000 - n, "Somebody", "Years ago %d" % n) for n in range(6000)])
+check("the look back has an end", got[1] == 1 + atlas.LATE_PAGES and 0 < len(got[0]) < 6000, got[1])
+got = look((1700000000 + 1300 * 300 + 7, "On the phone", "Weeks ago again"))
+check("when they aren't to be found, it isn't tried again all the time", got == ([], 1), got)
+st = json.load(open(atlas.LISTENS_FILE))
+json.dump(dict(st, late=st["late"] - 86401), open(atlas.LISTENS_FILE, "w"))
+got = look()
+check("  but a day later it is", "Weeks ago again" in got[0], got)
+there[:] = there[5:]
+got, kept = look(), json.load(open(atlas.LISTENS_FILE))["rows"]
+check("what is deleted there stays here, and nothing is here twice", got[0] == [] and len({tuple(r[:3]) for r in kept}) == len(kept), got)
+
 atlas.STATUS["listens"]["synced"] -= 100
 atlas.lb_get = lambda *a: (_ for _ in ()).throw(OSError("no answer"))
 code, res = atlas.listens_check()
-check("ListenBrainz doesn't answer: that is said, and the listens stay", code == 502 and "ListenBrainz" in res["error"] and len(json.load(open(atlas.LISTENS_FILE))["rows"]) == 2, (code, res))
+check("ListenBrainz doesn't answer: that is said, and the listens stay", code == 502 and "ListenBrainz" in res["error"] and len(json.load(open(atlas.LISTENS_FILE))["rows"]) > 4000, (code, res))
 with atlas.LISTENS_LOCK:
     code, res = atlas.listens_check()
 check("while it is reading already: 202", code == 202 and res["running"], (code, res))
