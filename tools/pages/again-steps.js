@@ -1,0 +1,86 @@
+// What could not be had when a song began, or was slow to come, comes all the same: the cover and the words on Now playing, how the
+// lines sound, a small cover that moves, and the song's video across the room. And the row of an artist's videos, after one
+// of them was the wrong one and when Next is pressed twice. Called at the end of steps.js, and cut into parts as it is.
+"use strict";
+module.exports = async ({ part, open, is, shot }) => {
+  let page;
+  // The covers whose id has this in it do not come.
+  let broken = null;
+  const see = (what, given) => page.evaluate(what, given);
+  const until = (what, of, timeout = 6000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
+  const start = async () => {
+    page = await open({ width: 1280, height: 800 });
+    await page.route("**/cover/**", (route) => (broken && route.request().url().includes(broken) ? route.fulfill({ status: 502, body: "" }) : route.fallback()));
+    // `LATE` is how many ms an answer takes, by its name, and `FAILS` is why there is none.
+    await see(() => {
+      const own = window.__TAURI__.core.invoke;
+      Object.assign(window, { LATE: {}, FAILS: {} });
+      window.__TAURI__.core.invoke = async (name, ...given) => {
+        if (window.LATE[name]) await new Promise((done) => setTimeout(done, window.LATE[name]));
+        if (window.FAILS[name]) throw window.FAILS[name];
+        return own(name, ...given);
+      };
+    });
+  };
+  const plays = (n, more = {}) => see(([n, more]) => {
+    window.FAKE_QUEUE(3, 0, (at) => (at ? {} : { id: `s-${n}`, title: `Song ${n}`, ...more }));
+    return tauri.core.invoke("queue").then(took);
+  }, [n, more]);
+  // The line was away, and the page sees it come back.
+  const lineBack = () => see(() => ((lineUp = false), checkLine()));
+
+  if (part("again-videos")) {
+    await start();
+    const row = () => see(() => [...document.querySelectorAll(".clip")].map((card) => card.querySelector(".clip-still").src.match(/\/(?:video\/|cover\/c-)(\d)/)[1]).join());
+    // The one on show, once it plays.
+    const on = (n) => until((n) => watchFilm.src.includes(`/video/${n}${n}${n}${n}`) && !watchFilm.paused && watchFilm.classList.contains("is-lit"), n);
+    const step = (by) => see((by) => stepWatch(by), by);
+    await see(() => { window.FAKE_VIDEOS = [1, 2, 4]; whoHasVideos(); return go({ kind: "artist", id: "ar-1" }); });
+    await until(() => document.querySelectorAll(".clip").length === 3);
+    await page.locator(".clip").nth(1).click();
+    await on(2);
+    const wrong = async (answer) => {
+      await see(() => { window.FAKE_OTHER_VIDEO = true; byId("watch-wrong").click(); });
+      await until(() => !byId("watch-says").hidden && watchFilm.src.includes("/video/9999"));
+      await page.locator("#watch-says-keys button", { hasText: answer }).click();
+      await until(() => byId("watch-says").hidden);
+    };
+    await wrong("Undo");
+    is("Undo after \"Not this video\" has the row as it was", await on(2) && await row() === "1,2,4");
+    await wrong("Keep it");
+    await step(1);
+    await on(4);
+    await step(-1);
+    is("after \"Not this video\", Previous comes back to the other one", await on(9) && await see(() => byId("watch-title").textContent === "Half Light"));
+    is("and its card has the picture of that", await row() === "1,9,4");
+
+    // One that has no other goes out of the row.
+    await see(() => { window.FAKE_OTHER_VIDEO = false; byId("watch-wrong").click(); });
+    await until(() => byId("watch-says-what").textContent.includes("won't show this video any more"));
+    await step(-1);
+    await on(1);
+    await step(1);
+    is("one that is no video of its song is passed over", await on(4) && await see(() => byId("watch-next").disabled && !byId("watch-previous").disabled));
+    await see(() => closeWatch());
+    is("and its card is gone", await until(() => watchBox.hidden && !watch.on) && await row() === "1,4");
+    await see(() => { const key = document.querySelector(".artist-keys").lastElementChild; key.click(); });
+    is("the key under the name plays what is left", await on(1) && await see(() => watch.on.row.length === 2 && document.querySelector(".artist-keys").lastElementChild.title === "Watch the 2 videos · Tall Houses"));
+    await see(() => closeWatch());
+    await until(() => watchBox.hidden && !watch.on);
+
+    // Two presses in a row.
+    await see(() => go({ kind: "albums" }).then(() => go({ kind: "artist", id: "ar-1" })));
+    await until(() => document.querySelectorAll(".clip").length === 3);
+    await page.locator(".clip").first().click();
+    await on(1);
+    await see(() => { byId("watch-next").click(); byId("watch-next").click(); });
+    is("Next pressed twice goes two on", await on(4) && await see(() => watch.on.at === 2 && byId("watch-next").disabled));
+    await see(() => { stepWatch(-1); stepWatch(-1); });
+    is("and Previous two back", await on(1) && await see(() => watch.on.at === 0 && byId("watch-previous").disabled));
+    await see(() => { stepWatch(1); watchFilm.dispatchEvent(new Event("ended")); });
+    is("a video that ends on its way out does not skip one", await on(2) && await see(() => watch.on.at === 1));
+    await see(() => closeWatch());
+    await until(() => watchBox.hidden && !watch.on);
+    await page.close();
+  }
+};

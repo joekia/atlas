@@ -65,29 +65,46 @@ async function clipsPlace(artist, place, keys) {
   let late = false;
   const put = tauri.core.invoke("artist_videos", { id: artist.id }).then((row) => {
     if (!row.length) return;
-    const head = kindHead("Videos", row.length), strip = el("div", "fav-strip clips");
-    strip.append(...row.map(({ song, video }, at) => {
-      const card = press("clip", () => openWatch(song, { from: picture, video: row[at].video, row, at })), picture = el("img", "clip-still");
+    const head = kindHead("Videos", ""), strip = el("div", "fav-strip clips");
+    const all = keys && press("ma-icon", () => openWatch(row[0].song, { from: all, video: row[0].video, row }));
+    const count = () => {
+      head.lastElementChild.textContent = row.length;
+      if (all) buttonIcon(all, "video", `Watch ${row.length === 1 ? "the video" : `the ${row.length} videos`} · ${artist.name}`);
+    };
+    strip.append(...row.map((one) => {
+      const { song } = one, card = press("clip", () => openWatch(song, { from: picture, video: one.video, row, at: row.indexOf(one) })), picture = el("img", "clip-still"), under = el("span", "small");
       picture.alt = "";
       picture.loading = "lazy";
       // Without a still of it, its song's cover.
-      picture.addEventListener("error", () => {
+      const bare = () => {
         if (song.cover) picture.src = mediaBase + coverAddress(song.cover);
         else picture.classList.add("is-missing");
-      }, { once: true });
-      picture.src = watchStill(video);
-      row[at].picture = picture;
+      };
+      // Once more when the song has another video, and away when it has none any more.
+      const draws = () => {
+        picture.classList.remove("is-missing");
+        picture.addEventListener("error", bare, { once: true });
+        picture.src = watchStill(one.video);
+        under.textContent = [song.album, clock(one.video.seconds)].filter(Boolean).join(" · ");
+      };
+      const leaves = () => {
+        row.splice(row.indexOf(one), 1);
+        card.remove();
+        count();
+        if (!row.length) for (const last of [head, strip, all]) if (last) last.remove();
+      };
+      Object.assign(one, { picture, draws, leaves });
+      draws();
       const frame = el("span", "clip-frame"), sign = el("span", "clip-play");
       sign.innerHTML = `<svg width="18" height="18" viewBox="0 0 14 14" aria-hidden="true">${SIGNS.play}</svg>`;
       frame.append(picture, sign);
-      card.append(frame, el("span", "card-title", song.title || "No title"), el("span", "small", [song.album, clock(video.seconds)].filter(Boolean).join(" · ")));
+      card.append(frame, el("span", "card-title", song.title || "No title"), under);
       card.setAttribute("aria-label", `Watch the video of ${song.title || "No title"}`);
       return card;
     }));
     place.append(head, strip);
-    if (keys) {
-      const all = press("ma-icon", () => openWatch(row[0].song, { from: all, video: row[0].video, row }));
-      buttonIcon(all, "video", `Watch ${row.length === 1 ? "the video" : `the ${row.length} videos`} · ${artist.name}`);
+    count();
+    if (all) {
       keys.append(all);
       if (late) comeIn(all, 500);
     }
@@ -204,7 +221,7 @@ async function closeWatch(over = false) {
   Object.assign(watch, { on: null, closing: false, held: false });
   watched = null;
   for (const one of was.under) one.inert = false;
-  if (on.gone && on.from) on.from.closest(".clip")?.remove();
+  for (const one of (on.row || []).filter(({ gone }) => gone)) one.leaves();
   if (was.focus && was.focus.isConnected) was.focus.focus({ preventScroll: true });
   watchTold(false);
   for (const film of was.films) if (film.isConnected) film.play().catch(() => {});
@@ -250,15 +267,15 @@ const watchLength = () => (Number.isFinite(watchFilm.duration) && watchFilm.dura
 
 // The words and the still of the one on show.
 function dressWatch() {
-  const { song, video, row, at } = watch.on, still = byId("watch-still");
+  const { song, video, row } = watch.on, still = byId("watch-still");
   watched = song;
   byId("watch-title").textContent = song.title || "No title";
   byId("watch-by").textContent = [song.artist, song.album].filter(Boolean).join(" · ");
   watchBox.setAttribute("aria-label", `The video of ${song.title || "No title"}`);
   still.src = watchStill(video);
   for (const id of ["watch-previous", "watch-next"]) byId(id).hidden = !row || row.length < 2;
-  byId("watch-previous").disabled = !row || at === 0;
-  byId("watch-next").disabled = !row || at === row.length - 1;
+  byId("watch-previous").disabled = besideInRow(-1) < 0;
+  byId("watch-next").disabled = besideInRow(1) < 0;
   // Until its first picture is here, the light is the cover's.
   const cover = new Image();
   cover.addEventListener("load", () => watch.on && watch.on.song === song && watchFilm.readyState < 2 && glowWatch(cover, 1));
@@ -297,13 +314,27 @@ async function swapWatch(next) {
   loadWatch();
 }
 
-// The one before, or after, in the row. Past its end there is none.
+// Where in the row the one before is, or the one after, and -1 past its end. One that is not its song's video is passed over.
+function besideInRow(by) {
+  const { row, at } = watch.on;
+  let to = at + by;
+  while (row && row[to]?.gone) to += by;
+  return row && row[to] ? to : -1;
+}
+
+// True while another one of the row is on its way, and the one before it still on show.
+const watchSteps = () => Boolean(watch.on.row) && watch.on.row[watch.on.at].song !== watch.on.song;
+
+// To the one before, or after. False when there is none.
 function stepWatch(by) {
-  const { row, at } = watch.on, next = row && row[at + by];
-  if (!next) return false;
+  const to = besideInRow(by);
+  if (to < 0) return false;
+  const next = watch.on.row[to];
+  // Its place counts at once: two quick presses go two on.
+  watch.on.at = to;
   // It goes back into its own picture. The page under it is there, only out of sight.
   if (next.picture) next.picture.scrollIntoView({ block: "nearest", inline: "nearest" });
-  swapWatch({ song: next.song, video: next.video, from: next.picture, at: at + by, theirs: false, place: null, gone: false });
+  swapWatch({ song: next.song, video: next.video, from: next.picture, theirs: false, place: null });
   return true;
 }
 
@@ -389,9 +420,10 @@ async function watchFails() {
   watchSays(why || "This video can't be played here.", ["Try again", () => loadWatch(at)], ["Close", () => closeWatch()]);
 }
 
-// Atlas matched the wrong file to this song. It takes another one, when there is one, and this can be taken back.
+// Atlas matched the wrong file to this song. It takes another one, when there is one, and this can be taken back. In the row of
+// an artist's it changes as well, for who comes back to it.
 async function notThisVideo() {
-  const { song, video } = watch.on, at = watchFilm.currentTime, key = byId("watch-wrong");
+  const { song, video, row } = watch.on, one = row && row.find((other) => other.song === song), at = watchFilm.currentTime, key = byId("watch-wrong");
   const tell = async (wrong) => {
     key.disabled = true;
     try {
@@ -404,24 +436,35 @@ async function notThisVideo() {
       whoHasVideos();
     }
   };
-  const mine = () => watch.on && !watch.closing && watch.on.song === song;
+  const mine = () => watch.on && !watch.closing && watch.on.song === song && !watchSteps();
+  const has = (now) => {
+    if (!one) return;
+    one.gone = !now;
+    if (now) {
+      one.video = now;
+      one.draws();
+    } else if (watch.on?.row !== row) one.leaves();
+  };
   const back = async () => {
-    const told = await tell(false);
-    if (!told || !mine()) return;
-    Object.assign(watch.on, { video, gone: false });
+    if (!(await tell(false))) return;
+    has(video);
+    if (!mine()) return;
+    watch.on.video = video;
     dressWatch();
     loadWatch(at);
   };
   const told = await tell(true);
-  if (!told || !mine()) return;
+  if (!told) return;
+  has(told.now);
+  if (!mine()) return;
   note(`video: "${video.called}" is not the video of "${song.title}"`);
   if (told.now) {
-    const { theirs } = watch.on;
-    await swapWatch({ video: told.now, place: theirs && playingAt() > 2 ? await besideWatch(song, playingAt(), false) : null });
+    const place = watch.on.theirs && playingAt() > 2 ? await besideWatch(song, playingAt(), false) : null;
+    if (!mine()) return;
+    await swapWatch({ video: told.now, place });
     if (mine()) watchSays("This is another video of the song.", ["Keep it", () => watchSays("")], ["Undo", back]);
     return;
   }
-  watch.on.gone = true;
   watchFilm.pause();
   watchSays(`"${song.title}" won't show this video any more.`, ["Undo", back], ["Close", () => closeWatch()]);
 }
@@ -576,7 +619,7 @@ for (const happening of ["play", "pause", "playing"]) {
   });
 }
 for (const happening of ["timeupdate", "progress", "durationchange"]) watchFilm.addEventListener(happening, drawWatch);
-watchFilm.addEventListener("ended", () => watch.on && !watch.closing && (stepWatch(1) || closeWatch(true)));
+watchFilm.addEventListener("ended", () => watch.on && !watch.closing && !watchSteps() && (stepWatch(1) || closeWatch(true)));
 watchFilm.addEventListener("error", watchFails);
 
 for (const [id, name, words, does] of [
