@@ -33,8 +33,8 @@ function movingPlace() {
     const album = nowFor && nowFor.album_id, at = byId("now-album");
     // One that has begun stays while the music is paused. None begins then.
     if (album && (isGoing() || (moving.box === at && moving.of === album))) [box, of] = [at, album];
-  } else if (byId("settings").hidden && here && here.kind === "album") {
-    [box, of] = [byId("view").querySelector(".release-cover"), here.id];
+  } else if (byId("settings").hidden && pageSeen()?.kind === "album") {
+    [box, of] = [byId("view").querySelector(".release-cover"), pageSeen().id];
   }
   if (!box) return { box, of };
   if (!isCalm()) return { box, of };

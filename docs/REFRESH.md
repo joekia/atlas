@@ -107,6 +107,22 @@ it. How it behaves is in `docs/SWIPES.md`, for all four versions. Four things ar
 
 The checks are `tools/pages/swipe-steps.js`.
 
+## From one page to the next
+
+Jan 1, 2027. First in the Mac's, the iPhone's and the iPad's new look, after a recording of Joey's from the iPhone, and then on Windows for
+parity ("Everything should have parity. Full stop."). The same rules everywhere:
+
+- The page that is seen stays until the next one has its answer, for a second at the most. After that the next one says itself what it waits
+  for. In today's look the page is cleared at the press.
+- What is drawn belongs to the page that is seen: its heading line, the map's frame, the cover that moves. What is pressed goes by the page that was asked
+  for: its tab has the light at once, and Back leads back to the page that is still there, without a slide.
+- From the Settings nothing stays, and to the map neither.
+- The light behind a page turns into the next one's in `--detail-time`. A page without covers to read does not keep the light of another.
+- So nothing of a page that comes in may begin out of sight: `--arrives-from` is .45 for the shelves, as in `detail-reveal`. Keep that in whatever comes in
+  on a page.
+
+It is `stays` in `app/ui/library.js` and `lightGoesOn` in `app/ui/artist.js`; the checks are `tools/pages/stay-steps.js`.
+
 ## Seeing it
 
     python3 tools/show-refresh.py

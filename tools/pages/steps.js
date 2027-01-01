@@ -5396,6 +5396,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./backup-steps.js")({ part, open, is, shot });
   await require("./slide-steps.js")({ part, open, is, shot });
   await require("./swipe-steps.js")({ part, open, is, shot });
+  await require("./stay-steps.js")({ part, open, is, shot });
   await require("./opening-steps.js")({ part, open, is, shot });
   await require("./notices-steps.js")({ part, open, is, shot });
   await require("./knob-steps.js")({ part, open, is, shot });

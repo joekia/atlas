@@ -32,22 +32,24 @@ let swipeQuiet = 0, swipeSpent = 0;
 function turnPage(does) {
   swipeShuts();
   const to = (does === back ? trail : ahead).at(-1);
-  if (!refreshOn || !to?.nodes || !byId("settings").hidden || nowIsOpen() || isCalm() || document.hidden || !document.startViewTransition) return does();
-  const root = document.documentElement, album = [here, to.place].find((place) => place?.kind === "album")?.id;
+  // Back to the one that had only stayed until the next one is there: nothing has to slide.
+  if (!refreshOn || !to?.nodes || to === stays || !byId("settings").hidden || nowIsOpen() || isCalm() || document.hidden || !document.startViewTransition) return does();
+  const root = document.documentElement, from = pageSeen(), album = [from, to.place].find((place) => place?.kind === "album")?.id;
   const card = album && `.card[data-album="${CSS.escape(album)}"] .cover`, pane = byId("library").getBoundingClientRect();
   const sleeve = () => {
-    return [...view.querySelectorAll(here.kind === "album" && here.id === album ? ".release-cover" : card)].find((one) => {
+    const seen = pageSeen();
+    return [...view.querySelectorAll(seen.kind === "album" && seen.id === album ? ".release-cover" : card)].find((one) => {
       const { top, bottom, left, right } = one.getBoundingClientRect();
       return right > left && top >= pane.top - 1 && bottom <= pane.bottom + 1;
     });
   };
   // On a page that has no card of the album the cover goes with its own page.
-  const flies = album && (here.kind !== "album" || here.id !== album || to.nodes.some((node) => node.querySelector?.(card))) ? sleeve() : null;
+  const flies = album && (from.kind !== "album" || from.id !== album || to.nodes.some((node) => node.querySelector?.(card))) ? sleeve() : null;
   flies?.classList.add("sw-sleeve");
   root.style.setProperty("--sw-pane", `${pane.width}px`);
   root.classList.add("is-turning", does === back ? "turns-back" : "turns-on");
   // The map lies behind the whole window. To it and from it one simply turns into the other.
-  root.classList.toggle("turns-map", [here, to.place].some((place) => place?.kind === "orbits"));
+  root.classList.toggle("turns-map", [from, to.place].some((place) => place?.kind === "orbits"));
   const turn = document.startViewTransition(() => {
     flies?.classList.remove("sw-sleeve");
     does();

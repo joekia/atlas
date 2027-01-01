@@ -58,6 +58,16 @@ let again = null;
 let asked = 0;
 // True when what `here` names is drawn and on show. False while it is being asked for, and after it failed.
 let shown = false;
+// In the new look what is on show stays until the next page answers, or the window would be black between the two: as in `trail`,
+// and for STAYS ms at the most. Then the next one says itself what it waits for. Meanwhile `here` is the next one already:
+// what is pressed goes by `here`, and what belongs to the page that is seen by `pageSeen`.
+let stays = null, staysFor = 0;
+const STAYS = 1000;
+const pageSeen = () => (stays ? stays.place : here);
+function endStay() {
+  clearTimeout(staysFor);
+  stays = null;
+}
 // True once a failed cover has been looked into for what is on show. One is enough to say why.
 let coverTold = false;
 // The search box, and the wait that starts a search a moment after the last key.
@@ -464,7 +474,7 @@ function drawAnew(...kinds) {
 }
 
 function openShows(open) {
-  if (open) fillShowsMenu(LISTS_ON[here.kind] || []);
+  if (open) fillShowsMenu(LISTS_ON[pageSeen().kind] || []);
   byId("shows-menu").hidden = !open;
   byId("shows").setAttribute("aria-expanded", String(open));
   byId("shows").classList.toggle("is-on", open);
@@ -767,13 +777,16 @@ const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Load
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
 // press on its tab, or on the order the albums are in) goes to its top and asks whether anything has changed.
-// It is not drawn again, and Back does not come back to it.
-async function go(place, keep = true) {
+// It is not drawn again, and Back does not come back to it. From the Settings there is no page that could stay (`pageOn`).
+async function go(place, keep = true, pageOn = byId("settings").hidden) {
+  const mayStay = refreshOn && pageOn && place.kind !== "orbits";
   closeSettings();
   if (here && shown && samePlace(here, place)) {
     scroller().scrollTop = 0;
     return refresh();
   }
+  // What was pressed is still there to be pressed again.
+  if (keep && mayStay && stays && samePlace(here, place)) return;
   clearTimeout(typing);
   // The same kind of thing taking the place of what is on show (one search after another, another order of
   // albums, a refresh): what is on show stays until this one answers.
@@ -782,10 +795,11 @@ async function go(place, keep = true) {
     searchBox.value = "";
   }
   ahead.length = 0;
+  let last = stays;
   // Only what was drawn is kept for Back. A place that was still being asked for, or that failed, is not.
   if (here && shown) {
-    const kept = keepsShown();
-    if (keep) trail.push(kept);
+    last = keepsShown();
+    if (keep) trail.push(last);
   }
   const before = keep && stoodAs(place);
   if (before) {
@@ -799,6 +813,9 @@ async function go(place, keep = true) {
     here.stale = false;
     return refresh(Boolean(saved), here.kind !== "orbits");
   }
+  const clears = !another || Boolean(stays);
+  endStay();
+  if (mayStay) stays = last;
   here = place;
   shown = false;
   asked += 1;
@@ -806,11 +823,19 @@ async function go(place, keep = true) {
   coverTold = false;
   byId("asking").classList.toggle("is-on", asks.includes(here));
   drawBack();
-  if (!another) {
-    byId("where").textContent = "";
-    view.replaceChildren();
-  }
-  said("library-said", waitingFor(place), false);
+  const waits = () => {
+    if (clears) {
+      byId("where").textContent = "";
+      view.replaceChildren();
+    }
+    said("library-said", waitingFor(place), false);
+  };
+  if (!stays) waits();
+  else staysFor = setTimeout(() => {
+    endStay();
+    drawBack();
+    waits();
+  }, STAYS);
   const from = performance.now();
   try {
     const made = await places[place.kind](place);
@@ -818,12 +843,16 @@ async function go(place, keep = true) {
       return;
     }
     const answered = performance.now();
+    const stayed = Boolean(stays);
+    endStay();
     byId("where").textContent = made.title;
+    if (refreshOn) lightGoesOn(made.nodes);
     view.replaceChildren(...made.nodes);
     said("library-said", made.empty, false);
     place.marks = made.marks;
     place.empty = made.empty;
     shown = true;
+    if (stayed) drawBack();
     // What is new starts at its top.
     scroller().scrollTop = 0;
     markPlaying();
@@ -835,6 +864,10 @@ async function go(place, keep = true) {
     if (made.saved && lineUp) refresh(true, place.kind !== "orbits");
   } catch (why) {
     if (mine === asked) {
+      if (stays) {
+        endStay();
+        drawBack();
+      }
       // What was left on show is not what was asked for now.
       byId("where").textContent = "";
       view.replaceChildren();
@@ -845,15 +878,19 @@ async function go(place, keep = true) {
 
 // Called by the player bar. Goes to an artist or an album, unless that is what is on show already.
 function goTo(place) {
+  const pageOn = byId("settings").hidden;
   closeSettings();
   if (here && shown && here.kind === place.kind && here.id === place.id && (here.words || "") === (place.words || "")) {
     return;
   }
-  go(place);
+  go(place, true, pageOn);
 }
 
 // Puts something on show again as it was drawn.
 function putBack(was, scroll) {
+  // It may be there still, when it had only stayed until the next one was there.
+  const isThere = was.nodes.length === view.childNodes.length && was.nodes.every((node, at) => node === view.childNodes[at]);
+  endStay();
   here = was.place;
   shown = true;
   searchBox.value = here.kind === "search" ? here.words : "";
@@ -862,7 +899,7 @@ function putBack(was, scroll) {
   byId("asking").classList.toggle("is-on", asks.includes(here));
   drawBack();
   byId("where").textContent = was.title;
-  view.replaceChildren(...was.nodes);
+  if (!isThere) view.replaceChildren(...was.nodes);
   markFiles();
   said("library-said", here.empty || "", false);
   markPlaying();
@@ -902,7 +939,7 @@ function returnTo(from, to) {
   const began = performance.now();
   clearTimeout(typing);
   if (here && shown) to.push(keepsShown());
-  putBack(was, was.scroll);
+  putBack(was, was === stays ? scroller().scrollTop : was.scroll);
   timed(`${from === trail ? "back" : "forward"} to ${here.kind}`, began);
   // Something in it was changed since it was drawn.
   if (here.stale) {
@@ -945,6 +982,7 @@ function timed(what, from) {
 // that are on show. Pressing Search does (`again`), which is how to try once more after a failure.
 function search(again) {
   clearTimeout(typing);
+  const pageOn = byId("settings").hidden;
   closeSettings();
   if (!lineUp) return;
   const words = searchBox.value.trim();
@@ -956,7 +994,7 @@ function search(again) {
     refresh();
     return;
   }
-  go({ kind: "search", words }, !searching);
+  go({ kind: "search", words }, !searching, pageOn);
 }
 
 // Asks Navidrome again for what is on show. Only the light under the tabs tells of it: words would push the page down
@@ -1035,6 +1073,7 @@ async function refresh(quiet = false, lit = !quiet) {
 async function openLibrary() {
   trail.length = ahead.length = 0;
   stood.clear();
+  endStay();
   here = null;
   byId("page").classList.remove("map-queue");
   openThisDay();
@@ -1080,12 +1119,12 @@ function drawBack() {
   byId("back").disabled = trail.length === 0 && !settings;
   forwardKey.disabled = ahead.length === 0 || settings;
   const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
-  const map = part === "orbits";
+  const seen = pageSeen(), map = seen?.kind === "orbits" && !settings;
   // These two say what they are with their own headings.
-  byId("where-line").hidden = Boolean(here) && ["library", "inbox"].includes(here.kind);
+  byId("where-line").hidden = ["library", "inbox"].includes(seen?.kind);
   const root = byId("page");
   root.classList.toggle("on-map", map);
-  byId("shows").hidden = !(here && LISTS_ON[here.kind]) || hasImports(here);
+  byId("shows").hidden = !(seen && LISTS_ON[seen.kind]) || hasImports(seen);
   openShows(false);
   followMoving();
   if (!map) root.classList.remove("map-only");
