@@ -204,6 +204,7 @@ pub struct Home {
     pub(crate) sleeves: wishes::Sleeves,
     pub(crate) inbox: inbox::Inbox,
     pub(crate) fixes: fixes::Fixes,
+    pub(crate) notices: audio_probe::notices::Notices,
     pub(crate) moving: moving::Moving,
     pub(crate) videos: Arc<videos::Videos>,
     pub(crate) history: history::History,
@@ -338,6 +339,7 @@ impl Home {
             sleeves: wishes::Sleeves::default(),
             inbox: inbox::Inbox::default(),
             fixes: fixes::Fixes::default(),
+            notices: audio_probe::notices::Notices::default(),
             moving: moving::Moving::default(),
             videos: Arc::default(),
             history: history::History::default(),
@@ -361,6 +363,7 @@ impl Home {
         home.moving.open(cache.join("moving-v2"));
         home.videos.open(cache.join("videos-v1"));
         home.history.open(cache.join("history-v1"));
+        home.notices.open(home.parts.places.settings.join("notices.json"));
         home.keep_queue();
         home
     }

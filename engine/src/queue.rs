@@ -627,6 +627,25 @@ impl Queue {
         Ok(Then::Stop)
     }
 
+    /// Puts a song back that was taken out, as it was, with the number it had: at `at`, or right after the current song when that
+    /// stands later. In the straight order it still has its place. A number that is in the queue or was never given is refused.
+    pub fn put_back(&mut self, song: &Json, serial: u64, at: usize) -> Result<Then, String> {
+        if serial >= self.serial || self.serials.contains(&serial) {
+            return Err("That song can't be put back.".to_string());
+        }
+        if self.songs.len() >= MOST {
+            return Err(full());
+        }
+        let song = self.marked(vec![a_song(song)?]);
+        let place = at.max(self.at.map_or(0, |at| at + 1)).min(self.songs.len());
+        if let Some(straight) = self.straight.as_mut().filter(|straight| !straight.contains(&serial)) {
+            straight.push(serial);
+        }
+        self.serials.insert(place, serial);
+        self.songs.splice(place..place, song);
+        Ok(Then::Stay)
+    }
+
     /// Moves the song at `at` so that it stands at `to`, counted with it taken out. The current song stays
     /// current and plays on. While the songs are shuffled, the order to go back to stays as it was.
     pub fn shift(&mut self, at: usize, to: usize) -> Result<Then, String> {

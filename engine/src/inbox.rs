@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::atlas::Who;
 use crate::browse::Json;
-use crate::subsonic::{Album, AlbumOrder, Server};
+use crate::subsonic::{AlbumOrder, Server};
 use crate::when;
 use crate::wishes::{Now, is_an_id};
 
@@ -58,14 +58,14 @@ struct Slow {
     mark: String,
     past: Value,
     bin: Value,
-    albums: Vec<Album>,
+    albums: Json,
 }
 
 impl Slow {
     fn tell(&self, all: &mut Json) {
         all["past"] = self.past["imports"].clone();
         all["bin"] = self.bin["batches"].clone();
-        all["albums"] = self.albums.iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect();
+        all["albums"] = self.albums.clone();
     }
 }
 
@@ -116,13 +116,18 @@ impl Inbox {
     /// How many albums wait in the Inbox for somebody to look: `{waiting, ready}`. What Doctor is still at does not count, and
     /// a bundle counts as one.
     pub fn count(&self, server: &Server) -> Result<Json, String> {
+        self.short(server).map(|(inbox, bundles)| counted(&inbox, &Bundle::all(&bundles, &inbox)))
+    }
+
+    /// Doctor's Inbox, and the bundles as Atlas told them last.
+    pub(crate) fn short(&self, server: &Server) -> Result<(Value, Json), String> {
         let (inbox, wants) = thread::scope(|all| {
             let wants = all.spawn(|| Who::Atlas.asked(server, "/api/wants", PATIENCE).ok().filter(|(status, _)| *status == 200).map(|(_, wants)| wants));
             (Who::Doctor.asked(server, "/api/inbox", PATIENCE), wants.join().ok().flatten())
         });
         let bundles = self.bundles(wants.as_ref());
         let (status, inbox) = inbox?;
-        if status != 200 { Err(Who::Doctor.refused(status, &inbox)) } else { Ok(counted(&inbox, &Bundle::all(&bundles, &inbox))) }
+        if status == 200 { Ok((inbox, bundles)) } else { Err(Who::Doctor.refused(status, &inbox)) }
     }
 
     /// Adds what was imported and what was thrown out.
@@ -133,8 +138,7 @@ impl Inbox {
             let pressed = kept.pressed;
             drop(kept);
             let (past, bin) = (of(Who::Doctor, "/api/inbox/history"), of(Who::Doctor, "/api/bin"));
-            let albums = server.albums(AlbumOrder::Newest, NEWEST, 0).unwrap_or_default();
-            let slow = Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums };
+            let slow = Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums: newest_albums(server) };
             slow.tell(all);
             kept = self.kept();
             if kept.pressed == pressed {
@@ -194,6 +198,11 @@ impl Inbox {
         drop(kept);
         answer.map(|answer| json!({"said": in_a_line([Some(text(&answer["msg"]).to_string()), what_was_left(&answer["left"])])}))
     }
+}
+
+/// The albums Navidrome added last, for `in_navidrome`.
+pub(crate) fn newest_albums(server: &Server) -> Json {
+    server.albums(AlbumOrder::Newest, NEWEST, 0).unwrap_or_default().iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect()
 }
 
 /// Why Doctor left folders of a bundle alone, when it did: "Left: 1 needs a look, 2 are in your library already".
@@ -269,10 +278,35 @@ fn looked_for(what: &Json) -> Json {
     body
 }
 
+/// A folder that waits for somebody to look. Doctor is done with it.
+fn does_wait(one: &Value) -> bool {
+    matches!(one["state"].as_str(), Some("ready" | "dupe" | "look" | "nomatch" | "error")) && !is_busy(&one["job"])
+}
+
+/// The folders that wait, one by one, and how many albums that is.
+pub(crate) fn keys_that_wait(inbox: &Value) -> impl Iterator<Item = &str> {
+    inbox["items"].as_array().into_iter().flatten().filter(|one| does_wait(one)).map(|one| text(&one["key"]))
+}
+
+pub(crate) fn that_wait(inbox: &Value, bundles: &Json) -> u64 {
+    number(&counted(inbox, &Bundle::all(bundles, inbox))["waiting"])
+}
+
+/// Doctor puts something into the library, or has more in line.
+pub(crate) fn is_importing(inbox: &Value) -> bool {
+    let has_more = inbox["queued"].as_array().is_some_and(|queued| !queued.is_empty());
+    has_more || !inbox["running"].is_null() || inbox["items"].as_array().into_iter().flatten().any(|one| one["job"]["op"] == "import" && is_busy(&one["job"]))
+}
+
+/// How the Inbox stands. It is another one after everything that Doctor did.
+pub(crate) fn mark_of(inbox: &Value) -> String {
+    let keys: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().map(|one| &one["key"]).collect();
+    json!([inbox["recent"], inbox["counts"], keys]).to_string()
+}
+
 fn counted(inbox: &Value, bundles: &[Bundle]) -> Json {
-    let waits = |one: &Value| matches!(one["state"].as_str(), Some("ready" | "dupe" | "look" | "nomatch" | "error")) && !is_busy(&one["job"]);
-    let some: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().filter(|one| waits(one) && whose_bundle(bundles, one).is_none()).collect();
-    let bundled = bundles.iter().filter(|bundle| bundle.folders.iter().any(|one| waits(one)));
+    let some: Vec<&Value> = inbox["items"].as_array().into_iter().flatten().filter(|one| does_wait(one) && whose_bundle(bundles, one).is_none()).collect();
+    let bundled = bundles.iter().filter(|bundle| bundle.folders.iter().any(|one| does_wait(one)));
     let ready = bundles.iter().filter(|bundle| !bundle.can_go_in().is_empty()).count();
     json!({"waiting": some.len() + bundled.count(), "ready": some.iter().filter(|one| one["state"] == "ready").count() + ready})
 }
@@ -648,7 +682,7 @@ fn a_download(one: &Value, wants: &[Wanted], now: Now) -> Json {
 }
 
 /// An import: what came into the library with it, and whether it can still be undone.
-fn an_import(one: &Value, album: Option<String>, doing: bool, failed: String, now: Now) -> Json {
+pub(crate) fn an_import(one: &Value, album: Option<String>, doing: bool, failed: String, now: Now) -> Json {
     let all: Vec<&Value> = one["albums"].as_array().into_iter().flatten().collect();
     let first = all.first().copied().unwrap_or(&Value::Null);
     let (title, artist) = (text(&first["album"]), text(&first["albumartist"]));

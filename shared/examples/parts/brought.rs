@@ -179,14 +179,12 @@ impl Brought {
 /// How many listens there are.
 const HEARD: usize = 400;
 
-/// The months before this one, the last first, as their playlists are called.
+/// The months before this one, the last first, as their playlists are called. By the clock on the wall, as the app counts them: on the
+/// evening of a month's last day it is the next month in Greenwich already.
 pub fn months_before(many: usize) -> Vec<String> {
     const NAMES: [&str; 12] = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
-    // Which month a day is in, counted from the year 0 (Howard Hinnant's way).
-    let days = now() as i64 / 86_400 + 719_468;
-    let of_era = days.rem_euclid(146_097);
-    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let month = (5 * (of_era - (365 * year + year / 4 - year / 100)) + 2) / 153;
-    let (year, month) = (year + days.div_euclid(146_097) * 400 + i64::from(month >= 10), (month + 2) % 12);
-    (1..=many as i64).map(|back| (year * 12 + month - back).div_euclid(12)..(year * 12 + month - back).rem_euclid(12)).map(|at| format!("{} {}", NAMES[at.end as usize], at.start)).collect()
+    let told = std::process::Command::new("date").arg("+%Y %m").output().expect("date says which month it is").stdout;
+    let told: Vec<i64> = String::from_utf8_lossy(&told).split_whitespace().filter_map(|number| number.parse().ok()).collect();
+    let this = told[0] * 12 + told[1] - 1;
+    (1..=many as i64).map(|back| format!("{} {}", NAMES[(this - back).rem_euclid(12) as usize], (this - back).div_euclid(12))).collect()
 }

@@ -502,6 +502,47 @@ fn songs_added_and_taken_out_while_shuffled_are_in_their_places_when_it_is_turne
 }
 
 #[test]
+fn a_song_that_was_taken_out_is_put_back_as_it_was() {
+    let number = |queue: &Queue, at: usize| queue.told(Then::Stay)["serials"][at].as_u64().unwrap();
+    let song = |queue: &Queue, at: usize| queue.told(Then::Stay)["songs"][at].clone();
+    let mut queue = playing("abcd", 0);
+    let (c, serial) = (song(&queue, 2), number(&queue, 2));
+    queue.remove(2).unwrap();
+    assert_eq!(queue.put_back(&c, serial, 2), Ok(Then::Stay));
+    assert_eq!((line(&queue).as_str(), number(&queue, 2), song(&queue, 2)), ("[a]bcd", serial, c.clone()), "it is not marked as added by hand");
+    // Once is enough, and a number nobody gave is no song's.
+    assert!(queue.put_back(&c, serial, 2).is_err());
+    assert!(queue.put_back(&c, 4_000, 2).is_err());
+    assert_eq!(line(&queue), "[a]bcd");
+
+    // The queue went on meanwhile: it comes next, and is not put among what was heard.
+    queue.remove(2).unwrap();
+    queue.jump(2).unwrap();
+    queue.put_back(&c, serial, 1).unwrap();
+    assert_eq!(line(&queue), "ab[d]c");
+    queue.remove(3).unwrap();
+    queue.put_back(&c, serial, 99).unwrap();
+    assert_eq!(line(&queue), "ab[d]c");
+
+    // While shuffled: it has its place in the straight order again too.
+    let mut queue = playing("abcdefgh", 0);
+    queue.shuffle(true, 5);
+    let (gone, serial, was) = (song(&queue, 3), number(&queue, 3), line(&queue));
+    queue.remove(3).unwrap();
+    queue.put_back(&gone, serial, 3).unwrap();
+    assert_eq!(line(&queue), was);
+    queue.shuffle(false, 0);
+    assert_eq!(line(&queue), "[a]bcdefgh");
+    // Shuffled since it went: last in the order to go back to, and not lost.
+    let (gone, serial) = (song(&queue, 3), number(&queue, 3));
+    queue.remove(3).unwrap();
+    queue.shuffle(true, 7);
+    queue.put_back(&gone, serial, 1).unwrap();
+    queue.shuffle(false, 0);
+    assert_eq!(line(&queue), "[a]bcefghd");
+}
+
+#[test]
 fn a_list_played_while_shuffle_is_on_starts_with_the_song_pressed_and_shuffles_the_rest() {
     let mut queue = Queue::new();
     queue.shuffle(true, 11);

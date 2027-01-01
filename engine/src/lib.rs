@@ -201,6 +201,9 @@ pub mod mini;
 pub mod window;
 /// Who is at the computer, and what keeps its screen on.
 pub mod awake;
+/// What came in and what is new: the notes at the bottom left, and the list behind the bell.
+#[cfg(feature = "navidrome")]
+pub mod notices;
 /// Whether ATLAS runs for the first time since the computer was started.
 pub mod started;
 #[cfg(feature = "navidrome")]
