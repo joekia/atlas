@@ -16,10 +16,10 @@ const view = byId("view");
 const trail = [];
 // Where Forward goes: what Back left, the last of it first, until somebody goes anywhere new.
 const ahead = [];
-// The tabs as they were left, by their kind: `{place, nodes, title, scroll}`, as in `trail`. A press on one puts it back at once,
+// The tabs and the whole lists as they were left, by their kind: `{place, nodes, title, scroll}`, as in `trail`. A press on one puts it back at once,
 // and what is new is asked for behind it (Joey, Dec 27: "Clicking between tabs takes 1 second and is not instant").
 const stood = new Map();
-const STANDS = ["orbits", "explore", "library", "playlists", "favorites", "inbox", "history"];
+const STANDS = ["orbits", "explore", "library", "albums", "songs", "artists", "playlists", "favorites", "inbox", "history"];
 // Everything that is drawn and out of sight.
 const drawn = () => [...new Set([...trail, ...ahead, ...stood.values()])];
 
