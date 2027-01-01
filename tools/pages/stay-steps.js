@@ -160,6 +160,20 @@ module.exports = async ({ part, open, is, shot }) => {
     await see(() => back());
     is("and then to the page before the search", await see(() => here.kind === "playlists"));
 
+    // Something else is typed then, in two goes, before the first of them has answered.
+    await typed("a");
+    await until(() => shown && here.kind === "search");
+    await held("artist", () => void go({ kind: "artist", id: "artist-1" }));
+    await held("search", () => { byId("search").value = "x"; search(); });
+    await typed("xy");
+    await letGo("search");
+    await until(() => shown && here.words === "xy");
+    await letGo("artist");
+    await see(() => back());
+    is("nor does Back skip it when something else was typed in two goes", await see(() => here.kind === "search" && here.words === "a"));
+    await see(() => back());
+    is("and it is there once", await see(() => here.kind === "playlists"));
+
     // Its own tab.
     await to({ kind: "favorites" });
     await mark();

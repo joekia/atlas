@@ -134,7 +134,8 @@ parity ("Everything should have parity. Full stop."). The same rules everywhere:
   for: its tab has the light at once, and Back leads back to the page that is still there, without a slide.
 - From the Settings nothing stays, and to the map neither.
 - What is pressed on the page that is still seen belongs to that page. Back from there leads to it, also when it was a search or an order that Back would
-  have passed over; its own tab leaves it there; another order of it takes its place. When it is deleted, only it goes, and not the page that was asked for.
+  have passed over; its own tab leaves it there; another order of it takes its place. More that is typed takes the place of the search that is asked
+  for, and not of the one that is seen. When it is deleted, only it goes, and not the page that was asked for.
 - A menu of the player bar or the queue stays open when the next page comes. The next page begins at its top, also when Now playing was opened meanwhile.
 - The light behind a page turns into the next one's in `--detail-time`. A page without covers to read does not keep the light of another.
 - So nothing of a page that comes in may begin out of sight: `--arrives-from` is .45 for the shelves, as in `detail-reveal`. Keep that in whatever comes in

@@ -801,8 +801,10 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
     putBack(stays, 0);
     return refresh();
   }
-  // Another order of it takes its place, and not that of what was asked for.
-  if (!keep && stays && trail.at(-1) === stays && stays.place.kind === place.kind && stays.place.id === place.id) trail.pop();
+  // Another order of it takes its place, and not that of what was asked for. More that is typed takes the place of the search
+  // that is asked for, and not of the one that is seen.
+  const isKin = (one) => one.kind === place.kind && one.id === place.id;
+  if (!keep && stays && trail.at(-1) === stays && isKin(stays.place) && !isKin(here)) trail.pop();
   clearTimeout(typing);
   // The same kind of thing taking the place of what is on show (one search after another, another order of
   // albums, a refresh): what is on show stays until this one answers.
