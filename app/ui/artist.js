@@ -134,11 +134,11 @@ async function lightFrom(light, covers) {
 }
 
 // In the new look the light of one page turns into the next one's, and is not dark between the two. The next one begins with the
-// colours that are on show, drawn again at the place they have drifted to, and its own come over them. Called just before
-// `nodes` take the place of what is on show. A page whose covers can't be read does not get the colours of another.
-function lightGoesOn(nodes) {
-  const was = view.querySelector(":scope > .sleeve-light.is-lit"), next = nodes.find((node) => node.matches?.(".sleeve-light"));
-  const old = was && [...was.querySelectorAll(":scope > .lights")].at(-1);
+// colours that are on show, drawn again at the place they have drifted to, and its own come over them. Called just before `nodes`
+// take the place of what is on show, with the light that is lit there (`was`). A page whose covers can't be read does not get the
+// colours of another.
+function lightGoesOn(was, nodes) {
+  const old = [...was.querySelectorAll(":scope > .lights")].at(-1), next = nodes.find((node) => node.matches?.(".sleeve-light"));
   if (!old || !next || next === was || !next.dataset.from) return;
   const before = el("div", "lights is-before is-lit"), own = next.querySelector(":scope > .lights");
   before.style.backgroundColor = old.style.backgroundColor;

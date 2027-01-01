@@ -72,10 +72,16 @@ module.exports = async ({ part, open, is, shot }) => {
     is("the answer that comes late is let go", (await seen()).here === "songs" && (await seen()).first);
 
     // Longer than a second, and one that fails.
-    await held("artist", () => void go({ kind: "artist", id: "artist-1" }));
-    await wait(500);
-    is("after half a second it still stands there", (await seen()).first);
-    is("after a second the next one says itself what it waits for", await until(() => view.children.length === 0 && byId("library-said").textContent === "Asking Navidrome." && byId("where").textContent === "", null, 1500));
+    await held("artist", () => {
+      const from = performance.now();
+      window.STOOD = 0;
+      void go({ kind: "artist", id: "artist-1" });
+      const look = () => (view.children.length ? requestAnimationFrame(look) : (window.STOOD = performance.now() - from));
+      look();
+    });
+    is("after a second the next one says itself what it waits for", await until(() => window.STOOD && byId("library-said").textContent === "Asking Navidrome." && byId("where").textContent === ""));
+    const stood = await see(() => window.STOOD);
+    is("and not before", stood > 950 && stood < 1700, `${Math.round(stood)} ms`);
     await letGo("artist");
     is("and comes all the same", await until(() => shown && here.kind === "artist" && view.querySelector(".artist-page")));
     await to({ kind: "songs" });
@@ -91,6 +97,13 @@ module.exports = async ({ part, open, is, shot }) => {
     is("another order says nothing either", (await seen()).first && (await seen()).words === "");
     await wait(1100);
     is("and when it takes longer, the list stands there with the words", (await seen()).first && (await seen()).words === "Asking Navidrome.");
+    await letGo("albums");
+    await until(() => shown);
+    await mark();
+    await held("albums", () => [...view.querySelectorAll(".line .ma-btn")].find((key) => !key.classList.contains("is-on")).click());
+    await see(() => [...view.querySelectorAll(".line .ma-btn")].findLast((key) => !key.classList.contains("is-on")).click());
+    await wait(1200);
+    is("two orders one after the other leave it there as well", (await seen()).first && (await seen()).words === "Asking Navidrome.");
     await letGo("albums");
     await until(() => shown);
 
@@ -123,6 +136,69 @@ module.exports = async ({ part, open, is, shot }) => {
     is("the map stays as it is until the next page is there", overMap.map && overMap.first && !overMap.shown);
     await letGo("history");
     is("and then the window is the page's", await until(() => shown && here.kind === "history" && !byId("page").classList.contains("on-map") && !document.querySelector("#view atlas-orbits")));
+
+    // At the start the first page can answer before the last scripts are read.
+    await page.route(/\/(artist|story|swipe)\.js/, async (route) => { await new Promise((done) => setTimeout(done, 1200)); return route.fallback(); });
+    await see(() => sessionStorage.clear());
+    await page.reload({ waitUntil: "commit" });
+    is("the first page comes while scripts are still being read", await until(() => document.readyState === "loading" && typeof shown !== "undefined" && shown && view.children.length > 0));
+  }
+
+  // What is pressed on the page that is seen still, or over it, while the next one is asked for.
+  if (part("stay-press")) {
+    await start();
+    await to({ kind: "playlists" });
+    const typed = (words) => see((words) => { byId("search").value = words; search(); }, words);
+    await typed("a");
+    await until(() => shown && here.kind === "search");
+    await held("search", () => { byId("search").value = "ab"; search(); });
+    await see(() => void go({ kind: "artist", id: "artist-1" }));
+    await until(() => shown && here.kind === "artist");
+    await letGo("search");
+    await see(() => back());
+    is("Back leads to what was found, when a name in it was pressed while more was typed", await see(() => here.kind === "search" && here.words === "a"));
+    await see(() => back());
+    is("and then to the page before the search", await see(() => here.kind === "playlists"));
+
+    // Its own tab.
+    await to({ kind: "favorites" });
+    await mark();
+    await held("artist", () => void go({ kind: "artist", id: "artist-2" }));
+    await see(() => byId("go-favorites").click());
+    is("its own tab leaves it there", await until(() => shown && here.kind === "favorites") && (await seen()).first && await see(() => trail.filter(({ place }) => place.kind === "favorites").length === 0));
+    await letGo("artist");
+
+    // An artist's other order.
+    await to({ kind: "artist", id: "artist-3" });
+    await held("album", () => void go({ kind: "album", id: "album-2" }));
+    await see(() => [...view.querySelectorAll(".artist-kind .ma-btn")].find((key) => !key.classList.contains("is-on")).click());
+    await until(() => shown && here.kind === "artist" && here.order);
+    await letGo("album");
+    is("another order of an artist takes the place of the one that is seen", await see(() => here.id === "artist-3" && trail.filter(({ place }) => place.kind === "artist").length === 0));
+
+    // Something over it.
+    await to({ kind: "songs" });
+    await see(() => { byId("library").scrollTop = 400; });
+    await held("album", () => void go({ kind: "album", id: "album-1" }));
+    await page.click("#open-now");
+    await letGo("album");
+    await until(() => shown && here.kind === "album");
+    await page.click("#open-now");
+    is("the next page begins at its top when Now playing was opened over the one before", await until(() => !nowIsOpen()) && await see(() => byId("library").scrollTop === 0));
+    await held("artist", () => void go({ kind: "artist", id: "artist-1" }));
+    await page.locator("#title").click({ button: "right", force: true });
+    await until(() => !editMenu.hidden);
+    await letGo("artist");
+    await until(() => shown && here.kind === "artist");
+    is("the menu of the song on the player bar stays when the page comes", await see(() => !editMenu.hidden));
+    await page.keyboard.press("Escape");
+
+    // It is deleted while somebody is on the way elsewhere.
+    await to({ kind: "playlist", id: "pl-1" }).catch(() => {});
+    await held("history", () => { window.GONE = here; byId("go-history").click(); });
+    await see(() => leave(null, window.GONE));
+    await letGo("history");
+    is("what is deleted meanwhile does not take the next page away", await until(() => shown && here.kind === "history") && await see(() => !trail.some(({ place }) => samePlace(place, window.GONE))));
   }
 
   if (part("stay-light")) {
@@ -150,6 +226,8 @@ module.exports = async ({ part, open, is, shot }) => {
       };
       look();
       window.LATE = { album: 300, artist: 300 };
+      // So far into its way the light stands well beside where it began.
+      for (const one of window.LIT.querySelectorAll("canvas")) for (const way of one.getAnimations()) way.currentTime = 15000;
     });
     is("the cover that moves is still the one of the page that is seen", await see(() => { void go({ kind: "artist", id: "artist-2" }); return movingPlace().of === "album-1" && here.kind === "artist"; }));
     await until(() => shown && here.kind === "artist" && view.querySelector(":scope > .sleeve-light.is-lit"));
@@ -188,7 +266,8 @@ module.exports = async ({ part, open, is, shot }) => {
 
   if (part("stay-off")) {
     await start("off");
-    await to({ kind: "albums", order: "newest" });
+    await to({ kind: "artist", id: "artist-1" });
+    await until(() => view.querySelector(".sleeve-light.is-lit .lights"));
     await held("album", () => view.querySelector(".card[data-album]").click());
     const now = await seen();
     is("today's look clears the page at the press, and says what it waits for", now.count === 0 && now.words === "Asking Navidrome." && now.where === "");

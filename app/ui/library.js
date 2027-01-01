@@ -68,6 +68,14 @@ function endStay() {
   clearTimeout(staysFor);
   stays = null;
 }
+// Called just before what stayed is taken away. A menu of the player bar or the queue has nothing to do with it.
+function stayIsOver() {
+  if (!stays) return;
+  endStay();
+  drawSeen();
+  severalOver();
+  if (view.contains(editFrom)) closeEdit();
+}
 // True once a failed cover has been looked into for what is on show. One is enough to say why.
 let coverTold = false;
 // The search box, and the wait that starts a search a moment after the last key.
@@ -787,10 +795,18 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
   }
   // What was pressed is still there to be pressed again.
   if (keep && mayStay && stays && samePlace(here, place)) return;
+  // To the page that is still seen: it is not left after all.
+  if (stays && samePlace(stays.place, place)) {
+    if (trail.at(-1) === stays) trail.pop();
+    putBack(stays, 0);
+    return refresh();
+  }
+  // Another order of it takes its place, and not that of what was asked for.
+  if (!keep && stays && trail.at(-1) === stays && stays.place.kind === place.kind && stays.place.id === place.id) trail.pop();
   clearTimeout(typing);
   // The same kind of thing taking the place of what is on show (one search after another, another order of
   // albums, a refresh): what is on show stays until this one answers.
-  const another = !keep && Boolean(here) && here.kind === place.kind;
+  const another = !keep && pageSeen()?.kind === place.kind && !trail.includes(stays);
   if (place.kind !== "search") {
     searchBox.value = "";
   }
@@ -800,7 +816,7 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
   if (here && shown) {
     last = keepsShown();
     if (keep) trail.push(last);
-  }
+  } else if (keep && stays && !trail.includes(stays)) trail.push(stays);
   const before = keep && stoodAs(place);
   if (before) {
     const from = performance.now(), { saved, stale } = before.place;
@@ -813,7 +829,6 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
     here.stale = false;
     return refresh(Boolean(saved), here.kind !== "orbits");
   }
-  const clears = !another || Boolean(stays);
   endStay();
   if (mayStay) stays = last;
   here = place;
@@ -824,7 +839,7 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
   byId("asking").classList.toggle("is-on", asks.includes(here));
   drawBack();
   const waits = () => {
-    if (clears) {
+    if (!another) {
       byId("where").textContent = "";
       view.replaceChildren();
     }
@@ -832,8 +847,7 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
   };
   if (!stays) waits();
   else staysFor = setTimeout(() => {
-    endStay();
-    drawBack();
+    stayIsOver();
     waits();
   }, STAYS);
   const from = performance.now();
@@ -843,18 +857,18 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
       return;
     }
     const answered = performance.now();
-    const stayed = Boolean(stays);
-    endStay();
+    stayIsOver();
     byId("where").textContent = made.title;
-    if (refreshOn) lightGoesOn(made.nodes);
+    // (the first page can be there before artist.js is read: nothing is lit then)
+    const lit = refreshOn && view.querySelector(":scope > .sleeve-light.is-lit");
+    if (lit) lightGoesOn(lit, made.nodes);
     view.replaceChildren(...made.nodes);
     said("library-said", made.empty, false);
     place.marks = made.marks;
     place.empty = made.empty;
     shown = true;
-    if (stayed) drawBack();
-    // What is new starts at its top.
-    scroller().scrollTop = 0;
+    // What is new starts at its top, also when Now playing or the Settings were opened over it meanwhile.
+    scroller().scrollTop = nowScrolledTo = scrolledTo = 0;
     markPlaying();
     followMoving();
     timed(`go to ${place.kind}: ${made.saved ? "had it saved" : "answered"} in ${Math.round(answered - from)} ms`, answered);
@@ -864,10 +878,7 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
     if (made.saved && lineUp) refresh(true, place.kind !== "orbits");
   } catch (why) {
     if (mine === asked) {
-      if (stays) {
-        endStay();
-        drawBack();
-      }
+      stayIsOver();
       // What was left on show is not what was asked for now.
       byId("where").textContent = "";
       view.replaceChildren();
@@ -952,10 +963,10 @@ function returnTo(from, to) {
 }
 
 // Leaves what is on show for good, because it is gone: to `place`, or with none back to where one came from.
-// Back does not lead to what is gone any more.
-function leave(place) {
-  const gone = here;
+// Back does not lead to what is gone any more. When somebody went elsewhere meanwhile, that is all there is to do.
+function leave(place, gone = here) {
   for (const all of [trail, ahead]) all.splice(0, all.length, ...all.filter((was) => !samePlace(was.place, gone)));
+  if (!samePlace(here, gone)) return drawBack();
   // It is not kept for Forward either.
   shown = false;
   const last = trail[trail.length - 1];
@@ -1119,7 +1130,18 @@ function drawBack() {
   byId("back").disabled = trail.length === 0 && !settings;
   forwardKey.disabled = ahead.length === 0 || settings;
   const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
-  const seen = pageSeen(), map = seen?.kind === "orbits" && !settings;
+  drawSeen();
+  for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
+    const active = button.id === "go-" + part;
+    button.classList.toggle("is-on", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+// What belongs to the page that is seen: its heading line, and the whole window for the map.
+function drawSeen() {
+  const seen = pageSeen(), map = seen?.kind === "orbits" && byId("settings").hidden && !nowIsOpen();
   // These two say what they are with their own headings.
   byId("where-line").hidden = ["library", "inbox"].includes(seen?.kind);
   const root = byId("page");
@@ -1129,12 +1151,6 @@ function drawBack() {
   followMoving();
   if (!map) root.classList.remove("map-only");
   drawSide();
-  for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
-    const active = button.id === "go-" + part;
-    button.classList.toggle("is-on", active);
-    if (active) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  }
 }
 
 byId("back").addEventListener("click", () => turnPage(back));

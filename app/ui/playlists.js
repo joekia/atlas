@@ -565,7 +565,7 @@ async function playlistsPlace(place, have) {
     edit.classList.add("is-apart");
     keys.push(edit, ["bin", `Delete · ${folder.name}`, async () => {
       if ((await askSure(`Delete the folder ${folder.name}? The playlists in it stay. They move up one.`, "Delete it", "Delete this folder")) && (await changeList("folder_delete", { id: folder.id })) !== undefined) {
-        leave({ kind: "playlists", id: folder.parent || undefined });
+        leave({ kind: "playlists", id: folder.parent || undefined }, place);
       }
     }, "danger"]);
   }
@@ -624,7 +624,7 @@ async function playlistPlace(place, have) {
     editKey("ma-icon", name, edits),
     ["bin", `Delete · ${name}`, async () => {
       if ((await askSure(`Delete the playlist ${name}${songs.length ? ` with its ${plural(songs.length, "song", "songs")}` : ""}? It goes from Navidrome and every player, and can't be brought back. The songs stay in your library.`, "Delete it", "Delete this playlist")) && (await changeList("playlist_delete", { id: list.id })) !== undefined) {
-        leave();
+        leave(null, place);
       }
     }, "danger"],
   );
