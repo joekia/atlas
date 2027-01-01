@@ -316,14 +316,19 @@ async function flowIn(song, still) {
 
 // ---- The cover
 
+// One that did not come is asked for again so many times, at longer and longer waits, from this many ms on.
+const COVER_ASKS = 6, COVER_AGAIN = 2000;
+let coverAsks = 0;
+
 // A new cover comes over the old one once it is here. The covers of one album's songs look alike, so there nothing
-// is seen to change.
-async function nowCover(song) {
+// is seen to change. One that did not come (`missed` so many times) leaves its place empty, and the next look asks for it again.
+async function nowCover(song, missed = 0) {
   const old = byId("now-cover"), light = byId("cover-light");
   const address = song && song.cover ? `${mediaBase}/cover/${encodeURIComponent(song.cover)}/400` : "";
   byId("now-album").disabled = !(song && song.album_id);
   light.hidden = !address;
   if (old.dataset.from === address) return;
+  clearTimeout(coverAsks);
   old.dataset.from = address;
   if (!address) {
     old.classList.add("is-missing");
@@ -337,7 +342,8 @@ async function nowCover(song) {
   cover.src = address;
   const came = await cover.decode().then(() => true, () => false);
   if (old.dataset.from !== address || !old.isConnected) return;
-  cover.dataset.from = address;
+  if (came) cover.dataset.from = address;
+  else if (missed < COVER_ASKS) coverAsks = setTimeout(() => nowIsOpen() && nowFor?.cover === song.cover && nowCover(nowFor, missed + 1), COVER_AGAIN << missed);
   cover.classList.toggle("is-missing", !came);
   old.removeAttribute("id");
   cover.id = "now-cover";

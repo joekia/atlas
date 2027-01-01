@@ -286,7 +286,8 @@ async function dressRoom(song) {
   if (!still()) return;
   const [cover, words] = await Promise.all([film ? null : roomCover(song), roomWords(song, artist, look)]);
   if (!still()) return;
-  roomOn.scene = scene;
+  // Without its cover it is no scene to stay with: the next look asks for it again, and that is when the line is back.
+  roomOn.scene = film || cover || !song.cover ? scene : "";
   byId("room").classList.toggle("is-film", Boolean(film));
   byId("room").classList.toggle("has-words", sings);
   roomTurned(!roomOn.turned);

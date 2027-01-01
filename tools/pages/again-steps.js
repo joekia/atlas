@@ -29,6 +29,34 @@ module.exports = async ({ part, open, is, shot }) => {
   // The line was away, and the page sees it come back.
   const lineBack = () => see(() => ((lineUp = false), checkLine()));
 
+  if (part("again")) {
+    await start();
+    await plays(61, { cover: "c-1", album_id: "al-1" });
+    await page.click("#open-now");
+    const coverIs = (id, timeout) => until((id) => byId("now-cover").src.includes(`/cover/${id}/`) && byId("now-cover").naturalWidth > 0 && !byId("now-cover").classList.contains("is-missing"), id, timeout);
+    const noCover = (id) => until((id) => byId("now-cover").src.includes(`/cover/${id}/`) && byId("now-cover").classList.contains("is-missing") && document.querySelectorAll("#now-album img").length === 1, id);
+    await coverIs("c-1");
+    broken = "c-71";
+    await plays(62, { cover: "c-71", album_id: "al-71" });
+    is("a cover that does not come leaves its place empty, and not the one before", await noCover("c-71"));
+    broken = null;
+    await plays(63, { cover: "c-71", album_id: "al-71" });
+    is("the next song of the album has it", await coverIs("c-71", 1500));
+    broken = "c-72";
+    await plays(64, { cover: "c-72", album_id: "al-72" });
+    await noCover("c-72");
+    broken = null;
+    await lineBack();
+    is("when the line is back, the song that is on has it too", await coverIs("c-72", 1500));
+    broken = "c-73";
+    await plays(65, { cover: "c-73", album_id: "al-73" });
+    await noCover("c-73");
+    broken = null;
+    is("and after a break too short to be seen it comes by itself", await coverIs("c-73", 9000));
+    await page.click("#open-now");
+    await page.close();
+  }
+
   if (part("again-videos")) {
     await start();
     const row = () => see(() => [...document.querySelectorAll(".clip")].map((card) => card.querySelector(".clip-still").src.match(/\/(?:video\/|cover\/c-)(\d)/)[1]).join());
@@ -108,6 +136,15 @@ module.exports = async ({ part, open, is, shot }) => {
     is("an Atlas that is slow, or away for a moment, does not take it off", await see(() => roomOn.kind === "video" && Boolean(document.querySelector("#room-film.is-lit video.is-lit")) && !document.querySelector("#room-film video").paused));
     await see(() => { delete window.FAILS.video_beside; window.FAKE_SONG_AT(10.5); });
     is("its end still does", await scene("cover", 7));
+
+    // The cover there.
+    broken = "c-74";
+    await plays(69, { cover: "c-74", album_id: "al-74" });
+    await until(() => roomOn.scene.includes("s-69") || byId("room-text").textContent.startsWith("Song 69"));
+    await page.waitForTimeout(700);
+    broken = null;
+    await lineBack();
+    is("a cover that did not come is there once the line is back", await until(() => !byId("room-cover").hidden && document.querySelector("#room-cover .cover")?.src.includes("c-74") && document.querySelectorAll("#room-cover .cover").length === 1));
     await page.close();
   }
 };
