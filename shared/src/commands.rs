@@ -524,7 +524,7 @@ impl Home {
                 if with.get::<Option<bool>>("saved")? == Some(true) {
                     return Ok(pages.at_hand(server, &page, |list| Some(told(list))));
                 }
-                browse::unless_had(pages.page(server, &page, || playlists::one(server, &id)).map(told), have)
+                browse::unless_had(pages.page(server, &page, || playlists::one(server, pages, &id)).map(told), have)
             }
             "playlist_make" => playlists::make(server, &with.text("name")?, &songs()?),
             "playlist_rename" => playlists::rename(server, &with.text("id")?, &with.text("name")?),

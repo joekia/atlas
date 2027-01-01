@@ -279,7 +279,7 @@ fn parts(server: &Server, pages: &Snapshots, kind: Kind, id: &str) -> Result<Vec
         Kind::Album => Ok(vec![album(id)?]),
         Kind::Artist => ids(&pages.page(server, &format!("artist/{id}"), || browse::artist(server, id))?["albums"]).iter().map(|id| album(id)).collect(),
         Kind::Playlist => {
-            let page = pages.page(server, &format!("playlist/{id}"), || playlists::one(server, id))?;
+            let page = pages.page(server, &format!("playlist/{id}"), || playlists::one(server, pages, id))?;
             Ok(vec![Part { album: None, cover: text(&page["cover"]), songs: ids(&page["tracks"]) }])
         }
     }

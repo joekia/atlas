@@ -5,8 +5,10 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use audio_probe::offline::Snapshots;
 use audio_probe::subsonic::Server;
 use audio_probe::{absent, playlists};
 use common::*;
@@ -60,7 +62,7 @@ fn each_song_that_is_not_here_stands_where_it_belongs() {
     let no = Value::Null;
     let all = list(json!([away("First", no.clone()), "a", away("Second", no.clone()), away("Third", no.clone()), "b", "c", away("Last", no.clone())]));
     let (_navidrome, server) = with(&["a", "b", "c"], all.clone());
-    let page = playlists::one(&server, "pl-1").unwrap();
+    let page = playlists::one(&server, &Snapshots::default(), "pl-1").unwrap();
     assert_eq!(places(&page), ["0 First", "1 Second", "1 Third", "3 Last"]);
     // What is there is told as ever: the others are in no list that is played.
     assert_eq!(page["tracks"].as_array().unwrap().len(), 3);
@@ -69,29 +71,63 @@ fn each_song_that_is_not_here_stands_where_it_belongs() {
     // Put in another order by hand, with one of somebody's own, one taken out and one whose file is away: behind the song
     // each follows, wherever that is, by the places Navidrome has.
     let (_navidrome, server) = with(&["own", "gone", "c", "a"], all.clone());
-    assert_eq!(places(&playlists::one(&server, "pl-1").unwrap()), ["3 First", "4 Second", "4 Third", "3 Last"]);
+    assert_eq!(places(&playlists::one(&server, &Snapshots::default(), "pl-1").unwrap()), ["3 First", "4 Second", "4 Third", "3 Last"]);
     // With none of them there, at the end.
     let (_navidrome, server) = with(&["own"], all.clone());
-    assert_eq!(places(&playlists::one(&server, "pl-1").unwrap()), ["1 First", "1 Second", "1 Third", "1 Last"]);
+    assert_eq!(places(&playlists::one(&server, &Snapshots::default(), "pl-1").unwrap()), ["1 First", "1 Second", "1 Third", "1 Last"]);
     let (_navidrome, server) = with(&[], all);
-    assert_eq!(places(&playlists::one(&server, "pl-1").unwrap()), ["0 First", "0 Second", "0 Third", "0 Last"]);
+    assert_eq!(places(&playlists::one(&server, &Snapshots::default(), "pl-1").unwrap()), ["0 First", "0 Second", "0 Third", "0 Last"]);
 }
 
 #[test]
 fn a_playlist_with_nothing_behind_it_is_as_it_was() {
     // Every song is here.
     let (_navidrome, server) = with(&["a", "b"], list(json!(["a", "b"])));
-    assert_eq!(playlists::one(&server, "pl-1").unwrap()["absent"], Value::Null);
-    // Atlas can't be asked, or it is an older one that sends all playlists.
-    for answer in [Value::Null, json!([])] {
-        let (_navidrome, server) = with(&["a"], answer);
-        let page = playlists::one(&server, "pl-1").unwrap();
-        assert_eq!((page["absent"].is_null(), page["tracks"].as_array().unwrap().len()), (true, 1));
-    }
+    assert_eq!(playlists::one(&server, &Snapshots::default(), "pl-1").unwrap()["absent"], Value::Null);
+    // An older Atlas sends all playlists.
+    let (_navidrome, server) = with(&["a"], json!([]));
+    let page = playlists::one(&server, &Snapshots::default(), "pl-1").unwrap();
+    assert_eq!((&page["absent"], &page["absent_why"], page["tracks"].as_array().unwrap().len()), (&Value::Null, &Value::Null, 1));
     // One that fills itself is not asked about.
     let (navidrome, server) = with(&["a"], list(json!([away("First", Value::Null)])));
-    assert_eq!(playlists::one(&server, "pl-2").unwrap()["absent"], Value::Null);
+    assert_eq!(playlists::one(&server, &Snapshots::default(), "pl-2").unwrap()["absent"], Value::Null);
     assert!(!navidrome.calls().iter().any(|call| call.path == "/atlas/api/playlists"));
+}
+
+#[test]
+fn what_is_not_here_stays_while_atlas_is_slow() {
+    let folder = std::env::temp_dir().join(format!("atlas-absent-test-{}", std::process::id()));
+    let pages = Snapshots::default();
+    pages.open(&folder, 1);
+    let all = list(json!(["a", away("First", Value::Null), "b"]));
+    let atlas = Arc::new(Mutex::new(Some(all)));
+    let asked = atlas.clone();
+    let navidrome = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/getPlaylists" => Reply::ok(r#""playlists":{"playlist":[{"id":"pl-1","name":"Ambient"},{"id":"pl-2","name":"Mine"}]}"#),
+        "/auth/login" => Reply::json(r#"{"token":"t"}"#),
+        "/api/playlist/pl-1/tracks" | "/api/playlist/pl-2/tracks" => Reply::json(r#"[{"id":"1","mediaFileId":"new"},{"id":"2","mediaFileId":"a"},{"id":"3","mediaFileId":"b"}]"#),
+        "/atlas/api/playlists" => match &*asked.lock().unwrap() {
+            Some(list) => Reply::json(&json!({"playlist": if call.param("nd") == Some("pl-1") { list } else { &Value::Null }}).to_string()),
+            None => Reply::page(502, "text/html", b"<p>Bad gateway"),
+        },
+        _ => Reply::page(404, "text/plain", b""),
+    });
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    let page = |id: &str| playlists::one(&server, &pages, id).unwrap();
+    assert_eq!(places(&page("pl-1")), ["2 First"]);
+    assert_eq!(page("pl-2")["absent_why"], Value::Null);
+    // What was said last still goes, among the songs as they are now. One that had nothing behind it has nothing.
+    *atlas.lock().unwrap() = None;
+    assert_eq!((places(&page("pl-1")), &page("pl-1")["absent_why"]), (vec!["2 First".to_string()], &Value::Null));
+    assert_eq!((&page("pl-2")["absent"], &page("pl-2")["absent_why"]), (&Value::Null, &Value::Null));
+    // Asked for the first time it is not known, and that is said.
+    let first = playlists::one(&server, &Snapshots::default(), "pl-1").unwrap();
+    assert_eq!((&first["absent"], first["tracks"].as_array().unwrap().len()), (&Value::Null, 3));
+    assert_eq!(first["absent_why"], "Whether songs are missing from it is not known right now. Atlas answered with HTTP 502.");
+    // And back.
+    *atlas.lock().unwrap() = Some(list(json!(["a", "b"])));
+    assert_eq!(page("pl-1")["absent"], Value::Null);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -102,7 +138,7 @@ fn it_is_told_how_each_one_stands() {
         let mut all = list(json!([away("Avril 14th", want)]));
         all["hunting"] = hunting.into();
         let (_navidrome, server) = with(&[], all);
-        playlists::one(&server, "pl-1").unwrap()["absent"]["songs"][0].clone()
+        playlists::one(&server, &Snapshots::default(), "pl-1").unwrap()["absent"]["songs"][0].clone()
     };
     let words = |one: &Value| (one["line"].as_str().unwrap().to_string(), one["stands"].as_str().unwrap().to_string());
     let says = |line: &str, stands: &str| (line.to_string(), stands.to_string());

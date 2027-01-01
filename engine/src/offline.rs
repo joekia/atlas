@@ -83,6 +83,18 @@ impl Snapshots {
         self.saved(server, page).and_then(shown).map_or(Json::Null, crate::browse::marked)
     }
 
+    /// A part of a page that somebody else on the server is asked for (`fetch`). While he can't be asked it is what he said
+    /// last, and a failure only when nothing was ever kept of it.
+    pub(crate) fn last_known(&self, server: &Server, part: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {
+        match fetch() {
+            Ok(value) => {
+                self.put(&name_of(server, part), "application/json", value.to_string().as_bytes());
+                Ok(value)
+            }
+            Err(why) => self.saved(server, part).ok_or(why),
+        }
+    }
+
     /// Store the full response before the UI's change detection. This also
     /// refreshes the snapshot when the current page already has the same data.
     pub fn page(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {

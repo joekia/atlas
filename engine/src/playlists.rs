@@ -15,6 +15,7 @@ use crate::browse::{Json, a_song, counted, in_words};
 use crate::folders;
 use crate::imports;
 use crate::months;
+use crate::offline::Snapshots;
 use crate::rules;
 use crate::subsonic::{Playlist, Server};
 
@@ -120,17 +121,20 @@ pub fn shown(mut shelf: Json, audiomuse: bool, pins: &[String]) -> Json {
 
 /// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1. One that is
 /// filled by rules has them in words as `rules` (`rules::told`). One that was imported and misses songs still has them as
-/// `absent` (`absent::told`).
-pub fn one(server: &Server, id: &str) -> Result<Json, String> {
+/// `absent` (`absent::told`), or, when that is not known, why as `absent_why`.
+pub fn one(server: &Server, pages: &Snapshots, id: &str) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
     let list = lists.iter().find(|list| list.id == id).ok_or("That playlist isn't there any more.")?;
     let (songs, behind) = thread::scope(|both| {
-        let behind = both.spawn(|| if list.readonly { None } else { absent::behind(server, id) });
-        (server.playlist_songs(id).map_err(in_words), behind.join().unwrap_or(None))
+        let behind = both.spawn(|| if list.readonly { Ok(None) } else { absent::behind(server, pages, id) });
+        (server.playlist_songs(id).map_err(in_words), behind.join().unwrap_or(Ok(None)))
     });
     let songs = songs?;
     let mut page = a_playlist(list);
-    if let Some(all) = behind {
+    if let Err(why) = &behind {
+        page["absent_why"] = format!("Whether songs are missing from it is not known right now. {why}").into();
+    }
+    if let Ok(Some(all)) = behind {
         let there: Vec<(usize, &str)> = songs.iter().map(|(at, song)| (*at, song.id.as_str())).collect();
         let absent = absent::told(&all, &there, absent::seconds_now());
         if absent["songs"].as_array().is_some_and(|songs| !songs.is_empty()) {

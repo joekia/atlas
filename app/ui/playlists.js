@@ -613,7 +613,7 @@ async function playlistPlace(place, have) {
   const list = got.page;
   const songs = list.tracks;
   const absent = list.absent ? list.absent.songs : [];
-  place.absentMoves = absent.some((one) => one.stands === "moving" || (one.line && !one.stands && one.wanted));
+  place.absentMoves = Boolean(list.absent_why) || absent.some((one) => one.stands === "moving" || (one.line && !one.stands && one.wanted));
   lookForAbsent(place);
   const about = el("div", "about");
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", [listFacts(list), absent.length && `${absent.length} not here yet`].filter(Boolean).join("  //  ")));
@@ -630,6 +630,7 @@ async function playlistPlace(place, have) {
   );
   about.append(signKeys(keys));
   if (absent.length) about.append(absentTold(list, place));
+  else if (list.absent_why) about.append(el("p", "small", list.absent_why));
   if (list.rules) {
     about.append(smartTold(list));
   } else if (list.fixed) {

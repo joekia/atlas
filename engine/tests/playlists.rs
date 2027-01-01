@@ -7,6 +7,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
+use audio_probe::offline::Snapshots;
 use audio_probe::playlists::{self, BIGGEST_COVER, LONGEST_NAME, Moved, Placed};
 use audio_probe::subsonic::Server;
 use common::*;
@@ -76,12 +77,12 @@ fn the_playlists_are_listed_and_one_comes_with_its_songs_and_their_places() {
             {"id": "pl-2", "name": "Smart", "songs": 1, "counted": "1 song", "seconds": 1, "cover": null, "turn": "", "fixed": true, "audiomuse": false, "month": null},
         ])
     );
-    let page = playlists::one(&server, "pl-1").unwrap();
+    let page = playlists::one(&server, &Snapshots::default(), "pl-1").unwrap();
     assert_eq!(page["name"], "Mine");
     // One whose file is gone is left out. The places of the others do not close up.
     let tracks: Vec<_> = page["tracks"].as_array().unwrap().iter().map(|song| (song["id"].as_str().unwrap(), song["title"].as_str().unwrap(), song["at"].as_u64().unwrap())).collect();
     assert_eq!(tracks, [("a", "A", 1), ("b", "B", 3)]);
-    assert_eq!(playlists::one(&server, "pl-9").unwrap_err(), "That playlist isn't there any more.");
+    assert_eq!(playlists::one(&server, &Snapshots::default(), "pl-9").unwrap_err(), "That playlist isn't there any more.");
 }
 
 /// AudioMuse's playlists can be left out of the page, and only those: named by Doctor or not yet, but not one that
@@ -188,7 +189,7 @@ fn several_songs_are_taken_out_in_one_go_and_put_back_where_they_were() {
     let (navidrome, server, held) = keeping(&["a", "b", "c", "d", "e", "f"]);
     let now = || held.lock().unwrap().join("");
     // The sign-in is one request more.
-    playlists::one(&server, "pl-1").unwrap();
+    playlists::one(&server, &Snapshots::default(), "pl-1").unwrap();
     // In whatever order they were picked, next to each other or not, from the first to the last.
     for (some, left) in [(vec![(5, "e"), (2, "b"), (3, "c")], "adf"), (vec![(1, "a"), (6, "f")], "bcde"), (vec![(1, "a"), (2, "b")], "cdef"), (vec![(5, "e"), (6, "f")], "abcd"), ((1..=6).zip(["a", "b", "c", "d", "e", "f"]).collect(), "")] {
         let before = navidrome.calls().len();

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use audio_probe::months;
+use audio_probe::offline::Snapshots;
 use audio_probe::playlists;
 use audio_probe::subsonic::Server;
 use common::*;
@@ -70,7 +71,7 @@ fn the_playlists_say_which_month_they_are_for() {
     let shelf = playlists::shelf(&server).unwrap();
     let months: Vec<_> = shelf["lists"].as_array().unwrap().iter().map(|list| &list["month"]).collect();
     assert_eq!(months, [&Value::Null, &json!("2026-12"), &json!("2026-11"), &Value::Null], "of two for one month the older has it");
-    assert_eq!(playlists::one(&server, "c").unwrap()["month"], "2026-11");
+    assert_eq!(playlists::one(&server, &Snapshots::default(), "c").unwrap()["month"], "2026-11");
 }
 
 #[test]
