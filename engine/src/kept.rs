@@ -101,8 +101,8 @@ impl Disk {
             }
             let Some(key) = name.strip_suffix(".song").filter(|key| is_a_key(key)) else { continue };
             match read_first_line(&path) {
-                Some((stored, date)) => found.push((date, key.to_string(), stored)),
-                None => {
+                Some((stored, date)) if !is_a_refusal(&stored) => found.push((date, key.to_string(), stored)),
+                _ => {
                     let _ = fs::remove_file(&path);
                 }
             }
@@ -242,6 +242,11 @@ fn first_line(total: u64, content_type: &str) -> String {
     let kind: String = content_type.chars().filter(|mark| !mark.is_control()).take(100).collect();
     let kind = kind.trim();
     format!("{MARK}{total} {}\n", if kind.is_empty() { "application/octet-stream" } else { kind })
+}
+
+/// What Navidrome said when it could not make a song, kept as if it were the song (until Jan 1, 2027).
+fn is_a_refusal(stored: &Stored) -> bool {
+    stored.total < 1_000 && stored.read(0, stored.total).is_ok_and(|bytes| bytes.starts_with(br#"{"subsonic-response""#))
 }
 
 /// Reads a kept song's first line and checks the file is as long as the line says. None when it is not a

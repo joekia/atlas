@@ -602,8 +602,17 @@ impl Server {
     /// Fetches a whole song as Opus at 320 kbit/s, which Navidrome makes of it: for a line that costs, and to be kept on a
     /// phone. Navidrome does not say how long it will be, so it can't be asked for in parts, and one that was cut off is told
     /// by its last page. `goes` is asked as it comes: once it says no, the fetching ends with `Unreachable`.
+    ///
+    /// Opus has 256 kbit/s at most for one channel, and Navidrome's ffmpeg refuses more: a song in mono is asked for again.
     pub fn small(&self, id: &str, goes: impl Fn() -> bool) -> Result<(Vec<u8>, String), SubsonicError> {
-        let mut response = self.call("stream", &[("id", id), ("format", "opus"), ("maxBitRate", "320")], None)?;
+        match self.small_at("320", id, &goes) {
+            Err(SubsonicError::Refused { code, .. }) if !matches!(code, 40 | 70) => self.small_at("256", id, &goes),
+            other => other,
+        }
+    }
+
+    fn small_at(&self, rate: &str, id: &str, goes: impl Fn() -> bool) -> Result<(Vec<u8>, String), SubsonicError> {
+        let mut response = self.call("stream", &[("id", id), ("format", "opus"), ("maxBitRate", rate)], None)?;
         let kind = not_a_refusal(&mut response, "it sent no audio")?.unwrap_or_else(|| "audio/ogg".to_string());
         let told: Option<usize> = header(&response, "content-length").and_then(|value| value.parse().ok());
         let mut arriving = response.into_body().into_reader();
@@ -625,6 +634,10 @@ impl Server {
             if song.len() > MAX_SMALL_BYTES {
                 return Err(SubsonicError::BadAnswer("the song is far too long to be kept".into()));
             }
+        }
+        // When its ffmpeg fails, Navidrome says so in words and calls them audio all the same.
+        if let Some(refused) = refusal_in(&song) {
+            return Err(refused);
         }
         // Ogg says itself when it is over. A song Navidrome hands over as it is says how long it is.
         let whole = if song.starts_with(b"OggS") { ogg_is_whole(&song) } else { !song.is_empty() && told == Some(song.len()) };
@@ -796,6 +809,11 @@ fn not_a_refusal(response: &mut ureq::http::Response<ureq::Body>, if_empty: &str
         };
     }
     Ok(content_type)
+}
+
+/// What Navidrome said where a song was expected: a refusal under the name of audio.
+pub(crate) fn refusal_in(song: &[u8]) -> Option<SubsonicError> {
+    song.starts_with(br#"{"subsonic-response""#).then(|| std::str::from_utf8(song).ok().and_then(|words| unwrap_answer(words).err())).flatten()
 }
 
 /// True when the last page of an Ogg file is there, all of it, and says it is the last.

@@ -66,9 +66,14 @@ fn navidrome(line: &Arc<Line>) -> FakeNavidrome {
             }
             "/rest/stream" if (call.param("format"), call.param("maxBitRate")) == (Some("opus"), Some("320")) => {
                 line.small.fetch_add(1, Ordering::SeqCst);
+                // One channel, which Opus can't have at 320: Navidrome 0.66 says so in words, and calls them audio.
+                if id == "s-mono" {
+                    return Reply::audio("audio/ogg", Reply::refused(0, "Internal Server Error").body);
+                }
                 let end = if line.cut.load(Ordering::SeqCst) { SMALL.len() - 300 } else { SMALL.len() };
                 Reply::audio("audio/ogg", SMALL[..end].to_vec())
             }
+            "/rest/stream" if (call.param("format"), call.param("maxBitRate")) == (Some("opus"), Some("256")) && id == "s-mono" => Reply::audio("audio/ogg", SMALL.to_vec()),
             "/rest/getAlbum" => Reply::ok(&format!(r#""album":{}"#, album(id))),
             "/rest/getArtist" => Reply::ok(&format!(r#""artist":{}"#, json!({"id": id, "name": "Someone", "album": [album("al-1"), album("al-2")]}))),
             "/rest/getSong" => Reply::ok(&format!(r#""song":{}"#, song(id))),
@@ -112,6 +117,23 @@ fn a_small_song_comes_whole_or_not_at_all() {
     assert!(matches!(server.small("s-1", || false), Err(SubsonicError::Unreachable(_))));
     line.cut.store(true, Ordering::SeqCst);
     assert!(matches!(server.small("s-1", || true), Err(SubsonicError::Unreachable(_))), "one without its last page is not a song");
+}
+
+/// A song in mono can't be had at 320, and what Navidrome says to that is no song, though it is called audio.
+#[test]
+fn a_song_in_mono_comes_at_256_and_a_refusal_is_never_kept() {
+    let (folder, line) = (Folder::new(), Arc::<Line>::default());
+    let navidrome = navidrome(&line);
+    let (server, desk) = (server(&navidrome), desk(&folder));
+    desk.download(&server, "s-mono", || true).unwrap();
+    assert!(server.small("s-mono", || true).unwrap().0 == *SMALL);
+    // One that was kept before this was known goes when the folder is opened.
+    let kept = std::fs::read_dir(folder.0.join("downloads/songs")).unwrap().next().unwrap().unwrap().path();
+    let words = Reply::refused(0, "Internal Server Error").body;
+    let first = { let file = std::fs::read(&kept).unwrap(); let end = file.iter().position(|byte| *byte == b'\n').unwrap(); String::from_utf8(file[..end].to_vec()).unwrap() };
+    std::fs::write(&kept, [first.replace(&SMALL.len().to_string(), &words.len().to_string()).as_bytes(), b"\n", &words].concat()).unwrap();
+    let desk = self::desk(&folder);
+    assert!(!desk.downloaded(&server, "s-mono"), "the words of a refusal are no download");
 }
 
 /// Nobody chose: a song is the file as it is, and no small one is ever asked for.
