@@ -22,7 +22,7 @@ const CHANGES = [
       "Notifications at the bottom left: when an album lands in your Inbox, a note says so, and its key plays it. Up to three stand there, with the update's and the Undo of a swipe, and they leave by themselves.",
       "The bell at the top right has what came in the last 30 days: albums, new releases, what waits to be imported, fixes and updates. Settings, Notifications chooses which of them pop up.",
       "Forward, beside Back in the new look. Alt with the right arrow, or Ctrl+], does it in both looks.",
-      "Right-click the song on the player bar for its menu, the same as in the queue: Add to a playlist, Go to the album or the artist, Song radio, Take out of the queue.",
+      "Right-click the song on the player bar for its menu, the same as in the queue: Add to playlist, Go to the album or the artist, Song radio, Take out of the queue.",
       "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never."
     ],
     "better": [
