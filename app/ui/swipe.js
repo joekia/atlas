@@ -106,8 +106,7 @@ function swipeKeys(row, right) {
   const queued = row.matches(".queue-row"), song = queued ? queue.songs[songAt(row)] : row.several.song;
   if (!right) return lineUp ? [[song.loved ? "loved" : "love", song.loved ? "Take back" : "Love", () => swipeLoves(row, !song.loved)]] : [];
   if (!queued) return [["playNext", "Play next", () => swipeAdds(row, true)], ["playLast", "Add to queue", () => swipeAdds(row, false)]];
-  const first = (queue.at ?? -1) + 1;
-  return [...(songAt(row) > first ? [["playNext", "Play next", () => swipeMoves(row, first)]] : []), ["out", "Take out", () => swipeTakes(row)]];
+  return [...(songAt(row) > nextPlace() ? [["playNext", "Play next", () => swipeMoves(row)]] : []), ["out", "Take out", () => swipeTakes(row)]];
 }
 
 const songSwipe = {
@@ -232,9 +231,9 @@ function placeBehind(at) {
   return () => queue.serials.indexOf(before.find((serial) => queue.serials.includes(serial))) + 1;
 }
 
-async function swipeMoves(row, first) {
+async function swipeMoves(row) {
   const at = songAt(row), song = queue.songs[at], serial = queue.serials[at], place = placeBehind(at);
-  if (!(await moveInQueue(row, first))) return;
+  if (!(await moveInQueue(row, nextPlace()))) return;
   swipeSays("playNext", song, "plays next", () => {
     const now = queue.serials.indexOf(serial), back = place() - 1;
     if (now > (queue.at ?? -1) && back > now) change(tauri.core.invoke("queue_move", { at: now, to: back }));

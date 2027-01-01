@@ -97,6 +97,8 @@ function partHead(part, songs, again) {
 // ---- One song
 
 const songAt = (row) => Number(row.dataset.at);
+// The place after the song that plays, as it is now: the next song may have come while a menu was open.
+const nextPlace = () => (queue.at ?? -1) + 1;
 
 function playFromQueue(row, song) {
   if (!lineUp && !savedIds.has(song.id)) {
@@ -115,15 +117,14 @@ function takeOut(row) {
 // Moves the song of a row to another place among the ones to come. True when it went.
 function moveInQueue(row, to) {
   const at = songAt(row);
-  if (to === at || to <= (queue.at ?? -1) || to >= queue.songs.length) return;
+  if (to === at || Math.min(at, to) < nextPlace() || to >= queue.songs.length) return;
   return change(tauri.core.invoke("queue_move", { at, to }));
 }
 
 // What else can be done with a song: from its key with three dots, or a press with the other button.
 function songMenu(from, row, song, at) {
-  const first = (queue.at ?? -1) + 1;
   const all = [];
-  if (songAt(row) > first) all.push(["playNext", "Play next", () => moveInQueue(row, first)]);
+  if (songAt(row) > nextPlace()) all.push(["playNext", "Play next", () => moveInQueue(row, nextPlace())]);
   if (lineUp) all.push(["listAdd", "Add to a playlist", () => addToPlaylist([song])]);
   all.push(...songLeads(song, row.querySelector(".cover")), ["out", "Take out of the queue", () => takeOut(row)]);
   openEdit(from, `"${song.title || "No title"}"`, all, at);
