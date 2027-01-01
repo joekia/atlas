@@ -258,7 +258,7 @@ async function importPlace(place) {
   place.page = { came: () => {}, went: ([id]) => id && tab && (tab.gone = [...(tab.gone || []), { ...list, gone: true }]) };
   const done = (act) => async () => {
     for (const key of keys.children) key.disabled = true;
-    if (await act([list.id], place)) leave(tab || { kind: "playlists", tab: "apple" });
+    if (await act([list.id], place)) leave(tab || { kind: "playlists", tab: "apple" }, place);
     else for (const key of keys.children) key.disabled = false;
   };
   const bring = press("ma-btn online-only", done(importsBring)), bin = press("ma-icon online-only is-danger", done(importsDelete), "Import");

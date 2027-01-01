@@ -83,7 +83,8 @@ function boxLight(box, covers, turn) {
 // that plays. `lightFrom` lights it.
 function sleeveLight(id, page) {
   const old = byId("view").querySelector(".sleeve-light");
-  if (old && old.dataset.of === id) {
+  // (one that Back leads to, and that only stays until this one is there, keeps its own)
+  if (old && old.dataset.of === id && !trail.includes(stays)) {
     old.page = page;
     page.style.setProperty("--tint", old.dataset.tint || "");
     return old;
@@ -106,6 +107,12 @@ async function lightFrom(light, covers) {
   if (light.dataset.from !== from) return;
   if (!colours.read) {
     delete light.dataset.from;
+    // What it had of the page before goes, unless it has a light of its own by now.
+    const before = light.querySelector(".is-before");
+    if (before && !before.matches(":has(~ .lights)")) {
+      light.classList.remove("is-lit");
+      setTimeout(() => before.remove(), OVER);
+    }
     return;
   }
   const { ground, lights, tint } = shineOf(colours);
@@ -124,6 +131,35 @@ async function lightFrom(light, covers) {
   light.dataset.tint = tint;
   light.page.style.setProperty("--tint", tint);
   light.classList.add("is-lit");
+}
+
+// In the new look the light of one page turns into the next one's, and is not dark between the two. The next one begins with the
+// colours that are on show, drawn again at the place they have drifted to, and its own come over them. Called just before `nodes`
+// take the place of what is on show, with the light that is lit there (`was`). A page whose covers can't be read does not get the
+// colours of another.
+function lightGoesOn(was, nodes) {
+  const old = [...was.querySelectorAll(":scope > .lights")].at(-1), next = nodes.find((node) => node.matches?.(".sleeve-light"));
+  if (!old || !next || next === was || !next.dataset.from) return;
+  const before = el("div", "lights is-before is-lit"), own = next.querySelector(":scope > .lights");
+  before.style.backgroundColor = old.style.backgroundColor;
+  const drifts = [...old.children].map((canvas) => {
+    const copy = el("canvas");
+    [copy.width, copy.height] = [canvas.width, canvas.height];
+    copy.getContext("2d").drawImage(canvas, 0, 0);
+    before.append(copy);
+    return canvas.getAnimations()[0]?.currentTime;
+  });
+  next.prepend(before);
+  next.classList.add("is-lit");
+  own?.classList.remove("is-lit");
+  // Once it is on the page, in the same turn and before anything of it is drawn.
+  queueMicrotask(() => {
+    [...before.children].forEach((copy, at) => copy.getAnimations().forEach((one) => (one.currentTime = drifts[at] ?? 0)));
+    if (!own) return;
+    own.getBoundingClientRect();
+    own.classList.add("is-lit");
+    setTimeout(() => before.remove(), OVER);
+  });
 }
 
 // ---- The video or the photo, and the logo

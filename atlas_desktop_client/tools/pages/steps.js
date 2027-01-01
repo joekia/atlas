@@ -2810,7 +2810,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await now300(page);
   is("an album has a light of its own, not the artist's", await page.evaluate(() => here.kind === "album" && document.querySelectorAll(".sleeve-light").length === 1 && document.querySelector(".sleeve-light").dataset.of === here.id));
   await page.click("#back");
-  is("Back brings the artist's page back lit", (await page.locator(".sleeve-light.is-lit canvas").count()) === 5);
+  is("Back brings the artist's page back lit", (await page.locator(".sleeve-light.is-lit > .lights.is-lit:not(.is-before) > canvas").count()) === 5);
   is("a long name fits, in the smallest window too", await (async () => {
     await page.setViewportSize({ width: 900, height: 600 });
     return page.evaluate(() => ["MASS OF THE FERMENTING DREGS", "Supercalifragilistic", "草東沒有派對", "Молчат Дома", "U2"].every((name) => {
@@ -4776,7 +4776,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     }, kind);
     const asked = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).length, name);
     const first = await press("favorites");
-    is("a tab that is opened for the first time says what it waits for", !first.there && first.words === "Asking Navidrome.");
+    // (in the new look the page before stays for a moment instead: stay-steps.js)
+    is("a tab that is opened for the first time says what it waits for", !first.there && first.words === (await page.evaluate(() => refreshOn) ? "" : "Asking Navidrome."));
     await until(() => shown);
     const inbox = await press("inbox");
     is("the Inbox has its own tabs at once, and says so too", inbox.there && inbox.words === "Asking Atlas." && inbox.lit && await page.evaluate(() => document.querySelectorAll("#view .wish-tabs .past-view").length === 5));
@@ -5396,6 +5397,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./backup-steps.js")({ part, open, is, shot });
   await require("./slide-steps.js")({ part, open, is, shot });
   await require("./swipe-steps.js")({ part, open, is, shot });
+  await require("./stay-steps.js")({ part, open, is, shot });
   await require("./opening-steps.js")({ part, open, is, shot });
   await require("./notices-steps.js")({ part, open, is, shot });
   await require("./knob-steps.js")({ part, open, is, shot });

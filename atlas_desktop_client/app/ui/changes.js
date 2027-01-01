@@ -25,7 +25,9 @@ const CHANGES = [
       "Right-click the song on the player bar for its menu, the same as in the queue: Add to a playlist, Go to the album or the artist, Song radio, Take out of the queue.",
       "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never."
     ],
-    "better": []
+    "better": [
+      "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name."
+    ]
   },
   {
     "update": 78, "version": "0.4.0", "date": "2026-12-31", "name": "Covers for the Daily mix and On this day",
