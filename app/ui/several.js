@@ -231,11 +231,12 @@ const severalWays = (rows) => [
 // Loves a song, or takes that back, where no key of its own says why it can't be: the player says it.
 const loveOrSay = (song, on) => loveSong(song, on).catch((why) => saidForNow(String(why), REFUSED_STAYS, true));
 
-// Where one song leads: in the menu of its row, and in the queue's.
+// Where one song leads: in the menu of its row, and in the queue's. Not to the page that is on show.
+const isOnShow = (kind, id) => pageIsFree() && here.kind === kind && here.id === id;
 const songLeads = (song, cover, whole = async () => song) => [
   ...(hasVideo(song) ? [["video", "Watch the video", async () => openWatch(await whole(), { from: cover })]] : []),
-  ...(song.album_id && !(here?.kind === "album" && here.id === song.album_id) ? [["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]] : []),
-  ...(song.artist_id ? [["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]] : []),
+  ...(song.album_id && !isOnShow("album", song.album_id) ? [["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]] : []),
+  ...(song.artist_id && !isOnShow("artist", song.artist_id) ? [["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]] : []),
   ...(lineUp ? [["radio", "Song radio", async () => songRadio(await whole())]] : []),
 ];
 
