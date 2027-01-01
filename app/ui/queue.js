@@ -100,7 +100,7 @@ const songAt = (row) => Number(row.dataset.at);
 
 function playFromQueue(row, song) {
   if (!lineUp && !savedIds.has(song.id)) {
-    said("queue-said", "This song needs a connection.", false);
+    queueRefuses("This song needs a connection.", false);
     return;
   }
   playsAsked += 1;
