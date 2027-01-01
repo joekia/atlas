@@ -269,9 +269,9 @@ document.addEventListener("contextmenu", (event) => {
   // From the keyboard it comes without a place.
   const box = row.getBoundingClientRect(), at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: box.left + 48, y: box.bottom };
   if (row.several) return severalMenu(row, at);
-  // A song that is not here: what its own keys do, and no more.
+  // A song that is not here: what its own keys do, and no more. A key that says how things stand has its words for here in `inMenu`.
   const keys = [...row.querySelectorAll("button:enabled")].filter((key) => key.checkVisibility());
-  if (keys.length) openEdit(keys[0], "this song", keys.map((key) => [key.dataset.sign || (key.matches(".link") ? "tray" : "want"), (key.dataset.sign ? key.title : key.textContent).split(" · ")[0], () => key.click()]), at);
+  if (keys.length) openEdit(keys[0], "this song", keys.map((key) => [key.dataset.sign || (key.matches(".link") ? "tray" : "want"), key.inMenu || (key.dataset.sign ? key.title : key.textContent).split(" · ")[0], () => key.click()]), at);
 });
 
 // ---- The bar
