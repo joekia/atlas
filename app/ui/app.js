@@ -591,6 +591,8 @@ const SIGNS = {
   explore: `<path d="M7 1.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z" ${SIGN_LINE}/><path d="M9.8 4.2 8 8 4.2 9.8 6 6z" fill="currentColor"/>`,
   playlists: `<path d="M1.5 3h8M1.5 6.5h8M1.5 10h4M8 8.5v4l3.5-2z" ${SIGN_LINE}/>`,
   artists: `<path d="M7 1.8a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8zM2 12.5V11l2-2h6l2 2v1.5" ${SIGN_LINE}/>`,
+  bell: `<path d="M3 10.5V6.2a4 4 0 0 1 8 0v4.3M1.5 10.5h11M5.7 12.7h2.6" ${SIGN_LINE}/>`,
+  flag: `<path d="M3 12.5v-11h8.5L9 4.5l2.5 3H3" ${SIGN_LINE}/>`,
   search: `<path d="M6 1.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM9.2 9.2 12.5 12.5" ${SIGN_LINE}/>`,
   // A cog for the settings, the Mac's own. Two sliders, each with its knob, for what a list shows.
   settings: `<path d="M5.73 2.89L5.81 1.12L8.19 1.12L8.27 2.89L9.92 3.85L11.5 3.03L12.69 5.09L11.19 6.05L11.19 7.95L12.69 8.91L11.5 10.97L9.92 10.15L8.27 11.11L8.19 12.88L5.81 12.88L5.73 11.11L4.08 10.15L2.5 10.97L1.31 8.91L2.81 7.95L2.81 6.05L1.31 5.09L2.5 3.03L4.08 3.85zM5.3 7a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/>`,
@@ -1122,6 +1124,7 @@ for (const key of ["play", "next", "previous", "shuffle", "repeat"]) byId(key).a
 sign("back", "back", "Back");
 sign("search-go", "search", "Search");
 sign("go-history", "before", "History");
+sign("go-notices", "bell", "Notifications");
 sign("go-settings", "settings", "Settings");
 sign("shows", "sliders", "What this list shows");
 sign("previous", "previous", "Previous");

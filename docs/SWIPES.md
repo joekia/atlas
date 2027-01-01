@@ -45,10 +45,11 @@ A mouse never swipes: pulled over songs it picks them. On Windows it is `app/ui/
 
 ## The note
 
-- 16 px above the player bar, in the middle of the page and not over the queue: what was done, and Undo. It stays 8 seconds, longer
-  while it is pointed at, and the next one takes its place.
+- A short one in the stack at the bottom left (`docs/NOTICES.md`): what was done, and Undo. It stays 5 seconds, longer while it is pointed at. The
+  next one stands under it, or takes its place when it is about the same song.
 - Undo takes the song out of the queue again (not when it plays by then), puts a moved one or one taken out back in its place, and takes a heart
-  back or gives it again.
+  back or gives it again. Its place is behind the nearest song before it that is still in the queue. One that was taken out comes back as the
+  same entry (`queue_put_back`), so nothing else in the queue changes.
 
 ## With less motion
 

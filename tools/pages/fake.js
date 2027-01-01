@@ -508,7 +508,9 @@
       if (window.FAKE_NO_TRAY) throw window.FAKE_NO_TRAY;
       return unlessHad(trayPage(), have);
     },
-    inbox_count: () => trayPage().count,
+    // What came in and what is new. `FAKE_NOTICES` answers in its place, with what the page said.
+    notices: (asked) => ({ new: 0, waits: [], days: [], notes: [], waiting: trayPage().count?.waiting ?? null, ...(window.FAKE_NOTICES?.(asked) || {}) }),
+    notices_tell: () => null,
     inbox_review: ({ key, have }) => unlessHad(window.FAKE_REVIEW === null ? { gone: true } : reviewPage(key), have),
     inbox_tell: async ({ what }) => {
       if (window.FAKE_NO_TELL) throw window.FAKE_NO_TELL;
@@ -963,6 +965,12 @@
     queue_move: ({ at, to }) => {
       const order = inOrder();
       order.splice(to, 0, ...order.splice(at, 1));
+      lineUp(order);
+      return answer();
+    },
+    queue_put_back: ({ song: one, serial, at }) => {
+      const order = inOrder();
+      order.splice(Math.max(at, (queue.at ?? -1) + 1), 0, [one, serial]);
       lineUp(order);
       return answer();
     },

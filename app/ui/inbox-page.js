@@ -278,7 +278,6 @@ function boxLooks(place) {
     const { asking, asked } = box.from[name];
     if (!asking && (!asked || performance.now() - asked > box.hold(name))) askBox(place, name);
   }
-  if (!theirs.includes("inbox")) countTray();
   if (!theirs.includes("fixes")) countFixes(box);
 }
 

@@ -12,11 +12,9 @@
 .is-picking .track:not(.is-loved, :focus-within) .mini { opacity: 0; }
 .is-picking, .is-picking * { cursor: default !important; }
 
-/* What can be done with them, at the foot of the page wherever it is scrolled to. */
-.several { container-type: inline-size; position: sticky; z-index: 6; bottom: 12px; margin-top: auto; pointer-events: none; }
+/* What can be done with them, at the foot of the page wherever it is scrolled to, and above the notes over the player (notices.js). */
+.several { container-type: inline-size; position: sticky; z-index: 6; bottom: calc(12px + var(--notes-high, 0px)); margin-top: auto; pointer-events: none; }
 .several-bar { pointer-events: auto; box-sizing: border-box; width: fit-content; max-width: 100%; margin: 0 auto; display: flex; align-items: center; gap: 2px; padding: 6px; background: var(--surface-1); border: 1px solid var(--line-strong); }
-/* A note over the player stays until it is closed (update-note.js), so the bar stands above it. */
-body:has(.bar-news.is-on) .several { bottom: 84px; }
 .several-said { margin: 0; padding: 0 16px 0 12px; font-size: 14px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .several-key { display: flex; align-items: center; gap: 10px; flex: none; height: 40px; padding: 0 12px; font: 14px/1 var(--font-sans); color: var(--ink); white-space: nowrap; background: none; border: 0; cursor: pointer; }
 .several-key svg { flex: none; }

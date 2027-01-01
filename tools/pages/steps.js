@@ -4723,7 +4723,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.waitForTimeout(400);
   is("the header holds all its keys in the smallest window", await page.evaluate(() => {
-    const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-settings")].map((one) => one.getBoundingClientRect());
+    const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-notices, #go-settings")].map((one) => one.getBoundingClientRect());
     return boxes.length === 10 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
   }));
   await shot(page, "roadmap-small");
@@ -4740,7 +4740,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav .tab-name")].map((name) => name.textContent).join() === "Orbits,Explore,Library,Playlists,Favorites,Inbox" &&
       [...document.querySelectorAll("#top nav button")].every((tab) => tab.querySelector("svg path, svg circle") && tab.querySelector("svg").getBoundingClientRect().width > 12 && tab.querySelector(".tab-name").offsetWidth > 20)));
     const fits = () => page.evaluate(() => {
-      const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-settings")].map((one) => one.getBoundingClientRect());
+      const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-notices, #go-settings")].map((one) => one.getBoundingClientRect());
       return boxes.length === 10 && boxes.every((box, at) => box.right <= innerWidth && box.top >= 0 && box.bottom <= byId("top").getBoundingClientRect().bottom + 1 && (!at || box.left >= boxes[at - 1].right + 6));
     });
     const tight = [];
@@ -5416,6 +5416,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./slide-steps.js")({ part, open, is, shot });
   await require("./swipe-steps.js")({ part, open, is, shot });
   await require("./opening-steps.js")({ part, open, is, shot });
+  await require("./notices-steps.js")({ part, open, is, shot });
   await require("./several-steps.js")({ part, open, whole, is, shot });
   await require("./dial-steps.js")({ part, open, is, shot });
 };

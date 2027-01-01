@@ -193,7 +193,8 @@ module.exports = async ({ part, open, is, shot }) => {
     await until(() => document.querySelectorAll("#view .track[data-song]").length > 8);
     const tray = () => see(() => { const row = document.querySelector(".sw-active"); return row ? [Math.round(parseFloat(row.style.getPropertyValue("--sw-x"))), [...row.querySelectorAll(".sw-action")].map((key) => key.getAttribute("aria-label")).join()].join(" ") : null; });
     const lands = (words) => until((words) => { const row = document.querySelector(".sw-active"); return (row ? [Math.round(parseFloat(row.style.getPropertyValue("--sw-x"))), [...row.querySelectorAll(".sw-action")].map((key) => key.getAttribute("aria-label")).join()].join(" ") : null) === words; }, words);
-    const says = (words) => until((words) => { const note = document.querySelector(".sw-feedback"); return note && !note.hidden && note.querySelector("span").textContent === words; }, words);
+    const says = (words) => until((words) => notesOpen.at(-1)?.node.querySelector(".note-title").textContent === words, words);
+    const undo = () => see(() => notesOpen.at(-1).node.querySelector("button").click());
     const name = (nth) => see((nth) => window.ROW(nth).querySelector(".track-title").textContent, nth);
     const songs = await titles(), third = await name(2);
 
@@ -207,10 +208,10 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.locator(".sw-action", { hasText: "Add to queue" }).click();
     is("Add to queue puts it at the end, and a note says so", await says(`${third} is in the queue`) && (await titles()).join() === [...songs, third].join() && await lands(null));
     is("not at the top of the page as well", await see(() => byId("library-said").textContent === ""));
-    is("the note stands over the page, and not over the queue", await see(() => { const note = document.querySelector(".sw-feedback").getBoundingClientRect(), pane = byId("library").getBoundingClientRect(); return note.left >= pane.left && note.right <= pane.right && note.bottom < byId("bar").getBoundingClientRect().top; }));
+    is("the note stands at the bottom left, over the bar", await see(() => { const note = notesOpen.at(-1).node.getBoundingClientRect(), bar = byId("bar").getBoundingClientRect(); return note.left === bar.left && note.right <= byId("side").getBoundingClientRect().left && note.bottom < bar.top; }));
     await shot(page, "swipe-song-note");
-    await page.locator(".sw-feedback button").click();
-    is("Undo takes it out again", await until((many) => queue.songs.length === many, songs.length) && (await titles()).join() === songs.join() && await see(() => document.querySelector(".sw-feedback").hidden));
+    await undo();
+    is("Undo takes it out again", await until((many) => queue.songs.length === many, songs.length) && (await titles()).join() === songs.join() && await see(() => !notesOpen.length));
 
     await onRow(2, [20, 180, 340], null);
     is("pulled further than both, Play next takes the place of the other", await until(() => { const [first, second] = document.querySelectorAll(".sw-ready .sw-action"); return second && second.getBoundingClientRect().width < 6 && first.getBoundingClientRect().width > 300; }));
@@ -218,7 +219,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await see(() => dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, pointerType: "touch" })));
     const at = await see(() => queue.at);
     is("and letting go does it at once", await says(`${third} plays next`) && await see(([at, third]) => queue.songs[at + 1].title === third, [at, third]) && await lands(null));
-    await page.locator(".sw-feedback button").click();
+    await undo();
     is("which can be taken back too", await until((many) => queue.songs.length === many, songs.length) && (await titles()).join() === songs.join());
 
     // Its heart.
@@ -230,7 +231,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, "swipe-song-love");
     await onRow(plain, [-20, -50, -100]);
     is("pulled on it is loved at once", await until((nth) => window.ROW(nth).classList.contains("is-loved"), plain) && await says(`${await name(plain)} is loved`) && (await asked("love_song")).at(-1).on === true);
-    await page.locator(".sw-feedback button").click();
+    await undo();
     is("Undo takes the heart back", await until((nth) => !window.ROW(nth).classList.contains("is-loved"), plain) && (await asked("love_song")).at(-1).on === false);
     await onRow(plain, [-20, -100]);
     await until((nth) => window.ROW(nth).classList.contains("is-loved"), plain);
@@ -291,13 +292,13 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, "swipe-queue-keys");
     await page.locator(".sw-action").first().click();
     is("Play next moves it there", await says(`${line[last]} plays next`) && await see(([title, many]) => queue.songs[queue.at + 1].title === title && queue.songs.length === many, [line[last], line.length]));
-    await page.locator(".sw-feedback button").click();
+    await undo();
     is("and Undo puts it back where it was", await until((line) => queue.songs.map((song) => song.title).join() === line, line.join()));
     await inQueue(last - 1, [20, 90]);
     await lands("112 Play next,Take out");
     await page.locator(".sw-action").last().click();
     is("Take out takes it out", await says(`${line[last - 1]} is out of the queue`) && await see((many) => queue.songs.length === many - 1, line.length));
-    await page.locator(".sw-feedback button").click();
+    await undo();
     is("and Undo puts it back there too", await until((line) => queue.songs.map((song) => song.title).join() === line, line.join()));
     await inQueue(last, [-20, -60]);
     is("to the left it has Love", await lands(`-112 ${await see((at) => queue.songs[at].loved, last) ? "Take back" : "Love"}`));

@@ -370,7 +370,8 @@ Words from the engine:
 
 The page itself adds: a refused `player_press`, `love` or `mini_toggle`: its own text, red (app.js:411, :713; pop.js:96); a refused `love` that reached the engine comes as `says` instead (playing.rs:442-445); why a video could not be asked for, red (watch.js:119); "This song's video isn't on the NAS any more.", red (watch.js:125); "Updated: {what}" or "Updated", 6000 ms, gone without a fade, and left out when something stands there already (updates.js:168-176).
 
-On the map `#bar-said` stays 8 above the bar; only `#bar-news` moves up.
+Since Dec 31, 2026 these words and the note of 8.2 stand in the stack of notes at the bottom left, and the words are always the lowest: `docs/NOTICES.md`.
+Where that page says otherwise, it holds.
 
 ### 8.2 `#bar-news`: a release came in while a song plays
 - Same place and look; widest min(70vw, 680), row, gap 16, padding 12 12 12 16 (news.css:74). On the map 64 above the bar, 104 when the queue is open and the window ≤ 1250 (news.css:79-80).

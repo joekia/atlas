@@ -13,8 +13,8 @@
 "use strict";
 
 // Over a song a swipe is the song's, but this near the edge of the page it is the page's. A trackpad that was quiet for this
-// long, in ms, is let go. A row under this width has its keys without words. How long the note with Undo stays.
-const SWIPE_EDGE = 40, SWIPE_QUIET = 120, SWIPE_NARROW = 480, SWIPE_SAYS = 8000;
+// long, in ms, is let go. A row under this width has its keys without words.
+const SWIPE_EDGE = 40, SWIPE_QUIET = 120, SWIPE_NARROW = 480;
 const swipeSize = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--sw-${name}`));
 
 // What is under way. `by` is how far to the right, `finger` the pointer it is, or null on a trackpad. Before it is clear what it
@@ -224,23 +224,25 @@ async function swipeAdds(row, next) {
   });
 }
 
+// Where a song that stood at `at` belongs: behind the nearest one before it that is still in the queue by then.
+function placeBehind(at) {
+  const before = queue.serials.slice(0, at).reverse();
+  return () => queue.serials.indexOf(before.find((serial) => queue.serials.includes(serial))) + 1;
+}
+
 async function swipeMoves(row, first) {
-  const at = songAt(row), song = queue.songs[at], serial = queue.serials[at], after = queue.serials[at - 1];
+  const at = songAt(row), song = queue.songs[at], serial = queue.serials[at], place = placeBehind(at);
   if (!(await moveInQueue(row, first))) return;
   swipeSays("playNext", song, "plays next", () => {
-    const now = queue.serials.indexOf(serial), back = queue.serials.indexOf(after);
+    const now = queue.serials.indexOf(serial), back = place() - 1;
     if (now > (queue.at ?? -1) && back > now) change(tauri.core.invoke("queue_move", { at: now, to: back }));
   });
 }
 
 async function swipeTakes(row) {
-  const at = songAt(row), song = queue.songs[at], after = queue.serials[at - 1];
+  const at = songAt(row), song = queue.songs[at], serial = queue.serials[at], place = placeBehind(at);
   if (!(await change(tauri.core.invoke("queue_remove", { at })))) return;
-  swipeSays("out", song, "is out of the queue", async () => {
-    if (!(await addSongs([song], false))) return;
-    const last = queue.songs.length - 1, to = Math.max(queue.at ?? -1, queue.serials.indexOf(after)) + 1;
-    if (to < last) change(tauri.core.invoke("queue_move", { at: last, to }));
-  });
+  swipeSays("out", song, "is out of the queue", () => change(tauri.core.invoke("queue_put_back", { song, serial, at: place() })));
 }
 
 async function swipeLoves(row, on) {
@@ -249,32 +251,8 @@ async function swipeLoves(row, on) {
   swipeSays(on ? "loved" : "love", song, on ? "is loved" : "is not loved any more", () => loveSong(song, !on));
 }
 
-// Says for a while what was done, with an Undo. The next one takes its place.
-let swipeNote = null, swipeNoteGoes = 0;
-function swipeSays(icon, song, words, undo) {
-  if (!swipeNote) {
-    swipeNote = el("div", "sw-feedback");
-    swipeNote.setAttribute("role", "status");
-    document.body.append(swipeNote);
-  }
-  const line = el("span"), key = press("", () => {
-    swipeNote.hidden = true;
-    undo();
-  }, "Undo");
-  line.append(el("b", "", song.title || "No title"), ` ${words}`);
-  swipeNote.innerHTML = `<svg${icon === "loved" ? ' class="sw-ink"' : ""} viewBox="0 0 14 14" aria-hidden="true">${SIGNS[icon]}</svg>`;
-  swipeNote.append(line, key);
-  // Over the page, and not over the queue beside it.
-  const { left, right } = byId(byId("library").checkVisibility() ? "library" : "bar").getBoundingClientRect();
-  swipeNote.style.left = `${(left + right) / 2}px`;
-  swipeNote.hidden = false;
-  clearTimeout(swipeNoteGoes);
-  const goes = () => {
-    if (swipeNote.matches(":hover, :focus-within")) return (swipeNoteGoes = setTimeout(goes, 1000));
-    swipeNote.hidden = true;
-  };
-  swipeNoteGoes = setTimeout(goes, SWIPE_SAYS);
-}
+// Says for a while what was done, with an Undo (notices.js).
+const swipeSays = (icon, song, words, undo) => stackSays({ icon, name: song.title || "No title", words, about: song.id, undo });
 
 // ---- What is a swipe
 

@@ -59,6 +59,10 @@ const theSettings = () => [
     { id: "inbox-badge", name: "Inbox number on the icon", what: `How many albums wait to be imported, ${ON_WINDOWS ? "on the taskbar" : "in the Dock"}.`, words: "badge count app notification",
       on: () => trayBadge, set: (on) => setTrayBadge(on) },
   ] },
+  { name: "Notifications", rows: [
+    { id: "notices-pop", name: "What pops up", what: "At the bottom left. Everything is in the list behind the bell.", words: "notes popup inbox albums imports updates stack bell",
+      some: { has: (kind) => noticePops.has(kind), set: setNoticePop, among: NOTICE_POPS } },
+  ] },
   { name: "Orbits", rows: [
     { id: "map-opening", name: "The opening", what: "ATLAS in letters, before the map.", words: "intro sequence animation start launch orbits map splash logo",
       now: () => mapOpening.when, among: MAP_OPENS, set: (when) => setMapOpening(when) },
