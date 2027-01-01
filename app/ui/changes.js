@@ -14,7 +14,7 @@
 // tools/check-pages.py refuses an entry that is not whole.
 const CHANGES = [
   {
-    "update": 79, "version": "0.4.0", "date": null, "name": "Swipes",
+    "update": 79, "version": "0.4.0", "date": null, "name": "Notifications and swipes",
     "new": [
       "In the new look, swipe with two fingers on a trackpad, or one on a touch screen: to the right goes back, to the left forward. The pages slide over each other, and an album's cover flies to its place.",
       "Swipe a song to the right for Play next and Add to queue, to the left for Love. In the queue: Play next and Take out. A note says what was done, with an Undo.",
