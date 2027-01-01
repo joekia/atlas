@@ -74,6 +74,20 @@
   --queue-count: 24px;
   --lyric-type: clamp(22px, 2.4vw, 44px);
 
+  --update-width: 448px;
+  --update-field: clamp(132px, 23vh, 184px);
+  --update-logo: 52px;
+  --update-title: 36px;
+  --update-pad: var(--space-6);
+  --update-key: 44px;
+  --update-radius: var(--round-player);
+  --update-data: 13px;
+  --update-button-type: 14px;
+  --update-reach: 102px;
+  --update-ripple: 590ms;
+  --update-return: 660ms;
+  --update-reveal: 480ms;
+
   /* Swipe distances use CSS pixels. The input handler supplies progress from 0 to 1. */
   --sw-start: 11px;
   --sw-go: 100px;
@@ -155,6 +169,87 @@
 .hub { border-radius: var(--round-l); overflow: hidden; background: #141416; border-color: #ffffff24; }
 :is(#go-notices, #go-settings).has-news::after { border-radius: 50%; }
 .hub-row.is-new::before { border-radius: 50%; }
+
+/* The update panel keeps the moving strokes. Use a contour print until
+   the release has its own artwork. Version text is always in the form. */
+body:has(.ask[open] .ask-update) #bar-update { opacity: 0; transition: none; }
+.ask:has(.ask-update) {
+  width: var(--update-width);
+  border-radius: var(--update-radius);
+  background: var(--ground);
+}
+.ask:has(.ask-update) .ask-inside { padding: 0; }
+.ask-update {
+  display: grid;
+  grid-template-columns: var(--update-logo) minmax(0, 1fr);
+  gap: var(--space-4);
+  text-align: left;
+  padding: var(--update-field) var(--update-pad) var(--update-pad);
+}
+.ask-update::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--update-field);
+  background: url("contours.svg") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+.ask-update .update-ground {
+  mask-image: linear-gradient(#0009, #0005 calc(var(--update-field) * .65), transparent calc(var(--update-field) + var(--space-6)));
+  transform-origin: 50% calc(var(--update-field) / 2);
+}
+.ask-update.has-release-art::before { content: none; }
+.ask-update.has-release-art .update-ground { opacity: .48; }
+.ask-update.has-release-art > .release-art {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: var(--update-field);
+  cursor: grab;
+  touch-action: pinch-zoom;
+}
+.ask-update.has-release-art > .release-art:active { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) {
+  .ask-update.has-release-art > .release-art { cursor: default; touch-action: auto; }
+}
+.ask-update .update-icon {
+  width: var(--update-logo);
+  height: var(--update-logo);
+  border-radius: var(--round-field);
+}
+.ask-update h2 { font-size: var(--update-title); line-height: 1; margin: 0; }
+.ask-update :is(.update-facts, .small, .line) { grid-column: 1 / -1; }
+.update-facts { grid-template-columns: auto minmax(0, 1fr); }
+.update-facts > * { padding-block: var(--space-3); }
+.update-facts .ma-data { font-size: var(--update-data); letter-spacing: normal; overflow-wrap: anywhere; }
+.update-facts .update-now { color: var(--ink-muted); }
+.update-facts .update-new { color: var(--ink); font-weight: 500; }
+.ask-update .line { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.ask-update .line .ma-btn {
+  min-height: var(--update-key);
+  border-radius: var(--round-field);
+  font: 500 var(--update-button-type)/1.2 var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.ask-update .ma-btn::before, .ask-update .ma-btn::after { content: none; }
+.ask-update .ma-btn:first-child {
+  background: var(--ink);
+  color: var(--ink-inverse);
+  border-color: transparent;
+}
+.ask-update .ma-btn:first-child:enabled:hover { background: white; }
+.ask-update .ma-btn:last-child { background: var(--surface-1); }
+.ask-update .ma-btn:last-child:enabled:hover { background: var(--surface-2); }
+.ask-update .ma-btn:disabled { opacity: .55; }
+@media (prefers-reduced-motion: no-preference) {
+  .ask:has(.ask-update)[open] { animation: update-open var(--travel); }
+  .ask-update button { transition: scale var(--press), background-color var(--press); }
+  .ask-update button:enabled:active { scale: var(--down); }
+}
+@keyframes update-open {
+  from { opacity: 0; scale: var(--heading-start); }
+}
 
 /* Cards and boxes. */
 .device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .want-over, .wish-out, .log { border-radius: var(--round-m); }
@@ -897,7 +992,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   #view > .artist-page > :is(.artist-kind, .grid), #view > .album-songs {
     animation: detail-reveal var(--detail-fade) ease-out;
   }
-  #view > .sleeve-light, #view > .sleeve-light .artist-stage {
+  #view > .sleeve-light, #view > .sleeve-light .artist-stage, #view .lights.is-before ~ .lights {
     transition-duration: var(--detail-time);
   }
   /* Press the moving strokes without moving the icon, facts or actions. */
@@ -915,8 +1010,10 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 @keyframes detail-reveal {
   from { opacity: .45; }
 }
+/* The page before is gone by then: a part of the next one is never quite out of sight. */
+#view .shelf { --arrives-from: .45; }
 @keyframes refresh-arrive {
-  from { opacity: 0; translate: 0 var(--space-2); }
+  from { opacity: var(--arrives-from, 0); translate: 0 var(--space-2); }
 }
 
 /* Sliding across a group of keys (app/ui/slide.js). A piece of glass goes
