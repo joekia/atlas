@@ -303,14 +303,12 @@ function makeGrip(row, list, songs, at) {
     const hand = inHand(pile.length > 1 ? `${pile.length} songs` : song.title || "No title", row.querySelector(".cover:not(video)") || songCover(song));
     hand.follow(event);
     // Where they would go: in front of the first row whose middle is below the pointer. Their own rows do not count.
-    let ways = [], pulled = false;
-    const look = (pointer) => {
-      hand.follow(pointer);
-      pulled = true;
+    let ways = [], last = null, frame = 0;
+    const look = () => {
       if (!others.length) return;
       const after = others.findIndex((other) => {
         const where = other.getBoundingClientRect();
-        return pointer.clientY < where.top + where.height / 2;
+        return last.clientY < where.top + where.height / 2;
       });
       const to = after < 0 ? others.length : after;
       ways = waysOf(pile, others, to);
@@ -323,21 +321,28 @@ function makeGrip(row, list, songs, at) {
           others[others.length - 1].classList.add("is-after");
         }
       }
-      // Near an end of the box, the box scrolls on.
-      const edge = scroller().getBoundingClientRect();
-      if (pointer.clientY < edge.top + 40) {
-        scroller().scrollTop -= 12;
-      } else if (pointer.clientY > Math.min(edge.bottom, byId("bar").getBoundingClientRect().top) - 40) {
-        scroller().scrollTop += 12;
-      }
+    };
+    // Near an end of the page it scrolls on, also while the hand is still.
+    const step = () => {
+      // The page was drawn anew under it.
+      if (!grip.isConnected) return end(false);
+      if (scrollsAtEdge(last.clientY)) look();
+      frame = requestAnimationFrame(step);
+    };
+    const move = (pointer) => {
+      hand.follow(pointer);
+      last = pointer;
+      look();
+      if (!frame && Math.abs(pointer.clientY - event.clientY) >= CARRY_FROM) frame = requestAnimationFrame(step);
     };
     const end = (moved) => {
-      grip.removeEventListener("pointermove", look);
+      cancelAnimationFrame(frame);
+      grip.removeEventListener("pointermove", move);
       grip.removeEventListener("pointerup", up);
       grip.removeEventListener("pointercancel", off);
       unkey();
       hand.gone();
-      if (pulled) several.spent = performance.now() + 60;
+      if (last) several.spent = performance.now() + 60;
       rows.forEach((other) => other.classList.remove("is-held", "is-before", "is-after"));
       if (moved && ways.some((one) => one.at !== one.to)) {
         moveSongs(list, ways);
@@ -347,7 +352,7 @@ function makeGrip(row, list, songs, at) {
     const off = () => end(false);
     const unkey = voidsOnEscape(off);
     pile.forEach((one) => one.classList.add("is-held"));
-    grip.addEventListener("pointermove", look);
+    grip.addEventListener("pointermove", move);
     grip.addEventListener("pointerup", up);
     grip.addEventListener("pointercancel", off);
   });

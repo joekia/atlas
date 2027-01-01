@@ -98,13 +98,16 @@ function severalReach(pull) {
 
 function severalStep(pull) {
   if (several.pull !== pull) return;
-  const room = scroller(), { top, bottom } = room.getBoundingClientRect(), foot = Math.min(bottom, byId("bar").getBoundingClientRect().top), y = pull.at[1];
-  const by = y < top + SEVERAL_EDGE ? -1 : y > foot - SEVERAL_EDGE ? 1 : 0;
-  if (by) {
-    room.scrollTop += by * SEVERAL_SCROLLS;
-    severalReach(pull);
-  }
+  if (scrollsAtEdge(pull.at[1])) severalReach(pull);
   requestAnimationFrame(() => severalStep(pull));
+}
+
+// A pull that is this far down, near an end of the page, scrolls it on by a step. True when it is.
+function scrollsAtEdge(y) {
+  const room = scroller(), { top, bottom } = room.getBoundingClientRect(), foot = Math.min(bottom, byId("bar").getBoundingClientRect().top);
+  const by = y < top + SEVERAL_EDGE ? -1 : y > foot - SEVERAL_EDGE ? 1 : 0;
+  if (by) room.scrollTop += by * SEVERAL_SCROLLS;
+  return by !== 0;
 }
 
 function severalBegin(pull) {
