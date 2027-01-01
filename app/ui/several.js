@@ -3,7 +3,8 @@
 // iPhone and the iPad (swift/):
 //
 // - Pressed in a row and pulled over others, all from the first to the one under the pointer are picked. Ctrl and a click
-//   pick one more or let it go, Shift and a click all up to there, Ctrl+A the whole list, and Escape lets go of them.
+//   pick one more or let it go, Shift and a click all up to there, Ctrl+A the whole list, and Escape lets go of them. Where a
+//   page has several lists, each of these keeps to one of them.
 // - A finger holds a song to pick it, and taps or pulls over the others.
 // - While some are picked, a click on a row picks it or lets it go. It plays again once none is.
 // - In a playlist the number in front of a row still moves the song (playlists.js), and all that are picked with it.
@@ -31,6 +32,18 @@ const isSong = (row, song, about) => Object.assign((row.several ||= {}), { song 
 
 const severalRows = () => [...view.querySelectorAll(".track[data-song]")].filter((row) => row.several && row.checkVisibility());
 const severalPicked = () => severalRows().filter((row) => several.rows.has(row));
+// What the list of a row is in. The years of On this day play one after the other, and so do the albums of who made a song.
+const severalBox = (row) => (["thisday", "person"].includes(here.kind) ? view : row.parentElement);
+const severalList = (row) => severalRows().filter((other) => severalBox(other) === severalBox(row));
+
+// All of them can be taken out of the playlist they are in.
+const severalListed = (rows) => rows.length > 0 && rows.every((row) => row.several.list);
+
+// The list that Ctrl+A is for: where some are picked, or the one pointed at, or the longest.
+function severalMeant() {
+  const lists = [...Map.groupBy(severalRows(), severalBox).values()].sort((one, other) => other.length - one.length);
+  return lists.find((list) => list.some((row) => several.rows.has(row))) || lists.find(([row]) => severalBox(row).matches(":hover")) || lists[0];
+}
 
 // The songs of some rows, whole, each once: the same one can be in the past many times. In a playlist it may stand twice.
 async function severalSongs(rows) {
@@ -104,7 +117,7 @@ function severalStep(pull) {
 }
 
 function severalBegin(pull) {
-  const rows = severalRows();
+  const rows = severalList(pull.row);
   Object.assign(pull, { goes: true, rows, from: rows.indexOf(pull.row), to: -1, was: new Set(several.rows), on: !several.rows.has(pull.row) });
   several.last = pull.row;
   document.body.classList.add("is-picking");
@@ -166,7 +179,7 @@ severalView.addEventListener("click", (event) => {
   if (!row?.several || (key && !key.matches(".track-title, .grip")) || !(event.ctrlKey || event.metaKey || event.shiftKey || several.rows.size)) return;
   event.stopPropagation();
   event.preventDefault();
-  const rows = new Set(several.rows), all = severalRows(), from = event.shiftKey ? all.indexOf(several.last) : -1, to = all.indexOf(row);
+  const rows = new Set(several.rows), all = severalList(row), from = event.shiftKey ? all.indexOf(several.last) : -1, to = all.indexOf(row);
   if (from >= 0) all.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((one) => rows.add(one));
   else if (!rows.delete(row)) rows.add(row);
   if (from < 0) several.last = row;
@@ -179,8 +192,8 @@ addEventListener("keydown", (event) => {
   let does = null;
   if (event.key === "Escape" && several.pull?.goes) does = () => severalPull(null, true);
   else if (event.key === "Escape" && several.rows.size) does = severalLetGo;
-  else if (command && !event.shiftKey && event.key.toLowerCase() === "a" && severalRows().length) does = () => severalPick(new Set(severalRows()));
-  else if (event.key === "Delete" && !command && !event.repeat && lineUp && severalPicked()[0]?.several.list) does = () => severalOut(severalPicked());
+  else if (command && !event.shiftKey && event.key.toLowerCase() === "a" && severalRows().length) does = () => severalPick(new Set([...several.rows, ...severalMeant()]));
+  else if (event.key === "Delete" && !command && !event.repeat && lineUp && severalListed(severalPicked())) does = () => severalOut(severalPicked());
   if (!does) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -212,7 +225,7 @@ const severalWays = (rows) => [
   ["playNext", "Play next", () => severalDo(rows, (songs) => addToQueue(songs, true))],
   ["playLast", "Add to queue", () => severalDo(rows, (songs) => addToQueue(songs, false))],
   ["listAdd", "Add to a playlist", () => severalDo(rows, addToPlaylist), true],
-  ...(rows.every((row) => row.several.list) ? [["out", "Take out of the playlist", () => severalOut(rows), true]] : []),
+  ...(severalListed(rows) ? [["out", "Take out of the playlist", () => severalOut(rows), true]] : []),
 ];
 
 // Where one song leads: in the menu of its row, and in the queue's.
@@ -274,7 +287,7 @@ function drawSeveral() {
   if (!severalFoot) makeSeveralBar();
   severalFoot.hidden = !words;
   if (!words) return severalBar.replaceChildren();
-  const list = many > 0 && [...several.rows].every((row) => row.several.list), drawn = JSON.stringify([many > 0, list, Boolean(several.said?.undo)]);
+  const list = severalListed([...several.rows]), drawn = JSON.stringify([many > 0, list, Boolean(several.said?.undo)]);
   // Only the number changes while the hand still picks.
   if (severalBar.dataset.drawn !== drawn || !severalBar.children.length) {
     severalBar.dataset.drawn = drawn;
