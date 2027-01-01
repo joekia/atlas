@@ -248,11 +248,13 @@ async function swipeTakes(row) {
 
 async function swipeLoves(row, on) {
   const [song] = row.matches(".queue-row") ? [queue.songs[songAt(row)]] : await severalSongs([row]);
-  if (!song || !(await loveSong(song, on))) return;
-  swipeSays(on ? "loved" : "love", song, on ? "is loved" : "is not loved any more", () => loveSong(song, !on));
+  if (!song) return;
+  // Of a song of the past it is only known now. One that had its heart already keeps it, and there is nothing to take back.
+  if (Boolean(song.loved) === on) return swipeSays("loved", song, "is loved already");
+  if (await loveOrSay(song, on)) swipeSays(on ? "loved" : "love", song, on ? "is loved" : "is not loved any more", () => loveOrSay(song, !on));
 }
 
-// Says for a while what was done, with an Undo (notices.js).
+// Says for a while what was done, with an Undo when there is one (notices.js).
 const swipeSays = (icon, song, words, undo) => stackSays({ icon, name: song.title || "No title", words, about: song.id, undo });
 
 // ---- What is a swipe

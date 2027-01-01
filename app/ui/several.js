@@ -228,6 +228,9 @@ const severalWays = (rows) => [
   ...(severalListed(rows) ? [["out", "Take out of the playlist", () => severalOut(rows), true]] : []),
 ];
 
+// Loves a song, or takes that back, where no key of its own says why it can't be: the player says it.
+const loveOrSay = (song, on) => loveSong(song, on).catch((why) => saidForNow(String(why), REFUSED_STAYS, true));
+
 // Where one song leads: in the menu of its row, and in the queue's.
 const songLeads = (song, cover, whole = async () => song) => [
   ...(hasVideo(song) ? [["video", "Watch the video", async () => openWatch(await whole(), { from: cover })]] : []),
