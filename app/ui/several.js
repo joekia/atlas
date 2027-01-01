@@ -43,6 +43,7 @@ function severalPick(rows) {
   for (const row of several.rows) if (!rows.has(row)) severalMark(row, false);
   for (const row of rows) if (!several.rows.has(row)) severalMark(row, true);
   several.rows = rows;
+  if (rows.size) several.said = null;
   if (!rows.size) several.last = null;
   drawSeveral();
 }
@@ -65,7 +66,10 @@ function severalAgain() {
     return at < 0 ? [] : left.splice(at, 1);
   });
   several.last = found.find((row) => several.last && same(row, several.last)) || null;
+  const told = several.said;
   severalPick(new Set(found));
+  several.said = told;
+  drawSeveral();
 }
 
 // Another page comes, or something over this one.
@@ -192,11 +196,7 @@ addEventListener("keydown", (event) => {
 // Each lets go of the songs once it is done. A box that was closed without an answer leaves them picked.
 async function severalDo(rows, act) {
   const songs = await severalSongs(rows);
-  if (!songs.length || !(await act(songs)) || rows.length < 2) return;
-  // It is said where the hand is, and not at the top of a page that may be scrolled far down.
-  const told = byId("library-said").textContent;
-  said("library-said", "", false);
-  severalSay(told);
+  if (songs.length && (await act(songs)) && rows.length > 1) saidAtFoot();
 }
 
 // Takes these songs out of the playlist they are in. The bar has an Undo then, and Ctrl+Z does the same (carry.js).
@@ -237,7 +237,7 @@ function severalMenu(row, at) {
 
 // They play in the order they stand in, in the place of what was lined up.
 const severalPlay = (rows) => severalDo(rows, async (songs) => {
-  said("library-said", "", false);
+  saidHere("");
   return (await playSongs(songs, 0)) !== false;
 });
 
@@ -269,7 +269,7 @@ function makeSeveralBar() {
 }
 
 function drawSeveral() {
-  const many = several.rows.size, words = many ? plural(many, "song", "songs") : several.said?.words || "";
+  const many = several.rows.size, words = several.said?.words || (many ? plural(many, "song", "songs") : "");
   if (!severalFoot && !words) return;
   if (!severalFoot) makeSeveralBar();
   severalFoot.hidden = !words;
@@ -283,6 +283,7 @@ function drawSeveral() {
     severalBar.replaceChildren(said, ...(many ? severalKeys(list) : several.said.undo ? [press("ma-btn", () => several.said?.undo(), "Undo")] : []));
   }
   severalBar.firstElementChild.textContent = words;
+  severalBar.firstElementChild.classList.toggle("is-wrong", Boolean(several.said?.wrong));
 }
 
 function severalKeys(list) {
@@ -301,15 +302,16 @@ function severalKeys(list) {
   return [...keys, off];
 }
 
-// Says for a while what was done, with an Undo when there is one, and lets go of what was picked.
-function severalSay(words, undo) {
+// Says for a while what was done, with an Undo when there is one, and lets go of what was picked, unless it `keeps` them.
+function severalSay(words, undo, { wrong = false, keeps = false } = {}) {
   clearTimeout(several.says);
-  const said = { words, undo: undo && (() => {
+  const said = { words, wrong, undo: undo && (() => {
     severalOver();
     undo();
   }) };
   several.said = said;
-  severalLetGo();
+  if (keeps) drawSeveral();
+  else severalLetGo();
   const goes = () => {
     if (several.said !== said) return;
     if (severalBar.matches(":hover, :focus-within")) return (several.says = setTimeout(goes, 1000));
@@ -317,4 +319,24 @@ function severalSay(words, undo) {
     drawSeveral();
   };
   several.says = setTimeout(goes, undo ? SEVERAL_SAYS : SEVERAL_SAYS / 2);
+}
+
+// What came of something that was pressed on the page is said over it, or at its foot when the top is out of sight. Over Now
+// playing the player says it.
+function saidHere(words, wrong = false) {
+  if (words && nowIsOpen()) return saidForNow(words, SEVERAL_SAYS / 2);
+  // (on the map it has a place of its own, in sight)
+  const below = words && byId("settings").hidden && here?.kind !== "orbits" && view.getBoundingClientRect().top < scroller().getBoundingClientRect().top;
+  said("library-said", below ? "" : words, wrong);
+  if (below) return severalSay(words, null, { wrong, keeps: true });
+  if (words || several.said?.undo) return;
+  several.said = null;
+  drawSeveral();
+}
+
+// What was said last goes to the foot, where the hand is.
+function saidAtFoot(undo) {
+  const top = byId("library-said"), words = top.textContent || several.said?.words || "", wrong = top.textContent ? top.classList.contains("is-wrong") : Boolean(several.said?.wrong);
+  said("library-said", "", false);
+  severalSay(words, undo, { wrong });
 }

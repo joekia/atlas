@@ -103,7 +103,7 @@ function playlistsChanged() {
 // Asks the Rust side for a change and says what went wrong. Hands back its answer, or undefined.
 async function changeList(command, about) {
   if (!lineUp) {
-    said("library-said", "Reconnect to edit playlists.", false);
+    saidHere("Reconnect to edit playlists.");
     return undefined;
   }
   try {
@@ -111,7 +111,7 @@ async function changeList(command, about) {
     playlistsChanged();
     return answer;
   } catch (why) {
-    said("library-said", String(why), true);
+    saidHere(String(why), true);
     note(`playlists: ${command} FAILED. ${why}`);
     return undefined;
   }
@@ -192,7 +192,7 @@ async function addToPlaylist(songs) {
   if (answer.make) {
     const made = await changeList("playlist_make", { name: answer.make, songs: ids });
     if (made) {
-      said("library-said", `${plural(ids.length, "song", "songs")} added to the new playlist ${made.name}.`, false);
+      saidHere(`${plural(ids.length, "song", "songs")} added to the new playlist ${made.name}.`);
     }
     return Boolean(made);
   }
@@ -200,7 +200,7 @@ async function addToPlaylist(songs) {
   if (done) {
     const had = done.had ? `${plural(done.had, "was", "were")} in it already.` : "";
     const added = done.added ? `${plural(done.added, "song", "songs")} added to ${answer.name}.` : `Nothing new for ${answer.name}:`;
-    said("library-said", [added, had].filter(Boolean).join(" "), false);
+    saidHere([added, had].filter(Boolean).join(" "));
   }
   return Boolean(done);
 }
@@ -402,7 +402,7 @@ function listEdits(list) {
         }
         folders = page.folders;
       } catch (why) {
-        said("library-said", String(why), true);
+        saidHere(String(why), true);
         return;
       }
       const to = await askFolder(`Move ${list.name} to`, folders, null);

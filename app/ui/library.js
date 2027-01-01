@@ -261,7 +261,7 @@ async function addToQueue(songs, next) {
     if (!songs.length) return false;
   }
   if (await addSongs(songs, next)) {
-    said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
+    saidHere(`${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`);
     return true;
   }
   return false;
