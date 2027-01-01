@@ -19,6 +19,7 @@
   --tab-icons: clamp(44px, 4vw, 64px);
   --tab-compact: 68px;
   --tab-wide: 144px;
+  --tab-wide-pc: 136px;
   --key: 36px;
   --play-key: 40px;
   --panel-key: 32px;
@@ -95,7 +96,7 @@
   --sw-icon: var(--space-4);
   --sw-corner: var(--round-field);
   --sw-loves: #7a2a1e;
-  --sw-notice: 510px;
+  --sw-search: 114px;
   --sw-type: 13px;
   --sw-step: 30px;
   --sw-compact: 27px;
@@ -130,8 +131,30 @@
 .folder-covers .cover { border-radius: var(--round-xs); }
 
 /* What opens over the page, and what the bar says. */
-.menu, .edit-menu, .picks-fonts, .bar-news, .signal-detail, .bar-said:not(:empty), .carry-foot, .carry-offer, .in-hand { border-radius: var(--round-m); }
+.menu, .edit-menu, .picks-fonts, .signal-detail, .bar-said, .carry-foot, .carry-offer, .in-hand { border-radius: var(--round-m); }
 .ask { border-radius: var(--round-l); overflow: hidden; }
+
+/* The notes at the bottom left, and the list behind the bell (notices.js). */
+.notes > * { background: #1a1a1c; border-color: #ffffff24; }
+.note { border-radius: var(--round-l); overflow: hidden; }
+.note.is-tinted { background: linear-gradient(100deg, color-mix(in srgb, var(--tint) 30%, #1a1a1c), #1a1a1c 62%); }
+.note-left { left: 0; right: 0; bottom: 0; }
+.note-lead, .note-lead > img { border-radius: var(--round-key); }
+.note-lead.is-some > img { border-radius: var(--round-s); outline-color: #1a1a1c; }
+:is(.note, .hub) .ma-btn {
+  padding: 6px var(--space-3);
+  border-color: transparent;
+  border-radius: var(--round-m);
+  background: #2c2c2f;
+  font: 600 13px/16px var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+:is(.note, .hub) .ma-btn::before, :is(.note, .hub) .ma-btn::after { content: none; }
+:is(.note, .hub-head) .ma-btn:hover, .hub-row:hover > .ma-btn { background: #3a3a3e; }
+.hub { border-radius: var(--round-l); overflow: hidden; background: #141416; border-color: #ffffff24; }
+:is(#go-notices, #go-settings).has-news::after { border-radius: 50%; }
+.hub-row.is-new::before { border-radius: 50%; }
 
 /* Cards and boxes. */
 .device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .want-over, .wish-out, .log { border-radius: var(--round-m); }
@@ -188,6 +211,7 @@
 }
 @media (min-width: 2101px) {
   .top nav.shows-both { --step: var(--tab-wide); }
+  .has-keys .top nav.shows-both { --step: var(--tab-wide-pc); }
   .top nav.shows-both button .tab-count { left: auto; right: var(--space-1); }
 }
 .top nav button { margin-inline: var(--space-1); justify-content: center; color: var(--ink-muted); border-radius: var(--round-key); }
@@ -950,6 +974,7 @@ html:has(#sw-forward), body:has(#sw-forward), #page:has(#sw-forward), #page:has(
 @media (max-width: 950px) {
   .top:has(#sw-forward) { column-gap: var(--space-2); }
   .top .identity:has(#sw-forward) .ma-icon { width: var(--sw-compact); padding: 0; }
+  .has-keys .top .search { width: var(--sw-search); }
 }
 
 /* The edge stays still until the ring fills. Mirror both the arrow and
@@ -1007,7 +1032,6 @@ html:has(#sw-forward), body:has(#sw-forward), #page:has(#sw-forward), #page:has(
   .side { view-transition-name: page-side; }
   #bar { view-transition-name: page-bar; }
   .sw-arrow { view-transition-name: page-arrow; }
-  .sw-feedback { view-transition-name: page-says; }
 }
 /* Beside a page in an album's colours the row at the top is black, and beside the others too: it would stand out as a band. */
 .is-turning .top { background: transparent; }
@@ -1109,7 +1133,7 @@ html:has(#sw-forward), body:has(#sw-forward), #page:has(#sw-forward), #page:has(
   padding: 0;
   border-radius: var(--sw-corner);
 }
-.sw-action svg, .sw-feedback > svg { flex: none; width: var(--sw-icon); height: var(--sw-icon); }
+.sw-action svg { flex: none; width: var(--sw-icon); height: var(--sw-icon); }
 .sw-action:nth-child(2) { flex-grow: 1.18; color: var(--ink); background: #353538; }
 .sw-action:hover { background: white; }
 .sw-action:nth-child(2):hover { background: #505055; }
@@ -1121,41 +1145,6 @@ html:has(#sw-forward), body:has(#sw-forward), #page:has(#sw-forward), #page:has(
 .sw-action.sw-heart:hover, .sw-ready .sw-action.sw-heart { background: var(--sw-loves); color: var(--ink); }
 /* Pulled further than both keys, the first one takes the place of the second. */
 .sw-ready:not(.sw-left) .sw-action:nth-child(2) { flex-grow: 0; margin-left: calc(-1 * var(--sw-inset)); }
-
-/* Undo applies to the affected song, even if it already had a copy in the queue. */
-.sw-feedback {
-  position: fixed;
-  z-index: 23;
-  left: 50%;
-  translate: -50% 0;
-  bottom: calc(var(--deck) + var(--space-4));
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  max-width: min(75vw, var(--sw-notice));
-  min-height: var(--panel-key);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border: var(--rule) solid var(--line-strong);
-  border-radius: var(--round-l);
-  background: #1a1a1c;
-  color: var(--ink);
-  font: 500 var(--sw-type)/1.3 var(--font-sans);
-}
-.sw-feedback[hidden] { display: none; }
-.sw-feedback .sw-ink { color: var(--signal); }
-.sw-feedback span { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; white-space: nowrap; }
-.sw-feedback b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
-.sw-feedback button {
-  min-height: var(--panel-key);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--round-key);
-  background: #333336;
-  color: var(--ink);
-  font: 500 var(--sw-type)/1 var(--font-sans);
-  cursor: pointer;
-}
-.sw-feedback button:hover, .sw-feedback button:focus-visible { color: var(--ink-inverse); background: var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
   .sw-action, .sw-action svg { transition: background-color var(--press), scale var(--press), flex-grow var(--press); }
   .sw-action:active { scale: var(--down); }

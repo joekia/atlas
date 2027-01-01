@@ -135,6 +135,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 | **Scroll bars** | They lie over the page and show while it is scrolled, as on the Mac. Windows' usual ones are light, always there, and take room | `app/tauri.conf.json`, `app/ui/app.css` |
 | **The mini player's pin** | On the Mac a pinned one stays when ATLAS is hidden. Windows hides no app as a whole. The nearest thing is Windows and D, which shows the desktop, and a window like this one should stay then, pinned or not, as Microsoft [describes it](https://devblogs.microsoft.com/oldnewthing/20040527-00/?p=39153). Then the pin changes nothing there. To see | |
 | **Closing the large window with the mini player open** | It hides, as on the Mac. The mini player's own key brings it back, and so does opening ATLAS again | |
+| **The map's opening after a restart** | Whether ATLAS runs for the first time since Windows was started is known by a key in the registry that Windows keeps in memory only (`engine/src/started.rs`). It is gone after a restart, and after a shutdown that is a quick one (Fast Startup), as the user is signed out then. In Wine: the first run says yes, the next one no, and after a restart yes again | That it plays once after the PC was off, and not when ATLAS is closed and opened |
 | **Fonts to pick for an artist** | Most in the list come with a Mac. Only those that are there are offered | |
 
 ## The order

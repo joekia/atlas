@@ -48,7 +48,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       window.FAKE_KEEP("update", told);
       window.FAKE_EMIT("update", told);
     });
-    await page.waitForFunction(() => !window.SAME_PAGE && !byId("top").hidden && shown, null, { timeout: 9000 });
+    // (the new page may not have read its scripts yet)
+    await page.waitForFunction(() => !window.SAME_PAGE && typeof shown !== "undefined" && !byId("top").hidden && shown, null, { timeout: 9000 });
   };
 
   // ATLAS is opened with its first release in it, and nothing was ever kept.
@@ -197,7 +198,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page.releases = 1;
   await update();
   await wait(1500);
-  is("while a song plays only the bar says so", !(await isOpen()) && (await page.locator("#bar-news-said").innerText()) === "Release 1 is in: You and this song" && await page.locator("#bar-news").isVisible() && (await page.locator("#bar-said").innerText()) === "");
+  is("while a song plays only the bar says so", !(await isOpen()) && (await page.locator("#bar-news-said").innerText()) === "You and this song" && await page.locator("#bar-news").isVisible() && (await page.locator("#bar-said").innerText()) === "");
   is("and a square is on the Settings key", await see(() => byId("go-settings").classList.contains("has-news") && /something new/.test(byId("go-settings").getAttribute("aria-label"))));
   await shot(page, "news-while-a-song-plays");
   is("it is not counted as seen", (await kept()) === "0");
@@ -222,7 +223,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await wait(2500);
   is("no update takes the page away while it is read", (await isOpen()) && (await asks("update_show")) === 0);
   await page.keyboard.press("Escape");
-  await page.waitForFunction(() => !window.SAME_PAGE && !byId("top").hidden, null, { timeout: 9000 });
+  await page.waitForFunction(() => !window.SAME_PAGE && typeof shown !== "undefined" && !byId("top").hidden, null, { timeout: 9000 });
   await wait(3000);
   is("the update goes in after it, and it does not come again", !(await isOpen()));
   await page.close();

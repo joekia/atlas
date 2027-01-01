@@ -54,7 +54,7 @@ for (const happening of ["pointerup", "pointercancel", "blur"]) {
 // show (news-screen.js): it is left there until it is closed.
 function isQuiet() {
   return byId("news").hidden && (document.hidden || (
-    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open
+    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open && !hubIsOpen() && !(barOnShow() && notesOpen.some((one) => one.clock))
   ));
 }
 
@@ -76,7 +76,7 @@ function keepPlace() {
     trail: trail.map((was) => ({ place: bare(was.place), title: was.title, scroll: was.scroll })),
     settings: settings && settingsTab, now: nowIsOpen(), search: searchBox.value,
     looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people", "side-yours", "side-devices"].filter((look) => root.contains(look)),
-    lines: linesSeen, noted: noted.slice(-200), news: newsKept(),
+    lines: linesSeen, noted: noted.slice(-200), news: newsKept(), notes: notesOpen.flatMap(({ node }) => node.notice || []),
   }));
 }
 

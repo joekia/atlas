@@ -4,13 +4,24 @@
    grain, the cover's colours pass over it, and the songs ride from the letters to their places. The header,
    the player bar and the map's own words come in at its end. It plays once: the session's store lives as long
    as the app runs, also over a reload of the pages by an update (updates.js), and is empty at the next start.
+   Joey, Dec 31, 2026: it is "a bit annoying each time". So it plays the first time that ATLAS runs after a start of
+   the computer, or every time, or never, as the Settings say. Which run it is the Rust side knows (`first_run`).
    While the library is on its way the header and the bar wait out of sight, so that they do not show, go and
    come again; they wait a little while only, and not at all if no map comes. */
 const MAP_OPENED = "map-opened";
 // Pages that an update has loaded anew are no start of the app, whatever the pages before them wrote down:
 // the ones that knew no opening yet left no word of it. updates.js says where this page came from.
 if (cameFrom) sessionStorage.setItem(MAP_OPENED, "1");
-const mapOpening = { waits: 0 };
+const mapOpening = { waits: 0, when: keptChoice("map-opening", "first") };
+const MAP_OPENS = [["every", "Every time"], ["first", "After a restart"], ["never", "Never"]];
+if (!MAP_OPENS.some(([when]) => when === mapOpening.when)) mapOpening.when = "first";
+function setMapOpening(when) {
+  mapOpening.when = when;
+  keepChoice("map-opening", when);
+  drawSettings();
+}
+// Asked as soon as the page is read, so that the answer is there before anything is on show. Chosen anew, it holds from the next start.
+const mapOpens = mapOpening.when === "first" ? tauri.core.invoke("first_run").catch(() => true) : mapOpening.when === "every";
 // What the map has written into the record about how fast it drew (`clocked`): how many lines, and when the last one.
 const mapClocked = { lines: 0, at: -1e9 };
 function awaitOpening(on) {
@@ -23,7 +34,10 @@ function awaitOpening(on) {
 // recording object goes straight back to the same commands used by Songs.
 async function orbitPlace(place, have) {
   // (a map that was left stands there still: `stoodAs` in library.js)
-  if (!have && !sessionStorage.getItem(MAP_OPENED) && !isCalm()) awaitOpening(true);
+  if (!have && !sessionStorage.getItem(MAP_OPENED) && !isCalm()) {
+    if (await mapOpens) awaitOpening(true);
+    else sessionStorage.setItem(MAP_OPENED, "1");
+  }
   // The map opens from what this computer has of it, at once. What is new is asked for behind it (`go` in
   // library.js). (Joey, Dec 25: "It took 35 seconds to load": it stood empty until Navidrome had told of every song.)
   let got = null, saved = false;

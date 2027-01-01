@@ -56,10 +56,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     }));
     is("and it stands above a note that stays", await page.evaluate(() => {
       const note = byId("bar-news"), bar = document.querySelector(".several-bar");
-      byId("bar-news-said").textContent = "Release 3 is in: Playlists with a memory, and a name that is longer than most of them are";
-      note.classList.add("is-on");
+      byId("bar-news-said").textContent = "Playlists with a memory, and a name that is longer than most of them are";
+      stackComes(note);
       const clear = bar.getBoundingClientRect().bottom <= note.getBoundingClientRect().top;
-      note.classList.remove("is-on");
+      stackGoes(note);
       return clear;
     }));
     await page.locator(".several-said").click({ button: "right" });

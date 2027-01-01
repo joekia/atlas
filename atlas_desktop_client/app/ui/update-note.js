@@ -3,7 +3,7 @@
 // restarts the app"). The same on the Mac.
 //
 // The note comes once the new version is fetched, checked and ready, so that Update works at once. It stays until it is pressed or
-// sent away. Sent away it comes back only for a newer one. The bar's own words and the note of a release go before it (news.css).
+// sent away. Sent away it comes back only for a newer one. It stands with the other notes (notices.js).
 "use strict";
 
 const SHUT_UPDATE = "atlas-update-shut";
@@ -13,17 +13,26 @@ const updateReady = () => updates?.ready || null;
 
 function drawUpdateNote() {
   const ready = updateReady();
-  byId("bar-update").classList.toggle("is-on", Boolean(ready) && ready.number > updateSentAway());
+  if (ready && ready.number > updateSentAway()) stackComes(byId("bar-update"));
+  else stackGoes(byId("bar-update"));
   // A newer one that comes while the panel is open is the one that it is about. Until it is ready there is nothing to put in.
   const open = document.querySelector(".ask-update"), goes = open?.classList.contains("is-going");
   if (open && !goes) open.querySelector("button").disabled = !ready;
   if (!ready) return;
-  byId("bar-update-new").textContent = versionWords(ready);
-  if (open) open.querySelector(".update-new").textContent = versionWords(ready);
+  const words = versionWords(ready);
+  // The list behind the bell has it too.
+  if (byId("bar-update-new").textContent !== words) noticesSoon();
+  byId("bar-update-new").textContent = words;
+  byId("bar-update").querySelector("img").src = atlasLogo();
+  if (open) open.querySelector(".update-new").textContent = words;
 }
 
+// Sent away or opened, it is not new in the list behind the bell any more.
+const seenUpdate = () => seenNotices([`update/${updateReady()?.number}`]);
+
 function shutUpdateNote() {
-  byId("bar-update").classList.remove("is-on");
+  stackGoes(byId("bar-update"));
+  seenUpdate();
   keepChoice(SHUT_UPDATE, String(updateReady()?.number || 0));
 }
 
@@ -81,7 +90,7 @@ function openUpdate() {
   const ready = updateReady();
   if (!ready || byId("ask").open) return;
   const part = el("form", "ask-part ask-update"), ground = el("canvas", "update-ground"), icon = el("img", "update-icon"), facts = el("dl", "update-facts"), keys = el("div", "line");
-  icon.src = updates.canary ? "logo-canary.png" : "logo.png";
+  icon.src = atlasLogo();
   icon.alt = "";
   for (const [label, words, name] of [["New version", versionWords(ready), "update-new"], ["Current version", versionWords({ version: updates.version, number: updates.running }), "update-now"]]) {
     facts.append(el("dt", "ma-label", label), el("dd", `ma-data ${name}`, words));
@@ -105,6 +114,7 @@ function openUpdate() {
     }
   });
   askWith([part]);
+  seenUpdate();
   flowUnder(ground);
   go.focus();
 }

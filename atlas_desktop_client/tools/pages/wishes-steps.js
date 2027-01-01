@@ -173,7 +173,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("something that comes while the page is open marks its tab, and nothing jumps", await until(() => document.querySelector('.box-head [data-tab="arrived"]').classList.contains("has-news")) && await onTab("wanted"));
   await page.evaluate(() => { window.FAKE_TRAY = { waiting: [] }; });
   await whole(page, "albums");
-  await page.evaluate(() => { trayCounted = 0; return countTray(); });
+  await page.evaluate(() => { noticesSoon(); return lookForNotices(); });
   await page.click("#go-inbox");
   is("when nothing waits it opens with the tab that was open last", await until(() => here.kind === "inbox" && shown) && await onTab("wanted"));
   await page.evaluate(() => { delete window.FAKE_WISHES; delete window.FAKE_TRAY; });

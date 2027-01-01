@@ -33,8 +33,6 @@ const newsScreen = byId("news");
 const newestNews = NEWS.length ? NEWS[0].release : 0;
 // How long the screen takes to fade away, in ms, and a little more (news.css).
 const NEWS_FADES = 500;
-// How long the bar says that a release is in.
-const NEWS_SAID = 8000;
 // How long what is loved, and then its covers and their light, are waited for: longer where nobody pressed for it.
 const NEWS_READY = { pressed: 1500, byItself: 6000 };
 
@@ -52,7 +50,6 @@ let newsComing = null;
 // Set while it waits for the moment to open by itself.
 let newsWait = 0;
 let newsLeaves = 0;
-let newsSaid = 0;
 // What had the keyboard before it opened.
 let newsFrom = null;
 
@@ -323,7 +320,7 @@ byId("bar").addEventListener("click", (event) => {
   if (BAR_BRINGS[key.id]?.()) event.stopPropagation();
 }, true);
 
-// ---- While a song plays: a line on the bar, and a square on the Settings key
+// ---- While a song plays: a note (notices.js), and a square on the Settings key
 
 function markNews(on) {
   byId("go-settings").classList.toggle("has-news", on);
@@ -331,34 +328,25 @@ function markNews(on) {
 }
 
 function hideSaidNews() {
-  clearInterval(newsSaid);
-  byId("bar-news").classList.remove("is-on");
+  stackGoes(byId("bar-news"));
 }
 
 function sayNews() {
-  const { release, name } = NEWS[0], line = byId("bar-news");
+  const { release, name } = NEWS[0];
   markNews(true);
-  byId("bar-news-said").textContent = `Release ${release} is in: ${name}`;
-  note(`news: release ${release} is in. A song plays, so only the bar says so`);
-  line.classList.add("is-on");
-  // Only the time in which it can be read counts, and it stays while one of its keys is pointed at.
-  let left = NEWS_SAID / 1000;
-  clearInterval(newsSaid);
-  newsSaid = setInterval(() => {
-    if (!barOnShow() || watchIsOpen() || document.hidden || byId("bar-said").textContent || line.querySelector("button:is(:hover, :focus-visible)")) return;
-    left -= 1;
-    if (!left) hideSaidNews();
-  }, 1000);
+  byId("bar-news-said").textContent = name;
+  byId("bar-news").querySelector("img").src = atlasLogo();
+  note(`news: release ${release} is in. A song plays, so only a note says so`);
+  stackComes(byId("bar-news"), NOTE_STAYS);
 }
 
-byId("bar-news-open").addEventListener("click", () => openNews(newsUnseen()));
 buttonIcon(byId("bar-news-shut"), "out", "Close");
-byId("bar-news-shut").addEventListener("click", hideSaidNews);
+byId("bar-news").addEventListener("click", (event) => (event.target.closest("#bar-news-shut") ? hideSaidNews() : openNews(newsUnseen())));
 
 // ---- The moment to open by itself
 
 // Something is typed, asked or chosen, or the map or the picture for the whole screen has the window to itself.
-const newsInTheWay = () => watchIsOpen() || byId("ask").open || isTyping(document.activeElement) || !barOnShow() || Boolean(document.querySelector("#page :is(.menu, .edit-menu, .picks):not([hidden])"));
+const newsInTheWay = () => watchIsOpen() || byId("ask").open || hubIsOpen() || isTyping(document.activeElement) || !barOnShow() || Boolean(document.querySelector("#page :is(.menu, .edit-menu, .picks):not([hidden])"));
 
 // True when it would be seen, and in nobody's way: the library is on show, no song plays, and nothing is typed,
 // dragged, asked or being changed. Whoever has just come back from the picture for the whole screen finds the page as

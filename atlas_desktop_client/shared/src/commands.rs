@@ -13,7 +13,7 @@ use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
-    absent, airplay, atlas, awake, browse, credits, daily, days, downloads, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, photos, picks, pins, playlists,
+    absent, airplay, atlas, awake, browse, credits, daily, days, downloads, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
     radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
@@ -27,9 +27,9 @@ pub const NAMES: &[&str] = &[
     "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
-    "moving_small", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
+    "moving_small", "notices", "notices_tell", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_places", "playlist_put", "playlist_remove", "playlist_rename", "playlist_take", "playlists", "queue", "queue_add", "queue_clear",
-    "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
+    "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_put_back", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
     "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs", "sound_alone",
     "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "this_day", "this_day_songs", "vibe", "vibe_ready", "video_beside", "video_of", "video_songs",
     "video_trouble", "video_wrong", "wanted_songs", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove", "waveform", "who_made", "wishes",
@@ -40,6 +40,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("badge", "the number on the Dock's icon is the version's to set"),
     ("backup_pick", "the system's own panel for a folder, which the version opens"),
     ("cover_bytes", "`Home::media` gives the bytes"),
+    ("first_run", "the Swift app knows the number of the computer's start itself"),
     ("pick_bytes", "`Home::media` gives the bytes"),
     ("pick_file", "`Home::keep_pick` takes the bytes"),
     ("mini", "a window"),
@@ -159,6 +160,10 @@ impl Home {
             "queue_remove" => {
                 let at = with.get("at")?;
                 change(&|queue| queue.remove(at))
+            }
+            "queue_put_back" => {
+                let (song, serial, at) = (with.get::<Json>("song")?, with.get("serial")?, with.get("at")?);
+                change(&|queue| queue.put_back(&song, serial, at))
             }
             "queue_clear" => change(&|queue| Ok(queue.clear())),
             // The song counts as played to its end: its video was.
@@ -344,6 +349,7 @@ impl Home {
                 self.awake.keep(keeps);
                 Ok(does.word().into())
             }
+            "notices_tell" => self.notices.tell(&with.text("act")?, &with.get::<Option<Vec<String>>>("ids")?.unwrap_or_default()),
             "playlist_pin" => yes(pins::set(&self.pins_file(), &with.text("id")?, with.get("on")?)),
             "artist_pick" => yes(self.picks.set(&with.text("id")?, &with.get("pick")?)),
             "pick_fonts" => self.picks.fonts(),
@@ -616,6 +622,11 @@ impl Home {
             "inbox_count" => self.inbox.count(server),
             "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?, || self.fixes.albums(server, fixes::ALBUMS_NOW)), have),
             "inbox_tell" => self.inbox.tell(server, &with.get("what")?),
+            // What came in and what is new. It leaves out whoever does not answer, and has the list without a connection too.
+            "notices" => {
+                let asked = notices::Asked { ready: with.get("ready")?, running: with.get("running")?, open: with.get::<Option<_>>("open")?.unwrap_or_default(), kept: with.get::<Option<_>>("kept")?.unwrap_or_default() };
+                Ok(self.notices.ask(server, &self.inbox, &self.credits, &self.fixes, &asked, day()?))
+            }
             "fixes" => {
                 let day = day()?;
                 browse::unless_had(self.fixes.ask(server).map(|all| fixes::told(&all, day)), have)

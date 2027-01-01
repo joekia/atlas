@@ -48,8 +48,12 @@ pub struct Now {
 
 impl Now {
     /// The day a time is on where the page is, as days since January 1, 1970.
-    fn day_of(self, time: i64) -> i64 {
+    pub(crate) fn day_of(self, time: i64) -> i64 {
         (time + self.ahead * 60).div_euclid(86_400)
+    }
+
+    pub(crate) fn today(self) -> i64 {
+        self.day_of(self.time)
     }
 
     /// How long ago something was, in words: "12 minutes ago", "Yesterday", "December 3".
@@ -271,6 +275,18 @@ pub fn told(all: &Json, now: Now) -> Json {
         "wants": cards(wants, true), "arrived": cards(arrived, true), "hunting": hunting,
         "looked": looked(all["releases"]["ts"].as_i64().unwrap_or(0), now.time), "looking": looking,
     })
+}
+
+/// What is `fresh` in `told` and not in the library, each with the day it came out.
+pub(crate) fn out_lately(all: &Json, now: Now) -> Vec<(i64, Json)> {
+    let groups = all["releases"]["groups"].as_array().into_iter().flatten();
+    let days: HashMap<&str, i64> = groups.filter(|one| one["owned"].is_null() && one["nd"].is_null()).filter_map(|one| Some((one["mbid"].as_str()?, one["date"].as_str().and_then(Date::read)?.first()))).collect();
+    told(all, now)["fresh"].as_array().into_iter().flatten().filter_map(|one| Some((*days.get(one["id"].as_str()?)?, one.clone()))).collect()
+}
+
+/// A day as it stands after "out": "today", "3 days ago", "December 3".
+pub(crate) fn on_the_day(day: i64, today: i64) -> String {
+    Date::of(day).in_a_sentence(today)
 }
 
 /// How a download stands, for a mark beside it, and in words. While deepcrate has nothing to do with it (`with_them` is

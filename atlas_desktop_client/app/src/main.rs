@@ -267,6 +267,14 @@ fn badge(window: tauri::WebviewWindow, count: i64) {
     let _ = window.set_badge_count((count > 0).then_some(count));
 }
 
+/// Whether this is the first run since the computer was started. Known once for each run (`audio_probe::started`).
+struct FirstRun(bool);
+
+#[tauri::command]
+fn first_run(first: tauri::State<'_, FirstRun>) -> bool {
+    first.0
+}
+
 /// Asks for the folder with Windows' own panel. Closed without one, everything stays as it is.
 #[tauri::command]
 async fn backup_pick(app: tauri::AppHandle) -> Result<Json, String> {
@@ -959,10 +967,12 @@ fn main() {
     for window in &mut context.config_mut().app.windows {
         window.decorations = false;
     }
+    let first = audio_probe::started::first(&context.config().identifier);
     let watch = update::serve(&mut context);
     let app = tauri::Builder::default()
         .manage(watch)
         .manage(Across::default())
+        .manage(FirstRun(first))
         .manage(Mini::default())
         .setup(|app| {
             // It is there before the page can ask for it: nothing is answered until this is through. It opens no device until a song
@@ -1012,6 +1022,7 @@ fn main() {
                 pick_file,
                 pick_bytes,
                 badge,
+                first_run,
                 backup_pick,
                 update::update,
                 update::update_show,

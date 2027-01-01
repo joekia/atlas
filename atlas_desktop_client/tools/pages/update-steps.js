@@ -24,7 +24,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await wait(500);
   is("nothing is said while a new version is only on its way", !(await noted()));
   await ready(76);
-  is("the note comes once it is ready, and names it", await comes() && /^An update is available\s+0\.6\.0 · Update 76$/.test(await page.locator("#bar-update p").innerText()));
+  is("the note comes once it is ready, and names it", await comes() && /^Update\s+An update is available\s+0\.6\.0 · Update 76$/i.test(await page.locator("#bar-update .note-words").innerText()));
   await wait(400);
   await shot(page, "update-note");
   is("it stands at the bottom left, over the bar", await see(() => {
@@ -33,17 +33,18 @@ module.exports = async ({ part, open, is, shot }) => {
   }));
   await wait(9000);
   is("it stays, longer than any other note", await noted());
+  const at = (one) => page.locator(one).boundingBox();
+  const was = await at("#bar-update");
   await see(() => said("bar-said", "Something of the bar's own", false));
-  is("the bar's own words go before it", await goes());
+  await wait(900);
+  const [note, words] = [await at("#bar-update"), await at("#bar-said")], stacked = note.y + note.height + 8 === words.y && words.y + words.height === was.y + was.height;
+  is(`the bar's own words stand under it${stacked ? "" : `: ${JSON.stringify([was, note, words])}`}`, stacked);
   await see(() => said("bar-said", "", false));
-  is("and it is there again after them", await comes());
-  await see(() => byId("bar-news").classList.add("is-on"));
-  is("so does the note of a release", await goes());
-  await see(() => byId("bar-news").classList.remove("is-on"));
-  await comes();
+  await wait(900);
+  is("and it comes down again after them", (await at("#bar-update")).y === was.y);
 
   // The panel.
-  await page.locator("#bar-update p").click();
+  await page.locator("#bar-update .note-title").click();
   is("a press on its words opens the panel", await until(() => byId("ask").open) && await isOpen());
   is("with the new version and this one", (await facts()) === "New version | 0.6.0 · Update 76 | Current version | 0.5.0 · Update 75");
   is("the logo is there, and Return is Update", await until(() => document.querySelector(".update-icon").naturalWidth > 0) && await see(() => document.querySelector(".update-icon").getAttribute("src") === "logo.png" && document.activeElement.textContent === "Update"));

@@ -4723,8 +4723,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.setViewportSize({ width: 900, height: 600 });
   await page.waitForTimeout(400);
   is("the header holds all its keys in the smallest window", await page.evaluate(() => {
-    const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-settings")].map((one) => one.getBoundingClientRect());
-    return boxes.length === 10 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
+    const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-notices, #go-settings")].map((one) => one.getBoundingClientRect());
+    return boxes.length === 11 && boxes.every((box, at) => box.right <= innerWidth && (!at || box.left >= boxes[at - 1].right));
   }));
   await shot(page, "roadmap-small");
   await page.click("#go-favorites");
@@ -4740,14 +4740,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("the tabs have their signs and names, Explore beside Orbits", await page.evaluate(() => [...document.querySelectorAll("#top nav .tab-name")].map((name) => name.textContent).join() === "Orbits,Explore,Library,Playlists,Favorites,Inbox" &&
       [...document.querySelectorAll("#top nav button")].every((tab) => tab.querySelector("svg path, svg circle") && tab.querySelector("svg").getBoundingClientRect().width > 12 && tab.querySelector(".tab-name").offsetWidth > 20)));
     const fits = () => page.evaluate(() => {
-      const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-settings")].map((one) => one.getBoundingClientRect());
-      return boxes.length === 10 && boxes.every((box, at) => box.right <= innerWidth && box.top >= 0 && box.bottom <= byId("top").getBoundingClientRect().bottom + 1 && (!at || box.left >= boxes[at - 1].right + 6));
+      const boxes = [...document.querySelectorAll("#top .identity, #top nav button, #top .search, #go-history, #go-notices, #go-settings")].map((one) => one.getBoundingClientRect());
+      return boxes.length === 11 && boxes.every((box, at) => box.right <= innerWidth && box.top >= 0 && box.bottom <= byId("top").getBoundingClientRect().bottom + 1 && (!at || box.left >= boxes[at - 1].right + 6));
     });
     const tight = [];
     await page.click("#go-settings");
     for (const [look, words] of [["icons", "Icons"], ["names", "Names"], ["both", "Icons and names"]]) {
       await page.locator("#tabs-look").getByText(words, { exact: true }).click();
-      for (const [width, height] of [[2560, 1300], [2101, 1100], [2100, 1100], [1920, 1080], [1440, 900], [1280, 800], [1261, 700], [1260, 700], [981, 700], [980, 700], [900, 600]]) {
+      for (const [width, height] of [[2560, 1300], [2101, 1100], [2100, 1100], [1920, 1080], [1440, 900], [1280, 800], [1261, 700], [1260, 700], [1120, 700], [981, 700], [980, 700], [900, 600]]) {
         await page.setViewportSize({ width, height });
         await page.waitForTimeout(80);
         if (!(await fits())) tight.push(`${look} at ${width}`);
@@ -5415,6 +5415,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./backup-steps.js")({ part, open, is, shot });
   await require("./slide-steps.js")({ part, open, is, shot });
   await require("./swipe-steps.js")({ part, open, is, shot });
+  await require("./opening-steps.js")({ part, open, is, shot });
+  await require("./notices-steps.js")({ part, open, is, shot });
   await require("./several-steps.js")({ part, open, whole, is, shot });
   await require("./dial-steps.js")({ part, open, is, shot });
 };

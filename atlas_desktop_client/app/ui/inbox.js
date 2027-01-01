@@ -808,24 +808,13 @@ function drawReviewPage(place) {
 
 // ---- The pages, and asking again
 
-// How many wait is asked for now and then, wherever the app is.
-async function countTray() {
-  if (trayCounted && performance.now() - trayCounted < TRAY_COUNT) return;
-  trayCounted = performance.now();
-  try {
-    drawTrayCount((await tauri.core.invoke("inbox_count")).waiting);
-  } catch (why) {
-    note(`inbox: how many wait is not known. ${why}`);
-  }
-}
-
 const TRAYS = {
   soulseek: { ask: (place, have) => tauri.core.invoke("soulseek_found", { id: place.id, have }), draw: drawSeekPage, busy: (page) => page.running },
   review: { ask: (place, have) => tauri.core.invoke("inbox_review", { key: place.id, have }), draw: drawReviewPage, busy: (page) => page.waits },
 };
 // Whether one of these pages, or the Inbox, can be seen.
 const trayIsOn = (place) => Boolean(place) && shown && !document.hidden && (place.kind === "inbox" || Object.hasOwn(TRAYS, place.kind)) && byId("settings").hidden && !nowIsOpen();
-let trayAsked = 0, trayCounted = 0, trayAsking = false, trayWrong = false, trayOn = null, trayTurn = 0;
+let trayAsked = 0, trayAsking = false, trayWrong = false, trayOn = null, trayTurn = 0;
 // Something was pressed: it is asked for again at once, and an answer that is on its way since before counts for nothing.
 function traySoon() {
   trayAsked = 0;
@@ -857,9 +846,9 @@ async function trayPlace(place, have) {
 // The number on the tab, and on the app's own icon.
 let trayBadge = keptChoice("inbox-badge", "on") === "on", trayTold = -1, trayWaits = 0;
 
+let trayDrawn = 0;
 function drawTrayCount(count) {
-  trayWaits = count;
-  trayCounted = performance.now();
+  [trayWaits, trayDrawn] = [count, performance.now()];
   drawInboxKey();
   tellBadge(count);
 }
@@ -895,8 +884,6 @@ async function trayLooks() {
     return;
   }
   boxOn = null;
-  // The number is asked for behind other windows too: that is when the app's icon is all there is to see.
-  countTray();
   if (!on || trayAsking) return;
   // One that was gone back to is as it was when it was left.
   if (trayOn !== place) trayAsked = 0;
@@ -922,5 +909,5 @@ setInterval(trayLooks, 500);
 function setTrayBadge(on) {
   trayBadge = on;
   keepChoice("inbox-badge", on ? "on" : "off");
-  trayCounted = 0;
+  tellBadge(trayWaits);
 }
