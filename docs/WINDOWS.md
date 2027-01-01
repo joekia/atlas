@@ -130,7 +130,7 @@ The same features, names, look and results as on the Mac, and once Windows is fi
 | **One ATLAS at a time** | Opening it again brings the open one to the front, as the Mac does by itself | `app/src/pc.rs` |
 | **Updates** | As on the Mac: page updates come by themselves, and a new app takes the old one's place when ATLAS closes. For that `update.json` gets a "windows" beside its "mac". Before a new app is taken it is started once, with nothing to do: one that does not start on this PC is left out, and Settings says so | `app/src/update.rs`, `engine/src/updates.rs` |
 | **Words** | "Credential Manager" where the Mac says keychain, "taskbar" where it says Dock | `app/ui/app.js`, `engine/src/keys.rs` |
-| **The menu bar** | There is none. Settings are on Ctrl and comma, and in the app. The mini player opens from the player bar | |
+| **The menu bar** | There is none. Settings are on Ctrl and comma, and in the app. The mini player opens from the player bar, and with Ctrl, Shift and M | |
 | **The mini player** | Its corners are as round as those of every window on Windows 11, which is less than on the Mac | `app/src/pc.rs`, `app/ui/mini.css` |
 | **Scroll bars** | They lie over the page and show while it is scrolled, as on the Mac. Windows' usual ones are light, always there, and take room | `app/tauri.conf.json`, `app/ui/app.css` |
 | **The mini player's pin** | On the Mac a pinned one stays when ATLAS is hidden. Windows hides no app as a whole. The nearest thing is Windows and D, which shows the desktop, and a window like this one should stay then, pinned or not, as Microsoft [describes it](https://devblogs.microsoft.com/oldnewthing/20040527-00/?p=39153). Then the pin changes nothing there. To see | |

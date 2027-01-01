@@ -1273,8 +1273,8 @@ setInterval(() => {
 // or the previous song, and with Up or Down it is louder or quieter. Shift with Right or Left moves 5 seconds.
 // Command (or Ctrl) with F, or a slash, goes to the search box, and Esc leaves it. Command (or Ctrl) with [,
 // or Alt with Left, goes back. Command (or Ctrl) with a comma opens the settings, and Esc closes them. F has the
-// whole screen show what plays (room.js). None of them fires while something is being typed, but the ones for
-// search and settings.
+// whole screen show what plays (room.js). Command (or Ctrl) and Shift with M opens and closes the mini player. None of
+// them fires while something is being typed, but the ones for search and settings.
 
 // True when keys pressed there are text being typed.
 function isTyping(target) {
@@ -1354,6 +1354,8 @@ document.addEventListener("keydown", (event) => {
     } else if (key.toLowerCase() === "l") {
       does = () => farHeld() || pressLove();
     }
+  } else if (command && event.shiftKey && !event.altKey && key.toLowerCase() === "m") {
+    does = () => byId("toggle-pop").click();
   } else if (event.shiftKey && !command && !event.altKey) {
     if (key === "ArrowRight") {
       does = () => jumpOnBar(timeOnBar().at + 5);
