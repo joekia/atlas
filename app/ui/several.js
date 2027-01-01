@@ -241,15 +241,16 @@ const songLeads = (song, cover, whole = async () => song) => [
 ];
 
 function severalMenu(row, at) {
-  const picked = several.rows.has(row) ? severalPicked() : [], rows = picked.length > 1 ? picked : [row], { song, play } = row.several, title = row.querySelector(".track-title");
+  const picked = several.rows.has(row) ? severalPicked() : [], rows = picked.length > 1 ? picked : [row], { song, play, past } = row.several, title = row.querySelector(".track-title");
   const ways = severalWays(rows).filter(([, , , online]) => lineUp || !online);
   if (rows.length > 1) return openEdit(title, plural(rows.length, "song", "songs"), [["play", "Play", () => severalPlay(rows)], ...ways, ["less", "Let them go", severalLetGo]], at);
   const pick = picked.length ? ["less", "Let it go", severalLetGo] : ["more", "Pick several", () => {
     several.last = row;
     severalPick(new Set([...several.rows, row]));
   }];
-  // Beside the page a song has its menu and can't be picked.
-  openEdit(title, `"${song.title || "No title"}"`, [["play", "Play", play], ...ways, ...songLeads(song, row.querySelector(".cover"), async () => (await severalSongs([row]))[0]), ...(view.contains(row) ? [pick] : [])], at);
+  // Of a song of the past it is not known whether it is loved. Beside the page a song has its menu and can't be picked.
+  const heart = lineUp && !past ? [[song.loved ? "loved" : "love", song.loved ? "Take the heart back" : "Love", () => loveOrSay(song, !song.loved)]] : [];
+  openEdit(title, `"${song.title || "No title"}"`, [["play", "Play", play], ...ways, ...heart, ...songLeads(song, row.querySelector(".cover"), async () => (await severalSongs([row]))[0]), ...(view.contains(row) ? [pick] : [])], at);
 }
 
 // They play in the order they stand in, in the place of what was lined up.
