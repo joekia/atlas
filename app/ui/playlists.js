@@ -234,12 +234,12 @@ async function smallPicture(file) {
 }
 
 async function chooseCover(id) {
-  const file = await chooseFile("image/*");
+  const file = await chooseFile(PICTURES);
   let picture;
   try {
     picture = await smallPicture(file);
   } catch (why) {
-    said("library-said", "That file could not be read as a picture.", true);
+    saidHere(notAPicture(file), true);
     note(`playlists: a cover could not be read. ${why}`);
     return;
   }
