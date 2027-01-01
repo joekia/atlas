@@ -280,6 +280,11 @@ fn number(text: &str, digits: std::ops::RangeInclusive<usize>) -> Option<i64> {
     (digits.contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())).then(|| text.parse().ok()).flatten()
 }
 
+/// The day of a month, or its last one when it is not that long: there is no February 29 in most years.
+fn this_day_in(year: i64, month: i64, of_month: i64) -> i64 {
+    day(year, month, of_month).min(day(year, month + 1, 0))
+}
+
 /// "9", "9th".
 fn a_day(text: &str) -> Option<i64> {
     let bare = ["st", "nd", "rd", "th"].iter().find_map(|end| text.strip_suffix(end)).unwrap_or(text);
@@ -336,6 +341,12 @@ fn halves(text: &str) -> (&str, &str) {
 
 fn stretch(from: i64, to: i64) -> Item {
     Item { win: vec![(from, to)], ..Item::new(Kind::Time, format!("{} – {}", clock(from), clock(to))) }
+}
+
+/// The first hour of "9 to 11pm" and of "10 to 2am", where only the second says which half of the day it is in: the same
+/// half, unless it would come after the second one there.
+fn before(hour: i64, end: i64) -> i64 {
+    if hour < end { hour } else { (hour + 720) % 1440 }
 }
 
 /// A whole hour is that hour. A minute is ten minutes either side of it.
@@ -449,12 +460,22 @@ impl Reader<'_> {
                 let first = match unit {
                     "day" => self.today - many + 1,
                     "week" => self.today - many * 7 + 1,
-                    "month" => day(year, month - many, of_month) + 1,
-                    "year" => day(year - many, month, of_month) + 1,
+                    "month" => this_day_in(year, month - many, of_month) + 1,
+                    "year" => this_day_in(year - many, month, of_month) + 1,
                     _ => return None,
                 };
                 let label = format!("Last {many} {unit}{} · {}", if many == 1 { "" } else { "s" }, self.both(first, self.today));
                 return Some((3, self.days(first, self.today, label)));
+            }
+            // The seven days that end today, and not the week on the calendar.
+            "past" => {
+                let first = match two {
+                    "week" => self.today - 6,
+                    "month" => this_day_in(year, month - 1, of_month) + 1,
+                    "year" => this_day_in(year - 1, month, of_month) + 1,
+                    _ => return None,
+                };
+                return Some((2, self.days(first, self.today, format!("Past {two} · {}", self.both(first, self.today)))));
             }
             "last" | "this" => return self.beside(one == "last", two).map(|item| (2, item)),
             _ => {}
@@ -490,7 +511,7 @@ impl Reader<'_> {
         a_year(one).filter(|one| (self.years.0..=self.years.1).contains(one)).map(|one| (1, self.one_year(one, "")))
     }
 
-    /// "last week", "this month", "last friday", "last summer", "last night".
+    /// "last week", "this month", "last friday", "last december", "last summer", "last night", "this morning".
     fn beside(&self, last: bool, what: &str) -> Option<Item> {
         let (year, month, _) = date(self.today);
         let on = weekday(self.today);
@@ -519,6 +540,14 @@ impl Reader<'_> {
                 return Some(Item { from: Some(from), to: Some(to), ..Item::new(Kind::Date, format!("{before}{}", short(self.today - 1))) });
             }
             _ => {}
+        }
+        // The last one that is over, and the one of this year.
+        if let Some(its_month) = a_month(what, false) {
+            return Some(self.one_month(year - i64::from(last && its_month >= month), its_month, ""));
+        }
+        if let Some((_, from, to)) = PARTS.iter().find(|(name, _, _)| *name == what && *name != "night" && !last) {
+            let item = Item::new(Kind::Date, format!("{before}{}", short(self.today)));
+            return Some(Item { from: Some(self.zone.at(self.today, *from)), to: Some(self.zone.at(self.today, *to)), ..item });
         }
         if let Some((_, begins)) = SEASONS.iter().find(|(name, _)| *name == what) {
             let name = before.trim_end_matches(" · ");
@@ -555,9 +584,9 @@ impl Reader<'_> {
         if let Some((from, to)) = one.split_once(['-', '–']) {
             let ((from, its_half), (to, half)) = (halves(from), halves(to));
             if !half.is_empty() || (from.contains(':') && to.contains(':')) {
-                let its_half = if its_half.is_empty() { half } else { its_half };
-                if let Some((from, to)) = a_clock(from, its_half).zip(a_clock(to, half)) {
-                    return Some((1, stretch(from.at, to.at)));
+                let said = !its_half.is_empty() || half.is_empty();
+                if let Some((from, to)) = a_clock(from, if said { its_half } else { half }).zip(a_clock(to, half)) {
+                    return Some((1, stretch(if said { from.at } else { before(from.at, to.at) }, to.at)));
                 }
             }
         }
@@ -576,7 +605,7 @@ impl Reader<'_> {
     /// A date with no year, in this one.
     fn in_year(&self, item: &Item, year: i64) -> Option<Item> {
         match item.every? {
-            Every::Day(month, of_month) => Some(self.one_day(day(year, month, of_month), "")),
+            Every::Day(month, of_month) => Some(self.one_day(this_day_in(year, month, of_month), "")),
             Every::Month(month) => Some(self.one_month(year, month, "")),
             Every::Weekday(_) => None,
         }
@@ -590,6 +619,9 @@ impl Reader<'_> {
     fn pinned(&self, item: &Item) -> Option<Item> {
         if item.is_dated() {
             return Some(item.clone());
+        }
+        if let Some(Every::Weekday(one)) = item.every {
+            return Some(self.one_day(self.today - (weekday(self.today) - one).rem_euclid(7), ""));
         }
         let year = date(self.today).0;
         self.in_year(item, year).filter(|one| one.from <= Some(self.zone.starts(self.today))).or_else(|| self.in_year(item, year - 1))
@@ -655,7 +687,8 @@ impl Reader<'_> {
                             continue;
                         }
                     } else if let Some(time) = next.at {
-                        let all = if early { stretch(0, time) } else { stretch(time, 0) };
+                        // Midnight is the end of a day here, and not its beginning.
+                        let all = if early { stretch(0, if time == 0 { 1440 } else { time }) } else { stretch(time, 1440) };
                         out.push(Item { lead: item.lead, a: item.a, b: next.b, label: format!("{} {}", if early { "Before" } else { "After" }, clock(time)), ..all });
                         at += 1;
                         continue;
@@ -663,10 +696,10 @@ impl Reader<'_> {
                 }
                 "to" | "through" | "-" | "–" => {
                     if let Some(before) = out.last().filter(|before| !before.joined) {
-                        // "9 to 11pm": the first hour is in the same half of the day.
+                        // "9 to 11pm": only the second says which half of the day it is.
                         let hour = number(&before.text, 1..=2).filter(|hour| before.kind == Kind::Word && !before.quoted && !before.text.starts_with('0') && (1..=12).contains(hour));
                         let both = match (hour, next.at) {
-                            (Some(hour), Some(time)) => Some(stretch(hour % 12 * 60 + if time >= 720 { 720 } else { 0 }, time)),
+                            (Some(hour), Some(time)) => Some(stretch(self::before(hour % 12 * 60 + if time >= 720 { 720 } else { 0 }, time), time)),
                             _ if before.kind != next.kind => None,
                             _ if before.kind == Kind::Date => self.between(before, next),
                             _ => before.at.zip(next.at).map(|(from, to)| stretch(from, to)),
@@ -838,6 +871,34 @@ mod tests {
     }
 
     #[test]
+    fn a_month_by_its_name_is_the_last_one_or_this_years() {
+        let when = |typed, now| {
+            let asked = super::read(typed, now, &new_york(), (2018, 2027));
+            (asked.from, asked.to, asked.read.first().map(|one| one.label.clone()).unwrap_or_default(), asked.words.len())
+        };
+        let december = (Some(sec(2026, 12, 1)), Some(sec(2027, 1, 1)), "December 2026".to_string(), 0);
+        for now in [sec(2027, 1, 1), sec(2027, 1, 31), sec(2027, 11, 30)] {
+            assert_eq!(when("last december", now), december);
+        }
+        assert_eq!((when("last dec", sec(2027, 1, 1)), when("this december", sec(2026, 12, 10))), (december.clone(), december));
+        assert_eq!((span("last december"), span("last june"), span("this june")), (days(sec(2025, 12, 1), sec(2026, 1, 1)), days(sec(2026, 6, 1), sec(2026, 7, 1)), days(sec(2026, 6, 1), sec(2026, 7, 1))));
+        assert_eq!(read("radiohead last december").words, ["radiohead"]);
+    }
+
+    #[test]
+    fn more_ways_to_say_when() {
+        assert_eq!((span("past week"), labels("the past week")), (days(sec(2026, 12, 4), sec(2026, 12, 11)), vec!["Past week · Dec 4 – Dec 10".to_string()]));
+        assert_eq!((span("past month"), span("past year")), (days(sec(2026, 11, 11), sec(2026, 12, 11)), days(sec(2025, 12, 11), sec(2026, 12, 11))));
+        assert_eq!((span("this morning"), labels("this morning")), (days(sec(2026, 12, 10) + 5 * 3600, sec(2026, 12, 10) + 12 * 3600), vec!["This morning · Dec 10".to_string()]));
+        // December 10 is a Thursday.
+        assert_eq!((span("since friday"), span("since thursday"), labels("since friday")), ((Some(sec(2026, 12, 4)), None), (Some(sec(2026, 12, 10)), None), vec!["Since Dec 4, 2026".to_string()]));
+        assert_eq!((read("last morning").words.len(), read("past lives").words.len()), (2, 2));
+        // A month that is shorter than today's date is long, and a day that most years do not have.
+        let on = |typed, now| super::read(typed, now, &new_york(), (2018, 2027)).from;
+        assert_eq!((on("last 1 month", sec(2027, 3, 31)), on("since feb 29", sec(2027, 3, 31)), on("past month", sec(2027, 3, 31))), (Some(sec(2027, 3, 1)), Some(sec(2027, 2, 28)), Some(sec(2027, 3, 1))));
+    }
+
+    #[test]
     fn times_of_the_day() {
         assert!(at("9pm", 21, 0) && at("9pm", 21, 59) && !at("9pm", 22, 0) && !at("9pm", 20, 59) && !at("9pm", 9, 30));
         assert_eq!((labels("9pm"), labels("9 pm")), (vec!["9 PM – 10 PM".to_string()], vec!["9 PM – 10 PM".to_string()]));
@@ -851,6 +912,10 @@ mod tests {
         }
         assert!(at("10pm to 2am", 23, 30) && at("10pm to 2am", 1, 59) && !at("10pm to 2am", 2, 0) && !at("10pm to 2am", 12, 0));
         assert!(at("after 9pm", 23, 59) && at("after 9pm", 21, 0) && !at("after 9pm", 20, 59) && at("before 6am", 5, 59) && !at("before 6am", 6, 0) && labels("after 9pm") == ["After 9 PM"]);
+        for (typed, label, inside, outside) in [("10 to 2am", "10 PM – 2 AM", 23, 11), ("10-2am", "10 PM – 2 AM", 1, 15), ("11-1pm", "11 AM – 1 PM", 12, 23), ("11 to 1pm", "11 AM – 1 PM", 11, 0), ("12 to 2am", "12 AM – 2 AM", 1, 12)] {
+            assert!(labels(typed) == [label] && at(typed, inside, 30) && !at(typed, outside, 30), "{typed}: {:?}", labels(typed));
+        }
+        assert!(at("after 12am", 0, 0) && at("after 12am", 23, 59) && at("before 12am", 23, 59) && at("before 12am", 0, 0));
         assert!(["9", "25:00", "9:75", "13pm", "am"].iter().all(|typed| read(typed).read.is_empty()));
         assert!(at("at night", 23, 0) && at("at night", 4, 59) && !at("at night", 5, 0) && !at("at night", 20, 59) && at("in the morning", 5, 0) && !at("in the morning", 12, 0));
         assert_eq!((labels("at night"), labels("in the evening")), (vec!["At night · 9 PM – 5 AM".to_string()], vec!["In the evening · 5 PM – 9 PM".to_string()]));

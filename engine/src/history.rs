@@ -485,7 +485,8 @@ impl Past {
             "top": top,
             "new": {"count": new.len(), "some": new.iter().take(NEW).map(|(who, heard)| {
                 let mut one = an_artist(*who, heard.times);
-                one["first"] = json!(short(zone.of(self.at[self.first[*who]]).0));
+                let on = zone.of(self.at[self.first[*who]]).0;
+                one["first"] = json!(if date(on).0 == date(zone.of(question.now).0).0 { short(on) } else { format!("{}, {}", short(on), date(on).0) });
                 one
             }).collect::<Vec<_>>()},
             "hours": hours, "week": week,

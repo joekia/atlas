@@ -162,6 +162,8 @@ fn a_search_narrows_all_of_it() {
     // Nobody new in 2026 but one, and what was before it is only told of a whole stretch.
     let year = history.page(&server, &ask("2026")).unwrap();
     assert_eq!((&year["new"]["count"], &year["new"]["some"][0]["name"], &year["new"]["some"][0]["first"], &year["before"]), (&json!(1), &json!("草東沒有派對"), &json!("Dec 10"), &json!(0)));
+    let since = history.page(&server, &ask("since 2019")).unwrap();
+    assert!(names(&since["new"]["some"], "first").iter().any(|first| first.contains(", 2024")), "a day of another year says which: {}", since["new"]);
     assert_eq!(history.page(&server, &ask("dec 9 2026 to dec 10 2026")).unwrap()["before"], 0);
     assert_eq!(history.page(&server, &ask("dec 10 2026")).unwrap()["before"], 4, "the fifteen hours of today against as many before them");
     assert_eq!(history.page(&server, &ask("2018")).unwrap()["before"], Value::Null, "there is nothing from before that");
