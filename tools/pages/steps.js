@@ -2021,7 +2021,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     window.ROW = document.querySelector("#words .word-line");
     const { core } = window.__TAURI__, real = core.invoke;
     core.invoke = async (name, ...given) => (name === "lyrics" ? { timing: "lines", lang: "", says: "", sound: true, english: true, english_by: "machine", lines: lines(true) } : real(name, ...given));
-    return askEnglish().finally(() => { core.invoke = real; });
+    return askUnder().finally(() => { core.invoke = real; });
   });
   is("English that is made while the song plays comes under its line, and the line stays where it is", await until(() => {
     const under = ROW.querySelector(".word-english");

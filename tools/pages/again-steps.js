@@ -65,6 +65,27 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.waitForTimeout(5600);
     await see(() => delete window.FAILS.lyrics);
     is("and come by themselves, with nothing blinking meanwhile", await until(() => document.querySelectorAll("#words .word-line").length > 5, null, 9000) && await see(() => window.SAID.join("|") === "Looking for the lyrics.|The lyrics could not be asked for. Navidrome did not answer.|"));
+
+    // How the lines sound: Atlas was too slow for it at first. The English of them is there already.
+    await see(() => {
+      const line = (n, text, english, sound) => ({ from: n * 4000, at: n * 4000, end: n * 4000 + 3800, text, english, ...(sound && { sound: sound.join("").trim(), sounds: sound.map((text, nth) => ({ at: n * 4000 + nth * 900, end: n * 4000 + (nth + 1) * 900, text })) }) });
+      const told = (sounds) => ({ timing: "lines", lang: "", says: "", english: true, ...(sounds ? { sound: true } : { no_sound: "Atlas took too long." }), lines: [line(0, "夜の海", "The sea at night", sounds && ["yoru ", "no ", "umi"]), line(1, "Paper boats"), ...Array.from({ length: 9 }, (unused, n) => line(n + 2, "君はもういない", "You are not here any more", sounds && ["kimi ", "wa ", "mou ", "inai"]))] });
+      const { core } = window.__TAURI__, real = core.invoke;
+      let times = 0;
+      core.invoke = async (name, ...given) => (name === "lyrics" && given[0].id === "s-67" ? told((times += 1) > 1) : real(name, ...given));
+    });
+    await plays(67);
+    await until(() => document.querySelectorAll("#words .word-english").length === 10);
+    await see(() => { window.ROW = document.querySelector("#words .word-line"); followOn(false); });
+    is("how the lines sound comes under them when Atlas has it, and the rows stay", await until(() => {
+      const sound = window.ROW.querySelector(".word-sound");
+      return window.ROW.isConnected && sound && sound.textContent === "yoru no umi" && sound.nextElementSibling.className === "word-english" && document.querySelectorAll("#words .word-sound").length === 10 && !byId("now-sound").hidden && !byId("words").classList.contains("no-sounds");
+    }, null, 12000));
+    is("words that are read by hand are still that", await see(() => !following && byId("words").classList.contains("is-read")));
+    await see(() => { followAgain(); showSung(1350); });
+    is("and it lights up with the words", await see(() => [...window.ROW.querySelectorAll(".word-sound .word-piece")].map((one) => one.style.getPropertyValue("--sung")).join() === "1.000,0.500,0.000"));
+    await page.waitForTimeout(600);
+    await shot(page, "again-sounds");
     await page.click("#open-now");
     await page.close();
   }
