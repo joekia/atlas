@@ -55,7 +55,7 @@
   .identity, .news-top .wordmark { transition: padding-left .3s ease-out, margin-left .3s ease-out; }
 }
 .is-top-away .top { transform: translateY(calc(-100% - 8px)); opacity: 0; pointer-events: none; }
-.top .search { justify-self: end; width: clamp(150px, 17vw, 300px); gap: 0; }
+.top .search { justify-self: end; width: clamp(150px, min(17vw, 28vw - 162px), 300px); gap: 0; }
 .top .search .field { font: 14px var(--font-sans); height: 34px; box-sizing: border-box; color: var(--ink);
   background: transparent; border-color: transparent; border-bottom-color: #ffffff23; }
 .top .search .field:focus { border-color: var(--ink-muted); outline: 0; }
