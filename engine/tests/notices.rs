@@ -62,11 +62,11 @@ fn waits(keys: &[&str]) -> Heard {
 }
 
 fn release(n: u32, title: &str, artist: &str, date: &str, kind: &str) -> Value {
-    json!({"mbid": format!("{n:08x}-1111-4111-8111-{n:012x}"), "title": title, "artist": artist, "arids": [], "date": date, "type": kind, "secondary": [], "owned": null, "wanted": null, "song": false})
+    json!({"mbid": format!("{n:08x}-1111-4111-8111-{n:012x}"), "title": title, "artist": artist, "arids": ["mb-1"], "date": date, "type": kind, "secondary": [], "owned": null, "wanted": null, "song": false})
 }
 
 fn out(groups: Vec<Value>) -> Heard {
-    Heard { wishes: Some(json!({"mine": {}, "releases": {"ts": NOW.time, "groups": groups}, "wants": {"items": []}})), ..Heard::default() }
+    Heard { wishes: Some(json!({"mine": {"mb-1": "ar-1"}, "releases": {"ts": NOW.time, "groups": groups}, "wants": {"items": []}})), ..Heard::default() }
 }
 
 /// A list that has heard each source before, with nothing in it.
@@ -134,6 +134,9 @@ fn what_comes_in_together_is_one_note() {
     assert!(list.hear(&heard, NOW).held);
     assert!(list.hear(&came(three(NOW.time - 30), &[]), NOW).held);
     assert_eq!(told(&mut list, NOW)["notes"], json!([]));
+    // One of them alone would be a note of its own.
+    assert!(list.hear(&came(three(NOW.time - 30), &["Lonerism"]), NOW).held);
+    assert_eq!(told(&mut list, NOW)["notes"], json!([]));
     assert!(!list.hear(&came(three(NOW.time - 30), &["Currents", "Lonerism", "Innerspeaker"]), NOW).held);
     let all = told(&mut list, NOW);
     assert_eq!(notes(&all), ["Inbox · Just came in: 3 albums came in / Innerspeaker, Lonerism, Currents"]);
@@ -192,7 +195,7 @@ fn a_release_is_told_with_the_day_it_came_out() {
     let all = told(&mut list, NOW);
     assert_eq!(notes(&all), ["Inbox · Releases: New from Tame Impala / Deadbeat · album · out today"], "not one of two months ago, nor one that is ahead or here");
     let id = "00000001-1111-4111-8111-000000000001";
-    assert_eq!((all["notes"][0]["sleeve"].clone(), all["notes"][0]["wants"].clone()), (json!(id), json!({"id": id, "title": "Deadbeat", "artist": "Tame Impala"})));
+    assert_eq!((all["notes"][0]["sleeve"].clone(), all["notes"][0]["wants"].clone()), (json!(id), json!({"id": id, "title": "Deadbeat", "artist": "Tame Impala", "wanted": null})));
     assert_eq!(told(&mut list, later(DAY))["days"][0]["rows"][0]["more"], "Deadbeat · album · out yesterday");
     // An EP is called that. Two of them are one note, by who made them.
     list.hear(&out(vec![release(5, "Small", "MGMT", "2026-12-24", "ep"), release(6, "Large", "Beach House", "2026-12-22", "album")]), NOW);
@@ -200,6 +203,16 @@ fn a_release_is_told_with_the_day_it_came_out() {
     assert_eq!(notes(&all).len(), 1);
     assert!(notes(&all)[0].starts_with("Inbox · Releases: 2 new releases / "), "{:?}", notes(&all));
     assert!(all["days"][0]["rows"].as_array().unwrap().iter().any(|row| row["more"] == "Small · EP · out today"), "{all}");
+    // One that is on the wishlist says so.
+    let mut wanted = release(7, "Wanted", "MGMT", "2026-12-24", "album");
+    wanted["wanted"] = "w-7".into();
+    list.hear(&out(vec![wanted]), NOW);
+    assert_eq!(told(&mut list, NOW)["notes"][0]["wants"]["wanted"], "w-7");
+    // While it is not known whose music is in the library, nothing is: it would be told of everybody on a song.
+    let mut nobody = out(vec![release(8, "Guest", "Somebody", "2026-12-24", "album")]);
+    nobody.wishes.as_mut().unwrap()["mine"] = json!({});
+    list.hear(&nobody, NOW);
+    assert_eq!(told(&mut list, NOW)["notes"], json!([]));
 }
 
 #[test]
@@ -244,7 +257,7 @@ fn an_update_waits_on_top_until_it_runs() {
     let asked = |ready: u64, running: u64| Asked {
         ready: (ready > 0).then(|| Update { number: ready, words: format!("0.6.{ready} · Update {ready}") }),
         running: Some(Update { number: running, words: format!("0.6.{running} · Update {running}") }),
-        open: vec![],
+        ..Asked::default()
     };
     let all = list.told(&asked(79, 78), NOW);
     assert_eq!(all["waits"], json!([{"ids": ["update/79"], "kind": "update", "title": "An update is available", "more": "0.6.79 · Update 79", "when": "", "new": true, "album": null, "sleeve": null}]));
@@ -313,6 +326,11 @@ fn the_list_is_kept_and_asks_only_what_is_due() {
 
     assert_eq!(notices.tell("seen", &["in/h-1".to_string()]), Ok(Value::Null));
     assert!(notices.tell("shout", &[]).is_err());
+    // What is kept is there at once, and nobody is asked for it.
+    let asks = is.calls().len();
+    let all = notices.ask(&server, &inbox, &credits, &fixes, &Asked { kept: true, ..Asked::default() }, NOW);
+    assert_eq!((lines(&all).len(), all["waiting"].clone(), is.calls().len()), (2, Value::Null, asks));
+
     // Another start, without a connection: the list is there, and nobody says how many wait.
     IS_GONE.store(true, Ordering::SeqCst);
     let again = Notices::default();

@@ -57,8 +57,20 @@ module.exports = async ({ part, open, is: tells, shot }) => {
   // An album came in.
   await tell({ new: 1, notes: [arrival(1, "In Rainbows", "Radiohead · 10 songs · FLAC 24/44.1")], waiting: 4 });
   is("an album that came in has a note", await stands("In Rainbows") && (await page.locator(".note.is-on").innerText()).replace(/\s+/g, " ").toLowerCase() === "inbox · just came in in rainbows radiohead · 10 songs · flac 24/44.1");
+  is("what is kept is asked for first, and nobody is asked for it", (await asked("notices"))[0].kept === true && (await asked("notices")).slice(1).every((one) => one.kept === false));
   is("the page says what time it is here, and which notes stand", await see(() => Math.abs(window.NOTICES_ASKED.now - Date.now() / 1000) < 20 && window.NOTICES_ASKED.ahead === -new Date().getTimezoneOffset() && window.NOTICES_ASKED.open.length === 0));
-  is("how many wait is on the Inbox's tab", await see(() => byId("go-inbox").querySelector(".tab-count").textContent === "4"));
+  const many = () => see(() => byId("go-inbox").querySelector(".tab-count").textContent);
+  is("how many wait is on the Inbox's tab", (await many()) === "4");
+  await see(() => {
+    const ask = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = (name, what) => (name === "notices" ? new Promise((done) => (window.LATE = () => { window.__TAURI__.core.invoke = ask; done({ new: 1, waits: [], days: [], notes: [], waiting: 5 }); })) : ask(name, what));
+    window.LATE = null;
+    noticesSoon();
+  });
+  await until(() => window.LATE);
+  await see(() => { drawTrayCount(3); window.LATE(); });
+  await wait(100);
+  is("one that was counted before the Inbox's page counted is not put there", (await many()) === "3");
   is("the bell has its mark", await see(() => byId("go-notices").classList.contains("has-news") && byId("go-notices").getAttribute("aria-label") === "Notifications. 1 new"));
   await until(() => document.querySelector(".note.is-tinted"));
   await wait(400);
@@ -111,14 +123,14 @@ module.exports = async ({ part, open, is: tells, shot }) => {
   is("more of them can be", (await keys()) === "Arrived true, New releases true, Waiting true, Fixes false" && await see(() => localStorage.getItem("notices-pop") === "arrived,release,waiting"));
   await page.keyboard.press("Escape");
   await tell({ new: 2, notes: [release, waiting] });
-  is("then they have notes too, the newest lowest", await stands("New from Tame Impala | 3 albums wait to be imported"));
+  is("then they have notes too, what came in the lowest", await stands("3 albums wait to be imported | New from Tame Impala"));
   await wait(500);
   const [upper, lower] = [await box(".note.is-on >> nth=0"), await box(".note.is-on >> nth=1")];
   is("8 apart", upper.y + upper.height + 8 === lower.y && [7, 8].includes(bar.y - lower.y - lower.height), JSON.stringify([upper, lower]));
   await shot(page, "notices-two");
-  await page.locator(".note.is-on").first().locator(".note-do").click();
+  await page.locator(".note.is-on").last().locator(".note-do").click();
   is("the round key of a release puts it on the wishlist", await until(() => window.FAKE_ASKED.some(([name]) => name === "want_add")) && (await asked("want_add")).at(-1).what.title === "The Slow Rush" && await until(() => document.querySelector(".note-do").dataset.sign === "wanted"));
-  await page.locator(".note.is-on").first().locator("[data-sign=out]").click();
+  await page.locator(".note.is-on").last().locator("[data-sign=out]").click();
   is("the cross sends it away, and nothing opens", await stands("3 albums wait to be imported") && await see(() => here.kind === "explore"), `${await titles()} ${await see(() => here.kind)}`);
   await page.locator(".note.is-on .note-title").click();
   is("a press on a note opens where it is", await until(() => here.kind === "inbox" && here.tab === "waiting") && await stands(""));
@@ -168,6 +180,10 @@ module.exports = async ({ part, open, is: tells, shot }) => {
   const [list, key, settings] = [await box("#hub"), await box("#go-notices"), await box("#go-settings")];
   is("it stands under the bell, 392 wide, in line with the last key", list.width === 392 && Math.abs(list.y - key.y - key.height - 10) < 1 && Math.abs(list.x + list.width - settings.x - settings.width) < 1, JSON.stringify([list, key, settings]));
   await shot(page, "notices-hub");
+  await page.locator(".hub-row").nth(2).focus();
+  await see(() => { noticesTold.days[0].rows[0].when = "3 min"; window.ROW = document.activeElement; });
+  await tell({ ...FULL(), days: FULL().days.map((day) => ({ ...day, rows: day.rows.map((row) => ({ ...row, when: row.when && "5 min" })) })) });
+  is("when it is drawn anew the keyboard stays on its row", await until(() => document.activeElement !== window.ROW && document.activeElement.innerText.includes("New from Tame Impala")));
   await page.mouse.click(300, 500);
   is("a press beside it shuts it, and then all of it was seen", await see(() => byId("hub").hidden) && (await asked("notices_tell")).at(-1).act === "seen" && (await asked("notices_tell")).at(-1).ids.join() === `update/79,in/h-1,out/${SLEEVE}`);
   await page.click("#go-notices");
@@ -196,6 +212,15 @@ module.exports = async ({ part, open, is: tells, shot }) => {
   await see(() => clearHub().then(() => window.LATE()));
   is("a list asked for before Clear does not bring it all back, but its note comes", await stands("Kid A") && await see(() => !noticesTold.days.length && !byId("go-notices").classList.contains("has-news")));
   await see(() => stackGoes(notesOpen[0].node));
+
+  // New pages come in while the window is away: what stood there to be read is there again.
+  await tell({ new: 1, notes: [arrival(6, "Amnesiac", "Radiohead")] });
+  await stands("Amnesiac");
+  await see(() => { keepPlace(); location.reload(); });
+  await wait(1000);
+  is("a note that stood when the pages were changed stands again", await stands("Amnesiac", 9000));
+  await see(() => stackGoes(notesOpen[0].node));
+  await see(() => { window.SHORT = (name, about = name) => stackSays({ icon: "playNext", name, words: "plays next", about, undo: () => {} }); });
 
   // Every size of the window, with a list that is longer than it.
   const long = FULL();

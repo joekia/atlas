@@ -46,9 +46,9 @@
 .is-short .note-lead { width: 20px; height: 20px; }
 .note-lead .is-loved { color: var(--signal); }
 
-/* The key at the top, and its mark. The list takes the mark away when it is opened. */
-#go-notices { position: relative; }
-#go-notices.has-news::after { content: ""; position: absolute; right: -4px; top: -4px; width: 9px; height: 9px; background: var(--ink); outline: 2px solid var(--ground); }
+/* The mark on the bell, until the list is opened, and on the Settings key while a release that came in is not seen (news-screen.js). */
+:is(#go-notices, #go-settings) { position: relative; }
+:is(#go-notices, #go-settings).has-news::after { content: ""; position: absolute; right: -4px; top: -4px; width: 9px; height: 9px; background: var(--ink); outline: 2px solid var(--ground); }
 
 .hub { position: fixed; z-index: 11; box-sizing: border-box; width: 392px; display: flex; flex-direction: column; background: #0c0d0f; border: 1px solid #ffffff30; box-shadow: var(--shadow-float); outline: 0; }
 .hub[hidden] { display: none; }

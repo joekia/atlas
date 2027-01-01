@@ -144,7 +144,8 @@ function setNoticePop(kind, on) {
 }
 
 let noticesTold = { new: 0, waits: [], days: [] };
-let noticesAsked = 0, noticesAsking = false;
+// Whether what was kept from the last time is here yet. It comes at once, before anybody is asked.
+let noticesAsked = 0, noticesAsking = false, noticesHere = false;
 // Counts what the engine was told. A list that was asked for before that is an old one.
 let noticesTurn = 0;
 async function tellNotices(act, ids) {
@@ -202,7 +203,7 @@ function noticeNote(one) {
     buttonIcon(play, "play", `Play · ${one.title}`);
     keys.append(play);
   } else if (one.wants) {
-    const want = wantKey({ ...one.wants, wanted: null }, "releases");
+    const want = wantKey({ ...one.wants }, "releases");
     want.classList.add("note-do");
     keys.append(want);
   } else {
@@ -227,9 +228,10 @@ async function tintNotice(node, cover) {
   node.classList.add("is-tinted");
 }
 
-// A note for what came since the last time. What stands open of the same kind is in it, and leaves its place to it.
+// A note for what came since the last time. What stands open of the same kind is in it, and leaves its place to it. What came in is
+// told first, and comes last: it is the lowest, and the last to leave when there are too many.
 function popNotices(all) {
-  for (const one of all) {
+  for (const one of [...all].reverse()) {
     if (!noticePops.has(one.kind)) continue;
     for (const { node } of notesOpen.filter((other) => other.node.notice?.kind === one.kind)) stackGoes(node);
     stackComes(noticeNote(one), NOTE_STAYS);
@@ -249,23 +251,27 @@ async function seenNotices(ids, node = null) {
 const noticeUpdate = (one) => (one.number ? { number: one.number, words: versionWords(one) } : null);
 
 async function lookForNotices() {
-  // Without a connection it is asked once, for what is kept.
-  if (noticesAsking || byId("top").hidden || !byId("starting").hidden || (noticesAsked && (!lineUp || performance.now() - noticesAsked < NOTICES_EVERY))) return;
+  if (noticesAsking || byId("top").hidden || !byId("starting").hidden || (noticesHere && (!lineUp || (noticesAsked && performance.now() - noticesAsked < NOTICES_EVERY)))) return;
   noticesAsking = true;
-  noticesAsked = performance.now();
+  const kept = !noticesHere, asked = performance.now();
+  noticesAsked = kept ? 0 : asked;
+  noticesHere = true;
   try {
     const turn = noticesTurn, ready = updateReady(), open = notesOpen.flatMap(({ node }) => node.notice?.ids || []);
     const told = await tauri.core.invoke("notices", {
       now: Math.floor(Date.now() / 1000), ahead: -new Date().getTimezoneOffset(), ready: ready && noticeUpdate(ready),
-      running: updates && noticeUpdate({ version: updates.version, number: updates.running }), open,
+      running: updates && noticeUpdate({ version: updates.version, number: updates.running }), open, kept,
     });
-    if (told.waiting !== null) drawTrayCount(told.waiting);
-    // A note is told only once, so it is shown also when the list with it is an old one.
-    popNotices(told.notes);
+    // (the Inbox's own page may have counted since)
+    if (told.waiting !== null && trayDrawn < asked) drawTrayCount(told.waiting);
+    // A note is told only once, so it is shown also when the list with it is an old one. Those that stood when the page before this
+    // one was changed are still to be read.
+    popNotices([...(kept && cameFrom?.notes || []), ...told.notes]);
     if (turn === noticesTurn) noticesTold = told;
     else noticesSoon();
     drawHubKey();
-    if (hubIsOpen()) drawHub();
+    // Not under a hand that presses one of its rows.
+    if (hubIsOpen() && !pressed && hubDrawn !== hubWords()) drawHub();
   } catch (why) {
     note(`notices: the list did not come. ${why}`);
   }
@@ -281,6 +287,9 @@ const hub = byId("hub");
 const hubIsOpen = () => !hub.hidden;
 // What was new when it was opened keeps its square until it is shut.
 let hubFresh = new Set();
+// What it was drawn from last.
+let hubDrawn = "";
+const hubWords = () => JSON.stringify([noticesTold.waits, noticesTold.days]);
 
 function drawHubKey() {
   const fresh = hubIsOpen() ? 0 : noticesTold.new, key = byId("go-notices");
@@ -296,19 +305,22 @@ function drawHubRow(one) {
     NOTICE_KINDS[one.kind].to();
   }), words = el("span", "note-words");
   row.classList.toggle("is-new", one.ids.some((id) => hubFresh.has(id)));
+  row.dataset.ids = one.ids.join();
   words.append(el("span", "note-title", one.title), el("span", `note-more${one.kind === "update" ? " ma-data" : ""}`, one.more));
   row.append(noticeLead(one), words, one.kind === "update" ? el("span", "ma-btn", "See it") : el("span", "ma-data", one.when));
   return row;
 }
 
 function drawHub() {
-  const { waits, days } = noticesTold, parts = [...(waits.length ? [{ name: "Waits for you", rows: waits }] : []), ...days], list = byId("hub-list"), was = list.scrollTop;
+  const { waits, days } = noticesTold, parts = [...(waits.length ? [{ name: "Waits for you", rows: waits }] : []), ...days], list = byId("hub-list"), was = list.scrollTop, on = document.activeElement?.closest("#hub .hub-row")?.dataset.ids;
+  hubDrawn = hubWords();
   for (const { rows } of parts) for (const row of rows) if (row.new) row.ids.forEach((id) => hubFresh.add(id));
   const fresh = parts.flatMap(({ rows }) => rows).filter((row) => row.ids.some((id) => hubFresh.has(id))).length;
   byId("hub-new").textContent = fresh ? `${fresh} new` : "";
   byId("hub-clear").hidden = !days.length;
   list.replaceChildren(...parts.flatMap(({ name, rows }) => [el("p", "ma-label", name), ...rows.map(drawHubRow)]), ...(parts.length ? [] : [el("p", "body hub-none", "No notifications")]));
   list.scrollTop = was;
+  if (on) [...list.querySelectorAll(".hub-row")].find((row) => row.dataset.ids === on)?.focus({ preventScroll: true });
   placeHub();
 }
 

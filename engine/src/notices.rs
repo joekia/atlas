@@ -44,6 +44,8 @@ pub struct Asked {
     pub ready: Option<Update>,
     pub running: Option<Update>,
     pub open: Vec<String>,
+    /// Only what is kept, at once: nobody is asked.
+    pub kept: bool,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -75,6 +77,8 @@ struct Item {
     facts: String,
     album: Option<String>,
     sleeve: Option<String>,
+    /// The place of a release on the wishlist, when it was heard of.
+    wanted: Option<String>,
     /// The day a release came out, as days since January 1, 1970.
     day: i64,
     time: i64,
@@ -165,7 +169,12 @@ impl List {
 
     fn came_in(&mut self, past: &Value, albums: &Json, busy: bool, now: Now, left: &mut Left) {
         let old = self.known.insert("in/".to_string());
-        for one in past["imports"].as_array().into_iter().flatten() {
+        // What came in together is told together: one that is not in Navidrome yet holds the others back.
+        let place = |one: &Value| inbox::in_navidrome(albums, &one["albums"][0], false);
+        let is_held = |one: &Value| !old && now.time - whole(&one["at"]).min(now.time) < HELD;
+        let imports = || past["imports"].as_array().into_iter().flatten();
+        let waits = imports().any(|one| is_held(one) && one["undone"].is_null() && !self.known.contains(&format!("in/{}", text(&one["id"]))) && (busy || place(one).is_none()));
+        for one in imports() {
             let id = format!("in/{}", text(&one["id"]));
             if !one["undone"].is_null() {
                 self.items.retain(|item| item.id != id);
@@ -175,11 +184,11 @@ impl List {
             if self.known.contains(&id) {
                 continue;
             }
-            let (time, album) = (whole(&one["at"]).min(now.time), inbox::in_navidrome(albums, &one["albums"][0], false));
-            if !old && now.time - time < HELD && (busy || album.is_none()) {
+            if waits && is_held(one) {
                 left.held = true;
                 continue;
             }
+            let (time, album) = (whole(&one["at"]).min(now.time), place(one));
             self.known.insert(id.clone());
             let told = inbox::an_import(one, album.clone(), false, String::new(), now);
             let (words, count) = (text(&told["words"]), one["albums"].as_array().into_iter().flatten().map(|album| inbox::number(&album["tracks"])).sum());
@@ -195,6 +204,10 @@ impl List {
     }
 
     fn came_out(&mut self, all: &Json, now: Now) {
+        // Without the library's artists everybody's would count, also those of whoever is a guest on a song.
+        if all["mine"].as_object().is_none_or(serde_json::Map::is_empty) {
+            return;
+        }
         let old = self.known.insert("out/".to_string());
         for (day, one) in wishes::out_lately(all, now) {
             let Some(sleeve) = one["id"].as_str() else { continue };
@@ -206,7 +219,7 @@ impl List {
             let time = if old { (day * DAY - now.ahead * 60 + DAY / 2).min(now.time) } else { now.time };
             self.items.push(Item {
                 id, kind: "release".into(), title: text(&one["title"]).into(), artist: text(&one["artist"]).into(), facts: text(&one["kind"]).into(), sleeve: Some(sleeve.into()), day, time, seen: old, said: old,
-                ..Item::default()
+                wanted: one["wanted"].as_str().map(str::to_string), ..Item::default()
             });
         }
     }
@@ -343,7 +356,7 @@ fn a_note(kind: &str, all: &[&Item], now: Now) -> Json {
         note["more"] = more_of(one, now).into();
         (note["album"], note["sleeve"]) = (one.album.clone().into(), one.sleeve.clone().into());
         if kind == "release" {
-            note["wants"] = json!({"id": one.sleeve, "title": one.title, "artist": one.artist});
+            note["wants"] = json!({"id": one.sleeve, "title": one.title, "artist": one.artist, "wanted": one.wanted});
         }
     }
     note
@@ -432,11 +445,19 @@ impl Notices {
     /// Asks the sources that are due, and tells what `List::told` does, with `waiting`: how many albums wait in the Inbox, or null when
     /// Doctor did not say. What does not answer is left out: the list is there without a connection too.
     pub fn ask(&self, server: &Server, inbox: &Inbox, credits: &Credits, fixes: &Fixes, asked: &Asked, now: Now) -> Json {
+        if asked.kept {
+            let mut told = self.change(|list| list.told(asked, now));
+            told["waiting"] = Json::Null;
+            return told;
+        }
         // Two pages that ask at once ask one after the other.
         let mut turn = held(&self.turn);
         let heard = turn.hear(server, inbox, credits, fixes);
         let left = self.change(|list| list.hear(&heard, now));
-        turn.held = left.held;
+        // Without an answer about the imports, one that was held still is.
+        if heard.past.is_some() {
+            turn.held = left.held;
+        }
         self.look_up(server, left.bare);
         let mut told = self.change(|list| list.told(asked, now));
         told["waiting"] = heard.inbox.map(|(inbox, bundles)| inbox::that_wait(&inbox, &bundles)).into();
@@ -489,7 +510,12 @@ impl Turns {
             && (self.held || mark != self.mark || is_due(self.past))
             && let Ok((200, past)) = Who::Doctor.asked(server, "/api/inbox/history", PATIENCE)
         {
-            heard.past = Some((past, inbox::newest_albums(server)));
+            // One that joined an older album, or took its place, is not among the newest. The others may be as old as they are.
+            let mut albums = inbox::newest_albums(server);
+            if let (Some(albums), Json::Array(all)) = (albums.as_array_mut(), fixes.albums(server, SELDOM)) {
+                albums.extend(all);
+            }
+            heard.past = Some((past, albums));
             (self.mark, self.past) = (mark, Some(Instant::now()));
         }
         if is_due(self.seldom) {

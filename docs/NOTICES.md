@@ -9,15 +9,20 @@ the Mac, the iPhone and the iPad. They show it by this page. Notes are inside th
 
 ## What the engine does
 
-`notices {now, ahead, ready, running, open}` answers `{new, waits, days, notes, waiting}`.
+`notices {now, ahead, ready, running, open, kept}` answers `{new, waits, days, notes, waiting}`.
 
 - Asked with the time in seconds, how far the clock here is ahead of UTC in minutes, the update that is ready (`{number, words}` or null), the one that
   runs, and the `ids` of the notes that stand. Every 30 seconds, and at once when an update is ready or the list is opened.
+- With `kept: true` it answers at once with what is kept on this device, and asks nobody. That is the first question after a start, and the next one follows
+  right behind it. Without it the list would be empty until Doctor, Atlas and Navidrome have answered, or for good without a connection.
 - `new`: how many rows are new. `waits`: what waits for a press, now only the update. `days`: `[{name, rows}]`, the newest first.
-- `notes`: what came since the last time, **told once**. The page shows those of the kinds that are chosen.
-- `waiting`: the number for the Inbox's tab, or null when Doctor did not say. Nothing else needs to ask for it.
+- `notes`: what came since the last time, **told once**. The page shows those of the kinds that are chosen, the last one first, so that what came in is the
+  lowest and the last to go. What stands open when a page is drawn anew is put back.
+- `waiting`: the number for the Inbox's tab, or null when Doctor did not say. Nothing else needs to ask for it. When the Inbox's page counted after
+  the question was sent, its number is the newer one.
 - A row is `{ids, kind, title, more, when, new, album, sleeve}`, a note `{ids, kind, label, title, more, covers, album, sleeve, wants}`. `album` and the
-  covers of `arrived` are albums in Navidrome; `sleeve` and the covers of `release` are MusicBrainz ids for `/sleeve/<id>`.
+  covers of `arrived` are albums in Navidrome; `sleeve` and the covers of `release` are MusicBrainz ids for `/sleeve/<id>`. `wants` is `{id, title, artist, wanted}` for a single release: what
+  `want_add` takes, and its place on the wishlist or null.
 
 `notices_tell {act, ids}`: `seen` with the ids, or `clear`. A list that was asked for before that answer came is an old one: show its notes, drop the
 rest, and ask again.
@@ -33,7 +38,8 @@ rest, and ask again.
 
 - The first time, everything that is there already is known, and nothing of it is new.
 - Kept for 30 days. More than three of a kind within 10 minutes of each other are one row.
-- An album that came in waits for its place in Navidrome, 10 minutes at most, and for the others of the same import. So what comes together is one note.
+- An album that came in waits for its place in Navidrome, and for the others that came in with it, 10 minutes at most. So what comes together is one note.
+- Releases are told of only while it is known whose music is in the library. Else everybody who is a guest on a song would count.
 - One that is more than a day old when it is first heard of is in the list, without a note. One that was undone leaves the list.
 
 ## The notes
@@ -65,6 +71,7 @@ about the same song takes the first one's place.
 - "Notifications", how many are new, Clear. Then "Waits for you", and then the days: Today, Yesterday, The last 7 days, Earlier. Under it: "Kept for 30 days.
   What may send a note is chosen in Settings." Empty it says "No notifications".
 - What was new when it was opened keeps its square until it is shut. Then `seen` is told.
+- It is drawn anew only when something in it changed, and the keyboard stays on its row.
 - A press beside it, Escape or the bell shuts it. Clear empties the days; what waits for a press goes on waiting.
 
 ## Settings

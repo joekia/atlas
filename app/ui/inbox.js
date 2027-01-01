@@ -846,8 +846,9 @@ async function trayPlace(place, have) {
 // The number on the tab, and on the app's own icon.
 let trayBadge = keptChoice("inbox-badge", "on") === "on", trayTold = -1, trayWaits = 0;
 
+let trayDrawn = 0;
 function drawTrayCount(count) {
-  trayWaits = count;
+  [trayWaits, trayDrawn] = [count, performance.now()];
   drawInboxKey();
   tellBadge(count);
 }

@@ -540,6 +540,13 @@ fn a_song_that_was_taken_out_is_put_back_as_it_was() {
     queue.put_back(&gone, serial, 1).unwrap();
     queue.shuffle(false, 0);
     assert_eq!(line(&queue), "[a]bcefghd");
+
+    // Something else plays by now: it does not go among that.
+    let (gone, serial) = (song(&queue, 3), number(&queue, 3));
+    queue.remove(3).unwrap();
+    queue.play(&songs("xyz"), 0).unwrap();
+    assert!(queue.put_back(&gone, serial, 1).is_err());
+    assert_eq!(line(&queue), "[x]yz");
 }
 
 #[test]

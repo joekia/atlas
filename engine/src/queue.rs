@@ -105,6 +105,8 @@ pub struct Queue {
     serials: Vec<u64>,
     /// The next number to give.
     serial: u64,
+    /// The first number of the songs that were lined up last. What was taken out of the queue before them does not come back (`put_back`).
+    since: u64,
     /// While the songs are shuffled: their numbers in the order they were lined up in, to go back to.
     /// None when they are not shuffled.
     straight: Option<Vec<u64>>,
@@ -429,6 +431,7 @@ impl Queue {
             return Err("That song is not in the list.".to_string());
         }
         self.position = 0;
+        self.since = self.serial;
         self.serials = self.numbers(songs.len());
         self.songs = songs;
         self.at = Some(at);
@@ -628,9 +631,10 @@ impl Queue {
     }
 
     /// Puts a song back that was taken out, as it was, with the number it had: at `at`, or right after the current song when that
-    /// stands later. In the straight order it still has its place. A number that is in the queue or was never given is refused.
+    /// stands later. In the straight order it still has its place. A number that is in the queue, was never given or is of the queue
+    /// before this one is refused.
     pub fn put_back(&mut self, song: &Json, serial: u64, at: usize) -> Result<Then, String> {
-        if serial >= self.serial || self.serials.contains(&serial) {
+        if !(self.since..self.serial).contains(&serial) || self.serials.contains(&serial) {
             return Err("That song can't be put back.".to_string());
         }
         if self.songs.len() >= MOST {
@@ -721,6 +725,7 @@ impl Queue {
     /// Empties the queue.
     pub fn clear(&mut self) -> Then {
         self.position = 0;
+        self.since = self.serial;
         self.from = Json::Null;
         self.sleep = None;
         self.cleared = None;

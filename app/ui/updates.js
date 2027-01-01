@@ -76,7 +76,7 @@ function keepPlace() {
     trail: trail.map((was) => ({ place: bare(was.place), title: was.title, scroll: was.scroll })),
     settings: settings && settingsTab, now: nowIsOpen(), search: searchBox.value,
     looks: ["map-only", "map-queue", "queue-closed", "side-words", "side-people", "side-yours", "side-devices"].filter((look) => root.contains(look)),
-    lines: linesSeen, noted: noted.slice(-200), news: newsKept(),
+    lines: linesSeen, noted: noted.slice(-200), news: newsKept(), notes: notesOpen.flatMap(({ node }) => node.notice || []),
   }));
 }
 

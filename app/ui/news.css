@@ -85,9 +85,6 @@
 .update-facts dt { text-align: left; }
 .update-facts dd { text-align: right; }
 .ask-update .small { margin: 0; color: var(--ink-muted); }
-/* While a release that came in is not seen: a square on the Settings key. */
-#go-settings { position: relative; }
-#go-settings.has-news::after { content: ""; position: absolute; right: 1px; top: 1px; width: 7px; height: 7px; background: var(--ink); }
 
 @media (max-height: 680px) {
   .news-foot { padding: 10px 0 12px; }

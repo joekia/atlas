@@ -624,7 +624,7 @@ impl Home {
             "inbox_tell" => self.inbox.tell(server, &with.get("what")?),
             // What came in and what is new. It leaves out whoever does not answer, and has the list without a connection too.
             "notices" => {
-                let asked = notices::Asked { ready: with.get("ready")?, running: with.get("running")?, open: with.get::<Option<_>>("open")?.unwrap_or_default() };
+                let asked = notices::Asked { ready: with.get("ready")?, running: with.get("running")?, open: with.get::<Option<_>>("open")?.unwrap_or_default(), kept: with.get::<Option<_>>("kept")?.unwrap_or_default() };
                 Ok(self.notices.ask(server, &self.inbox, &self.credits, &self.fixes, &asked, day()?))
             }
             "fixes" => {

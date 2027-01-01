@@ -153,7 +153,7 @@
 :is(.note, .hub) .ma-btn::before, :is(.note, .hub) .ma-btn::after { content: none; }
 :is(.note, .hub-head) .ma-btn:hover, .hub-row:hover > .ma-btn { background: #3a3a3e; }
 .hub { border-radius: var(--round-l); overflow: hidden; background: #141416; border-color: #ffffff24; }
-#go-notices.has-news::after { border-radius: 50%; }
+:is(#go-notices, #go-settings).has-news::after { border-radius: 50%; }
 .hub-row.is-new::before { border-radius: 50%; }
 
 /* Cards and boxes. */
