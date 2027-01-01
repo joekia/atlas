@@ -453,8 +453,9 @@ async function steer(what, to = null) {
 let playsAsked = 0;
 
 // Called by the library. These songs take the queue's place, and the one at `at` plays. `from` is where they come
-// from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows.
-async function playSongs(songs, at, from = null) {
+// from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows. When they are the beginning of all songs,
+// `rest` says what follows them, { order, from }: the Rust side lines that up behind them while the song plays already.
+async function playSongs(songs, at, from = null, rest = null) {
   playsAsked += 1;
   if (!lineUp) {
     const local = await savedSongs(songs);
@@ -462,9 +463,10 @@ async function playSongs(songs, at, from = null) {
     at = at === 0 ? 0 : local.indexOf(songs[at]);
     if (at < 0) return false;
     songs = local;
+    rest = null;
   }
   farBack();
-  return change(tauri.core.invoke("queue_play", { songs, at, from }));
+  return change(tauri.core.invoke("queue_play", { songs, at, from, ...(rest && { rest }) }));
 }
 
 // Plays this song from a moment in it, in seconds. What was lined up stays.

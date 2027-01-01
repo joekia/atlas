@@ -7,7 +7,7 @@
 //! A song is kept as the page was told it by `browse` (`{id, title, artist, …}`), with only those fields.
 //! Nothing here talks to Navidrome or knows about Tauri: it is tested on the NAS.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Map, Value as Json, json};
 
@@ -284,7 +284,7 @@ impl Queue {
     /// `kept` reads it back.
     pub fn keep(&self, who: &str) -> String {
         // The straight order can still name songs that were taken out. They are not worth keeping.
-        let here: std::collections::HashSet<u64> = self.serials.iter().copied().collect();
+        let here: HashSet<u64> = self.serials.iter().copied().collect();
         let straight: Option<Vec<u64>> = self.straight.as_ref().map(|straight| straight.iter().copied().filter(|number| here.contains(number)).collect());
         json!({"shape": KEPT_SHAPE, "who": who, "position": self.position, "songs": self.songs, "at": self.at, "repeat": self.repeat.word(), "serials": self.serials, "straight": straight, "luck": self.luck, "from": self.from}).to_string()
     }
@@ -454,6 +454,39 @@ impl Queue {
         self.straight.iter_mut().flatten().filter(|number| **number == new).for_each(|number| *number = serial);
         self.position = position;
         Ok(Then::Stay)
+    }
+
+    /// What tells the songs that were lined up last from those before them (`goes_on`).
+    pub fn since(&self) -> u64 {
+        self.since
+    }
+
+    /// The rest of a list that is longer than what a page had of it: `play` was handed what was on show, and these songs follow at
+    /// its end. Only while that line-up is still the one there is (`since`) and was not cleared. Songs that are in the queue already
+    /// are left out, and what autoplay lined up because the list seemed to end goes. While the songs are shuffled, all of them are
+    /// shuffled anew with these among them (`seed`). The player stays as it is. True when there are more now.
+    pub fn goes_on(&mut self, songs: &[Json], since: u64, seed: u64) -> bool {
+        if self.since != since || self.cleared.is_some() || self.at.is_none() {
+            return false;
+        }
+        let here: HashSet<&str> = self.songs.iter().filter_map(|song| song["id"].as_str()).collect();
+        let mut more: Vec<Json> = songs.iter().filter_map(|song| a_song(song).ok()).filter(|song| song["id"].as_str().is_some_and(|id| !here.contains(id))).collect();
+        more.truncate(MOST.saturating_sub(self.songs.len()));
+        if more.is_empty() {
+            return false;
+        }
+        let shuffled = self.is_shuffled();
+        self.shuffle(false, seed);
+        let after = self.at.map_or(0, |at| at + 1);
+        let (serials, songs): (Vec<u64>, Vec<Json>) = self.serials.drain(after..).zip(self.songs.drain(after..)).filter(|(_, song)| song["auto"] != true).unzip();
+        self.serials.extend(serials);
+        self.songs.extend(songs);
+        let numbers = self.numbers(more.len());
+        self.serials.extend(numbers);
+        let more = self.marked(more);
+        self.songs.extend(more);
+        self.shuffle(shuffled, seed);
+        true
     }
 
     /// Where the songs were played from, or null (`come_from`).
@@ -687,9 +720,9 @@ impl Queue {
         // switched on or off meanwhile there is no such order to go back to, and they go at its end.
         if let Some(straight) = self.straight.as_mut() {
             let mut whole = cleared.straight.unwrap_or_default();
-            let known: std::collections::HashSet<u64> = whole.iter().copied().collect();
+            let known: HashSet<u64> = whole.iter().copied().collect();
             whole.extend(straight.iter().filter(|number| !known.contains(number)));
-            let known: std::collections::HashSet<u64> = whole.iter().copied().collect();
+            let known: HashSet<u64> = whole.iter().copied().collect();
             whole.extend(cleared.songs.iter().map(|(number, _)| *number).filter(|number| !known.contains(number)));
             *straight = whole;
         }

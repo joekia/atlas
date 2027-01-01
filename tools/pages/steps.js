@@ -3508,6 +3508,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./absent-steps.js")({ part, open, whole, is, shot });
   await require("./imports-steps.js")({ part, open, whole, is, shot });
   await require("./library-steps.js")({ part, open, whole, is, shot });
+  await require("./lists-steps.js")({ part, open, is, shot });
   await require("./wishes-steps.js")({ part, open, whole, is, shot });
   await require("./repair-steps.js")({ part, open, is, shot });
   await require("./lines-steps.js")({ part, open, whole, is, shot });

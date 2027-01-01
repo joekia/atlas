@@ -22,6 +22,7 @@ use serde_json::json;
 pub use serde_json::Value as Json;
 
 use crate::account::sentence;
+use crate::queue::MOST;
 use crate::source::hex;
 use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SongOrder, SubsonicError};
 
@@ -29,6 +30,8 @@ use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SongOrder, Subson
 pub const PAGE: usize = 60;
 /// How many songs a list of songs is asked for at a time.
 pub const SONGS_PAGE: usize = 100;
+/// And at a time when all that follow are lined up (`songs_after`): a library of 5,000 takes six calls.
+const SONGS_AT_ONCE: usize = 1000;
 /// The most a search shows of each kind.
 pub const FOUND_ARTISTS: usize = 12;
 pub const FOUND_ALBUMS: usize = 24;
@@ -320,18 +323,21 @@ pub fn albums(server: &Server, order: &str, from: usize) -> Result<Json, String>
     Ok(json!({"albums": albums.iter().map(an_album).collect::<Vec<_>>(), "next": next}))
 }
 
+fn song_order(name: &str) -> Result<SongOrder, String> {
+    match name {
+        "title" => Ok(SongOrder::ByTitle),
+        "artist" => Ok(SongOrder::ByArtist),
+        "newest" => Ok(SongOrder::Newest),
+        "plays" => Ok(SongOrder::MostPlayed),
+        _ => Err("That is not an order songs can be listed in.".to_string()),
+    }
+}
+
 /// The next `SONGS_PAGE` songs of the library, leaving out the first `from`: `{songs: [song], next, total}`.
 /// `order` is "title", "artist", "newest" (added last, first) or "plays" (played most, first). `next` is as in
 /// `albums`. `total` is how many songs there are in all, or null.
 pub fn songs(server: &Server, order: &str, from: usize) -> Result<Json, String> {
-    let order = match order {
-        "title" => SongOrder::ByTitle,
-        "artist" => SongOrder::ByArtist,
-        "newest" => SongOrder::Newest,
-        "plays" => SongOrder::MostPlayed,
-        _ => return Err("That is not an order songs can be listed in.".to_string()),
-    };
-    let found = server.songs(order, SONGS_PAGE, from).map_err(in_words)?;
+    let found = server.songs(song_order(order)?, SONGS_PAGE, from).map_err(in_words)?;
     let next = (found.taken >= SONGS_PAGE).then(|| from + found.taken);
     Ok(json!({"songs": found.songs.iter().map(a_song).collect::<Vec<_>>(), "next": next, "total": found.total}))
 }
@@ -372,6 +378,39 @@ pub fn check_albums(have: &[String], load: impl Fn(usize) -> Result<Json, String
         None => load(0)?,
     };
     Ok(marked(first))
+}
+
+/// A whole list asked for again by a page that has some parts of it on show. `have` is the marks of those parts, in order from
+/// the first. Each is asked for again with what `load` asks, as More does. Hands back `{same: true}` when nothing on show has
+/// changed, and otherwise `{parts: [part]}`: as many as the page has, for as long as the list goes on, each `{same: true}` or
+/// `{mark, page}`. So the list on show stays as long as it was, and only what is another is drawn again.
+pub fn check_parts(have: &[String], load: impl Fn(usize) -> Result<Json, String>) -> Result<Json, String> {
+    let (mut parts, mut next) = (Vec::new(), Some(0));
+    for mark in have {
+        let Some(from) = next else { break };
+        let page = load(from)?;
+        next = page["next"].as_u64().and_then(|next| usize::try_from(next).ok());
+        parts.push(unless_had(Ok(page), Some(mark))?);
+    }
+    if parts.len() == have.len() && parts.iter().all(|part| *part == same()) {
+        return Ok(same());
+    }
+    Ok(json!({"parts": parts}))
+}
+
+/// Every song of the library in an order of `songs`, leaving out the first `from`, as far as a queue holds them.
+pub fn songs_after(server: &Server, order: &str, from: usize) -> Result<Vec<Json>, String> {
+    let order = song_order(order)?;
+    let (mut all, mut from) = (Vec::new(), from);
+    while all.len() < MOST {
+        let found = server.songs(order, SONGS_AT_ONCE, from).map_err(in_words)?;
+        all.extend(found.songs.iter().map(a_song));
+        from += found.taken;
+        if found.taken < SONGS_AT_ONCE {
+            break;
+        }
+    }
+    Ok(all)
 }
 
 /// One album and its songs: an album's fields, and `discs` (how many discs its songs are on) and

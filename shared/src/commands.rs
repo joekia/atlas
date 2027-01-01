@@ -26,7 +26,7 @@ pub const NAMES: &[&str] = &[
     "about", "airplay_volume", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
     "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
-    "inbox_tell", "library", "line", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
+    "inbox_tell", "library", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "notices", "notices_tell", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_places", "playlist_put", "playlist_remove", "playlist_rename", "playlist_take", "playlists", "queue", "queue_add", "queue_clear",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_put_back", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
@@ -73,6 +73,13 @@ pub const WRITES: &[&str] = &[
     "rules_save", "soulseek_change", "soulseek_clear", "soulseek_search", "soulseek_take", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove",
 ];
 
+/// What comes after the songs a page has of all songs (`queue_play`).
+#[derive(serde::Deserialize)]
+struct Rest {
+    order: String,
+    from: usize,
+}
+
 const LEAVES_IT: &str = "This version is being tried, and changes nothing in your library yet.";
 
 type Answer = Result<Json, String>;
@@ -117,13 +124,18 @@ impl Home {
             "update_key" => self.update_key(&with.text("key")?),
             "queue" => Ok(self.playing.told()),
             // These songs take the queue's place, and the one at `at` plays. `from` says where they come from: `{kind, id, name, cover}`.
+            // With `rest` they are the beginning of all songs: `{order, from}`, as `songs` has it, for the ones that follow them.
             "queue_play" => {
                 let (songs, at, from) = (with.get::<Json>("songs")?, with.get("at")?, with.get::<Json>("from")?);
-                change(&|queue| {
+                let told = change(&|queue| {
                     let then = queue.play(&songs, at)?;
                     queue.come_from(&from);
                     Ok(then)
-                })
+                })?;
+                if let Some(Rest { order, from }) = with.get("rest")? {
+                    self.parts.line_up_after(order, from);
+                }
+                Ok(told)
             }
             // Song Radio: the song plays, or plays on, and songs like it take the place of what was lined up.
             "song_radio" => {
@@ -404,6 +416,17 @@ impl Home {
             "albums_again" => {
                 let (order, have) = (with.text("order")?, with.get::<Vec<String>>("have")?);
                 browse::check_albums(&have, |from| pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)))
+            }
+            // All songs or all albums (`list`, as the command for a part of them is called) for a page that has some parts of them: it is
+            // told as many again (`browse::check_parts`).
+            "list_again" => {
+                let (list, order, have) = (with.text("list")?, with.text("order")?, with.get::<Vec<String>>("have")?);
+                let load = match list.as_str() {
+                    "albums" => browse::albums,
+                    "songs" => browse::songs,
+                    _ => return Err("That is not a whole list.".to_string()),
+                };
+                browse::check_parts(&have, |from| pages.page(server, &format!("{list}/{order}/{from}"), || load(server, &order, from)))
             }
             "album" => {
                 let id = with.text("id")?;

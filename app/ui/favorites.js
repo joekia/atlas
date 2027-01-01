@@ -97,15 +97,16 @@ function favoriteSongs(songs, seconds) {
   return band;
 }
 
-// Does something once an element comes near what is on show.
-function onceNear(thing, act) {
+// Does something once an element of the library comes near what is on show.
+function onceNear(thing, act, near = "300px") {
   const eye = new IntersectionObserver((all) => {
     if (all.some((one) => one.isIntersecting)) {
       eye.disconnect();
       act();
     }
-  }, { root: scroller(), rootMargin: "300px" });
+  }, { root: libraryScrolls(), rootMargin: near });
   eye.observe(thing);
+  return eye;
 }
 
 // An artist who is loved: a wide photo with the logo or the name on it. Without a photo, the colours of the

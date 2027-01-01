@@ -307,7 +307,7 @@ async function countFixes(box) {
 
 async function inboxPlace(place, have) {
   if (have) {
-    if (!have.length) boxes.get(place).forget();
+    if (!have[0]) boxes.get(place).forget();
     await Promise.all(BOX_FROM[place.tab].map((name) => askBox(place, name)));
     place.marks = ["inbox"];
     return null;

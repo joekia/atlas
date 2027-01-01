@@ -117,6 +117,12 @@ fn navidrome() -> FakeNavidrome {
         "/rest/getSong" => Reply::ok(&format!(r#""song":{{"id":"{0}","title":"{0}"}}"#, call.param("id").unwrap_or(""))),
         "/rest/getCoverArt" => Reply::page(200, "image/jpeg", &noise(3_000, 7)),
         "/rest/star" | "/rest/unstar" | "/rest/scrobble" => Reply::ok(""),
+        // Navidrome's own API, with 1,300 songs.
+        "/auth/login" => Reply::json(r#"{"id":"u","token":"token-1"}"#),
+        "/api/song" => {
+            let (from, to): (usize, usize) = (call.param("_start").unwrap().parse().unwrap(), call.param("_end").unwrap().parse().unwrap());
+            Reply::json(&json!((from..to.min(1_300)).map(|n| json!({"id": format!("s-{n}"), "title": format!("Song {n}"), "duration": 6.0})).collect::<Vec<_>>()).to_string())
+        }
         _ => Reply::refused(70, "not found"),
     }))
 }
@@ -162,6 +168,26 @@ fn a_song_plays_the_next_one_follows_and_the_news_says_so() {
     let turns: Vec<u64> = news.lock().unwrap().iter().filter(|(name, _)| name == "player").map(|(_, news)| news["player"]["turn"].as_u64().unwrap()).collect();
     assert!(turns.len() > 3 && turns.is_sorted(), "{turns:?}");
     assert_eq!(home.ask("player_press", json!({"what": "stand"})).unwrap()["player"]["goes"], false);
+}
+
+#[test]
+fn a_song_of_all_songs_plays_at_once_and_all_that_follow_are_lined_up_behind_it() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let (home, news) = home(&folder.0, &Chain::default());
+    signs_in(&home, &navidrome);
+    let list = home.ask("songs", json!({"order": "title", "from": 0})).unwrap();
+    let answer = home.ask("queue_play", json!({"songs": list["page"]["songs"], "at": 4, "from": {"kind": "songs", "id": "title", "name": "Songs"}, "rest": {"order": "title", "from": list["page"]["next"]}})).unwrap();
+    assert_eq!((answer["songs"].as_array().unwrap().len(), &answer["player"]["song"]["id"]), (100, &json!("s-4")), "it waits for nothing");
+    until("the others", || home.ask("queue", json!({})).unwrap()["songs"].as_array().unwrap().len() == 1_300);
+    let queue = home.ask("queue", json!({})).unwrap();
+    assert_eq!((&queue["songs"][1_299]["id"], &queue["at"], &queue["from"]["id"]), (&json!("s-1299"), &json!(4), &json!("title")));
+    assert!(news.lock().unwrap().iter().any(|(name, news)| name == "player" && news["songs"].as_array().is_some_and(|songs| songs.len() == 1_300)), "the page is told");
+
+    // The same list asked for again, by its marks.
+    let again = |list: &str, have: Json| home.ask("list_again", json!({"list": list, "order": "title", "have": have}));
+    assert_eq!(again("songs", json!([list["mark"]])).unwrap(), json!({"same": true}));
+    assert_eq!(again("songs", json!([list["mark"], ""])).unwrap()["parts"][1]["page"]["songs"][0]["id"], "s-100");
+    assert_eq!(again("artists", json!([])).unwrap_err(), "That is not a whole list.");
 }
 
 /// The Tauri app loads its pages again to show an update.

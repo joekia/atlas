@@ -379,7 +379,8 @@
       ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false }
       : { signed_in: true, offline: location.hash.startsWith("#offline"), note: null }),
     albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
-    albums_again: () => ({ same: true }),
+    // A whole list as it was (lists-steps.js has one that changes).
+    list_again: ({ list, order, have }) => (have.every(Boolean) ? { same: true } : { parts: have.map((unused, at) => answers[list]({ order, from: at * (list === "songs" ? 100 : 60) })) }),
     library: ({ have }) => unlessHad({ albums: { count: 385, newest: many(14, album) }, artists: { count: 120, often: many(14, (n) => ({ id: `ar-${n}`, name: ARTISTS[n % 5], albums: 13 - n || 1 })) }, songs: { count: 4819, most: many(8, song) }, ...(window.FAKE_LIBRARY || {}) }, have),
     album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
     // A sleeve: a square of one colour on another, by its id, or as a step wants all of them (`FAKE_SLEEVE`).

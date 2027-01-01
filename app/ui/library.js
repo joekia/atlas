@@ -89,6 +89,9 @@ function scroller() {
   return getComputedStyle(shown).overflowY === "visible" ? byId("rest") : shown;
 }
 
+// The same for the library, also while Now playing or the Settings stand in its place.
+const libraryScrolls = () => (getComputedStyle(byId("library")).overflowY === "visible" ? byId("rest") : byId("library"));
+
 // Makes an element with a class and, if given, text.
 function el(tag, className, text) {
   const made = document.createElement(tag);
@@ -546,6 +549,88 @@ function foundLabel(kind, count, more) {
   return el("p", "ma-label", more ? `${kind} · the first ${count}. More words find fewer.` : `${kind} · ${count}`);
 }
 
+// How far before the end of a whole list the next part of it is asked for.
+const NEXT_PART = "1600px";
+
+// A whole list of the library: `place.kind` is the command for a part of it. The next part comes by itself when the end comes near,
+// and from More when that went wrong. `look` says how it is drawn.
+//
+// What is on show of it is kept in `place.list`. Asked for again, it is told as many parts as it has (`list_again`), and draws only
+// those that are another: it stays as long as it was, and where it was.
+async function wholeList(place, have, look) {
+  if (have && place.list) {
+    const got = await tauri.core.invoke("list_again", { list: place.kind, order: place.order, have });
+    if (got.same) return null;
+    place.list.again(got.parts, have.length);
+  } else {
+    const got = await tauri.core.invoke(place.kind, { order: place.order, from: 0, have: null });
+    place.list = listOf(place, look);
+    place.list.draw([got]);
+  }
+  return place.list.told();
+}
+
+function listOf(place, look) {
+  const box = el("div", look.box), orders = orderKeys(look.orders, place.order, { kind: place.kind }), more = press("ma-btn", () => longer(true), "More");
+  // The parts on show, as they were told: `{mark, page}`, with what they have put in the page (`things` and their `nodes`).
+  let parts = [], asks = false, eye = null;
+  const next = () => parts.at(-1)?.page.next ?? null;
+  const ids = (some) => some.flatMap(({ things }) => things.map(({ id }) => id));
+  const marks = () => parts.map(({ mark }) => mark);
+
+  // These are the parts now. The ones that are drawn already stay as they are.
+  function draw(all) {
+    const held = box.contains(document.activeElement);
+    for (const { nodes } of parts) if (!all.some((part) => part.nodes === nodes)) for (const node of nodes) node.remove();
+    parts = all;
+    const had = new Set(ids(parts.filter(({ nodes }) => nodes)));
+    for (const part of parts.filter(({ nodes }) => !nodes)) {
+      // What came into the library meanwhile has moved the others on. What is on show already does not come twice.
+      part.things = part.page[place.kind].filter(({ id }) => !had.has(id) && had.add(id));
+      part.nodes = part.things.map((thing) => look.thing(thing, list));
+      const after = parts.slice(parts.indexOf(part) + 1).find(({ nodes }) => nodes?.length);
+      const some = document.createDocumentFragment();
+      some.append(...part.nodes);
+      box.insertBefore(some, after ? after.nodes[0] : null);
+    }
+    if (held && !box.contains(document.activeElement)) focusOn(view);
+    more.hidden = next() === null;
+    eye?.disconnect();
+    eye = more.hidden ? null : onceNear(more, () => longer(false), NEXT_PART);
+    markPlaying();
+  }
+
+  async function longer(pressed) {
+    const last = parts.at(-1), from = next(), began = performance.now();
+    if (asks || from === null) return;
+    asks = more.disabled = true;
+    try {
+      const got = await tauri.core.invoke(place.kind, { order: place.order, from, have: null });
+      // The end of it may be another one by now (`again`).
+      if (parts.at(-1) === last) {
+        draw([...parts, got]);
+        place.marks = marks();
+        note(`page: ${got.page[place.kind].length} more ${place.kind} after ${from}${pressed ? ", More was pressed" : ""}, answered in ${Math.round(performance.now() - began)} ms`);
+      }
+      if (pressed && box.isConnected) said("library-said", "", false);
+    } catch (why) {
+      note(`page: the ${place.kind} after ${from} did not come. ${why}`);
+      if (pressed && box.isConnected) said("library-said", String(why), true);
+    }
+    asks = more.disabled = false;
+  }
+
+  const list = {
+    draw,
+    // The first `many` parts were asked for again. What has come behind them since stays, unless the list ends before it now.
+    again: (told, many) => draw([...told.map((part, at) => (part.same ? parts[at] : part)), ...(told.length === many ? parts.slice(many) : [])]),
+    things: () => parts.flatMap(({ things }) => things),
+    next,
+    told: () => ({ title: look.title(parts[0].page), nodes: [orders, box, more], empty: box.children.length ? "" : look.empty, marks: marks() }),
+  };
+  return list;
+}
+
 // How each kind of thing is asked for and drawn. Each hands back a title for the top line, what to put on
 // show, a sentence to say when there is nothing to show, and the marks that came with the answer. With
 // `have`, the marks of what is on show already, each hands back null when nothing has changed.
@@ -584,98 +669,20 @@ const places = {
   // This one is in artist.js.
   artist: (place, have) => artistPlace(place, have),
 
-  async albums(place, have) {
-    const orders = orderKeys([["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]], place.order, { kind: "albums" });
-    const grid = el("div", "grid");
-    const more = press("ma-btn", () => page(false), "More");
-    let next = 0;
-    // The marks of the pages of albums in this grid, one for each. More adds to it.
-    const marks = [];
-    // Asks for the next albums and adds them to the grid. The first time, a failure stops the whole view.
-    // After that it is said above the grid, and More can be pressed again. Hands back false when these are
-    // the albums on show already.
-    async function page(first) {
-      more.disabled = true;
-      const from = performance.now();
-      try {
-        let got;
-        if (first && have) {
-          got = await tauri.core.invoke("albums_again", { order: place.order, have });
-        } else {
-          got = await tauri.core.invoke("albums", { order: place.order, from: next });
-        }
-        if (got.same) {
-          return false;
-        }
-        marks.push(got.mark);
-        for (const album of got.page.albums) {
-          grid.append(albumCard(album, true));
-        }
-        if (!first) {
-          note(`page: More pressed, ${got.page.albums.length} albums added after ${next}, answered in ${Math.round(performance.now() - from)} ms`);
-        }
-        next = got.page.next;
-        more.hidden = next === null;
-        if (!first && grid.isConnected) {
-          said("library-said", "", false);
-        }
-      } catch (why) {
-        if (first) {
-          throw why;
-        }
-        note(`page: More pressed, and it failed: ${why}`);
-        if (grid.isConnected) {
-          said("library-said", String(why), true);
-        }
-      } finally {
-        more.disabled = false;
-      }
-      return true;
-    }
-    if (!(await page(true))) {
-      return null;
-    }
-    return { title: "Albums", nodes: [orders, grid, more], empty: grid.children.length ? "" : "Navidrome lists no albums.", marks };
-  },
+  albums: (place, have) => wholeList(place, have, {
+    orders: [["newest", "Added last"], ["name", "A to Z"], ["artist", "By artist"]], box: "grid", thing: (album) => albumCard(album, true),
+    title: () => "Albums", empty: "Navidrome lists no albums.",
+  }),
 
-  // Every song, so many at a time. Pressing one lines up the songs on show and starts there.
-  async songs(place, have) {
-    const orders = orderKeys([["title", "A to Z"], ["artist", "By artist"], ["newest", "Added last"], ["plays", "Most played"]], place.order, { kind: "songs" });
-    const rows = el("div", "tracks");
-    const songs = [];
-    let next = 0;
-    const add = (page) => {
-      for (const song of page.songs) {
-        const at = songs.length;
-        songs.push(song);
-        rows.append(songOfAny(song, () => playSongs(songs, at, { kind: "songs", name: "Songs" })));
-      }
-      next = page.next;
-      more.hidden = next === null;
-      markPlaying();
-    };
-    const more = press("ma-btn", async () => {
-      more.disabled = true;
-      try {
-        add((await tauri.core.invoke("songs", { order: place.order, from: next, have: null })).page);
-        if (rows.isConnected) {
-          said("library-said", "", false);
-        }
-      } catch (why) {
-        if (rows.isConnected) {
-          said("library-said", String(why), true);
-        }
-      }
-      more.disabled = false;
-    }, "More");
-    const got = await tauri.core.invoke("songs", { order: place.order, from: 0, have: have ? have[0] : null });
-    if (got.same) {
-      return null;
-    }
-    add(got.page);
-    const count = got.page.total;
-    return { title: count ? `Songs · ${count.toLocaleString("en-US")}` : "Songs", nodes: [orders, rows, more], empty: songs.length ? "" : "Navidrome lists no songs.", marks: [got.mark] };
-  },
+  // Every song. Pressing one lines up the songs on show and starts there. The Rust side lines up the rest of that order behind them.
+  songs: (place, have) => wholeList(place, have, {
+    orders: [["title", "A to Z"], ["artist", "By artist"], ["newest", "Added last"], ["plays", "Most played"]], box: "tracks",
+    thing: (song, list) => songOfAny(song, () => {
+      const songs = list.things(), from = list.next();
+      playSongs(songs, songs.indexOf(song), { kind: "songs", id: place.order, name: "Songs" }, from === null ? null : { order: place.order, from });
+    }),
+    title: ({ total }) => (total ? `Songs · ${total.toLocaleString("en-US")}` : "Songs"), empty: "Navidrome lists no songs.",
+  }),
 
   async album(place, have) {
     const told = tauri.core.invoke("album_story", { id: place.id });
@@ -1012,8 +1019,7 @@ function search(again) {
 
 // Asks Navidrome again for what is on show. Only the light under the tabs tells of it: words would push the page down
 // and up again (Joey, Dec 26). When nothing has changed, what is on show is left as it is: nothing is drawn again and no cover is asked for again. When something has, it is drawn
-// again and put back where it was scrolled to, and a list of albums goes back to its first 60. A song that
-// is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
+// again and put back where it was scrolled to. A song that is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
 // again does nothing.
 async function refresh(quiet = false, lit = !quiet) {
   if (!here) {
@@ -1050,7 +1056,8 @@ async function refresh(quiet = false, lit = !quiet) {
     coverTold = false;
     byId("where").textContent = made.title;
     const on = document.activeElement, held = view.contains(on);
-    view.replaceChildren(...made.nodes);
+    // A whole list has put what is new of it in its place itself.
+    if (!made.nodes.every((node, at) => node === view.childNodes[at])) view.replaceChildren(...made.nodes);
     // What was kept of this same place is old now.
     for (const old of drawn()) if (old.place === place && old.nodes) Object.assign(old, { nodes: made.nodes, title: made.title });
     // The keyboard stays where it was when that is still there, and otherwise in the page: not at the top of the window.
@@ -1107,8 +1114,8 @@ function refreshLibrary() {
   const active = here;
   if (shown) {
     // Ask for a fresh rendering even if the metadata is identical. Missing
-    // cover images also need to be fetched again.
-    active.marks = [];
+    // cover images also need to be fetched again. A whole list goes by how many marks there are: it stays as long as it is.
+    active.marks = active.marks.map(() => "");
     refresh();
   } else if (!nowIsOpen() && byId("settings").hidden) {
     go(active, false);
