@@ -1,7 +1,7 @@
 """What the album_*.sh checks share: Doctor with its HTTP API, a library of made-up songs, and a stand-in Navidrome that keeps
 Navidrome's rules, so that a wrong order shows. It knows a song by its path, or, when that is gone, by its tags; a song found by neither
 is another song. An album is its artist, title, year and disambiguation. It reads a file again only when its time is later, and only in a scan.
-What a real Navidrome does with all of it is tests/navidrome/album.sh.
+What a real Navidrome does with all of it is tests/navidrome/album.sh, which has ND_USER set, and there none is stood in for.
 
 doctor_here.py is how Doctor is loaded; `T` is the folder of the script that asks."""
 import datetime
@@ -27,7 +27,8 @@ class Navidrome:
     file = T + "/navidrome.json"
 
     def __init__(self):
-        self.reads, self.seen, self.up, self.top = True, [], True, ""
+        self.reads, self.seen, self.up, self.top, self.last = True, [], True, "", 0
+        self.marks = {}
         self.songs = json.load(open(self.file)) if os.path.exists(self.file) else {}
 
     def scan(self):
@@ -65,11 +66,18 @@ class Navidrome:
             s["missing"] = True
         with open(self.file, "w") as f:
             json.dump(self.songs, f)
+        self.last += 1
+        for s in self.songs.values():
+            d = os.path.join(LIB, os.path.dirname(s["path"]))
+            if not s["missing"]:
+                self.marks[s["albumId"]] = repr([(f, os.stat(os.path.join(d, f)).st_mtime_ns) for f in sorted(os.listdir(d)) if f.startswith("cover")])
         self.seen.append((sorted({os.path.dirname(p) for p in here}), sorted({s["album"] or "" for s in self.songs.values() if not s["missing"]})))
 
     def api(self, method, path, **_):
         if not self.up:
             raise urllib.error.URLError("nobody there")
+        if path.startswith("/api/album/"):             # what its pictures are told apart by: here, as they were at the last scan
+            return {"imageHash": self.marks.get(path.rsplit("/", 1)[1])}
         q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
         out = []
         for s in self.songs.values():
@@ -86,11 +94,13 @@ class Navidrome:
             raise urllib.error.URLError("nobody there")
         if method == "startScan" and self.reads:
             self.scan()
-        return {"scanStatus": {"scanning": False}}
+        return {"scanStatus": {"scanning": False, "lastScan": str(self.last)}}
 
 
-nd = Navidrome()
-ld.nd_on, ld.nd_api, ld.subsonic = lambda: True, nd.api, nd.subsonic
+REAL = ld.nd_on()
+if not REAL:
+    nd = Navidrome()
+    ld.nd_on, ld.nd_api, ld.subsonic = lambda: True, nd.api, nd.subsonic
 ld.bind_beets()
 
 
@@ -144,7 +154,7 @@ def album(name):
 def number(a):
     """Navidrome's number of an album of beets."""
     first = os.path.relpath(os.fsdecode(next(iter(a.items())).path), LIB)
-    return next(s["albumId"] for s in nd.songs.values() if s["path"] == first)
+    return next(s["albumId"] for s in (ld.nd_songs() if REAL else nd.songs.values()) if s["path"] == first)
 
 
 def folder(a):

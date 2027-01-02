@@ -12,7 +12,7 @@ import: {write: yes, copy: yes, quiet: yes, duplicate_action: keep}
 musicbrainz: {data_source_mismatch_penalty: 0}
 CFG
 mkdir -p $T/in/Low $T/in/Same1 $T/in/Same2 $T/in/Solo $T/data $T/review
-S="-loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1"
+S="-nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1"
 ffmpeg $S "$T/in/Low/1.flac"; ffmpeg $S "$T/in/Low/2.mp3"; ffmpeg $S -c:a aac "$T/in/Low/3.m4a"; ffmpeg $S -c:a libopus "$T/in/Low/4.opus"
 for d in Same1 Same2 Solo; do ffmpeg $S "$T/in/$d/1.flac"; done
 /venv/bin/python - "$T" <<'PY'

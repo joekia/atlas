@@ -962,7 +962,7 @@ def run_cover(job):
             if not out.get("ok"):
                 raise No("Nothing was changed: " + str(out.get("why") or "the cover couldn't be fetched."))
             note(job, new=out["files"])
-        note(job, step="put", words="Putting the old cover back" if job.get("undoes") else "Putting it in")
+        note(job, step="put", mark=cover_mark(job), words="Putting the old cover back" if job.get("undoes") else "Putting it in")
     with alone(job):
         if job["step"] == "put":
             with d._action_lock:
@@ -975,6 +975,9 @@ def run_cover(job):
         if job["step"] == "show":
             a = the_album(job)
             looked()
+            limit = time.time() + 20
+            while D().nd_on() and cover_mark(job) == job["mark"] and time.time() < limit:
+                time.sleep(0.3)
     words = ("The old cover of %s is back" if job.get("undoes") else "Moving cover ready: %s" if job["moving"] else "%s has a new cover") % a.album
     end(job, "done", words, title=a.album, album_id=album_number(shown(job)) or job["before"])
 
@@ -1022,22 +1025,35 @@ def put_in(job, a, folder):
         save("covers", tag, rec)
 
 
+def cover_mark(job):
+    """What Navidrome tells an album's pictures apart by. It is in the number it gives the cover (al-…_mark), and comes up to some seconds
+    after its look (4 in tests/navidrome/album.sh). Until then the old number already brings the new picture, and an app that asks
+    would keep that under the wrong one: so a cover is only done once the mark is another."""
+    d = D()
+    try:
+        return d.nd_api("GET", "/api/album/" + quote(job["before"], safe="")).get("imageHash") if d.nd_on() and job["before"] else None
+    except Exception as e:
+        print("album: Navidrome didn't answer:", e, flush=True)
+        return None
+
+
 def looked():
-    """Has Navidrome look, and waits until it has. A cover that isn't taken in yet is at its next look, so nothing depends on it."""
-    d, asked, limit = D(), 0, time.time() + 60
+    """Has Navidrome look, and waits until that look is over: when none was running, the next one that ends began after now. A cover
+    that isn't taken in yet is at Navidrome's next look, so nothing depends on it."""
+    d, last, limit = D(), None, time.time() + 60
     while d.nd_on() and time.time() < limit:
         try:
             st = d.subsonic("getScanStatus").get("scanStatus", {})
-            if asked and not st.get("scanning"):
-                return True
             if not st.get("scanning"):
-                d.subsonic("startScan")
-                asked = time.time()
+                if last is None:
+                    last = st.get("lastScan") or ""
+                    d.subsonic("startScan")
+                elif (st.get("lastScan") or "") != last:
+                    return
         except Exception as e:
             print("album: Navidrome didn't answer:", e, flush=True)
             time.sleep(2)
-        time.sleep(0.3)
-    return False
+        time.sleep(0.2)
 
 
 def clear_room(job=None):
