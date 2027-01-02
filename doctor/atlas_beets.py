@@ -31,9 +31,6 @@ or a MusicBrainz hiccup can never take Doctor down:
   atlas_beets.py readd PATH [PATH ...]
       Adds files that are back in the library folder (a restore from the trash) to the beets library as one album,
       from the tags already in them.
-  atlas_beets.py rename ALBUM_ID [--album=TITLE] [--disambig=TEXT]
-      Atlas's Rename: a new title and/or disambiguation (albumdisambig) for an album. beets rewrites the tags and moves
-      the folder to match, as `beet modify -a` would; the album's other files follow it.
   atlas_beets.py english ALBUM_ID [--english=TEXT] [--track=ITEM_ID=TEXT ...]
       Atlas's English names: the album's (albumversion) and its songs' (subtitle), which Navidrome shows in brackets
       after the title. The title, the folder and the files' names stay as they are; only those two tags change. An
@@ -955,62 +952,6 @@ def one_line(v):
     return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", v or "")).strip()
 
 
-def cmd_rename(a):
-    """A new title and/or disambiguation for one album, the way `beet modify -a` would do it (without its templates,
-    so a $ or % in the name stays as typed): the album and its tracks in the library, the tags in the files when beets
-    writes tags, the album folder when beets moves or copies files. Files beets doesn't track (the animated cover,
-    a booklet) follow the album to its new folder when nothing else is left in the old one."""
-    config, lib = setup()
-    from beets import ui, util
-    alb = lib.get_album(int(a.album_id))
-    if alb is None:
-        fail("That album isn't in the beets library any more.")
-    items = list(alb.items())
-    if not items:
-        fail("That album has no tracks in beets.")
-    before = {"album": text(alb.album) or "", "albumdisambig": text(alb.albumdisambig) or ""}
-    want = dict(before)
-    if a.album is not None:
-        want["album"] = one_line(a.album)[:300]
-        if not want["album"]:
-            fail("The album needs a title.")
-    if a.disambig is not None:
-        want["albumdisambig"] = one_line(a.disambig)[:300]
-    old_dirs = sorted({os.path.dirname(text(i.path)) for i in items})
-    if want == before:
-        done({"ok": True, "changed": False, "before": before, "after": want, "dirs": old_dirs})
-    for k, v in want.items():
-        if v != before[k]:
-            alb[k] = v
-    write, move = ui.should_write(), ui.should_move()
-    with lib.transaction():
-        alb.store(inherit=True)
-    unwritten = []
-    for i in alb.items():                      # Item.try_sync, but keeping count of files beets couldn't write
-        if write and not i.try_write():
-            unwritten.append(os.path.basename(text(i.path)))
-        if move and lib.directory in util.ancestry(i.path):
-            i.move(with_album=True)
-        i.store()
-    new_dirs = sorted({os.path.dirname(text(i.path)) for i in alb.items()})
-    carried, left = [], []
-    if len(old_dirs) == 1 and len(new_dirs) == 1 and old_dirs[0] != new_dirs[0] and os.path.isdir(old_dirs[0]):
-        old, new = old_dirs[0], new_dirs[0]
-        rest = [e for e in sorted(os.listdir(old)) if e not in CLUTTER]
-        busy = any(os.path.isdir(os.path.join(old, e)) or os.path.splitext(e)[1].lower() in AUDIO_EXT for e in rest)
-        for e in rest:
-            src, dst = os.path.join(old, e), os.path.join(new, e)
-            if busy or os.path.isdir(src) or os.path.exists(dst):
-                left.append(e)
-                continue
-            move_any(src, dst)
-            carried.append(e)
-        if not left:
-            util.prune_dirs(os.fsencode(old), lib.directory, clutter=CLUTTER)
-    done({"ok": True, "changed": True, "before": before, "after": want, "dirs": new_dirs, "from": old_dirs,
-          "moved": new_dirs != old_dirs, "wrote": write, "unwritten": unwritten, "carried": carried, "left": left})
-
-
 def engtitles_mod(config):
     """plugins/engtitles.py as a module: the one beets loaded when the plugin is switched on, else loaded from beets'
     pluginpath. None when the plugin file isn't there."""
@@ -1219,10 +1160,6 @@ def main():
     u.add_argument("dest")
     r = sub.add_parser("readd")
     r.add_argument("paths", nargs="+")
-    n = sub.add_parser("rename")
-    n.add_argument("album_id")
-    n.add_argument("--album")
-    n.add_argument("--disambig")
     e = sub.add_parser("english")
     e.add_argument("album_id")
     e.add_argument("--english")
@@ -1245,7 +1182,7 @@ def main():
     a = p.parse_args()
     try:
         {"lookup": cmd_lookup, "import": cmd_import, "unimport": cmd_unimport, "readd": cmd_readd, "check": cmd_check,
-         "backfill": cmd_backfill, "songkeys-on": cmd_songkeys_on, "songkeys-undo": cmd_songkeys_undo, "rename": cmd_rename, "english": cmd_english,
+         "backfill": cmd_backfill, "songkeys-on": cmd_songkeys_on, "songkeys-undo": cmd_songkeys_undo, "english": cmd_english,
          "english-find": cmd_english_find, "artist": cmd_artist}[a.cmd](a)
     except SystemExit:
         raise
