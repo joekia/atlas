@@ -347,7 +347,8 @@
     };
   };
   // Today's date in other years: four of them, each with another number of covers and of songs that are here. `FAKE_YEARS`
-  // is another list, each `[year, listens, here, who, covers, more]`.
+  // is another list, each `[year, listens, here, who, covers, more]`. `more` can have `missing`: so many songs are not in the library,
+  // and stand behind every third of the others (`this_day_songs`).
   const thisDay = (now) => {
     const date = new Date(now * 1000), today = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const [month, its] = [SHORT[date.getMonth()], date.getDate()], year = date.getFullYear();
@@ -356,7 +357,7 @@
     const dots = many(year - Math.min(year - 1, ...years.map(([one]) => one)), (n) => year - n - 1).reverse().map((one) => { const nth = years.findIndex(([its_year]) => its_year === one); return { year: one, cover: nth >= 0 && years[nth][4] ? `al-${nth * 3}` : null, heard: nth >= 0 }; });
     return {
       today, behind: Boolean(window.FAKE_BEHIND), dots: years.length ? dots : [],
-      years: years.map(([its_year, listens, here, who, covers, more = {}], nth) => ({ day: its_year * 1000 + nth, year: its_year, date: `${month} ${its} ${its_year}`, name: `${month[0].toUpperCase()}${month.slice(1)} ${its}, ${its_year}`, listens, here, songs: Math.min(here, 40), who, mostly: false, others: 0, covers: many(covers, (n) => `al-${nth * 3 + n}`), ...more })),
+      years: years.map(([its_year, listens, here, who, covers, more = {}], nth) => ({ day: its_year * 1000 + nth, year: its_year, date: `${month} ${its} ${its_year}`, name: `${month[0].toUpperCase()}${month.slice(1)} ${its}, ${its_year}`, listens, here, songs: Math.min(here, 40), missing: 0, who, mostly: false, others: 0, covers: many(covers, (n) => `al-${nth * 3 + n}`), ...more })),
     };
   };
   // What is loved: `FAKE_LOVED`, or by the numbers.
@@ -864,11 +865,13 @@
       if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
       return told;
     },
-    this_day_songs: async ({ day, once }) => {
+    this_day_songs: async ({ day, once, missing }) => {
       if (window.FAKE_SLOW_SONGS) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_SONGS(day)));
       if (window.FAKE_NO_DAY) throw window.FAKE_NO_DAY;
-      const { here, songs } = thisDay(Date.now() / 1000).years.find((one) => one.day === day);
-      return many(window.FAKE_SOME_SONGS ?? (once ? songs : here), (n) => ({ ...song(n % 40), nth: n }));
+      const { year, here, songs, missing: gone } = thisDay(Date.now() / 1000).years.find((one) => one.day === day);
+      const ours = many(window.FAKE_SOME_SONGS ?? (once ? songs : here), (n) => ({ ...song(n % 40) }));
+      if (missing) for (let n = 0; n < gone; n += 1) ours.splice(Math.min(3 + n * 4, ours.length), 0, { id: null, title: `Missing ${n + 1} of ${year}`, artist: n === 2 ? "" : "Outsider", album: n % 2 ? "" : "Elsewhere" });
+      return ours.map((one, nth) => ({ ...one, nth }));
     },
     history_songs: ({ at, ids }) => (window.FAKE_NO_HEARD ? [] : ids ? ids.map((id) => song(Number(id.slice(2)))) : many(9, (n) => ({ ...song(n), nth: n + Math.floor(n / 2) }))),
     // Smart playlists. How many songs fit goes by how many rules there are, not by what they say. `FAKE_TRIED` changes
