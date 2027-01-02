@@ -58,21 +58,26 @@ module.exports = async ({ part, open, is, shot }) => {
     for (let at = 3; at < data.length; at += 4) if (data[at]) [light, sum] = [light + 1, (sum * 31 + data[at] * (at % 9973)) % 1000003];
     return { light: light / (data.length / 4), sum };
   });
-  const [one, two] = [await ground(), (await wait(400), await ground())];
-  is("the strokes behind it are there, and move", one.light > 0.02 && one.light < 0.5 && one.sum !== two.sum, JSON.stringify([one, two]));
-  is("they take the whole panel, under the words, and no press", await see(() => {
-    const [canvas, box, name] = [document.querySelector(".update-ground").getBoundingClientRect(), byId("ask").getBoundingClientRect(), document.querySelector(".ask-update h2").getBoundingClientRect()];
-    return Math.abs(canvas.width - box.width) <= 2 && Math.abs(canvas.height - box.height) <= 2 && document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2).tagName === "H2";
-  }));
-  const took = await see(async () => {
-    let frames = 0;
-    const real = CanvasRenderingContext2D.prototype.clearRect;
-    CanvasRenderingContext2D.prototype.clearRect = function (...where) { if (this.canvas.className === "update-ground") frames += 1; return real.apply(this, where); };
-    await new Promise((done) => setTimeout(done, 1000));
-    window.GROUND_FRAMES = () => frames;
-    return frames;
-  });
-  is("at thirty a second at most", took > 3 && took <= 33, String(took));
+  // The new look has nothing behind the art (art-steps.js).
+  const strokes = await see(() => !refreshOn);
+  is("the strokes are in today's look only", strokes === await see(() => Boolean(document.querySelector(".update-ground"))));
+  if (strokes) {
+    const [one, two] = [await ground(), (await wait(400), await ground())];
+    is("the strokes behind it are there, and move", one.light > 0.02 && one.light < 0.5 && one.sum !== two.sum, JSON.stringify([one, two]));
+    is("they take the whole panel, under the words, and no press", await see(() => {
+      const [canvas, box, name] = [document.querySelector(".update-ground").getBoundingClientRect(), byId("ask").getBoundingClientRect(), document.querySelector(".ask-update h2").getBoundingClientRect()];
+      return Math.abs(canvas.width - box.width) <= 2 && Math.abs(canvas.height - box.height) <= 2 && document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2).tagName === "H2";
+    }));
+    const took = await see(async () => {
+      let frames = 0;
+      const real = CanvasRenderingContext2D.prototype.clearRect;
+      CanvasRenderingContext2D.prototype.clearRect = function (...where) { if (this.canvas.className === "update-ground") frames += 1; return real.apply(this, where); };
+      await new Promise((done) => setTimeout(done, 1000));
+      window.GROUND_FRAMES = () => frames;
+      return frames;
+    });
+    is("at thirty a second at most", took > 3 && took <= 33, String(took));
+  }
   await tell({ state: "fetching" });
   is("while a newer one takes its place, Update waits", await see(() => document.querySelector(".ask-update button").disabled));
   await ready(77);
@@ -80,9 +85,11 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.keyboard.press("Escape");
   is("Escape is Later: nothing closes, and the note stays", !(await isOpen()) && await noted() && (await asked()) === 0);
   await wait(100);
-  const after = await see(() => window.GROUND_FRAMES());
-  await wait(500);
-  is("nothing moves any more once it is closed", (await see(() => window.GROUND_FRAMES())) === after);
+  if (strokes) {
+    const after = await see(() => window.GROUND_FRAMES());
+    await wait(500);
+    is("nothing moves any more once it is closed", (await see(() => window.GROUND_FRAMES())) === after);
+  }
   await page.click("#bar-update-open");
   await until(() => byId("ask").open);
   await page.mouse.click(200, 200);
@@ -123,8 +130,10 @@ module.exports = async ({ part, open, is, shot }) => {
   await ready(14, { canary: true });
   await comes();
   await page.click("#bar-update-open");
-  const [still, later] = [await ground(), (await wait(500), await ground())];
-  is("with less motion asked for they stand still", still.light > 0.02 && still.sum === later.sum, JSON.stringify([still, later]));
+  if (strokes) {
+    const [still, later] = [await ground(), (await wait(500), await ground())];
+    is("with less motion asked for they stand still", still.light > 0.02 && still.sum === later.sum, JSON.stringify([still, later]));
+  }
   await page.keyboard.press("Escape");
   await page.emulateMedia({ reducedMotion: null });
 
