@@ -85,6 +85,7 @@
 .update-facts dt { text-align: left; }
 .update-facts dd { text-align: right; }
 .ask-update .small { margin: 0; color: var(--ink-muted); }
+.ask-update .is-wrong { color: var(--signal); }
 
 @media (max-height: 680px) {
   .news-foot { padding: 10px 0 12px; }

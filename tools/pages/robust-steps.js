@@ -143,6 +143,25 @@ module.exports = async ({ part, open, is, shot }) => {
     await wait(400);
     is("and goes on when they can", (await asked("player_shuffle")).length === shuffled + 1);
 
+    // ---- An update that can't be put in
+    const WHY = "ATLAS can't close right now.";
+    await see((why) => {
+      window.FAILS.update_restart = why;
+      const how = { version: "0.5.0", why: null, on_show: null, newest: null, canary: false, running: 75, state: "app", ready: { number: 76, version: "0.6.0" } };
+      window.FAKE_KEEP("update", how);
+      window.FAKE_EMIT("update", how);
+      openUpdate();
+    }, WHY);
+    await page.keyboard.press("Enter");
+    is("an update that is refused says why, and can be tried again", await until((why) => document.querySelector(".ask-update .is-wrong")?.textContent === why && !document.querySelector(".ask-update button").disabled, WHY, 1500));
+    await shot(page, "robust-update");
+    await page.keyboard.press("Escape");
+    await see(() => openSettings());
+    await see(() => byId("update-restart").click());
+    is("so does Restart in the Settings", await until((why) => byId("update-said").textContent === why, WHY, 1500));
+    await see(() => closeSettings());
+    await page.close();
+
     // ---- The window is Windows' from a press on its top row on
     await start({ width: 1280, height: 800 }, { before: () => (window.FAKE_PC = { large: false, whole: false, front: true }) });
     await page.mouse.move(640, 4);

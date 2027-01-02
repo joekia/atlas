@@ -222,7 +222,7 @@ function startUpdates() {
     if (updates?.state !== "fetching") said("update-said", "Asking GitHub.", false);
     tauri.core.invoke("update_check");
   });
-  byId("update-restart").addEventListener("click", () => tauri.core.invoke("update_restart"));
+  byId("update-restart").addEventListener("click", () => tauri.core.invoke("update_restart").catch((why) => said("update-said", String(why), true)));
   byId("update-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const key = byId("update-key").value;
