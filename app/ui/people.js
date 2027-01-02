@@ -91,6 +91,12 @@ async function askPeople(id) {
   if (song && song.id === id) drawPeople();
 }
 
+// The connection is back: what could not be asked for is asked for now.
+function peopleAgain() {
+  for (const [id, { failed }] of peopleOf) if (failed) peopleOf.delete(id);
+  drawPeople();
+}
+
 // ---- Everything of one person
 
 async function personPlace(place, have) {

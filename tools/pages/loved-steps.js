@@ -124,5 +124,14 @@ module.exports = async ({ part, open, is, shot }) => {
   await to({ kind: "artist", id: "ar-4" });
   await page.waitForTimeout(500);
   is("and with neither there is no room left open", await see(() => !document.querySelector(".artist-best")?.offsetHeight));
+
+  // Who made the song that plays, when it could not be asked for.
+  await see(() => { window.FAKE_PEOPLE = () => { throw "Atlas can't be reached."; }; window.FAKE_NO_LINE = true; });
+  await until(() => !lineUp);
+  await page.click("#toggle-people");
+  await until(() => byId("people-said").textContent.includes("Atlas can't be reached."));
+  await page.waitForTimeout(5200);
+  await see(() => { delete window.FAKE_PEOPLE; window.FAKE_NO_LINE = false; });
+  is("who made the song is asked for again when the connection is back", await until(() => document.querySelectorAll("#people .person-row").length === 5 && !byId("people-said").textContent));
   await page.close();
 };

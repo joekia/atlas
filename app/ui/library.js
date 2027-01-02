@@ -1110,6 +1110,7 @@ async function openLibrary() {
 function refreshLibrary() {
   wordsOf.clear();
   if (wordsOnShow()) drawNow();
+  peopleAgain();
   for (const old of drawn()) old.place.stale = true;
   if (!here) return;
   const active = here;
