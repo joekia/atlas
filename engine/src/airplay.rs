@@ -11,6 +11,7 @@
 //! - A speaker plays what it gets two seconds later. A pause and a jump are said to it, so they are heard at once. What was sent
 //!   and not heard by then is sent again when the music goes on.
 //! - The line stays open from song to song, and for `RESTS` after the last one.
+//! - A speaker that goes away leaves the song waiting (`Output::waits_for`): it does not come out of the computer instead.
 //!
 //! What needs a password or a pairing is not done, and the speaker says so in the list. No test ever sends to a real speaker:
 //! they stand in the family's rooms. `tests/airplay.rs` has a pretend one, and `tools/nas-try-airplay.sh` a real receiver
@@ -295,7 +296,8 @@ impl Air {
     }
 
     /// The speaker of this name, as `listed` gives it, to play to. One that isn't known is looked for, also when the last look was
-    /// just now: its answer to that one can have got lost, and without it the music would go to this computer's own output.
+    /// just now: its answer to that one can have got lost. One that does not answer then is a speaker too, which can't be had: the
+    /// song is to wait for it, and not to go to this computer's own output.
     pub fn open(self: &Arc<Self>, name: &str) -> Option<Speaker> {
         let called = name.strip_suffix(MARK)?;
         let known = || self.found().into_iter().find(|one| one.name == called && one.wont.is_none());
@@ -306,7 +308,9 @@ impl Air {
                 self.ask(Duration::from_millis(1500));
                 known()
             })
-        })?;
+        });
+        let gone = || Found { name: called.to_string(), at: (Ipv4Addr::UNSPECIFIED, 0).into(), greets: false, wont: Some("it is not on this network any more") };
+        let to = to.unwrap_or_else(gone);
         Some(Speaker { air: self.clone(), to, line: None })
     }
 
@@ -337,7 +341,7 @@ impl Air {
     /// Whether this speaker can be played to: the line to it is open then, and waits for the song. Nothing is heard yet. It takes a
     /// moment. An error is why not: a sentence without its full stop.
     pub fn reach(self: &Arc<Self>, name: &str) -> Result<(), String> {
-        let speaker = self.open(name).ok_or("it is not on this network any more")?;
+        let speaker = self.open(name).ok_or("it is no speaker")?;
         self.line_to(&speaker.to).map(|_| ())
     }
 
@@ -349,6 +353,9 @@ impl Air {
     }
 
     fn line_to(&self, to: &Found) -> Result<Arc<Line>, String> {
+        if let Some(why) = to.wont {
+            return Err(format!("{} could not be had: {why}", to.name));
+        }
         let mut lines = lock(&self.lines);
         lines.retain(|line| line.is_open());
         // By its name: a second line to a speaker that has one would throw the first one out.
@@ -405,6 +412,10 @@ impl Output for Speaker {
 
     fn late(&self) -> Duration {
         Duration::from_secs(u64::from(LATE / RATE))
+    }
+
+    fn waits_for(&self) -> Option<String> {
+        Some(self.to.name.clone())
     }
 
     fn never_exact(&self) -> Option<&'static str> {

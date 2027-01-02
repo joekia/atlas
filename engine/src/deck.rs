@@ -269,6 +269,8 @@ struct Told {
     readout: Option<play::Shown>,
     /// True when the play that `state` is about broke off because of the device.
     device_lost: bool,
+    /// The name of that device, when the song is to wait for it (`Output::waits_for`).
+    waits_for: Option<String>,
     /// The lines for the record, each with its number. The oldest go when there are too many.
     lines: VecDeque<(u64, String)>,
     /// How many lines there have ever been: the number of the newest.
@@ -466,7 +468,7 @@ impl Shared {
     fn begins(&self, play: u64, name: &str, follows: Option<u64>) {
         let mut told = self.told();
         (told.play, told.state, told.song, told.follows, told.readout, told.device_lost) = (play, State::Opening, name.to_string(), follows, None, false);
-        told.mix = None;
+        (told.mix, told.waits_for) = (None, None);
     }
 
     /// Says what is heard, to whoever the app named.
@@ -505,6 +507,7 @@ impl Deck {
                 follows: None,
                 readout: None,
                 device_lost: false,
+                waits_for: None,
                 lines: VecDeque::new(),
                 said: 0,
                 asked: 0,
@@ -768,6 +771,9 @@ impl Deck {
             // True when the play broke off because of the device: it went away, its rate was changed, or
             // it stopped taking samples. The song itself was not at fault.
             "device_lost": told.device_lost,
+            // Then the name of the device, when it is a speaker in another room: the song is to wait for it, and to be played by
+            // nothing else.
+            "waits_for": told.waits_for,
             "at": at,
             "length": told.length,
             // True while the song that plays can be jumped in.
@@ -1119,6 +1125,22 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
         shared.stands(number, State::Declined);
         answer(json!({"then": "web", "play": number, "said": said}));
     };
+    // The speaker that it goes to can't be had. Nobody plays it: it waits for that one.
+    let waits = |speaker: String, why: &str| {
+        let said = format!("Not played: {} The song waits.", sentence(why));
+        shared.say(&said);
+        {
+            let mut told = shared.told();
+            // One that plays on another output until it is heard there is silent now.
+            let at = told.feed.take().map_or(from, |old| {
+                old.cut();
+                told.heard(&old)
+            });
+            (told.play, told.state, told.readout, told.device_lost, told.at_end) = (number, State::Failed, None, true, Some(at));
+            told.waits_for = Some(speaker.clone());
+        }
+        answer(json!({"then": "waits", "play": number, "waits_for": speaker, "said": said}));
+    };
     // One that is handed over is heard all the while.
     if leaves.is_none() {
         shared.begins(number, &name, follows);
@@ -1201,7 +1223,11 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
                 };
             }
             Err(why) => {
-                decline(&format!("{}: the device, {}, could not be opened: {why}", format.readout(), output.name()));
+                let why = format!("{}: the device, {}, could not be opened: {why}", format.readout(), output.name());
+                match output.waits_for() {
+                    Some(speaker) => waits(speaker, &why),
+                    None => decline(&why),
+                }
                 return None;
             }
         }
@@ -1724,8 +1750,9 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
         let mut told = shared.told();
         if !handed && told.feed.as_ref().is_some_and(|theirs| Arc::ptr_eq(theirs, &feed)) {
             told.lets_go();
-            // Where the song got to is kept, for whoever asks after its end.
-            told.at_end = Some(told.place(&feed));
+            // Where the song got to is kept, for whoever asks after its end. What a speaker had of it and nobody heard is to come again.
+            let waits = matches!(outcome, Outcome::Lost(_)) && output.waits_for().is_some();
+            told.at_end = Some(if waits { told.heard(&feed) } else { told.place(&feed) });
             told.feed = None;
         }
     }
@@ -1774,6 +1801,7 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
             shared.say(&format!("playing broke off: {}", sentence(&why)));
             let mut told = shared.told();
             (told.play, told.state, told.readout, told.device_lost) = (number, State::Failed, None, true);
+            told.waits_for = output.waits_for();
         }
     }
     None

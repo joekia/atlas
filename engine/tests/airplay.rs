@@ -6,7 +6,7 @@ mod common;
 
 use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,6 +25,10 @@ struct Heard {
     again: Mutex<Vec<u16>>,
     time_told: AtomicBool,
     refuses: AtomicBool,
+    /// It hangs up, and answers nobody: switched off, or out of the house.
+    gone: AtomicBool,
+    /// Its next answer comes so many milliseconds late.
+    late: AtomicU64,
 }
 
 /// Reads the samples out of a packet that was not squeezed.
@@ -49,10 +53,11 @@ fn speaker() -> (Found, Arc<Heard>) {
                 loop {
                     let mut head = String::new();
                     while !head.ends_with("\r\n\r\n") {
-                        if reader.read_line(&mut head).unwrap_or(0) == 0 {
+                        if reader.read_line(&mut head).unwrap_or(0) == 0 || its.gone.load(Ordering::SeqCst) {
                             return;
                         }
                     }
+                    thread::sleep(Duration::from_millis(its.late.swap(0, Ordering::SeqCst)));
                     let header = |name: &str| head.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(": ")).map(str::to_string);
                     let mut body = vec![0; header("Content-Length").map_or(0, |length| length.parse().unwrap())];
                     reader.read_exact(&mut body).unwrap();
@@ -255,6 +260,37 @@ fn after_a_jump_nothing_of_the_old_place_is_heard() {
     feed.finish().unwrap();
     assert!(until(|| music(&heard).len() >= before + 40_000));
     assert!(music(&heard)[before..].iter().all(|sample| *sample == -5));
+}
+
+/// It would come out of the computer itself otherwise, with everybody asleep or out.
+#[test]
+fn a_song_waits_when_its_speaker_goes_away() {
+    let (to, heard) = speaker();
+    let air = had(&to);
+    let airs = air.clone();
+    let deck = Deck::new(Box::new(move || Ok((Box::new(airs.open("Kitchen (AirPlay)").unwrap()) as Box<dyn Output>, None))));
+    let file = plain_flac(&counted(0, 12 * 2 * RATE as usize).iter().map(|sample| sample >> 16).collect::<Vec<_>>(), 2, 4096).0;
+    let play = || deck.play("a song", Box::new(Cursor::new(file.clone())), Arc::default());
+    assert_eq!(play()["then"], "engine");
+    assert!(until(|| music(&heard).len() > 3 * 2 * RATE as usize));
+    assert!(deck.told(0)["waits_for"].is_null());
+    heard.gone.store(true, Ordering::SeqCst);
+    assert!(until(|| deck.told(0)["state"] == "failed"));
+    let told = deck.told(0);
+    assert_eq!((told["device_lost"].clone(), told["waits_for"].clone()), (true.into(), "Kitchen".into()));
+    // It goes on from what was heard of it. The speaker had two seconds more.
+    let (at, sent) = (told["at"].as_f64().unwrap(), music(&heard).len() as f64 / 2.0 / f64::from(RATE));
+    assert!((sent - 2.0 - at).abs() < 0.3, "{at}, and {sent} were sent");
+    // It is still gone, and then it is back.
+    let answer = play();
+    assert_eq!((answer["then"].clone(), answer["waits_for"].clone()), ("waits".into(), "Kitchen".into()));
+    assert!(answer["said"].as_str().unwrap().contains("Kitchen could not be had"), "{answer}");
+    heard.gone.store(false, Ordering::SeqCst);
+    assert_eq!(play()["then"], "engine");
+    assert!(deck.told(0)["waits_for"].is_null());
+    // One that nobody knows of any more is not passed over for the computer's own output either.
+    let why = air.open("Bath (AirPlay)").unwrap().start(&PLAN, Feed::new(RATE, 2)).unwrap_err();
+    assert_eq!(why, "Bath could not be had: it is not on this network any more");
 }
 
 /// The sound card of this computer: it takes the music in its own time.
