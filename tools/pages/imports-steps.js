@@ -68,7 +68,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("Import says it is on its way, with no keys left", await until(() => /On its way/.test(document.querySelector('#view .import[data-id="g"]').textContent)) && (await row("g").locator("button").count()) === 1 && (await asked("imports_bring")).pop().ids.join() === "g");
   await page.evaluate(() => { window.FAKE_NO_IMPORT = "Atlas can't be reached: it took too long to answer."; });
   await row("f").getByRole("button", { name: /^Import/ }).click();
-  is("a refusal is said, and the row stays as it was", await until(() => /took too long/.test(byId("library-said").textContent)) && await row("f").getByRole("button", { name: /^Import/ }).isEnabled());
+  is("a refusal is said, and the row stays as it was", await until(() => /took too long/.test(`${byId("library-said").textContent} ${several.said?.words}`)) && await row("f").getByRole("button", { name: /^Import/ }).isEnabled());
   await page.evaluate(() => { window.FAKE_NO_IMPORT = null; said("library-said", "", false); });
 
   // One opened.

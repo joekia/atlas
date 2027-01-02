@@ -2995,7 +2995,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#go-playlists");
   await now();
   const heads = () => page.locator("#view > .artist-kind").allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, " ").toLowerCase()).join());
-  is("with nothing pinned the playlists are one list", /^all playlists \d$/.test(await heads()) && (await page.locator("#view .pin").count()) === 0);
+  is("with nothing pinned the playlists are one list", (await heads()) === "" && (await page.locator("#view .pin").count()) === 0);
   const pinnable = (words) => page.locator("#view .list-spot").filter({ hasText: words });
   is("the pin on a card stays out of sight until it is pointed at", (await pinnable("Sunday").locator(".mini[data-sign=pin]").evaluate((key) => getComputedStyle(key).opacity)) === "0");
   for (const name of ["Sunday", "Late night"]) {
@@ -3202,7 +3202,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await now();
     await page.click("#shows");
     await page.locator("#shows-menu").getByText("Your months", { exact: true }).click();
-    is("switched off under Show, the months are among the other playlists", await until(() => !document.querySelector(".month, .month-old") && document.querySelectorAll("#view > .grid .card").length === 7) && (await headings()) === "all playlists 7");
+    is("switched off under Show, the months are among the other playlists", await until(() => !document.querySelector(".month, .month-old") && document.querySelectorAll("#view > .grid .card").length === 7) && (await headings()) === "");
     await page.locator("#shows-menu").getByText("Your months", { exact: true }).click();
     is("and they come back", await until(() => document.querySelector(".month") && document.querySelectorAll(".month-old").length === 3));
     await page.keyboard.press("Escape");
@@ -5268,10 +5268,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   if (part("playlists")) {
   page = await open(WIDE);
   const card = (words) => page.locator("#view > .grid .card").filter({ hasText: words });
-  // The folders and the playlists stand under what ATLAS made: a drag begins with both ends in sight.
-  const inSight = () => page.evaluate(() => document.querySelector("#view > .made") && document.querySelector("#view > .grid").scrollIntoView());
   const drag = async (what, onto, picture) => {
-    await inSight();
     const [a, b] = [await what.boundingBox(), await onto.boundingBox()];
     await page.mouse.move(a.x + 40, a.y + 40);
     await page.mouse.down();
@@ -5295,8 +5292,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("folders are made and come first", (await page.locator("#view > .grid .card").first().innerText()).startsWith("Moods"));
   // What is picked up goes along with the pointer. Escape voids it, and Ctrl+Z takes back what was done.
   const puts = () => page.evaluate(() => window.FAKE_ASKED.filter(([one]) => one === "playlist_put" || one === "folder_move").length);
-  const pick = async (what, onto, asItStands = false) => {
-    if (!asItStands) await inSight();
+  const pick = async (what, onto) => {
     const [a, b] = [await what.boundingBox(), await onto.boundingBox()];
     await page.mouse.move(a.x + 40, a.y + 40);
     await page.mouse.down();
@@ -5344,7 +5340,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate(() => { const box = scroller(); box.scrollTop = box.scrollHeight; });
   await now();
   const last = page.locator("#view .grid .list-spot .card").last(), lastName = await last.locator(".card-title").innerText();
-  await pick(last, page.locator("#bar"), true);
+  await pick(last, page.locator("#bar"));
   is("folders that are out of sight stand at the foot, under Drop it in", await page.evaluate(() => {
     const foot = document.querySelector(".carry-foot"), box = foot && foot.getBoundingClientRect();
     return foot && /Drop it in/i.test(foot.innerText) && [...foot.querySelectorAll(".carry-offer")].map((one) => one.innerText.trim()).join() === "Moods,Years" && box.bottom <= byId("bar").getBoundingClientRect().top && box.left >= scroller().getBoundingClientRect().left;

@@ -523,8 +523,6 @@ async function changeAndShow(command, about) {
 async function playlistsPlace(place, have) {
   if (hasImports(place)) return importsPlace(place, have);
   if (have && !place.id && monthsOld(place)) have = [];
-  // The two that ATLAS makes look after themselves (dial.js).
-  const made = place.id ? null : madeForYou(place);
   const got = await atHand(place, { audiomuse: audiomuseShown }, have);
   if (got.same) {
     return null;
@@ -578,7 +576,6 @@ async function playlistsPlace(place, have) {
     }, "danger"]);
   }
   nodes.push(signKeys(keys));
-  if (made) nodes.push(made);
   if (why) {
     nodes.push(el("p", "small is-wrong", why));
   }
@@ -593,7 +590,7 @@ async function playlistsPlace(place, have) {
     row.append(...pins.map(pinCard));
     nodes.push(kindHead("Pinned", pins.length), row);
   }
-  if ((made || apart.length) && (lists.length > apart.length || folders.length)) nodes.push(kindHead("All playlists", lists.length - apart.length));
+  if (apart.length && (lists.length > apart.length || folders.length)) nodes.push(kindHead("All playlists", lists.length - apart.length));
   const grid = el("div", "grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
