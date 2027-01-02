@@ -4184,7 +4184,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await until(() => shown && here.kind === "library");
     await page.evaluate(() => { Object.assign(window.FAKE_HEARD, { mark: "g4", listens: 1900 }); window.FAKE_BROUGHT = {}; lookedAt = -Infinity; return lookForListens(); });
     await page.click("#back");
-    is("Back has what was heard meanwhile", await until(() => document.querySelector(".past-numbers dd").textContent === "1,900") && await page.evaluate(() => document.querySelectorAll(".past-session").length === 22));
+    // (in the new look the page slides in, and is not there yet at the first look)
+    is("Back has what was heard meanwhile", await until(() => document.querySelector(".past-numbers dd")?.textContent === "1,900") && await page.evaluate(() => document.querySelectorAll(".past-session").length === 22));
     await page.close();
 
     // The day turns, and the computer is taken to another zone.
