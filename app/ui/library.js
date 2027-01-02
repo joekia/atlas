@@ -1058,7 +1058,7 @@ async function refresh(quiet = false, lit = !quiet) {
     byId("where").textContent = made.title;
     const on = document.activeElement, held = view.contains(on);
     // A whole list has put what is new of it in its place itself.
-    if (!made.nodes.every((node, at) => node === view.childNodes[at])) view.replaceChildren(...made.nodes);
+    if (made.nodes.length !== view.childNodes.length || !made.nodes.every((node, at) => node === view.childNodes[at])) view.replaceChildren(...made.nodes);
     // What was kept of this same place is old now.
     for (const old of drawn()) if (old.place === place && old.nodes) Object.assign(old, { nodes: made.nodes, title: made.title });
     // The keyboard stays where it was when that is still there, and otherwise in the page: not at the top of the window.

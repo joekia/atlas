@@ -3267,7 +3267,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   }
   const dimFavorites = onFavorites.filter(({ clear, least }) => clear < least);
   if (dimFavorites.length) console.log(`     too dim: ${dimFavorites.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
-  is("small words can be read in the boxes of Favorites", onFavorites.length === 30 && !dimFavorites.length);
+  is("small words can be read in the boxes of Favorites", onFavorites.length === 35 && !dimFavorites.length);
   await shot(page, "favorites-photo");
   await page.evaluate(() => {
     Object.assign(window, { FAKE_SLEEVE: null, FAKE_LOOK: null, FAKE_LOVED: { songs: [], seconds: 0, albums: [], artists: [] } });
