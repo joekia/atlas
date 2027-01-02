@@ -212,10 +212,17 @@ pub fn delete(server: &Server, id: &str) -> Result<Json, String> {
 }
 
 /// Of each playlist, held from looking at what is in it until it is changed: songs are moved and taken out by their places, and
-/// the second of two fast presses would go by places that are old by then, and take out the song that moved up.
+/// the second of two fast presses would go by places that are old by then, and take out the song that moved up. In it are the
+/// last moves that stopped halfway, for when they are asked for again.
 static CHANGES: LazyLock<Mutex<HashMap<String, Arc<Turn>>>> = LazyLock::new(Mutex::default);
 
-type Turn = Mutex<()>;
+type Turn = Mutex<Option<Stopped>>;
+
+/// Moves of which some were made: all of them, and the songs of the playlist as they were before the first.
+struct Stopped {
+    moves: Vec<(usize, usize)>,
+    was: Vec<String>,
+}
 
 fn turn(server: &Server, id: &str) -> Arc<Turn> {
     held(&CHANGES).entry(format!("{}\n{id}", server.address())).or_default().clone()
@@ -302,21 +309,21 @@ pub fn back(server: &Server, id: &str, songs: &[Placed], left: Option<usize>) ->
         return Ok(Json::Null);
     }
     let turn = turn(server, id);
-    let _mine = held(&turn);
+    let mut stopped = held(&turn);
     let mut there = server.playlist_ids(id).map_err(in_words)?;
     let from = |end: usize| moves(end + songs.len(), &songs.iter().enumerate().map(|(nth, one)| (end + nth + 1, one.at)).collect::<Vec<_>>());
     if let Some(left) = left.filter(|left| there.len() == left + songs.len()) {
         // There are as many as there are to be. Are they the same ones, at the end or on their way from there?
         let at_the_end = |there: &[String]| there[left..].iter().eq(songs.iter().map(|one| &one.song));
         let all = from(left);
-        if let Some((was, made)) = so_far(&there, &all, at_the_end) {
-            return go_on(server, id, &all, was, made);
+        if let Some((was, made)) = so_far(stopped.take(), &there, &all, at_the_end) {
+            return go_on(server, id, &mut stopped, Stopped { moves: all, was }, made);
         }
     }
     let (end, back): (usize, Vec<String>) = (there.len(), songs.iter().map(|one| one.song.clone()).collect());
     there.extend_from_slice(&back);
     is_made(server, id, server.playlist_add(id, &back), &there)?;
-    go_on(server, id, &from(end), there, 0)
+    go_on(server, id, &mut stopped, Stopped { moves: from(end), was: there }, 0)
 }
 
 /// A song in a playlist, and the place it is to have.
@@ -331,11 +338,11 @@ pub struct Moved {
 /// `at` and `to` the other way round take it back. One that stopped halfway goes on from there when it is asked for again.
 pub fn places(server: &Server, id: &str, songs: &[Moved]) -> Result<Json, String> {
     let turn = turn(server, id);
-    let _mine = held(&turn);
+    let mut stopped = held(&turn);
     let there = server.playlist_ids(id).map_err(in_words)?;
     let all = moves(there.len(), &songs.iter().map(|one| (one.from.at, one.to)).collect::<Vec<_>>());
-    let (was, made) = so_far(&there, &all, |there| at_their_places(there, songs.iter().map(|one| &one.from))).ok_or(CHANGED)?;
-    go_on(server, id, &all, was, made)
+    let (was, made) = so_far(stopped.take(), &there, &all, |there| at_their_places(there, songs.iter().map(|one| &one.from))).ok_or(CHANGED)?;
+    go_on(server, id, &mut stopped, Stopped { moves: all, was }, made)
 }
 
 fn shifted(songs: &mut Vec<String>, (from, to): (usize, usize)) {
@@ -344,8 +351,18 @@ fn shifted(songs: &mut Vec<String>, (from, to): (usize, usize)) {
 }
 
 /// Navidrome makes one move at a time, and the line can go in between. How the playlist was before the first of `all`, and how
-/// many of them are made: none yet, all, or some. `is_before` tells whether it can have been like this before them.
-fn so_far(there: &[String], all: &[(usize, usize)], is_before: impl Fn(&[String]) -> bool) -> Option<(Vec<String>, usize)> {
+/// many of them are made: none yet, all, or some. `is_before` tells whether it can have been like this before them. With a song in
+/// it twice that can hold halfway too, so what stopped here is gone by first.
+fn so_far(stopped: Option<Stopped>, there: &[String], all: &[(usize, usize)], is_before: impl Fn(&[String]) -> bool) -> Option<(Vec<String>, usize)> {
+    if let Some(one) = stopped.filter(|one| one.moves == all && is_before(&one.was)) {
+        let mut now = one.was.clone();
+        for made in 0..=all.len() {
+            if now == there {
+                return Some((one.was, made));
+            }
+            all.get(made).into_iter().for_each(|&next| shifted(&mut now, next));
+        }
+    }
     (0..=all.len()).find_map(|made| {
         let mut was = there.to_vec();
         all[..made].iter().rev().for_each(|&(from, to)| shifted(&mut was, (to, from)));
@@ -353,12 +370,16 @@ fn so_far(there: &[String], all: &[(usize, usize)], is_before: impl Fn(&[String]
     })
 }
 
-/// Makes the moves that are still to be made. `now` is how the playlist was before the first of them all.
-fn go_on(server: &Server, id: &str, all: &[(usize, usize)], mut now: Vec<String>, made: usize) -> Result<Json, String> {
-    for (nth, &(from, to)) in all.iter().enumerate() {
+/// Makes the moves that are still to be made, and keeps in mind (`stopped`) where that stops.
+fn go_on(server: &Server, id: &str, stopped: &mut Option<Stopped>, all: Stopped, made: usize) -> Result<Json, String> {
+    let mut now = all.was.clone();
+    for (nth, &(from, to)) in all.moves.iter().enumerate() {
         shifted(&mut now, (from, to));
-        if nth >= made {
-            is_made(server, id, server.playlist_move(id, from, to), &now)?;
+        if nth >= made
+            && let Err(why) = is_made(server, id, server.playlist_move(id, from, to), &now)
+        {
+            *stopped = Some(all);
+            return Err(why);
         }
     }
     Ok(Json::Null)

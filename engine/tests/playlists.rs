@@ -386,6 +386,8 @@ fn what_stopped_halfway_goes_on_from_there() {
                 (&ALL, vec![(6, "b"), (2, "b")]),
                 (&ALL, vec![(3, "c"), (1, "a"), (5, "d"), (7, "e")]),
                 (&ALL, (1..=7).zip(ALL).collect()),
+                // With the first of the two back, the end is as it was before.
+                (&["a", "b", "c", "a"], vec![(1, "a"), (2, "b")]),
             ] {
                 all_of_them.spawn(move || (0..=some.len()).for_each(|through| out(how, all, &some, through)));
             }
@@ -397,6 +399,54 @@ fn what_stopped_halfway_goes_on_from_there() {
     playlists::add(&server, "pl-1", &ids_of(&["x"])).unwrap();
     playlists::back(&server, "pl-1", &placed(&[(1, "a")]), left).unwrap();
     assert_eq!(held.lock().unwrap().join(""), "abcx");
+}
+
+/// The same for several songs that were moved, and for the Undo of that: it is the same with the places the other way round. Also
+/// where a song is in the playlist twice, and when it stops again and again.
+#[test]
+fn songs_that_were_moved_go_on_from_where_that_stopped() {
+    type Ways = &'static [(usize, usize)];
+    const MOVED: [(&str, Ways); 7] = [
+        ("abcdef", &[(2, 4), (3, 5), (6, 6)]),
+        ("abcdefgh", &[(1, 6), (2, 7), (3, 8)]),
+        ("abcdefgh", &[(6, 1), (7, 2), (8, 3)]),
+        ("abcdefgh", &[(2, 5), (5, 6), (8, 7)]),
+        ("abcabcab", &[(1, 5), (4, 6), (6, 7)]),
+        ("aabaab", &[(1, 4), (4, 5), (5, 6)]),
+        ("aaab", &[(1, 3), (2, 4)]),
+    ];
+    let stops = |how: Change, songs: &str, ways: &[(usize, usize)], through: usize, turns: usize| {
+        let (breaks, all) = (Breaks::default(), songs.split("").filter(|song| !song.is_empty()).collect::<Vec<_>>());
+        let (_navidrome, server, held) = breaking(&all, breaks.clone());
+        let moved = |back: bool| ways.iter().map(|&(at, to)| Moved { from: Placed { at: if back { to } else { at }, song: all[at - 1].to_string() }, to: if back { at } else { to } }).collect::<Vec<_>>();
+        playlists::places(&server, "pl-1", &moved(false)).unwrap();
+        let there = held.lock().unwrap().join("");
+        for (back, ends) in [(true, songs), (false, &there)] {
+            for _ in 0..turns {
+                *breaks.lock().unwrap() = Some((through, how));
+                let stopped = playlists::places(&server, "pl-1", &moved(back));
+                *breaks.lock().unwrap() = None;
+                if stopped.is_ok() {
+                    break;
+                }
+            }
+            if held.lock().unwrap().join("") != ends {
+                playlists::places(&server, "pl-1", &moved(back)).unwrap();
+            }
+            assert_eq!(held.lock().unwrap().join(""), ends, "{songs} {ways:?}, back {back}, stopped {turns} times after {through}, {how:?}");
+        }
+    };
+    thread::scope(|all| {
+        for how in [Change::Refused, Change::Lost, Change::Gone] {
+            for (songs, ways) in MOVED {
+                all.spawn(move || {
+                    for (through, turns) in [(1, 1), (2, 1), (0, 2)] {
+                        stops(how, songs, ways, through, turns);
+                    }
+                });
+            }
+        }
+    });
 }
 
 #[test]
