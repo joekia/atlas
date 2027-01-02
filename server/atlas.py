@@ -58,8 +58,9 @@ import atlas_words  # noqa: E402  (beside this file: finding a song by its words
 import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
 import atlas_backup  # noqa: E402  (beside this file: what the desktop app keeps a safety copy of, backup1)
 import atlas_copies  # noqa: E402  (beside this file: every song ready made as Opus, for an iPhone that takes them all, copies1)
+import atlas_mix  # noqa: E402  (beside this file: the one Daily mix of all devices, onemix1)
 
-VERSION = "0.6.85"
+VERSION = "0.6.86"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -5111,6 +5112,7 @@ def slskd_cancel(user, f, remove=False):
 
 REPAIR_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
 CONNECT = atlas_connect.Connect()
+MIX = atlas_mix.Mixes(HOME, CONNECT.mix_is, log)
 BACKUP = atlas_backup.Backup(HOME, DOCTOR_DIR, BEETS_DB, ND_DB, MUSIC_ROOT, VIDEO_DIR, log)
 COPIES = atlas_copies.Copies(HOME, ND_DB, MUSIC_ROOT, FFMPEG, lambda: not settings().get("copies_off"), log)
 REPAIR = atlas_repair.Repair(HOME, DOCTOR_DIR, BEETS_DB, MUSIC_ROOT, {
@@ -6118,6 +6120,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/connect/queue":
                 code, res = CONNECT.queue((q.get("device") or [""])[0])
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
+            if path == "/api/daily-mix":
+                code, res = MIX.view((q.get("day") or [""])[0])
+                return self.send(code, json.dumps(res), cache="no-store")
             if path == "/api/backup" or path.startswith("/api/backup/"):
                 return self.backup(path[11:], q)
             if path == "/api/copies" or path.startswith("/api/copies/"):
@@ -6256,6 +6261,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/connect/now", "/api/connect/do", "/api/connect/bye"):
             code, res = CONNECT.post(path.rsplit("/", 1)[1], self.sent(512 * 1024))      # the songs of a queue of 5,000 are about 200 KB
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
+        if path == "/api/daily-mix":
+            code, res = MIX.post(self.sent(16 * 1024))      # a hundred ids are 7 KB at most
+            return self.send(code, json.dumps(res), cache="no-store")
         if path == "/api/repair":            # search, get and stop are Joey's presses
             code, res = REPAIR.post(self.sent(4096))
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")

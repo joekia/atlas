@@ -77,7 +77,7 @@ for f in sorted(sum((glob.glob("/src/%s/*.py" % d) for d in ("server", "doctor",
         print("  FAIL", f[5:], e)
 print("  python %d.%d: every .py compiles" % sys.version_info[:2] if not bad else "  %d FAILED" % bad)
 sys.exit(1 if bad else 0)' || bad=1
-  for t in test_folders.py test_videos.py test_playlist_memory.py test_moments.py test_readings.py test_words.py test_repair_api.py test_album.py test_connect.py test_backup.py test_english_lyrics.py test_vibe.py test_way.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
+  for t in test_folders.py test_videos.py test_playlist_memory.py test_moments.py test_readings.py test_words.py test_repair_api.py test_album.py test_connect.py test_daily_mix.py test_backup.py test_english_lyrics.py test_vibe.py test_way.py test_playlists.py test_serve.py test_songkeys.py test_credits.py test_soulseek.py test_spotify_playlists.py test_releases.py test_quickadd.py; do
     py_test $t
   done
   for t in test_looks.py test_stories.py test_contact.py way_sound.py; do

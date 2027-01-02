@@ -60,6 +60,7 @@ the wishlist; Atlas talks to deepcrate.
 | `server/atlas_connect.py` | ATLAS Connect: which of your devices plays what, and presses passed from one to another. In memory only. How the apps talk to it is in `docs/connect.md` |
 | `server/atlas_backup.py` | ATLAS Backup: says which files the library has, hands them out, and puts everything else (playlists, hearts, plays, what Atlas and Doctor keep) into one zip, for the desktop app to copy. No sign-in ever goes in |
 | `server/atlas_copies.py` | The Opus copies: every song ready made as Opus 320, one after the other in the background, and handed out to an iPhone that takes the whole library with it. A song that only gets new tags or another name keeps its copy |
+| `server/atlas_mix.py` | The mix of the day, the same on every device: the first app of a day makes it and hands it over, the others take it from here. Song ids and a day, nothing else |
 | `server/atlas_readings.py` | How lyrics in another script sound, in our letters: Japanese, Chinese, Russian and other Cyrillic, Korean, Greek. For the desktop app |
 | `server/atlas_readings.dat` | The dictionaries it goes by, packed by `tools/build_readings.py` |
 | `doctor/library_doctor.py` | Doctor: scans beets, the nightly health check, duplicates, fixes, its own pages, and the API Atlas calls |
