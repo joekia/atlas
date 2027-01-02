@@ -6,7 +6,7 @@
 
 use std::fmt;
 use std::io::Read;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use md5::{Digest, Md5};
@@ -17,7 +17,9 @@ use crate::repair;
 use crate::source::hex;
 use crate::still::{self, Seen};
 
+mod marks;
 mod native;
+pub use marks::Marks;
 pub(crate) use native::written_out;
 pub use native::{Playlist, Ruled, SongOrder, Songs};
 
@@ -150,7 +152,10 @@ pub struct Letter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Album {
     pub id: String,
+    /// With `version` behind it in brackets, as Navidrome shows it: "Weezer (Blue Album)".
     pub name: String,
+    /// What tells it from others of the same title.
+    pub version: Option<String>,
     pub artist: Option<String>,
     pub artist_id: Option<String>,
     /// Everyone it is by: an album by two artists is on both their pages.
@@ -291,6 +296,7 @@ pub struct Server {
     /// The token for Navidrome's own API, once one was needed (`native`).
     token: Mutex<Option<String>>,
     reach: Mutex<Reach>,
+    marks: Arc<Marks>,
 }
 
 impl fmt::Debug for Server {
@@ -319,7 +325,7 @@ impl Server {
         }
         let agent = agent(&base, Duration::from_secs(30));
         let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false });
-        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), reach })
+        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), reach, marks: Arc::default() })
     }
 
     /// Gives the name Navidrome lists this program under in its Players list. Atlas's Lyrics page shows that
@@ -327,6 +333,16 @@ impl Server {
     pub fn named(mut self, client: &str) -> Server {
         self.client = client.to_string();
         self
+    }
+
+    /// Has it go by these marks of the covers, and add to them: the app keeps them from one time to the next.
+    pub fn with_marks(mut self, marks: Arc<Marks>) -> Server {
+        self.marks = marks;
+        self
+    }
+
+    pub fn marks(&self) -> &Marks {
+        &self.marks
     }
 
     /// The server's address as it is used, without `/rest`.
@@ -431,7 +447,7 @@ impl Server {
     pub fn song(&self, id: &str) -> Result<Song, SubsonicError> {
         let answer = self.call_json("getSong", &[("id", id)])?;
         let song = answer.get("song").ok_or_else(|| SubsonicError::BadAnswer("no song in it".into()))?;
-        a_song(song, Some(id)).ok_or_else(|| SubsonicError::BadAnswer("the song has no id".into()))
+        self.a_song(song, Some(id)).ok_or_else(|| SubsonicError::BadAnswer("the song has no id".into()))
     }
 
     /// A song's lyrics, as OpenSubsonic words them: the list `structuredLyrics`, one set for each kind and
@@ -458,7 +474,7 @@ impl Server {
         let answer = self.call_json("getArtist", &[("id", id)])?;
         let found = answer.get("artist").ok_or_else(|| SubsonicError::BadAnswer("no artist in it".into()))?;
         let artist = an_artist(found).ok_or_else(|| SubsonicError::BadAnswer("the artist has no id".into()))?;
-        Ok((artist, list(found, "album").iter().filter_map(an_album).collect()))
+        Ok((artist, list(found, "album").iter().filter_map(|album| self.an_album(album)).collect()))
     }
 
     /// Some of the library's albums: `count` of them (500 at most), leaving out the first `from`. Fewer come
@@ -467,7 +483,7 @@ impl Server {
         let (count, from) = (count.min(MAX_ALBUMS_AT_ONCE).to_string(), from.to_string());
         let answer = self.call_json("getAlbumList2", &[("type", order.word()), ("size", &count), ("offset", &from)])?;
         // Navidrome leaves the list out altogether when there is nothing in it.
-        Ok(answer.get("albumList2").map(|albums| list(albums, "album").iter().filter_map(an_album).collect()).unwrap_or_default())
+        Ok(answer.get("albumList2").map(|albums| list(albums, "album").iter().filter_map(|album| self.an_album(album)).collect()).unwrap_or_default())
     }
 
     /// Every album there is, the ones added last first.
@@ -496,7 +512,7 @@ impl Server {
     fn at_random(&self, count: usize, more: &[(&str, &str)]) -> Result<Vec<Song>, SubsonicError> {
         let size = count.min(MAX_FOUND_AT_ONCE).to_string();
         let answer = self.call_json("getRandomSongs", &[&[("size", size.as_str())], more].concat())?;
-        Ok(answer.get("randomSongs").map(|songs| list(songs, "song").iter().filter_map(|song| a_song(song, None)).collect()).unwrap_or_default())
+        Ok(answer.get("randomSongs").map(|songs| list(songs, "song").iter().filter_map(|song| self.a_song(song, None)).collect()).unwrap_or_default())
     }
 
     /// Searches the library for `words`: at most `artists` artists, `albums` albums and `songs` songs (500 of
@@ -509,8 +525,8 @@ impl Server {
         let found = answer.get("searchResult3").ok_or_else(|| SubsonicError::BadAnswer("no search result in it".into()))?;
         Ok(Found {
             artists: list(found, "artist").iter().filter_map(an_artist).collect(),
-            albums: list(found, "album").iter().filter_map(an_album).collect(),
-            songs: list(found, "song").iter().filter_map(|song| a_song(song, None)).collect(),
+            albums: list(found, "album").iter().filter_map(|album| self.an_album(album)).collect(),
+            songs: list(found, "song").iter().filter_map(|song| self.a_song(song, None)).collect(),
         })
     }
 
@@ -518,8 +534,61 @@ impl Server {
     pub fn album(&self, id: &str) -> Result<(Album, Vec<Song>), SubsonicError> {
         let answer = self.call_json("getAlbum", &[("id", id)])?;
         let found = answer.get("album").ok_or_else(|| SubsonicError::BadAnswer("no album in it".into()))?;
-        let album = an_album(found).ok_or_else(|| SubsonicError::BadAnswer("the album has no id".into()))?;
-        Ok((album, list(found, "song").iter().filter_map(|song| a_song(song, None)).collect()))
+        let album = self.an_album(found).ok_or_else(|| SubsonicError::BadAnswer("the album has no id".into()))?;
+        Ok((album, list(found, "song").iter().filter_map(|song| self.a_song(song, None)).collect()))
+    }
+
+    /// Reads one song out of an answer. `id` is the id it was asked for by, to use when the answer names none.
+    /// None when there is no id either way.
+    fn a_song(&self, song: &Value, id: Option<&str>) -> Option<Song> {
+        let number = |key: &str| song.get(key).and_then(Value::as_u64);
+        Some(Song {
+            id: text(song, "id").or_else(|| id.map(str::to_string))?,
+            title: text(song, "title").unwrap_or_default(),
+            artist: text(song, "artist").unwrap_or_default(),
+            album: text(song, "album"),
+            cover_art: text(song, "coverArt").map(|cover| self.marks.on(cover)),
+            duration: number("duration"),
+            suffix: text(song, "suffix").map(|suffix| suffix.to_lowercase()),
+            size: number("size"),
+            bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
+            sampling_rate: number("samplingRate").and_then(|n| u32::try_from(n).ok()),
+            track: above_zero(song, "track"),
+            disc: above_zero(song, "discNumber"),
+            // Navidrome writes when the song was starred, and leaves the field out when it is not.
+            starred: text(song, "starred").is_some_and(|when| !when.is_empty()),
+            album_id: text(song, "albumId"),
+            artist_id: text(song, "artistId"),
+            artist_ids: ids(song, "artists"),
+            genres: genres(song),
+            bpm: above_zero(song, "bpm"),
+            bit_rate: above_zero(song, "bitRate"),
+            plays: number("playCount").unwrap_or(0),
+            year: above_zero(song, "year"),
+        })
+    }
+
+    fn an_album(&self, album: &Value) -> Option<Album> {
+        let cover = text(album, "coverArt");
+        cover.iter().for_each(|cover| self.marks.hear(cover));
+        Some(Album {
+            id: text(album, "id")?,
+            // The newer answers say "name". Older ones said "title", or "album".
+            name: text(album, "name").or_else(|| text(album, "title")).or_else(|| text(album, "album")).unwrap_or_default(),
+            version: text(album, "version").map(|version| version.trim().to_string()).filter(|version| !version.is_empty()),
+            artist: text(album, "artist"),
+            artist_id: text(album, "artistId"),
+            artist_ids: ids(album, "artists"),
+            year: above_zero(album, "year"),
+            song_count: album.get("songCount").and_then(Value::as_u64),
+            duration: album.get("duration").and_then(Value::as_u64),
+            cover_art: cover,
+            release_types: list(album, "releaseTypes").iter().filter_map(Value::as_str).map(|kind| kind.trim().to_lowercase()).filter(|kind| !kind.is_empty()).collect(),
+            compilation: album.get("isCompilation").and_then(Value::as_bool).unwrap_or(false),
+            genres: genres(album),
+            plays: album.get("playCount").and_then(Value::as_u64).unwrap_or(0),
+            starred: text(album, "starred").is_some_and(|when| !when.is_empty()),
+        })
     }
 
     /// Marks something as a favourite with Navidrome's star, or takes the star off. Nothing changes when it has
@@ -545,8 +614,8 @@ impl Server {
         };
         Ok(Found {
             artists: newest("artist").into_iter().filter_map(an_artist).collect(),
-            albums: newest("album").into_iter().filter_map(an_album).collect(),
-            songs: newest("song").into_iter().filter_map(|song| a_song(song, None)).collect(),
+            albums: newest("album").into_iter().filter_map(|album| self.an_album(album)).collect(),
+            songs: newest("song").into_iter().filter_map(|song| self.a_song(song, None)).collect(),
         })
     }
 
@@ -919,36 +988,6 @@ fn genres(value: &Value) -> Vec<String> {
     if all.is_empty() { text(value, "genre").filter(|genre| !genre.is_empty()).into_iter().collect() } else { all }
 }
 
-/// Reads one song out of an answer. `id` is the id it was asked for by, to use when the answer names none.
-/// None when there is no id either way.
-fn a_song(song: &Value, id: Option<&str>) -> Option<Song> {
-    let number = |key: &str| song.get(key).and_then(Value::as_u64);
-    Some(Song {
-        id: text(song, "id").or_else(|| id.map(str::to_string))?,
-        title: text(song, "title").unwrap_or_default(),
-        artist: text(song, "artist").unwrap_or_default(),
-        album: text(song, "album"),
-        cover_art: text(song, "coverArt"),
-        duration: number("duration"),
-        suffix: text(song, "suffix").map(|suffix| suffix.to_lowercase()),
-        size: number("size"),
-        bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
-        sampling_rate: number("samplingRate").and_then(|n| u32::try_from(n).ok()),
-        track: above_zero(song, "track"),
-        disc: above_zero(song, "discNumber"),
-        // Navidrome writes when the song was starred, and leaves the field out when it is not.
-        starred: text(song, "starred").is_some_and(|when| !when.is_empty()),
-        album_id: text(song, "albumId"),
-        artist_id: text(song, "artistId"),
-        artist_ids: ids(song, "artists"),
-        genres: genres(song),
-        bpm: above_zero(song, "bpm"),
-        bit_rate: above_zero(song, "bitRate"),
-        plays: number("playCount").unwrap_or(0),
-        year: above_zero(song, "year"),
-    })
-}
-
 /// The ids of the artists of a song or an album. Older answers name only the first.
 fn ids(what: &Value, key: &str) -> Vec<String> {
     let all: Vec<String> = list(what, key).iter().filter_map(|one| text(one, "id")).collect();
@@ -962,26 +1001,6 @@ fn an_artist(artist: &Value) -> Option<Artist> {
         album_count: artist.get("albumCount").and_then(Value::as_u64),
         cover_art: text(artist, "coverArt"),
         starred: text(artist, "starred").is_some_and(|when| !when.is_empty()),
-    })
-}
-
-fn an_album(album: &Value) -> Option<Album> {
-    Some(Album {
-        id: text(album, "id")?,
-        // The newer answers say "name". Older ones said "title", or "album".
-        name: text(album, "name").or_else(|| text(album, "title")).or_else(|| text(album, "album")).unwrap_or_default(),
-        artist: text(album, "artist"),
-        artist_id: text(album, "artistId"),
-        artist_ids: ids(album, "artists"),
-        year: above_zero(album, "year"),
-        song_count: album.get("songCount").and_then(Value::as_u64),
-        duration: album.get("duration").and_then(Value::as_u64),
-        cover_art: text(album, "coverArt"),
-        release_types: list(album, "releaseTypes").iter().filter_map(Value::as_str).map(|kind| kind.trim().to_lowercase()).filter(|kind| !kind.is_empty()).collect(),
-        compilation: album.get("isCompilation").and_then(Value::as_bool).unwrap_or(false),
-        genres: genres(album),
-        plays: album.get("playCount").and_then(Value::as_u64).unwrap_or(0),
-        starred: text(album, "starred").is_some_and(|when| !when.is_empty()),
     })
 }
 

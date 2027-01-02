@@ -23,6 +23,7 @@ pub use serde_json::Value as Json;
 
 use crate::account::sentence;
 use crate::source::hex;
+use crate::sounds;
 use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SongOrder, SubsonicError};
 
 /// How many albums a list of albums is asked for at a time.
@@ -97,10 +98,22 @@ pub(crate) fn an_artist(artist: &Artist) -> Json {
     json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})
 }
 
+/// An album's title, and what tells it from others of the same title, which Navidrome puts behind the name in brackets:
+/// "Weezer (Blue Album)". An English name behind one in another script stands there the same way, and stays part of the name.
+pub(crate) fn title_of(album: &Album) -> (&str, Option<&str>) {
+    let Some(version) = album.version.as_deref() else { return (&album.name, None) };
+    let title = album.name.strip_suffix(')').and_then(|name| name.strip_suffix(version)?.strip_suffix(" (")).unwrap_or(&album.name);
+    if sounds::in_another_script(title) && !sounds::in_another_script(version) { (&album.name, None) } else { (title, Some(version)) }
+}
+
+/// `name` is all of it, for a place with one line, and `title` and `disambig` are its two parts: `disambig` is null for most.
 pub(crate) fn an_album(album: &Album) -> Json {
+    let (title, disambig) = title_of(album);
     json!({
         "id": album.id,
         "name": album.name,
+        "title": title,
+        "disambig": disambig,
         "artist": album.artist,
         "artist_id": album.artist_id,
         "year": album.year,
@@ -128,7 +141,7 @@ pub(crate) fn counted(count: u64, one: &str, many: &str) -> String {
 }
 
 /// A file's size as the Mac counts it, a thousand to the next: "24.1 MB", "812 KB".
-fn a_size(bytes: u64) -> String {
+pub(crate) fn a_size(bytes: u64) -> String {
     if bytes >= 1_000_000 { format!("{:.1} MB", bytes as f64 / 1e6) } else { format!("{} KB", bytes.div_ceil(1000)) }
 }
 

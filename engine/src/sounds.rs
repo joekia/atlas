@@ -26,7 +26,7 @@ fn is_foreign(letter: char) -> bool {
     matches!(letter, '\u{370}'..='\u{52f}' | '\u{2e80}'..='\u{2fdf}' | '\u{3005}'..='\u{3007}' | '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
 }
 
-fn in_another_script(text: &str) -> bool {
+pub(crate) fn in_another_script(text: &str) -> bool {
     text.chars().any(is_foreign)
 }
 
