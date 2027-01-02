@@ -64,10 +64,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.click("#bar-update-open");
   await wait(400);
   is("so are the panels over the page", (await round("#ask")) >= 10);
-  is("the update's panel has its wave of dots on top, and the picture of it is there", await see(async () => {
-    const [, from] = getComputedStyle(document.querySelector(".ask-update"), "::before").backgroundImage.match(/^url\("(.*refresh\/contours\.svg)"\)$/) || [], wave = new Image();
-    wave.src = from;
-    return from && wave.decode().then(() => wave.naturalWidth > 0, () => false);
+  is("the update's panel has the release's art on top, with nothing behind it", await see(() => {
+    const art = document.querySelector(".release-art").getBoundingClientRect(), box = byId("ask").getBoundingClientRect(), name = document.querySelector(".ask-update h2").getBoundingClientRect();
+    return Math.abs(art.width - box.width) <= 2 && Math.abs(art.top - box.top) <= 2 && art.bottom <= name.top && !document.querySelector(".update-ground") && getComputedStyle(document.querySelector(".ask-update"), "::before").content === "none";
   }));
   is("Update and Later are of one size, and Update is the light one", await see(() => {
     const [go, later] = [...document.querySelectorAll(".ask-update button")], light = (one) => Number(getComputedStyle(one).backgroundColor.match(/\d+/)[0]);
@@ -79,8 +78,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.mouse.move(panel.x + panel.width * 0.67, panel.y + 60);
   await page.mouse.down();
   await wait(400);
-  // On Windows a bar to scroll by came up beside them: the strokes reach over the panel's edge while they are held.
-  is("held, its strokes come nearer, and nothing in it can be scrolled", await see(() => Number(getComputedStyle(document.querySelector(".update-ground")).scale) > 1.05 && getComputedStyle(byId("ask")).overflow === "hidden"));
+  is("held, the art answers, and nothing in the panel can be scrolled", await see(() => art.held && getComputedStyle(byId("ask")).overflow === "hidden"));
   await page.mouse.up();
   await wait(200);
   await shot(page, "refresh-panel");
