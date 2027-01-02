@@ -227,6 +227,19 @@ async function details({ part, open, is }) {
       return row.querySelector(".set-what").textContent === "Choose a folder first." && dim(row.querySelector(".set-what")) === 1 && [row.querySelector(".set-name"), byId("backup-now")].every((one) => dim(one) < 0.5);
     }));
     await keep(`off-${look}`);
+    await see(() => { byId("go-settings").click(); return go({ kind: "inbox" }); });
+    await until(() => document.querySelector(".tray-chip.is-running .ma-data"));
+    is(`${named}: the line of a search that goes on fades to half and no further, and the small mark as it did`, await see(() => {
+      const least = (of, pseudo) => {
+        const [fades] = document.querySelector(of).getAnimations({ subtree: true }).filter((one) => one.animationName === "tray-at-it");
+        fades.pause();
+        fades.currentTime = 700;
+        return Number(getComputedStyle(document.querySelector(of), pseudo).opacity);
+      };
+      const card = document.querySelector(".tray-card .tray-state");
+      card.closest(".tray-card").classList.add("is-doing");
+      return least(".tray-chip.is-running .ma-data") === 0.5 && least(".tray-card .tray-state", "::before") === 0.25;
+    }));
     await page.close();
   }
 }
