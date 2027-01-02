@@ -53,6 +53,40 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.close();
   }
 
+  // Joey, Jan 2, 2027, to one Daily mix for all devices: "1 Yes". The Rust side tells "mix" when it may be another one.
+  if (part("dial-shared")) {
+    await start();
+    await to("explore");
+    await both();
+    const first = () => see(() => document.querySelector("#view .track .track-title")?.textContent);
+    const elsewhere = () => see(() => tauri.core.invoke("explore", { day: today(), again: true, have: null, saved: false }).then(() => FAKE_EMIT("mix", {})));
+    const asked = () => see(() => window.FAKE_ASKED.filter(([name]) => name === "explore").length);
+    await page.getByRole("button", { name: "Play · Daily mix" }).click();
+    await see(() => { document.querySelector("#view .album-head").stays = true; });
+    const before = await asked();
+    await see(() => FAKE_EMIT("mix", {}));
+    await page.waitForTimeout(400);
+    is("told of it with nothing new, Explore asks and is left as it is", (await asked()) === before + 1 && await see(() => document.querySelector("#view .album-head").stays === true && here.marks[0].endsWith(" m0")));
+    await elsewhere();
+    is("another device gets a new one: it is on Explore by itself", await until(() => here.marks[0].endsWith(" m1") && !document.querySelector("#view .album-head").stays));
+    is("and no word of it is said", await see(() => byId("library-said").textContent === ""));
+    is("what plays stays in the queue", await see(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length === 1));
+    await page.locator("#view .album-head .open-name").click();
+    await until(() => here.kind === "mix" && shown && document.querySelectorAll("#view .track").length === 30);
+    const was = await first();
+    await elsewhere();
+    is("the mix's own page has it too", await until((was) => document.querySelector("#view .track .track-title").textContent !== was, was));
+    await page.click("#back");
+    is("and Explore, when one goes back to it", await until(() => here.kind === "explore" && shown && here.marks[0].endsWith(" m2")));
+    await to("albums");
+    const then = await asked();
+    await elsewhere();
+    await page.waitForTimeout(300);
+    is("on another page nothing is asked", (await asked()) === then + 1);
+    await to("explore");
+    is("until Explore is opened again", await until(() => here.marks[0].endsWith(" m3")));
+  }
+
   if (part("dial-moves")) {
     await start();
     await to("mix");

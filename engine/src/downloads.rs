@@ -6,8 +6,11 @@
 //!
 //! - One song that can't be had holds up no other: after a few tries it is `lost`, which is told with its name and why.
 //! - A device that is full says nothing of the song: all of it waits until there is room.
+//! - The lyrics come along, and the covers: also the small ones that move.
 //! - What is wanted is looked at again every few hours, when a playlist was changed here (`changed`), and when its page came
 //!   with something else in it. A song whose file is another one now is fetched anew.
+//!
+//! All of the library is `whole`.
 //!
 //! Nothing of this happens until an app asks for it once (`open`).
 
@@ -16,7 +19,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -25,12 +28,17 @@ use serde_json::json;
 use crate::account::sentence;
 use crate::album::Moved;
 use crate::browse::{self, Json};
+use crate::catalogue::Catalogue;
 use crate::kept::key;
 use crate::media::{COVERS_KEPT, Desk, NoDownload};
+use crate::moving::Moving;
 use crate::offline::{Snapshots, name_of};
 use crate::playlists;
 use crate::shelf::put;
 use crate::subsonic::{self, Server, SubsonicError};
+
+mod whole;
+pub use whole::Form;
 
 /// How long is waited before a song that did not come is tried again: at first, and at the most.
 const RETRY_FIRST: Duration = Duration::from_secs(4);
@@ -86,6 +94,11 @@ impl Want {
         };
         own.into_iter().chain(self.parts.iter().filter_map(|part| Some(format!("album/{}", part.album.as_ref()?)))).collect()
     }
+
+    /// The same with the lyrics of its songs and its covers.
+    fn names(&self) -> Vec<String> {
+        self.pages().into_iter().chain(self.songs().map(|id| format!("lyrics/{id}"))).chain(self.parts.iter().flat_map(Part::covers)).collect()
+    }
 }
 
 impl Part {
@@ -126,8 +139,12 @@ struct Book {
     looked: HashMap<(Kind, String), Instant>,
     /// What Navidrome said then of the files.
     files: Files,
-    /// The covers that were asked for. One that Navidrome does not have is not asked for again and again.
+    /// What was asked for of what comes along. A cover that Navidrome does not have is not asked for again and again.
     asked: HashSet<String>,
+    /// All of it, when that is downloaded.
+    library: Option<whole::Library>,
+    /// What the system of the device said is free, and when.
+    room: Option<(Instant, u64)>,
     /// Goes up with what ends a wait: something was asked for, or the line is another one.
     turn: u64,
 }
@@ -162,6 +179,9 @@ impl Book {
 pub struct Downloads {
     book: Mutex<Book>,
     works: AtomicBool,
+    catalogue: OnceLock<Arc<Catalogue>>,
+    moving: OnceLock<Arc<Moving>>,
+    pages: OnceLock<Arc<Snapshots>>,
 }
 
 impl Downloads {
@@ -181,16 +201,24 @@ impl Downloads {
             desk.keep_downloads(&songs);
             // With the songs, which are in no backup of the device.
             pages.open_for_good(&songs.join("pages"));
+            if let Some(moving) = self.moving.get() {
+                moving.keep_in(songs.join("moving"));
+            }
         }
         let list: List = fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
         list.wants.iter().for_each(|want| stays(want, desk, server, pages));
-        *book = Book { file: Some(file), list, fetches: book.fetches, ..Book::default() };
+        let library = whole::Library::open(&file, desk, server);
+        *book = Book { file: Some(file), list, library, fetches: book.fetches, ..Book::default() };
+        book.library_stays(desk, server, pages);
     }
 
-    /// `{wants: [{kind, id, name, songs, here, lost: [{id, name, why}]}], songs, albums, bytes, waits, trouble}`: what was asked
-    /// for, with how many songs it has, how many are here and which can't be had; every song and every whole album that is here;
-    /// how many songs are still to come, without the lost ones; and why none of them comes now.
+    /// `{wants: [{kind, id, name, songs, here, lost: [{id, name, why}]}], songs, albums, bytes, waits, trouble, library, turn}`: what was
+    /// asked for, with how many songs it has, how many are here and which can't be had; every song and every whole album that is here;
+    /// how much room all of it takes; how many songs are still to come, without the lost ones; and why none of them comes now.
+    /// `library` is null, or all of it: `{form, songs, here, bytes, bytes_here, keep, state, why, coming, lost, since, ready, exact}`.
+    /// `turn` is another one whenever anything of this is.
     pub fn told(&self, desk: &Desk, server: &Server) -> Json {
+        let known = self.book().library.is_some().then(|| self.known(server)).flatten();
         let book = self.book();
         let here: BTreeSet<&String> = book.list.wants.iter().flat_map(Want::songs).filter(|id| desk.downloaded(server, id)).collect();
         let waits: BTreeSet<&String> = book.list.wants.iter().flat_map(Want::songs).filter(|id| !here.contains(id) && !book.lost.contains_key(*id)).collect();
@@ -205,8 +233,17 @@ impl Downloads {
             })
             .collect();
         let whole = |part: &&Part| !part.songs.is_empty() && part.songs.iter().all(|id| here.contains(id));
-        let albums: BTreeSet<&String> = book.list.wants.iter().flat_map(|want| &want.parts).filter(whole).filter_map(|part| part.album.as_ref()).collect();
-        json!({"wants": wants, "songs": here, "albums": albums, "bytes": desk.downloads_take(), "waits": waits.len(), "trouble": book.trouble})
+        let mut albums: BTreeSet<&str> = book.list.wants.iter().flat_map(|want| &want.parts).filter(whole).filter_map(|part| part.album.as_deref()).collect();
+        let mut songs = here;
+        let library = book.library.as_ref().map(|library| {
+            songs.extend(library.songs_here());
+            albums.extend(known.iter().flat_map(|known| known.whole(|id| library.is_on_device(id))));
+            library.told(desk, server, &whole::wanted(&book.list), known.as_deref(), book.fetches, book.free(desk))
+        });
+        let bytes = desk.downloads_take() + self.moving.get().map_or(0, |moving| moving.good_takes()) + self.pages.get().map_or(0, |pages| pages.good_takes());
+        let mut told = json!({"wants": wants, "songs": songs, "albums": albums, "bytes": bytes, "waits": waits.len(), "trouble": book.trouble, "library": library});
+        told["turn"] = browse::mark_of(&told).into();
+        told
     }
 
     /// Has something kept from now on. Its pages are read on the way, so they open without a line too. Asked for again, what
@@ -230,6 +267,7 @@ impl Downloads {
         book.lost.clear();
         book.tries.clear();
         book.turn += 1;
+        book.library.iter_mut().for_each(whole::Library::wakes);
         write(&book)
     }
 
@@ -241,12 +279,15 @@ impl Downloads {
         book.list.wants = stays;
         // First, for a device that is so full that not even the list can be written.
         gone.iter().for_each(|want| leaves(&mut book, desk, server, pages, want));
+        self.moving_stays(&book, server);
+        book.library.iter_mut().for_each(whole::Library::wakes);
         write(&book)
     }
 
     /// An album has another number now, or another cover: so it has in the list.
     pub fn follow(&self, desk: &Desk, server: &Server, pages: &Snapshots, moved: &Moved, name: &str) {
         let mut book = self.book();
+        book.library.iter_mut().for_each(whole::Library::follows);
         let mut wants = json!(book.list.wants);
         if !moved.follow(&mut wants) {
             return;
@@ -267,8 +308,8 @@ impl Downloads {
     /// Whether songs may be fetched over the line there is now.
     pub fn may_fetch(&self, may: bool) {
         let mut book = self.book();
-        book.fetches = may;
-        book.turn += 1;
+        (book.fetches, book.turn) = (may, book.turn + 1);
+        book.library.iter_mut().for_each(whole::Library::wakes);
     }
 
     /// A playlist was changed here: its songs are looked at again.
@@ -279,7 +320,8 @@ impl Downloads {
     /// Whether there is something to look at, though no screen asks for it. It costs nothing to ask this every second.
     pub fn is_due(&self, server: &Server, pages: &Snapshots) -> bool {
         let book = self.book();
-        book.fetches && !book.list.wants.is_empty() && !self.works.load(Ordering::SeqCst) && server.line().up && (pages.has_news(false) || book.list.wants.iter().any(|want| book.is_due(want)))
+        let is_due = || (!book.list.wants.is_empty() && pages.has_news(false)) || book.list.wants.iter().any(|want| book.is_due(want)) || book.library.as_ref().is_some_and(whole::Library::is_due);
+        book.fetches && !self.works.load(Ordering::SeqCst) && server.line().up && is_due()
     }
 
     /// Goes to work, unless it is at it: whatever is wanted and not here is fetched. `server` says who is signed in.
@@ -292,8 +334,11 @@ impl Downloads {
             let mut pause = RETRY_FIRST;
             while let Some(server) = server() {
                 all.look_again(&desk, &server, &pages);
-                let (song, covers) = all.next(&desk, &server);
-                if song.is_none() && covers.is_empty() {
+                let (song, along) = all.next(&desk, &server, &pages);
+                if song.is_none() && along.is_empty() {
+                    if all.library_goes_on(&desk, &server, &pages, &mut pause) {
+                        continue;
+                    }
                     break;
                 }
                 let goes = || song.as_ref().is_none_or(|(id, _)| all.wanted(id));
@@ -304,8 +349,8 @@ impl Downloads {
                 if !goes() {
                     continue;
                 }
-                for cover in covers {
-                    desk.bring_cover(&server, &cover);
+                for name in along {
+                    all.comes_along(&desk, &server, &pages, &name);
                 }
                 let Some((id, anew)) = &song else { continue };
                 match desk.download(&server, id, *anew, goes) {
@@ -401,28 +446,37 @@ impl Downloads {
         }
     }
 
-    /// The next song to fetch, and whether it is here as it was before, with the covers that belong to it. When all songs are
-    /// here, the covers that are not. Of the songs the one that failed the least goes first.
-    fn next(&self, desk: &Desk, server: &Server) -> (Option<(String, bool)>, Vec<String>) {
+    /// The next song to fetch, and whether it is here as it was before, with what comes along with it (`comes_along`). When all songs
+    /// are here, what of that is not. Of the songs the one that failed the least goes first.
+    fn next(&self, desk: &Desk, server: &Server, pages: &Snapshots) -> (Option<(String, bool)>, Vec<String>) {
         let mut book = self.book();
         if !book.fetches {
             return (None, Vec::new());
         }
         let parts = || book.list.wants.iter().flat_map(|want| &want.parts);
         let missing = parts().flat_map(|part| part.songs.iter().map(move |id| (id, part))).filter_map(|(id, part)| {
-            let (is_here, is_old) = (desk.downloaded(server, id), book.is_old(id));
-            (!book.lost.contains_key(id) && (!is_here || (is_old && !desk.is_on(server, id)))).then_some((id, part, is_old))
+            let here = desk.download_of(server, id);
+            // One that came as it is stays so. What comes with the library is the library's to see to.
+            let is_old = here.is_some_and(|(is_small, _)| is_small) && book.is_old(id) && !book.library.as_ref().is_some_and(|library| library.has(id));
+            let is_ours = !book.lost.contains_key(id) && !book.library.as_ref().is_some_and(|library| library.brings(id));
+            (is_ours && (here.is_none() || (is_old && !desk.is_on(server, id)))).then_some((id, part, is_old))
         });
         let next = missing.min_by_key(|(id, _, _)| book.tries.get(*id).copied().unwrap_or(0));
-        let covers = match next {
-            Some((_, part, _)) => part.covers(),
-            None if server.line().up => parts().flat_map(Part::covers).collect(),
+        let along = |part: &Part, songs: &[String]| -> Vec<String> {
+            let moving = self.moving.get().and(part.album.as_ref()).map(|album| format!("moving/{album}"));
+            part.covers().into_iter().chain(moving).chain(songs.iter().map(|id| format!("lyrics/{id}"))).collect()
+        };
+        let along = match next {
+            Some((id, part, _)) => along(part, std::slice::from_ref(id)),
+            None if server.line().up => parts().flat_map(|part| along(part, &part.songs)).collect(),
             None => Vec::new(),
         };
-        let covers: BTreeSet<String> = covers.into_iter().filter(|path| !book.asked.contains(path) && !desk.cover_stays(server, path)).collect();
+        let is_here = |name: &String| if name.starts_with('/') { desk.cover_stays(server, name) } else { pages.stays(&name_of(server, name)) };
+        let comes = |name: &String| book.library.as_ref().is_some_and(|library| library.has_along(name));
+        let along: BTreeSet<String> = along.into_iter().filter(|name| !book.asked.contains(name) && !comes(name) && !is_here(name)).collect();
         let song = next.map(|(id, _, anew)| (id.clone(), anew));
-        book.asked.extend(covers.iter().cloned());
-        (song, covers.into_iter().collect())
+        book.asked.extend(along.iter().cloned());
+        (song, along.into_iter().collect())
     }
 
     fn is_listed(&self, id: &str) -> bool {
@@ -471,7 +525,7 @@ impl Downloads {
 
 /// The pages and covers of what is wanted stay for as long as it is.
 fn stays(want: &Want, desk: &Desk, server: &Server, pages: &Snapshots) {
-    pages.stay(want.pages().iter().map(|page| name_of(server, page)));
+    pages.stay(want.names().iter().filter(|name| !name.starts_with('/')).map(|page| name_of(server, page)));
     desk.covers_stay(server, &want.parts.iter().flat_map(Part::covers).collect::<Vec<_>>());
 }
 
@@ -480,12 +534,15 @@ fn leaves(book: &mut Book, desk: &Desk, server: &Server, pages: &Snapshots, had:
     let wants = &book.list.wants;
     let songs: HashSet<&String> = wants.iter().flat_map(Want::songs).collect();
     let gone: Vec<&String> = had.songs().filter(|id| !songs.contains(id)).collect();
-    let stay: HashSet<String> = wants.iter().flat_map(Want::pages).collect();
-    pages.let_go(had.pages().iter().filter(|page| !stay.contains(*page)).map(|page| name_of(server, page)));
-    let stay: HashSet<String> = wants.iter().flat_map(|want| &want.parts).flat_map(Part::covers).collect();
-    desk.covers_let_go(server, &had.parts.iter().flat_map(Part::covers).filter(|path| !stay.contains(path)).collect::<Vec<_>>());
+    let stay: HashSet<String> = wants.iter().flat_map(Want::names).collect();
+    let comes = |name: &String| book.library.as_ref().is_some_and(|library| library.has_along(name));
+    let (covers, own): (Vec<String>, Vec<String>) = had.names().into_iter().filter(|name| !stay.contains(name) && !comes(name)).partition(|name| name.starts_with('/'));
+    pages.let_go(own.iter().map(|page| name_of(server, page)));
+    desk.covers_let_go(server, &covers);
     for id in gone {
-        desk.undownload(server, id);
+        if !book.library.as_ref().is_some_and(|library| library.has(id)) {
+            desk.undownload(server, id);
+        }
         book.list.made.remove(id);
         book.files.remove(id);
         book.lost.remove(id);

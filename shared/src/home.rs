@@ -15,7 +15,7 @@ use audio_probe::listens::{self, Listens};
 use audio_probe::loud::Loud;
 use audio_probe::media::{self, Answer, Desk};
 use audio_probe::offline::Snapshots;
-use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::queue::{Queue, SavedQueue};
 use audio_probe::shelf::put;
 use audio_probe::subsonic::{Marks, Server};
 use audio_probe::waveform::Waveforms;
@@ -253,7 +253,7 @@ pub struct Home {
     pub(crate) albums: album::Albums,
     /// Held while what was done to albums is taken in (`album_jobs`).
     pub(crate) follows: Mutex<()>,
-    pub(crate) moving: moving::Moving,
+    pub(crate) moving: Arc<moving::Moving>,
     pub(crate) videos: Arc<videos::Videos>,
     pub(crate) history: history::History,
     pub picks: picks::Picks,
@@ -393,7 +393,7 @@ impl Home {
             notices: audio_probe::notices::Notices::default(),
             albums: album::Albums::default(),
             follows: Mutex::default(),
-            moving: moving::Moving::default(),
+            moving: Arc::default(),
             videos: Arc::default(),
             history: history::History::default(),
             picks,
@@ -418,6 +418,9 @@ impl Home {
         home.videos.open(cache.join("videos-v1"));
         home.history.open(cache.join("history-v1"));
         home.catalogue.open(home.parts.places.settings.join("library"));
+        home.downloads.with(home.catalogue.clone(), home.moving.clone(), home.parts.pages.clone());
+        let library = home.catalogue.clone();
+        home.parts.desk.covers_by(move |server, song| library.cover_of(server, song));
         home.notices.open(home.parts.places.settings.join("notices.json"));
         home.albums.open(home.parts.places.settings.join("albums.json"));
         home.keep_queue();
@@ -520,6 +523,11 @@ impl Home {
     }
 
     // ---- Signing in
+
+    /// Whoever the downloads belong to: who is signed in, and before that whoever is kept as it (`account::holder`).
+    pub(crate) fn holder(&self) -> Result<Arc<Server>, String> {
+        self.parts.server().or_else(|why| account::holder(&self.sign_in_file()).map(Arc::new).ok_or(why))
+    }
 
     fn sign_in_file(&self) -> PathBuf {
         self.parts.places.settings.join("sign-in.json")

@@ -604,3 +604,129 @@ fn an_atlas_that_does_not_know_app_still_hears_what_plays() {
     let seen = mac.until(&pc, "the song", |device| device["song"]["id"] == "s-3");
     assert!(seen["app"].is_null(), "{seen}");
 }
+
+/// Joey, Jan 2, 2027, to "Play there": something is picked on one device and begins on the other, and what plays here goes on.
+#[test]
+fn play_there_changes_nothing_here() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1", "s-2"], &["s-3", "s-4"]);
+    pc.stands_still();
+    mac.stands_still();
+    mac.table.jump(0);
+    pc.table.playing.change(|queue| queue.repeat("all")).unwrap();
+    mac.until(&pc, "repeat", |device| device["repeat"] == "all");
+    let here = mac.table.playing.told();
+    // As a page has them: whole songs, and where they come from, with a part that Atlas would refuse all of it for.
+    let album = json!([song("s-5"), song("s-6"), song("s-7")]);
+    let from = json!({"kind": "album", "id": "al-1", "name": "Souvlaki", "cover": null, "more": ["a", "b"], "is": true});
+    mac.connect.plays(&pc.me(), &album, 1, &from).unwrap();
+    let there = pc.table.playing.told();
+    let ids = |told: &Json| told["songs"].as_array().unwrap().iter().map(|song| song["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!((ids(&there), &there["player"]["song"]["id"], &there["repeat"]), (vec!["s-5".to_string(), "s-6".into(), "s-7".into()], &json!("s-6"), &json!("all")));
+    assert_eq!(there["from"], json!({"kind": "album", "id": "al-1", "name": "Souvlaki", "cover": null}));
+    assert!(pc.table.playing.goes() && there["player"]["at"].as_f64().unwrap() < 1.0);
+    let now = mac.table.playing.told();
+    assert_eq!((&now["songs"], &now["at"], &now["from"], now["player"]["goes"] == true), (&here["songs"], &here["at"], &here["from"], true));
+    // Only their ids will do, and from nowhere.
+    mac.connect.plays(&pc.me(), &json!(["s-9"]), 0, &Json::Null).unwrap();
+    assert_eq!((ids(&pc.table.playing.told()), &pc.table.playing.told()["from"]), (vec!["s-9".to_string()], &Json::Null));
+    for (songs, at) in [(json!([]), 0), (json!(["s-9"]), 1), (json!(["s-9", {"title": "No id"}]), 0), (Json::Null, 0)] {
+        assert_eq!(mac.connect.plays(&pc.me(), &songs, at, &Json::Null).unwrap_err(), "There is nothing to play.");
+    }
+    // What can't be played there is said here, and here it plays on.
+    assert_eq!(mac.connect.plays(&pc.me(), &json!(["gone-1"]), 0, &Json::Null).unwrap_err(), "The song isn't in the library any more.");
+    pc.connect.bye();
+    mac.until(&pc, "the PC to be gone", |device| device["here"] == false);
+    assert_eq!(mac.connect.plays(&pc.me(), &json!(["s-9"]), 0, &Json::Null).unwrap_err(), "That device isn't here any more.");
+    assert!(mac.table.playing.goes());
+}
+
+/// The very song that plays here begins at its start over there, and the one that sent it is never paused, however late it is heard.
+#[test]
+fn play_there_takes_nothing_over() {
+    let (_server, pad, phone) = slow(Duration::from_millis(1500));
+    pad.connect.patient(Duration::from_millis(400), Duration::from_secs(20));
+    phone.table.playing.press(Press::Jump(40.0)).unwrap();
+    pad.until(&phone, "the place", |device| device["at"].as_f64().unwrap() >= 40.0);
+    phone.connect.plays(&pad.me(), &json!(["s-long"]), 0, &Json::Null).unwrap();
+    let at = pad.table.shown()["at"].as_f64().unwrap();
+    assert!(at < 20.0 && pad.table.playing.goes() && phone.table.playing.goes(), "it began at {at}");
+    // Given up after a second, and Play is pressed there later on.
+    pad.connect.patient(Duration::from_millis(400), Duration::from_millis(700));
+    assert_eq!(phone.connect.plays(&pad.me(), &json!(["s-late"]), 0, &Json::Null).unwrap_err(), "The song takes too long to arrive.");
+    pad.table.playing.press(Press::Play).unwrap();
+    pad.table.until("the sound", |shown| shown["song"]["id"] == "s-late" && shown["moves"] == true);
+    thread::sleep(Duration::from_millis(700));
+    assert!(phone.table.playing.goes(), "nothing was taken over from it");
+}
+
+#[test]
+fn of_more_songs_than_atlas_takes_the_ones_from_the_picked_one_on_go() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    let many: Vec<String> = (0..6000).map(|number| format!("gone-{number}")).collect();
+    // The library has none of them: what was sent is all that counts.
+    let sent = |at: usize| {
+        mac.connect.plays(&pc.me(), &json!(many), at, &Json::Null).unwrap_err();
+        atlas.desk.lock().unwrap().loads.pop().unwrap()
+    };
+    for (at, first, index) in [(0, "gone-0", 0), (700, "gone-700", 0), (5_500, "gone-1000", 4_500)] {
+        let load = sent(at);
+        assert_eq!((load["songs"].as_array().unwrap().len(), &load["songs"][0], &load["index"], &load["beside"]), (5_000, &json!(first), &json!(index), &json!(true)));
+    }
+}
+
+#[test]
+fn a_device_is_given_its_name_from_another_one() {
+    let atlas = Atlas::new();
+    let (_server, mac, phone) = two(&atlas, &["s-1"], &["s-2"]);
+    assert!(mac.sees(&phone)["takes"].as_array().unwrap().contains(&json!("name")));
+    let list = mac.connect.rename_there(&phone.me(), "  Joey's \n phone ").unwrap();
+    // The answer knows it already, and so does the one that is called that, with its page.
+    assert_eq!((&list["devices"][1]["name"], &phone.connect.list()["name"]), (&json!("Joey's phone"), &json!("Joey's phone")));
+    assert_eq!(phone.table.app.connected.lock().unwrap().last().unwrap()["name"], "Joey's phone");
+    // Its own name again, and its own id is this device.
+    mac.connect.rename_there(&phone.me(), " ").unwrap();
+    assert_eq!(phone.connect.list()["name"], "Gaming PC");
+    assert_eq!((&mac.connect.rename_there(&mac.me(), "Studio").unwrap()["name"], &phone.until(&mac, "the name", |device| device["name"] == "Studio")["here"]), (&json!("Studio"), &json!(true)));
+    // One that does not know it is not asked.
+    atlas.change(|desk| desk.devices.iter_mut().filter(|device| device.1["name"] == "Gaming PC").for_each(|device| device.1["takes"] = json!(["load"])));
+    assert!(mac.connect.rename_there(&phone.me(), "Else").is_err());
+    assert_eq!(phone.connect.list()["name"], "Gaming PC");
+}
+
+/// The Daily mix is the same on all devices (`daily`): each hears when it may be another one.
+#[test]
+fn another_daily_mix_is_told() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2"]);
+    let told = |one: &One| one.table.app.mixes.load(Ordering::SeqCst);
+    let until = |one: &One, times: usize| {
+        let began = Instant::now();
+        while told(one) != times {
+            assert!(began.elapsed() < Duration::from_secs(10) && told(one) < times, "told {} times, and not {times}", told(one));
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // Once Atlas answers for the first time.
+    (until(&mac, 1), until(&pc, 1));
+    let began = Instant::now();
+    atlas.change(|desk| (desk.mix, desk.rev) = ("one".into(), desk.rev + 1));
+    (until(&mac, 2), until(&pc, 2));
+    assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
+    // Other news is no news of it.
+    pc.stands_still();
+    pc.table.jump(0);
+    mac.until(&pc, "the song", |device| device["playing"] == true);
+    assert_eq!((told(&mac), told(&pc)), (2, 2));
+    // Atlas was away: what was made meanwhile is to be given, or to be fetched.
+    atlas.change(|desk| (desk.old, desk.rev) = (true, desk.rev + 1));
+    let began = Instant::now();
+    while mac.connect.list()["on"] == true {
+        assert!(began.elapsed() < Duration::from_secs(10));
+        thread::sleep(Duration::from_millis(20));
+    }
+    atlas.change(|desk| desk.old = false);
+    mac.connect.again();
+    until(&mac, 3);
+}

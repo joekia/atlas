@@ -14,7 +14,7 @@ use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
-    absent, airplay, atlas, awake, browse, credits, daily, days, downloads, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
+    absent, airplay, atlas, awake, browse, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
     radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
@@ -25,9 +25,9 @@ use crate::home::{Home, listed, lock, now, seed};
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
     "about", "airplay_volume", "album", "album_set", "album_set_changes", "album_set_cover", "album_set_covers", "album_set_folder", "album_set_jobs", "album_set_name", "album_set_release", "album_set_releases", "album_set_undo", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_play", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "downloads_give", "downloads_give_back", "downloads_given", "downloads_missed", "downloads_room", "downloads_take", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
-    "inbox_tell", "library", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
+    "inbox_tell", "library", "library_download", "library_keep", "library_pause", "library_retry", "library_sizes", "library_stop", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "notices", "notices_tell", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_places", "playlist_put", "playlist_rename", "playlist_take", "playlists", "queue", "queue_add",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_put_back", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
@@ -85,18 +85,18 @@ const LEAVES_IT: &str = "This version is being tried, and changes nothing in you
 
 const NOT_KNOWN: &str = "What is in your library is not known on this device yet. ATLAS reads it by itself when there is a connection.";
 
-type Answer = Result<Json, String>;
+pub(crate) type Answer = Result<Json, String>;
 
 /// What came with a question, by name.
-struct With(Json);
+pub(crate) struct With(pub Json);
 
 impl With {
     /// Left out and null are the same.
-    fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
+    pub fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
         serde_json::from_value(self.0[name].clone()).map_err(|why| format!("\"{name}\" is not what was expected: {why}."))
     }
 
-    fn text(&self, name: &str) -> Result<String, String> {
+    pub fn text(&self, name: &str) -> Result<String, String> {
         self.get(name)
     }
 }
@@ -115,7 +115,7 @@ impl Home {
             return Err(format!("Nothing here is called \"{what}\"."));
         }
         let with = With(with);
-        let answer = self.of_the_player(what, &with);
+        let answer = self.of_the_downloads(what, &with).unwrap_or_else(|| self.of_the_player(what, &with));
         // What is downloaded of a playlist goes by what is in it.
         if answer.is_ok() && (what.starts_with("playlist_") || what == "rules_save") && let Ok(id) = with.text("id") {
             self.downloads.changed(&id);
@@ -296,7 +296,13 @@ impl Home {
             }
             "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
             "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
-            "connect_name" => self.connected()?.rename(&with.text("name")?),
+            // Another device plays these, and everything stays as it is here. `songs`, `at` and `from` are as "queue_play" has them.
+            "connect_play" => yes(self.connected()?.plays(&with.text("device")?, &with.get("songs")?, with.get("at")?, &with.get::<Option<Json>>("from")?.unwrap_or_default())),
+            // This device, or the one with the id `device`.
+            "connect_name" => match with.get::<Option<String>>("device")? {
+                Some(device) => self.connected()?.rename_there(&device, &with.text("name")?),
+                None => self.connected()?.rename(&with.text("name")?),
+            },
             "sound_out" => Ok(self.sound_out()),
             // Without a name it is the usual rule again.
             "sound_pick" => {
@@ -386,15 +392,6 @@ impl Home {
                 self.of_the_library(what, with, &server)
             }
         }
-    }
-
-    /// Does something with the downloads, sees to it that what is wanted is fetched, and says how they stand. The list is
-    /// opened with the first of these, and from then on at the sign-in, so a version that never asks has none.
-    pub(crate) fn of_downloads(&self, server: &Arc<Server>, what: impl FnOnce(&downloads::Downloads) -> Result<(), String>) -> Result<Json, String> {
-        self.open_downloads(server);
-        what(&self.downloads)?;
-        self.fetch_downloads();
-        Ok(self.downloads.told(&self.parts.desk, server))
     }
 
     /// What the list of the library says, while there is no connection.
@@ -502,15 +499,6 @@ impl Home {
             "line" => Ok(browse::line(server)),
             // Why a picture did not load: what an address is answered with, in a line.
             "look" => Ok(media::describe(&media::answer(server, &with.text("path")?, None)).into()),
-            "downloads" => self.of_downloads(server, |_| Ok(())),
-            "download_add" => self.of_downloads(server, |all| all.add(desk, server, pages, with.get("kind")?, &self.album_now(with.text("id")?), &with.text("name")?)),
-            "download_remove" => self.of_downloads(server, |all| all.remove(desk, server, pages, with.get("kind")?, &self.album_now(with.text("id")?))).inspect(|_| self.catalogue.forget_here()),
-            // Whether songs come as they are ("raw") or made small ("small"), and whether downloads may be fetched now.
-            "download_way" => self.of_downloads(server, |all| {
-                desk.come_small(Some(server), with.text("way")? == "small");
-                all.may_fetch(with.get("fetches")?);
-                Ok(())
-            }),
             // The ones that are here whole. Nothing is fetched to answer this.
             "available" => Ok(with.get::<Vec<String>>("ids")?.into_iter().filter(|id| desk.song_on_disk(server, id)).collect()),
             "lyrics" => {
@@ -525,7 +513,7 @@ impl Home {
                     return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str()).then(|| daily::with_dots(page))));
                 }
                 let kept = self.parts.places.settings.join("daily-mix.json");
-                let told = pages.page(server, "explore", || daily::page(server, &kept, &day, again, seed()));
+                let told = pages.page(server, "explore", || daily::page(server, &kept, &day, again, self.parts.reports.load(Ordering::SeqCst), seed()));
                 browse::unless_had(told.map(daily::with_dots), have)
             }
             // The songs played most since `since` (seconds since 1970), when `month` ("2026-12") began where the person is.
