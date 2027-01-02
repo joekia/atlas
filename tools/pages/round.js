@@ -1,5 +1,5 @@
-// What is round in the new look is round all the way: no square ground behind a round box or in it, no square frame round
-// one, and no line that curls up at its ends (Joey, Dec 30, 2026: "Two different greys are overlapping?", "These borders are
+// What is round in the new look is round all the way: no box left square, no square ground behind a round box or in it, no
+// square frame round one, and no line that curls up at its ends (Joey, Dec 30, 2026: "Two different greys are overlapping?", "These borders are
 // also still being drawn"). Asked of every picture that is taken with the new look on (show.js).
 "use strict";
 
@@ -22,7 +22,10 @@ module.exports = () => {
     });
   }
   for (const [el, { style, box, round, filled, sides }] of all) {
-    if (round < 3 || box.bottom < 0 || box.top > innerHeight) continue;
+    if (box.bottom < 0 || box.top > innerHeight) continue;
+    // A box of its own, with a line all the way round it, was left out of the look.
+    if (round < 3 && sides.length === 4 && box.width >= 24 && box.height >= 24) found.add(`${named(el)} is a square box`);
+    if (round < 3) continue;
     if (sides.length % 4 && style.borderImageSource === "none") found.add(`the line of ${named(el)} curls up`);
     if (round < 5 || box.width < 24 || box.height < 24) continue;
     if (!filled && !sides.length) continue;

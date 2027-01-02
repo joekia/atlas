@@ -119,12 +119,20 @@ async function details({ part, open, is }) {
   let page;
   const see = (what, given) => page.evaluate(what, given);
   const until = (what, given) => page.waitForFunction(what, given, { timeout: 6000 }).then(() => true, () => false);
+  const wait = (long) => page.waitForTimeout(long);
+  const key = (name) => page.locator("#view button", { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
   const opened = async (look, width, height) => {
     const before = new Function(`localStorage.setItem("design-refresh", "${look}"); window.FAKE_VIDEOS = [1, 2, 4];`);
     page = await open({ width, height }, "", false, { before });
     await see(() => whoHasVideos());
   };
   const keep = (picture) => page.screenshot({ path: `/out/refresh-${picture}.png` });
+  const round = (of) => see((of) => parseFloat(getComputedStyle(document.querySelector(of)).borderTopLeftRadius), of);
+  const allRound = async (where, picture) => {
+    const left = await see(require("./round.js"));
+    is(`${where}: nothing was left square${left.map((one) => `, but ${one}`).join("")}`, !left.length);
+    await keep(picture);
+  };
 
   // The song's name, its artist and its album in the player bar, with the key for its video there.
   for (const [width, height, all] of [[1100, 700, true], [900, 600, false], [1280, 800, true]]) {
@@ -141,6 +149,65 @@ async function details({ part, open, is }) {
     is(`${width} wide, the song and its artist are whole in the player bar, and of the album there is ${all ? "all" : "a part"}`, bar.names && (bar.album === "whole" || (!all && bar.album > 16)));
     is("the waveform is wide enough to press, and nothing there lies over something else", bar.wave >= 64 && bar.apart);
     await keep(`bar-${width}`);
-    await page.close();
+    if (!all || width < 1280) await page.close();
   }
+
+  // Boxes and keys that stood square in the rounded look.
+  await see(() => said("library-said", "1 song added to the queue.", false));
+  is("what the map says stands in a round box", (await round("#library-said")) >= 6);
+  await allRound("the map", "map-note");
+  await see(() => go({ kind: "explore" }));
+  await until(() => document.querySelector(".this-day-row.is-here"));
+  await page.locator(".this-day-row.is-here").first().hover();
+  is("a year of On this day is lit in a round box", (await round(".this-day-row.is-here")) >= 6);
+  await allRound("On this day", "this-day");
+  await see(() => go({ kind: "artists" }));
+  await until(() => document.querySelector(".letter"));
+  is("so is a letter", (await round(".letter")) >= 6);
+  await see(() => go({ kind: "artist", id: "ar-1" }));
+  await until(() => document.querySelector(".clip-frame"));
+  await page.locator('[data-sign="look"]').first().click();
+  is("the box for how it looks is open", await until(() => document.querySelector(".picks .picks-cover")));
+  await wait(400);
+  await allRound("an artist's page and the box for how it looks", "picks");
+  is("the pictures of videos are round as the covers", (await round(".clip-frame")) === (await round("#view .card .cover")));
+  await page.keyboard.press("Escape");
+  await see(() => go({ kind: "smart" }));
+  await key("Add a rule").click();
+  await wait(300);
+  await page.locator(".smart-fields .chain-name").nth(1).hover();
+  is("a name in a menu is lit in a round box", (await round(".smart-fields .chain-name")) >= 6);
+  await keep("smart-fields");
+  await key("Genre").click();
+  await until(() => document.querySelector(".smart-offers .chain-name"));
+  await page.locator(".smart-offers .chain-name").first().hover();
+  is("in a list of them too, and it does not touch the menu's edge", (await round(".smart-offers .chain-name")) >= 6 && await see(() => document.querySelector(".smart-offers .chain-name").getBoundingClientRect().left - document.querySelector(".smart-offers").getBoundingClientRect().left > 3));
+  await allRound("a smart playlist", "smart");
+  await see(() => { window.FAKE_BACKUP = { due: true, folder: { name: "Samsung T7 (E:)", place: "E:\\ATLAS Backup", here: true } }; return backupDoes(); });
+  await see(() => go({ kind: "inbox" }));
+  is("the reminder of a backup is there", await until(() => document.querySelector(".backup-due")?.checkVisibility()));
+  await allRound("a backup that is due", "backup");
+  await see(() => go({ kind: "soulseek", id: "sr-1", words: "tall houses paper lanterns" }));
+  await until(() => document.querySelector(".seek-lossy button"));
+  await page.locator(".seek-lossy button", { hasText: "Show" }).click();
+  await page.locator(".seek-lossy .seek-row").first().scrollIntoViewIfNeeded();
+  await allRound("what a search found", "soulseek");
+  await see(() => go({ kind: "review", id: "k4" }));
+  await until(() => document.querySelector(".tray-review-head .box-light.is-lit"));
+  await allRound("a folder that needs a look", "review");
+
+  // A video: its keys are circles on the picture.
+  await see(() => { pressPlay(); openNow(); });
+  await until(() => byId("now-watch").checkVisibility());
+  await wait(900);
+  await allRound("Now playing", "now");
+  await page.click("#now-watch");
+  await until(() => watchFilm.currentTime > 0.1);
+  await see(() => { watchFilm.pause(); watchSays("This video can't be played.", ["Close", () => {}], ["Try again", () => {}]); wakeWatch(); });
+  await wait(500);
+  await allRound("a video that says something", "video-says");
+  await see(() => { watchSays(""); byId("watch-wait").textContent = "Loading"; byId("watch-wait").classList.add("is-lit"); wakeWatch(); });
+  await wait(500);
+  await allRound("a video that is waited for", "video-waits");
+  await page.close();
 }
