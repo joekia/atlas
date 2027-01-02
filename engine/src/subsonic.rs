@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use md5::{Digest, Md5};
 use serde_json::Value;
 
+use crate::asking::Asking;
 use crate::days;
 use crate::repair;
-use crate::source::hex;
+use crate::source::{hex, lock};
 use crate::still::{self, Seen};
 
 mod native;
@@ -290,6 +291,7 @@ pub struct Server {
     agent: ureq::Agent,
     /// The token for Navidrome's own API, once one was needed (`native`).
     token: Mutex<Option<String>>,
+    signs_in: Asking<SubsonicError>,
     reach: Mutex<Reach>,
 }
 
@@ -319,7 +321,7 @@ impl Server {
         }
         let agent = agent(&base, Duration::from_secs(30));
         let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false });
-        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), reach })
+        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), signs_in: Asking::default(), reach })
     }
 
     /// Gives the name Navidrome lists this program under in its Players list. Atlas's Lyrics page shows that
@@ -706,8 +708,6 @@ impl Server {
         unwrap_answer(&body)
     }
 
-    /// Makes one call. With `part`, asks for those bytes of the answer only, first and last both included.
-    fn call(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
     /// The text of an answer. The line can go away when half of it is here, and that says as much as not getting through.
     fn read_text(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<String, SubsonicError> {
         response.body_mut().with_config().limit(MAX_ANSWER_BYTES).read_to_string().map_err(|why| {
@@ -736,6 +736,8 @@ impl Server {
         Ok(content_type)
     }
 
+    /// Makes one call. With `part`, asks for those bytes of the answer only, first and last both included.
+    fn call(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
         self.call_within(method, params, part, None)
     }
 

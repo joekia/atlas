@@ -101,13 +101,17 @@ impl Server {
     }
 
     /// The token: the one that is kept, or a new one when there is none or the kept one is `stale`. Calls
-    /// that need one at the same time wait for one sign-in: Navidrome turns away callers who sign in often.
+    /// that need one at the same time wait for one sign-in, also when it fails: Navidrome turns away callers who sign in often.
     fn native_token(&self, stale: Option<&str>) -> Result<String, SubsonicError> {
-        let mut kept = self.token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(token) = kept.as_deref().filter(|token| Some(*token) != stale) {
-            return Ok(token.to_string());
-        }
-        *kept = None;
+        let kept = || lock(&self.token).clone().filter(|token| Some(token.as_str()) != stale);
+        self.signs_in.once(kept, || {
+            let token = self.sign_in()?;
+            *lock(&self.token) = Some(token.clone());
+            Ok(token)
+        })
+    }
+
+    fn sign_in(&self) -> Result<String, SubsonicError> {
         let who = serde_json::json!({"username": self.user, "password": self.password}).to_string();
         let mut response = self.native_once("POST", &format!("{}/auth/login", self.base), Some(("application/json", who.as_bytes())), None)?;
         match response.status().as_u16() {
@@ -116,9 +120,7 @@ impl Server {
             401 | 429 => return Err(refused_sign_in()),
             status => return Err(SubsonicError::Http(status)),
         }
-        let token = text(&self.native_json(&mut response)?, "token").filter(|token| !token.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("no token in it".into()))?;
-        *kept = Some(token.clone());
-        Ok(token)
+        text(&self.native_json(&mut response)?, "token").filter(|token| !token.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("no token in it".into()))
     }
 
     /// One call, with whatever it answers. Only not reaching Navidrome is a failure here.

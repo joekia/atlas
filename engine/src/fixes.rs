@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::asking::Asking;
 use crate::atlas::{self, Who};
 use crate::browse::{self, Json, counted};
 use crate::inbox::{Back, have_doctor, in_a_line, in_navidrome, in_the_trash, in_words, number, plural, quality, size, songs, text, time, whole};
@@ -49,13 +50,18 @@ const SQUARES: u64 = 60;
 pub struct Fixes {
     token: Mutex<Option<String>>,
     found: Mutex<Option<Found>>,
-    albums: Mutex<Option<(Instant, Json)>>,
+    /// Another turn with each press: what Doctor told before it is old.
+    doctor: Asking,
+    /// Navidrome's albums, when they came, and the turn they were asked in.
+    albums: Mutex<Option<(Instant, u64, Json)>>,
+    navidrome: Asking,
     began: Mutex<Option<Instant>>,
 }
 
-/// What Doctor told, with when, and what it had done last by then.
+/// What Doctor told, with when, the turn it was asked in, and what it had done last by then.
 struct Found {
     asked: Instant,
+    turn: u64,
     after: Option<String>,
     state: Value,
 }
@@ -87,40 +93,38 @@ impl Fixes {
 
     /// What Doctor told last, or, when that is not `good` any more, what it tells now.
     fn state(&self, server: &Server, after: Option<String>, good: impl Fn(&Found, &Option<String>) -> bool) -> Result<Value, String> {
-        let mut found = held(&self.found);
-        if let Some(found) = found.as_ref().filter(|found| good(found, &after)) {
-            return Ok(found.state.clone());
-        }
-        let mut state = doctor(server, "/api/state", LONG)?;
-        // It is not for a page.
-        if let Some(token) = state.as_object_mut().and_then(|state| state.remove("token")) {
-            *held(&self.token) = token.as_str().map(str::to_string);
-        }
-        *found = Some(Found { asked: Instant::now(), after, state: state.clone() });
-        Ok(state)
+        let known = || held(&self.found).as_ref().filter(|found| found.turn == self.doctor.turn() && good(found, &after)).map(|found| found.state.clone());
+        self.doctor.once(known, || {
+            let turn = self.doctor.turn();
+            let mut state = doctor(server, "/api/state", LONG)?;
+            // It is not for a page.
+            if let Some(token) = state.as_object_mut().and_then(|state| state.remove("token")) {
+                *held(&self.token) = token.as_str().map(str::to_string);
+            }
+            *held(&self.found) = Some(Found { asked: Instant::now(), turn, after: after.clone(), state: state.clone() });
+            Ok(state)
+        })
     }
 
     /// Every album Navidrome has, as of no longer than `good` ago. Without an answer they stay the ones they were, or there are
     /// none: then a card has no cover and does not open. `inbox::review` finds in it what of a folder is here already.
     pub fn albums(&self, server: &Server, good: Duration) -> Json {
-        let mut kept = held(&self.albums);
-        if let Some((_, albums)) = kept.as_ref().filter(|(asked, _)| asked.elapsed() < good) {
-            return albums.clone();
-        }
-        let mut all = Vec::new();
-        for page in 0..PAGES {
-            let Ok(some) = server.albums(AlbumOrder::ByName, AT_ONCE, page * AT_ONCE) else {
-                return kept.as_ref().map_or_else(|| json!([]), |(_, albums)| albums.clone());
-            };
-            let last = some.len() < AT_ONCE;
-            all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "songs": album.song_count, "cover": album.cover_art})));
-            if last {
-                break;
+        let known = || held(&self.albums).as_ref().filter(|(asked, turn, _)| *turn == self.navidrome.turn() && asked.elapsed() < good).map(|(.., albums)| albums.clone());
+        let asked = self.navidrome.once(known, || {
+            let (turn, mut all) = (self.navidrome.turn(), Vec::new());
+            for page in 0..PAGES {
+                let some = server.albums(AlbumOrder::ByName, AT_ONCE, page * AT_ONCE).map_err(browse::in_words)?;
+                let last = some.len() < AT_ONCE;
+                all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "songs": album.song_count, "cover": album.cover_art})));
+                if last {
+                    break;
+                }
             }
-        }
-        let all = Json::from(all);
-        *kept = Some((Instant::now(), all.clone()));
-        all
+            let all = Json::from(all);
+            *held(&self.albums) = Some((Instant::now(), turn, all.clone()));
+            Ok(all)
+        });
+        asked.unwrap_or_else(|_| held(&self.albums).as_ref().map_or_else(|| json!([]), |(.., albums)| albums.clone()))
     }
 
     /// Has something done. `what` is the one `told` gave with the key. Comes back with `{said, undo}`, where `undo` is another
@@ -142,7 +146,7 @@ impl Fixes {
             "clean" => json!({"op": "want_clean", "aid": aid}),
             "unclean" => {
                 atlas::tell(server, "/api/wants", &json!({"action": "remove", "ref": format!("a{}", number(aid))}))?;
-                *held(&self.found) = None;
+                self.doctor.anew();
                 return Ok(json!({"said": "", "undo": null}));
             }
             "cover" => json!({"op": "cover_add", "aid": aid}),
@@ -176,13 +180,13 @@ impl Fixes {
         };
         let answer = have_doctor(server, &self.token, &mut body);
         // Also when it could not: then what is on show is likely to be of before.
-        *held(&self.found) = None;
+        self.doctor.anew();
         let answer = answer?;
         if act == "check" {
             *held(&self.began) = Some(Instant::now());
         }
         if matches!(act, "keep" | "out" | "off" | "ghost" | "ghosts") {
-            *held(&self.albums) = None;
+            self.navidrome.anew();
         }
         if let Some(keys) = answer["undo"]["keys"].as_array().filter(|keys| !keys.is_empty()) {
             undo = json!({"act": "unfine", "keys": keys});

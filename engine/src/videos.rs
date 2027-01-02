@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::asking::Asking;
 use crate::atlas::{self, Who};
 use crate::browse::{Json, a_song, at_once, broke_off, in_words};
 use crate::looks::{a_part, asked_for, no_such_part, piece, refused};
@@ -75,8 +76,9 @@ pub struct Videos {
     /// The room there is and how long is waited, when it is not the usual.
     room: OnceLock<u64>,
     patience: OnceLock<Patience>,
-    /// What is known, and when Atlas was last asked for the list.
-    known: Mutex<Option<(Known, Option<Instant>)>>,
+    /// What is known, until when it is believed, and the turn the list was asked for in.
+    known: Mutex<Option<(Known, Instant, u64)>>,
+    atlas: Asking,
     reel: Mutex<Reel>,
     /// Told when a piece came, when the player wants another place, and when it is over.
     came: Condvar,
@@ -242,10 +244,8 @@ impl Videos {
         let told = json!({"action": if is_wrong { "wrong" } else { "right" }, "song": song, "which": "file", "name": name});
         let answer = atlas::tell(server, "/api/video", &told)?;
         // The other copies of the song changed with it.
-        if let Some((known, asked)) = held(&self.known).as_mut() {
-            known.files.clear();
-            *asked = None;
-        }
+        self.change(|known| known.files.clear());
+        self.atlas.anew();
         self.with_known(server, |_| ())?;
         Ok(self.learn(song, &answer))
     }
@@ -288,7 +288,7 @@ impl Videos {
 
     /// Changes what is known, and keeps it.
     fn change(&self, how: impl FnOnce(&mut Known)) {
-        if let Some((known, _)) = held(&self.known).as_mut() {
+        if let Some((known, ..)) = held(&self.known).as_mut() {
             how(known);
             self.keep(known);
         }
@@ -302,19 +302,14 @@ impl Videos {
 
     /// What is known of this server's videos, asking Atlas first when that is old news.
     fn with_known<T>(&self, server: &Server, what: impl FnOnce(&Known) -> T) -> Result<T, String> {
-        let mut held = held(&self.known);
-        let here = held.take().filter(|(known, _)| known.from == server.address());
-        if let Some((known, Some(asked))) = &here
-            && asked.elapsed() < LIST_GOOD
-        {
-            let said = what(known);
-            *held = here;
-            return Ok(said);
-        }
-        let before = here.map(|(known, _)| known).or_else(|| {
-            let kept: Known = serde_json::from_slice(&fs::read(self.dir.get()?.join(LIST)).ok()?).ok()?;
-            (kept.from == server.address()).then_some(kept)
-        });
+        let is_good = || held(&self.known).as_ref().filter(|(known, until, turn)| known.from == server.address() && Instant::now() < *until && *turn == self.atlas.turn()).map(|_| ());
+        self.atlas.once(is_good, || self.ask(server))?;
+        held(&self.known).as_ref().map(|(known, ..)| what(known)).ok_or_else(|| "Nothing is known of the videos yet.".to_string())
+    }
+
+    /// Asks Atlas which songs have one. When it can't be asked what is known already counts, for a while.
+    fn ask(&self, server: &Server) -> Result<(), String> {
+        let turn = self.atlas.turn();
         let asked = if server.line().up { Who::Atlas.asked(server, "/api/videos", shelf::WAIT) } else { Err("Navidrome can't be reached.".to_string()) };
         let list = asked.and_then(|(status, answer)| match (status, answer["songs"].as_object()) {
             (200, Some(songs)) => Ok((answer["mark"].as_str().unwrap_or_default().to_string(), songs.keys().cloned().collect::<Vec<_>>())),
@@ -323,7 +318,13 @@ impl Videos {
             (200, None) => Err("Atlas answered, but not with its videos.".to_string()),
             _ => Err(Who::Atlas.refused(status, &answer)),
         });
-        let (known, asked) = match (list, before) {
+        // Something may have been learnt of a song meanwhile.
+        let mut here = held(&self.known);
+        let before = here.take().map(|(known, ..)| known).filter(|known| known.from == server.address()).or_else(|| {
+            let kept: Known = serde_json::from_slice(&fs::read(self.dir.get()?.join(LIST)).ok()?).ok()?;
+            (kept.from == server.address()).then_some(kept)
+        });
+        let (known, good) = match (list, before) {
             (Ok((mark, songs)), before) => {
                 let mut known = before.unwrap_or_default();
                 if mark != known.mark {
@@ -332,15 +333,13 @@ impl Videos {
                 known.about.retain(|id, _| songs.contains(id));
                 known = Known { from: server.address().to_string(), mark, songs, ..known };
                 self.keep(&known);
-                (known, Some(Instant::now()))
+                (known, LIST_GOOD)
             }
-            // Asked again the next time.
-            (Err(_), Some(before)) => (before, None),
+            (Err(_), Some(before)) => (before, shelf::SOON),
             (Err(why), None) => return Err(why),
         };
-        let said = what(&known);
-        *held = Some((known, asked));
-        Ok(said)
+        *here = Some((known, Instant::now() + good, turn));
+        Ok(())
     }
 
     // ---- The videos themselves

@@ -16,6 +16,8 @@ use crate::subsonic::Server;
 /// How long a list is believed before it is asked for again, when nothing else is said.
 const LIST_GOOD: Duration = Duration::from_secs(600);
 /// How long Atlas may take over an answer: the page is on show already.
+/// How long a list from before is believed when Atlas could not be asked: soon it may be there again.
+pub(crate) const SOON: Duration = Duration::from_secs(60);
 pub(crate) const WAIT: Duration = Duration::from_secs(8);
 
 pub(crate) struct Shelf {

@@ -243,3 +243,30 @@ fn a_page_is_told_how_the_line_stands_in_a_sentence() {
     mood.status.store(0, Ordering::SeqCst);
     assert_eq!(browse::line_checked(&server, NEVER, ALWAYS), json!({"up": true, "why": null, "seconds": 0}));
 }
+
+/// Folders, playlists and songs all need a sign-in to Navidrome's own API. Who asks while one is on its way waits for that one,
+/// also when it is turned down: one after the other, each would wait as long again.
+#[test]
+fn whoever_comes_while_somebody_signs_in_has_the_same_answer() {
+    let busy = Arc::new(AtomicBool::new(true));
+    let is_busy = busy.clone();
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| match call.path.as_str() {
+        "/auth/login" => {
+            thread::sleep(Duration::from_millis(400));
+            if is_busy.load(Ordering::SeqCst) { Reply::page(503, "text/plain", b"busy") } else { Reply::json(r#"{"token":"t"}"#) }
+        }
+        _ => Reply::json("[]"),
+    });
+    let server = Arc::new(sign_in(&navidrome));
+    let five = || {
+        let asks: Vec<_> = (0..5).map(|_| server.clone()).map(|server| thread::spawn(move || server.songs(SongOrder::ByTitle, 2, 0))).collect();
+        asks.into_iter().map(|ask| ask.join().unwrap()).collect::<Vec<_>>()
+    };
+    let logins = || navidrome.calls().iter().filter(|call| call.path == "/auth/login").count();
+    assert!(five().iter().all(|said| *said == Err(SubsonicError::Http(503))));
+    assert_eq!(logins(), 1);
+    // Whoever asks after that tries again.
+    busy.store(false, Ordering::SeqCst);
+    assert!(five().iter().all(Result::is_ok));
+    assert_eq!(logins(), 2);
+}

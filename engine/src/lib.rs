@@ -208,6 +208,8 @@ pub mod notices;
 pub mod started;
 #[cfg(feature = "navidrome")]
 mod shelf;
+#[cfg(feature = "navidrome")]
+mod asking;
 mod bounds;
 pub mod days;
 pub mod when;
