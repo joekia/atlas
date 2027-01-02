@@ -214,4 +214,19 @@ async function details({ part, open, is }) {
   await wait(500);
   await allRound("a video that is waited for", "video-waits");
   await page.close();
+
+  // In both looks.
+  for (const look of ["off", "on"]) {
+    const named = look === "on" ? "the new look" : "today's look";
+    await opened(look, 1280, 800);
+    await see(() => openSettings("Settings"));
+    await until(() => byId("set-backup-now")?.classList.contains("is-off"));
+    await see(() => byId("set-backup-now").scrollIntoView({ block: "center" }));
+    is(`${named}: of what can't be set now the name and the key are dim, and the line that says why is not`, await see(() => {
+      const row = byId("set-backup-now"), dim = (one) => { let all = 1; for (; one !== row.parentElement; one = one.parentElement) all *= getComputedStyle(one).opacity; return all; };
+      return row.querySelector(".set-what").textContent === "Choose a folder first." && dim(row.querySelector(".set-what")) === 1 && [row.querySelector(".set-name"), byId("backup-now")].every((one) => dim(one) < 0.5);
+    }));
+    await keep(`off-${look}`);
+    await page.close();
+  }
 }
