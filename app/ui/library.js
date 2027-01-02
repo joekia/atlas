@@ -826,8 +826,8 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
     putBack(before, 0);
     followMoving();
     timed(`${here.kind} stood there still`, from);
-    // (the map is the whole library: it is asked for again only when something was changed)
-    if (here.kind === "orbits" && !saved && !stale) return;
+    // (the map is the whole library: it is asked for again only when something was changed, or after a while)
+    if (here.kind === "orbits" && !saved && !stale && !mapIsOld(here)) return;
     here.stale = false;
     return refresh(Boolean(saved), here.kind !== "orbits");
   }

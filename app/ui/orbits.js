@@ -30,6 +30,18 @@ function awaitOpening(on) {
   if (on) mapOpening.waits = setTimeout(awaitOpening, 2500, false);
 }
 
+// The map is every song there is. Some music comes in and nobody tells of it here, and some goes. So one that is this old, in ms,
+// is asked for again when somebody comes back to it.
+const MAP_LASTS = 60 * 60000;
+const mapIsOld = (place) => Date.now() - place.told > MAP_LASTS;
+// Music came in. The map that is on show is asked for again at once, behind it, and one that was left when it is back.
+function mapGrows() {
+  stales("orbits");
+  if (here?.kind !== "orbits" || !shown || !lineUp) return;
+  here.stale = false;
+  refresh(true);
+}
+
 // Only a complete, account-scoped library response may become a map. The
 // recording object goes straight back to the same commands used by Songs.
 async function orbitPlace(place, have) {
@@ -48,6 +60,7 @@ async function orbitPlace(place, have) {
       if (!got && lineUp && here === place) said("library-said", "Reading your whole library for the first time. This can take a minute.", false);
     }
     got ||= await tauri.core.invoke("orbit_library", { have: have?.[0] ?? null, saved: false });
+    place.told = Date.now();
   } catch (why) {
     awaitOpening(false);
     throw why;

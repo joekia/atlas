@@ -665,6 +665,7 @@
     orbit_library: async ({ have, saved }) => {
       // "#map-saved": this computer has the map, from before the last songs were played, and Navidrome is slow: it answers
       // when a check says so (`FAKE_TELL`, with a word to make it fail). "#map-saved-new": and a hundred songs came since.
+      // `FAKE_CAME`: how many came in while ATLAS was open.
       const kept = location.hash.startsWith("#map-saved");
       if (saved && !kept) return null;
       if (kept && !saved) {
@@ -672,9 +673,10 @@
         if (why) throw why;
       }
       if (location.hash === "#offline") throw "No saved copy";
-      if (have === "m") return { same: true };
+      const came = window.FAKE_CAME || 0, mark = saved ? "saved" : `m${came || ""}`;
+      if (have === mark) return { same: true };
       if (location.hash === "#no-songs") return marked([]);
-      const size = location.hash === "#large-map" ? 12000 : saved && location.hash === "#map-saved-new" ? 4248 : 4348;
+      const size = location.hash === "#large-map" ? 12000 : saved && location.hash === "#map-saved-new" ? 4248 : 4348 + came;
       // Two albums in three have a main colour that ATLAS worked out from the cover. The songs of the others
       // have none, and wear their genre's.
       const colour = album => album % 3 ? "#" + [41, 97, 173].map(by => (56 + album * by % 190).toString(16).padStart(2, "0")).join("") : null;
@@ -684,7 +686,7 @@
         g: n % 4 ? [Math.sin(n * 23) * .6, Math.sin(n) * .25, Math.cos(n * 9) * .6] : null,
         colour: colour(Math.floor(n / 12)),
       }));
-      return { ...marked(songs), mark: saved ? "saved" : "m", ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
+      return { ...marked(songs), mark, ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
     // Navidrome is asked three times for it, so it takes a little longer than what is on this computer (`saved`).
