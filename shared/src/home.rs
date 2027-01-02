@@ -274,8 +274,7 @@ impl Home {
         Home::with_devices(places, keychain, tells, the_systems)
     }
 
-    /// The same for the Tauri app, whose other player is a page's: that one works out itself how loud a percent is. `installed` is
-    /// for its keys (`Keys::new`). What it asks of Navidrome for a picture or a player is written to the Terminal it was started
+    /// The same for the Tauri app, whose other player is a page's. `installed` is for its keys (`Keys::new`). What it asks of Navidrome for a picture or a player is written to the Terminal it was started
     /// from: what, how long it took, what else was going on.
     pub fn with_pages(places: Places, keychain: Box<dyn Locker + Send + Sync>, installed: bool, tells: Tells) -> Arc<Home> {
         let desk = Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"));
@@ -358,10 +357,6 @@ impl Home {
         deck.tell_with(Box::new(move |played| drop(engines.send(played))));
         let playing = playing::Playing::new(Here(parts.clone()), deck.clone(), heard);
         let _ = parts.playing.set(Arc::downgrade(&playing));
-        if !with_pages {
-            // `OtherPlayer.swift` does the same.
-            playing.other_goes_by_the_cube();
-        }
         // As loud as the last time, before the first song.
         playing.volume(loud.at_start());
         playing.start();

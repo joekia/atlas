@@ -739,20 +739,6 @@ fn a_song_that_changes_players_part_way_is_one_play_and_what_is_heard_of_the_res
     }
 }
 
-#[test]
-fn the_dial_says_the_same_for_both_where_both_are_as_loud() {
-    let mut table = Table::playing(1);
-    table.player.set_volume(66);
-    let words = table.shown()["volume"]["words"].clone();
-    assert_eq!(words, "-10.8 dB");
-    table.player.other_goes_by_the_cube();
-    table.asks(|player, here| player.switch_at(here, false, 3.0));
-    assert_eq!(table.shown()["volume"]["words"], words);
-    let mut today = Table::in_other(1);
-    today.player.set_volume(66);
-    assert_eq!(today.shown()["volume"]["words"], "-3.6 dB", "today's app is as it was");
-}
-
 // ---- The queue stops, and what is kept
 
 /// Takes one song out after the other, until there is none.
@@ -836,14 +822,14 @@ fn the_heart_can_be_pressed_once_at_a_time_and_only_with_a_line() {
 }
 
 #[test]
-fn how_loud_is_said_in_the_words_of_whoever_plays_and_a_line_said_twice_is_seen_twice() {
+fn how_loud_is_said_in_the_same_words_whoever_plays_and_a_line_said_twice_is_seen_twice() {
     let mut table = Table::playing(1);
     assert_eq!(table.player.set_volume(50), 50);
     assert_eq!(table.shown()["volume"], json!({"percent": 50, "words": "-18.1 dB"}));
     assert_eq!(table.player.set_volume(250), 100);
     let mut table = Table::in_other(1);
     table.player.set_volume(50);
-    assert_eq!(table.shown()["volume"]["words"], "-6.0 dB");
+    assert_eq!(table.shown()["volume"]["words"], "-18.1 dB");
     table.player.complains("no");
     let first = table.shown()["says"]["number"].as_u64().unwrap();
     table.player.complains("no");
