@@ -94,6 +94,10 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
     if (url.pathname.startsWith("/sleeve/")) {
       return /4$/.test(url.pathname.split("/")[2]) ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
     }
+    // Covers an album has or could have (album.js). The eighth find has no picture.
+    if (url.pathname.startsWith("/album-cover/")) {
+      return /us-7/.test(url.pathname) ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
+    }
     if (url.pathname.startsWith("/face/")) {
       return route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
     }

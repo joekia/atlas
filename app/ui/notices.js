@@ -105,19 +105,27 @@ new MutationObserver(stackSettles).observe(byId("bar-said"), { childList: true, 
 
 const signOf = (name, size = 14, more = "") => `<svg${more} width="${size}" height="${size}" viewBox="0 0 14 14" aria-hidden="true">${SIGNS[name]}</svg>`;
 
-// What was just done, with its way back. A second one about the same song takes the first one's place.
-function stackSays({ icon, name, words, about, undo }) {
+// What was just done, in one line: words, a name and words, and one key, its way back as a rule. A second one about the same thing takes
+// the first one's place.
+function shortNote({ icon, before = "", name, words, about, key, act }) {
   const node = el("article", "note is-short"), lead = el("span", "note-lead"), line = el("p", "note-title"), keys = el("div", "note-keys");
   lead.innerHTML = signOf(icon, 14, icon === "loved" ? ' class="is-loved"' : "");
-  line.append(el("b", "", name), ` ${words}`);
+  line.append(...(before ? [el("span", "", before), " "] : []), el("b", "", name), ...(words ? [" ", el("span", "", words)] : []));
   keys.append(press("ma-btn", () => {
     stackGoes(node);
-    undo();
-  }, "Undo"));
+    act();
+  }, key));
   node.append(lead, line, keys);
   node.dataset.about = about;
-  for (const one of notesOpen.filter((other) => other.node.dataset.about === about)) stackGoes(one.node);
-  stackComes(node, NOTE_SHORT);
+  return node;
+}
+
+const stackSays = ({ undo, ...what }) => stackComes(alone(shortNote({ ...what, key: "Undo", act: undo })), NOTE_SHORT);
+
+// Another note about the same thing leaves its place to this one.
+function alone(node) {
+  for (const one of notesOpen.filter((other) => other.node.dataset.about === node.dataset.about)) stackGoes(one.node);
+  return node;
 }
 
 // ---- What came in, and what is new
@@ -128,6 +136,7 @@ const NOTICE_KINDS = {
   release: { to: () => go({ kind: "inbox", tab: "releases" }), sign: "albums" },
   waiting: { to: () => go({ kind: "inbox", tab: "waiting" }), sign: "tray" },
   fixes: { to: () => go({ kind: "inbox", tab: "fixes" }), sign: "flag" },
+  album: { to: ({ album }) => goTo({ kind: "album", id: album }), sign: "albums" },
   updated: { to: () => openSettings() },
   update: { to: () => openUpdate() },
 };
@@ -156,13 +165,13 @@ async function tellNotices(act, ids) {
 const atlasLogo = () => (updates?.canary ? "logo-canary.png" : "logo.png");
 
 // The picture of one: the album's cover, the cover of a release, ATLAS's own sign, or the sign of where it is.
-function noticeLead({ kind, album, sleeve, covers = [] }) {
+function noticeLead({ kind, album, sleeve, cover, covers = [] }) {
   const lead = el("span", "note-lead"), sign = () => {
     lead.className = "note-lead is-sign";
     lead.innerHTML = signOf(NOTICE_KINDS[kind].sign);
   };
   const picture = (id) => {
-    if (kind === "arrived") return coverImage(id, 0, id);
+    if (["arrived", "album"].includes(kind)) return coverImage((id === album && cover) || id, 0, id);
     const made = el("img", "cover");
     [made.alt, made.src] = ["", `${mediaBase}/sleeve/${id}/500`];
     return made;
@@ -194,7 +203,7 @@ function noticeNote(one) {
   const node = el("article", "note"), words = el("div", "note-words"), keys = el("div", "note-keys"), shut = press("ma-icon", () => seenNotices(one.ids, node));
   const open = () => {
     seenNotices(one.ids, node);
-    NOTICE_KINDS[one.kind].to();
+    NOTICE_KINDS[one.kind].to(one);
   };
   words.append(el("p", "ma-label", one.label), el("p", "note-title", one.title));
   if (one.more) words.append(el("p", "note-more", one.more));
@@ -220,6 +229,18 @@ function noticeNote(one) {
   return node;
 }
 
+// What the NAS did to an album, as it was asked to (album.js): a short one, with its way back, or the way to the album.
+function albumNote(one) {
+  const { sign, before, name, after } = one.says, show = () => NOTICE_KINDS.album.to(one);
+  const undo = () => tauri.core.invoke("album_set_undo", { job: one.undo }).then(knowJob, (why) => said("library-said", String(why), true));
+  const node = shortNote({ icon: sign, before, name, words: after, about: `album ${one.album}`, key: one.undo ? "Undo" : "Show", act: () => {
+    seenNotices(one.ids);
+    (one.undo ? undo : show)();
+  } });
+  node.notice = one;
+  return node;
+}
+
 // The colour of its cover, faintly, behind it.
 async function tintNotice(node, cover) {
   const { found, cast } = await coverColours([cover]), one = found[0] || cast;
@@ -229,9 +250,14 @@ async function tintNotice(node, cover) {
 }
 
 // A note for what came since the last time. What stands open of the same kind is in it, and leaves its place to it. What came in is
-// told first, and comes last: it is the lowest, and the last to leave when there are too many.
+// told first, and comes last: it is the lowest, and the last to leave when there are too many. What was done to an album was asked for
+// here, so it is said whatever is chosen.
 function popNotices(all) {
   for (const one of [...all].reverse()) {
+    if (one.kind === "album") {
+      stackComes(alone(albumNote(one)), one.undo ? NOTE_SHORT : NOTE_STAYS);
+      continue;
+    }
     if (!noticePops.has(one.kind)) continue;
     for (const { node } of notesOpen.filter((other) => other.node.notice?.kind === one.kind)) stackGoes(node);
     stackComes(noticeNote(one), NOTE_STAYS);
@@ -302,7 +328,7 @@ function drawHubKey() {
 function drawHubRow(one) {
   const row = press("hub-row", () => {
     shutHub();
-    NOTICE_KINDS[one.kind].to();
+    NOTICE_KINDS[one.kind].to(one);
   }), words = el("span", "note-words");
   row.classList.toggle("is-new", one.ids.some((id) => hubFresh.has(id)));
   row.dataset.ids = one.ids.join();

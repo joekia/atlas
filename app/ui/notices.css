@@ -32,6 +32,7 @@
 .note.is-short { grid-template-columns: 20px minmax(0, 1fr) auto; min-height: 46px; padding: 7px 8px 7px 14px; cursor: default; }
 .is-short > .note-title { display: flex; gap: 4px; font-weight: 500; }
 .is-short b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.is-short .note-title > span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
 
 /* What stands at the left of a note and of a row: a cover, ATLAS's own sign, or the sign of where it is. */
 .note-lead { position: relative; width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink); }

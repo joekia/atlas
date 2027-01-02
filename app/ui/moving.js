@@ -276,8 +276,8 @@ function stillAgain(picture) {
 // out of sight. So no more of them play than are on show.
 const SMALLS_MOST = 32, SMALLS_WAIT = 160;
 // Which albums have one, or null until that is known. The covers in sight. Those that move, each with its video, or with
-// none while it is on its way or when there is none.
-const smalls = { albums: null, asking: false, seen: new Set(), on: new Map(), timer: 0 };
+// none while it is on its way or when there is none. `later` is when it is asked again which albums have one.
+const smalls = { albums: null, asking: false, later: 0, seen: new Set(), on: new Map(), timer: 0 };
 
 const smallsEye = new IntersectionObserver((all) => {
   for (const { target, isIntersecting } of all) smalls.seen[isIntersecting ? "add" : "delete"](target.still || target);
@@ -301,10 +301,11 @@ function tendSoon() {
 async function whoMoves() {
   if (smalls.asking) return;
   smalls.asking = true;
+  clearTimeout(smalls.later);
   try {
     smalls.albums = new Set(await tauri.core.invoke("moving_albums"));
     // An album that came in since is found within the hour.
-    setTimeout(whoMoves, 3600e3);
+    smalls.later = setTimeout(whoMoves, 3600e3);
   } catch (why) {
     note(`moving covers: ${why}`);
     setTimeout(() => {
@@ -315,6 +316,14 @@ async function whoMoves() {
   }
   smalls.asking = false;
   tendSoon();
+}
+
+// An album has another cover now (album.js): what moves of the old one is let go, and it is asked again which covers move.
+function movesAnew(album) {
+  for (const picture of [...smalls.on.keys()]) if (picture.dataset.of === album) stillSmall(picture);
+  if (moving.of === album) moving.of = "";
+  followMoving();
+  if (smalls.albums) whoMoves();
 }
 
 // Nobody sees them: the window is hidden, or the picture for the whole screen or a music video is over them.

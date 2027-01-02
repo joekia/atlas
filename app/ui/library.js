@@ -242,11 +242,12 @@ function plural(count, one, many) {
 function albumCard(album, withArtist) {
   const card = press("card", () => go({ kind: "album", id: album.id }));
   card.dataset.album = album.id;
-  const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
+  const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · "), title = el("span", "card-title", album.title || album.name || "No name");
+  if (album.disambig) title.replaceChildren(el("span", "", title.textContent), " ", el("span", "disambig", album.disambig));
   card.classList.toggle("is-loved", Boolean(album.loved));
   card.append(
     coverImage(album.cover, 0, album.id),
-    el("span", "card-title", album.name || "No name"),
+    title,
     el("span", "small", under),
     factsLine("album", album.facts, [["genres", "genres"], ["songs", "songs"], ["plays", "plays"]]),
   );
@@ -581,6 +582,8 @@ const places = {
   // This one is in smart.js.
   smart: (place, have) => smartPlace(place, have),
 
+  // This one is in reimport.js.
+  reimport: (place, have) => reimportPlace(place, have),
   // This one is in artist.js.
   artist: (place, have) => artistPlace(place, have),
 
@@ -686,7 +689,8 @@ const places = {
     }
     const album = got.page;
     const about = el("div", "about");
-    about.append(el("h2", "display-m", album.name || "No name"));
+    about.append(el("h2", "display-m", album.title || album.name || "No name"));
+    if (album.disambig) about.append(el("p", "disambig", album.disambig));
     if (album.artist) {
       if (album.artist_id) {
         about.append(press("link", () => go({ kind: "artist", id: album.artist_id }), album.artist));
@@ -698,6 +702,7 @@ const places = {
     about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
     const songs = songsOf(album);
     const from = { kind: "album", id: album.id, name: album.name, cover: album.cover };
+    const head = el("div", "album-head release"), page = { place, album, head };
     if (songs.length) {
       about.append(signKeys([
         ["play", "Play", () => playSongs(songs, 0, from)],
@@ -705,9 +710,10 @@ const places = {
         ["playLast", "Play Last", () => addToQueue(songs, false)],
         loveKey("album", album),
         ["listAdd", "Add to playlist", () => addToPlaylist(songs), "online"],
+        el("i", "keys-line online-only"),
+        albumSetKey(page),
       ]));
     }
-    const head = el("div", "album-head release");
     const sleeve = el("div", "release-cover");
     sleeve.append(largeCover(album.cover));
     head.append(sleeve, about);
@@ -724,8 +730,9 @@ const places = {
     });
     const story = el("div", "story-place");
     await storyPlace(told, `the album ${album.name}`, story);
-    const light = sleeveLight(place.id, head);
+    const light = (page.light = sleeveLight(place.id, head));
     lightFrom(light, lightCovers([album]));
+    albumSetOn(page);
     return { title: "Album", nodes: [light, head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
 
@@ -781,7 +788,7 @@ function samePlace(one, other) {
 }
 
 // What is said while it is asked for.
-const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder.", import: "Asking Atlas." }[place.kind] || "Asking Navidrome.");
+const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", reimport: "Asking the NAS.", review: "Opening the folder.", import: "Asking Atlas." }[place.kind] || "Asking Navidrome.");
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
 // press on its tab, or on the order the albums are in) goes to its top and asks whether anything has changed.
@@ -1125,13 +1132,14 @@ if (refreshOn) byId("back").after(forwardKey);
 // show has a line round it.
 function drawBack() {
   keepPicks();
+  keepAlbumSet();
   closeEdit();
   severalOver();
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   forwardKey.disabled = ahead.length === 0 || settings;
-  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", reimport: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   drawSeen();
   for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
     const active = button.id === "go-" + part;
@@ -1149,6 +1157,7 @@ function drawSeen() {
   const root = byId("page");
   root.classList.toggle("on-map", map);
   byId("shows").hidden = !(seen && LISTS_ON[seen.kind]) || hasImports(seen);
+  byId("to-album").hidden = seen?.kind !== "reimport";
   openShows(false);
   followMoving();
   if (!map) root.classList.remove("map-only");

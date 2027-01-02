@@ -23,13 +23,48 @@
     facts: { genres: `${KINDS[n % 5]}, ${KINDS[(n + 2) % 5]}`, tempo: `${90 + (n * 7) % 60} BPM`, bitrate: `${900 + n} kbps`, plays: `${(n * 3) % 17} plays`, size: `${24 + n % 9}.1 MB`, year: String(1990 + n % 30) },
   });
   const album = (n) => ({
-    id: `al-${n}`, name: NAMES[n % 10], artist: ARTISTS[n % 5], artist_id: `ar-${n % 5}`, year: 1994 + (n * 3) % 30, songs: 10, seconds: 2400 + n, cover: `c-${n}`,
+    id: `al-${n}`, name: NAMES[n % 10], ...(window.FAKE_NAMES?.[n] || {}), artist: ARTISTS[n % 5], artist_id: `ar-${n % 5}`, year: 1994 + (n * 3) % 30, songs: 10, seconds: 2400 + n, cover: `c-${n}`,
     loved: n % 5 === 0, facts: { genres: KINDS[n % 5], plays: `${n * 4} plays`, songs: "10 songs" },
   });
   // Somebody who made songs. Every other one has a photo.
   const maker = (n) => ({ id: `p-${n}`, name: ["Kit Moran", "Jo Brandt", "Sam Oduya", "Ana Lenz-Hartmann", "Wren"][n % 5], photo: n % 2 ? null : `ph00000000000000${n}0.webp`, songs: 126 - n * 25 });
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
+  // An album's own settings (album.js), as engine/src/album.rs tells them. A step changes any part of the answers in `FAKE_SET`, and
+  // ends the job that is at work with `FAKE_SET.ends`.
+  const nowhere = { says: "", found: "", looking: false, looked: null, until: null, why: null, finds: [] };
+  const albumSet = (window.FAKE_SET = {
+    told: {}, covers: nowhere, releases: { ...nowhere, words: null }, changes: null, jobs: { now: null, next: [], done: [] }, count: 0,
+    find: (n, more = {}) => ({ key: `us-${n}`, name: ["Blue Album", "Deluxe Edition", "This release", "Green Album"][n % 4], source: "Apple Music", year: String(1994 + n * 5), songs: 10 + n, moves: false, side: 3600, still: `/album-cover/al-3/find/us-${n}/still/1`, film: null, now: false,
+      from: `Apple Music · ${1994 + n * 5} · ${10 + n} songs`, facts: "Still · 3600 px", ...more }),
+    finds: () => [albumSet.find(0), albumSet.find(1, { moves: true, side: 3000, film: "/album-cover/al-3/find/us-1/film/1", facts: "Moves · still one 3000 px" }), albumSet.find(2, { source: "MusicBrainz", from: "MusicBrainz · 1994 · 10 songs", side: 1500, facts: "Still · 1500 px" }), albumSet.find(3)],
+    release: (n, more = {}) => ({ key: `mb-${n}`, percent: [96, 91, 68, 41][n], artist: "The Quiet Hours", title: "Glass Harbour", name: `The Quiet Hours · Glass Harbour${["", "", " (deluxe edition)", " (sampler)"][n]}`, facts: ["1994 · DGC · US · CD · 10 songs", "1995 · Geffen · Europe · CD · 10 songs", "2004 · Geffen · US · 2 CD · 24 songs", "1994 · DGC · US · CD · 4 songs"][n],
+      source: "MusicBrainz", songs: 10, more: n === 2 ? 14 : 0, fewer: n === 3, no: n === 3 ? "Fewer songs than here" : null, now: false, says: ["", "", "14 songs not here", "Fewer songs than here · cannot be used"][n] || null, ...more }),
+    // A press has the NAS do something: it waits when `waits` says what for, and works otherwise.
+    job(kind, id, more = {}) {
+      const waits = albumSet.waits, one = { job: `j-${(albumSet.count += 1)}`, kind, title: album(Number(id.slice(3))).title || album(Number(id.slice(3))).name, artist: "The Quiet Hours", cover: "c-3", state: waits ? "waits" : "works", words: waits || { cover: more.moving ? "Making the moving cover" : "Putting the cover in its place", name: "Writing the name", release: "Importing again" }[kind],
+        album_id: id, before: id, when: 1782261400, undo: false, until: null, undoes: null, moving: false, ...more };
+      if (waits) albumSet.jobs.next.push(one);
+      else albumSet.jobs.now = one;
+      return one;
+    },
+    ends(more = {}) {
+      const { jobs } = albumSet, one = { ...(jobs.now || jobs.next.shift()), state: "done", undo: true, until: 1783471000, ...more };
+      Object.assign(jobs, { now: null, done: [one, ...jobs.done] });
+      if (one.kind === "name" && one.state === "done") window.FAKE_NAMES = { ...window.FAKE_NAMES, [one.album_id.slice(3)]: albumSet.named };
+      window.FAKE_EMIT("album", { before: one.before, album_id: one.album_id, cover: one.cover });
+      return one;
+    },
+  });
+  const settingsOf = (n) => {
+    const { title, name, disambig = null, artist, year, songs } = { disambig: null, ...album(n) };
+    return {
+      id: `al-${n}`, title: title || name, disambig, artist, year, songs, size: 980418560, format: "FLAC", facts: "10 songs · FLAC · 935 MB", folder: `${artist}/(${year}) ${title || name}${disambig ? ` [${disambig}]` : ""}`,
+      cover: { shown: "moving", where: "In the folder", facts: "Moves · 15 s · 7.4 MB", moving: { seconds: 15, bytes: 7759462, side: 1080, facts: "Shown · 15 s · 7.4 MB", picture: `/album-cover/al-${n}/moving/1` }, still: { side: 1425, bytes: 412038, inside: false, facts: "Under it · 1425 px", picture: `/album-cover/al-${n}/still/1` } },
+      release: null, imported: 1782250000, how: "files", found: { name: `${artist} · ${title || name}`, from: "As the files said · no release picked", when: "Imported Dec 23, 2026 · 10 songs", state: "Imported Dec 23, 2026 · as the files said" },
+      undo: { cover: null, name: null, release: null }, job: null, ...albumSet.told,
+    };
+  };
   let queue = { songs: many(5, song), serials: many(5, (n) => n + 1), at: 1, repeat: "off", shuffle: false, from: { kind: "album", id: "al-1", name: "Paper Lanterns", cover: "c-1" }, sleep: null, mix: null, cleared: 0 };
   // The queue with its songs in another order, or some of them: the current one stays current.
   let regret = [];
@@ -398,6 +433,39 @@
       pen.fillRect(20, 20, 45, 45);
       return (await new Promise((done) => sleeve.toBlob(done))).arrayBuffer();
     },
+    album_set: async ({ id }) => {
+      if (albumSet.fails) throw albumSet.fails;
+      return settingsOf(Number(id.slice(3)));
+    },
+    album_set_folder: ({ id, title, disambig }) => {
+      const { artist, year } = album(Number(id.slice(3))), name = `(${year}) ${title}${disambig ? ` [${disambig}]` : ""}`;
+      return { folder: `${artist}/${name}`, name, moves: true };
+    },
+    album_set_covers: ({ again }) => {
+      if (again) Object.assign(albumSet, { covers: { ...albumSet.covers, looking: true, found: "none so far", says: "", finds: [], ...albumSet.looks } });
+      return albumSet.covers;
+    },
+    album_set_releases: ({ again, words = null }) => {
+      if (again) Object.assign(albumSet, { releases: { ...albumSet.releases, words, looking: true, found: "", finds: [] } });
+      return albumSet.releases;
+    },
+    album_set_changes: () => albumSet.changes || { found: "5 things", small: null, more: 0, changes: [
+      { what: "Release", song: null, old: null, new: "MusicBrainz · 1994 · DGC · US" }, { what: "Label", song: null, old: null, new: "DGC" }, { what: "Song 5", song: 5, old: "Undone (The Sweater Song)", new: "Undone – The Sweater Song" },
+      { what: "Song 7", song: 7, old: "Say It Ain't So", new: "Say It Ain’t So" }, { what: "Genre", song: null, old: "Rock", new: "Alternative Rock; Power Pop" }],
+      stays: ["Hearts, ratings, plays, playlists, the date added", "Your cover", "The folder's name", "Lyrics", "The sound: only names are written"] },
+    album_set_name: ({ id, title, disambig }) => {
+      if (albumSet.refuses) throw albumSet.refuses;
+      albumSet.named = { title, disambig: disambig || null, name: disambig ? `${title} (${disambig})` : title };
+      return albumSet.job("name", id);
+    },
+    album_set_cover: ({ id, moving }) => albumSet.job("cover", id, { moving }),
+    album_set_release: ({ id }) => albumSet.job("release", id),
+    album_set_undo: ({ job }) => {
+      const was = albumSet.jobs.done.find((one) => one.job === job);
+      was.undo = false;
+      return albumSet.job(was.kind, was.album_id, { undoes: job });
+    },
+    album_set_jobs: () => albumSet.jobs,
     artists: () => marked(["A", "B", "C"].map((letter) => ({ letter, artists: many(9, (n) => ({ id: `ar-${n}`, name: `${letter} ${ARTISTS[n % 5]}`, albums: n + 1, cover: `ar-${n}` })) }))),
     // Who has a photo (`FAKE_PHOTOS`): two photos, a cover, and nothing for the others. What was asked is counted.
     artist_photos: () => {
