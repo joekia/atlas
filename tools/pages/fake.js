@@ -771,6 +771,7 @@
       return past(what);
     },
     history_more: ({ typed, before }) => {
+      if (window.FAKE_NO_MORE) throw window.FAKE_NO_MORE;
       const from = (1798080000 - before) / 43200 + 1;
       return { count: window.FAKE_HEARD?.sittings?.count || 20, some: many(Math.min(8, 20 - from), (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) };
     },

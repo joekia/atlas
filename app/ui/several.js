@@ -347,7 +347,7 @@ function severalSay(words, undo, { wrong = false, keeps = false } = {}) {
 // What came of something that was pressed on the page is said over it, or at its foot when the top is out of sight. Over Now
 // playing the player says it.
 function saidHere(words, wrong = false) {
-  if (words && nowIsOpen()) return saidForNow(words, SEVERAL_SAYS / 2);
+  if (words && nowIsOpen()) return saidForNow(words, wrong ? REFUSED_STAYS : SEVERAL_SAYS / 2, wrong);
   // (on the map it has a place of its own, in sight)
   const below = words && byId("settings").hidden && here?.kind !== "orbits" && view.getBoundingClientRect().top < scroller().getBoundingClientRect().top;
   said("library-said", below ? "" : words, wrong);

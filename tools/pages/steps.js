@@ -4005,8 +4005,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       const { songs, at, from } = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1)[1], what = window.FAKE_ASKED.filter(([name]) => name === "history_songs").at(-1)[1];
       return what.ids === null && what.at === 1798080000 && songs.length === 9 && songs[at].nth === 6 && from.id === "dec 23 2026" && from.name === "Dec 23, 2026, 10:10 PM";
     }));
-    await page.evaluate(() => (byId("library").scrollTop = 1e6));
-    is("more of them come as the end comes near", await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].before === 1798080000 - 11 * 43200 && !(await page.locator(".past-end").count()));
+    await page.evaluate(() => { window.FAKE_NO_MORE = "Atlas can't be reached right now."; byId("library").scrollTop = 1e6; });
+    is("more that can't be had says why", await until(() => document.querySelector(".past-end")?.textContent === "Atlas can't be reached right now. Try again"));
+    const missed = (await asked("history_more")).length;
+    await page.evaluate(() => void here.again());
+    is("and is asked for again with the page", await until((missed) => window.FAKE_ASKED.filter(([name]) => name === "history_more").length > missed && document.querySelector(".past-end .ma-btn"), missed));
+    await page.evaluate(() => { window.FAKE_NO_MORE = ""; });
+    await page.locator(".past-end .ma-btn").click();
+    is("more of them come as the end comes near, await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].before === 1798080000 - 11 * 43200 && !(await page.locator(".past-end").count()));
     await page.evaluate(() => (byId("library").scrollTop = 0));
     await field.fill("mira");
     is("with names, a session shows what was found in it", (await reads("mira")) && await page.evaluate(() => {

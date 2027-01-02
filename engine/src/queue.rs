@@ -423,6 +423,13 @@ impl Queue {
         answer
     }
 
+    /// The current song and the one after it, as far as the rule for the system's media controls looks at them (`system::shown`), in
+    /// the words of `told`. It is asked for twice a second, and a queue can have thousands of songs.
+    pub fn for_controls(&self) -> Json {
+        let near = self.at.map_or(&[][..], |at| &self.songs[at..(at + 2).min(self.songs.len())]);
+        json!({"songs": near, "at": self.at.map(|_| 0), "repeat": self.repeat.word(), "shuffle": self.straight.is_some()})
+    }
+
     /// These songs take the queue's place, and the one at `at` plays. Refused, with the queue left as it was,
     /// when the list is empty, too long or holds something that is not a song, or when `at` is past its end.
     pub fn play(&mut self, songs: &Json, at: usize) -> Result<Then, String> {

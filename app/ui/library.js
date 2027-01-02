@@ -554,16 +554,19 @@ function foundLabel(kind, count, more) {
 // How far before the end of a whole list the next part of it is asked for.
 const NEXT_PART = "1600px";
 
+// How many parts of it are asked for again, one question to Navidrome each. What is further down stays as it came.
+const PARTS_AGAIN = 20;
+
 // A whole list of the library: `place.kind` is the command for a part of it. The next part comes by itself when the end comes near,
 // and from More when that went wrong. `look` says how it is drawn.
 //
-// What is on show of it is kept in `place.list`. Asked for again, it is told as many parts as it has (`list_again`), and draws only
+// What is on show of it is kept in `place.list`. Asked for again, it is told its first parts (`PARTS_AGAIN`, `list_again`), and draws only
 // those that are another: it stays as long as it was, and where it was.
 async function wholeList(place, have, look) {
   if (have && place.list) {
-    const got = await tauri.core.invoke("list_again", { list: place.kind, order: place.order, have });
+    const first = have.slice(0, PARTS_AGAIN), got = await tauri.core.invoke("list_again", { list: place.kind, order: place.order, have: first });
     if (got.same) return null;
-    place.list.again(got.parts, have.length);
+    place.list.again(got.parts, first.length);
   } else {
     const got = await tauri.core.invoke(place.kind, { order: place.order, from: 0, have: null });
     place.list = listOf(place, look);

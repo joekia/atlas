@@ -66,6 +66,22 @@ module.exports = async ({ part, open, is, shot }) => {
     await see(() => delete window.FAILS.lyrics);
     is("and come by themselves, with nothing blinking meanwhile", await until(() => document.querySelectorAll("#words .word-line").length > 5, null, 9000) && await see(() => window.SAID.join("|") === "Looking for the lyrics.|The lyrics could not be asked for. Navidrome did not answer.|"));
 
+    // Each time it waits twice as long, and after six it is given up.
+    const waited = await see(async () => {
+      const real = window.setTimeout, waits = [];
+      window.setTimeout = (what, ms, ...more) => (ms >= WORDS_AGAIN && !(ms % WORDS_AGAIN) ? (waits.push(ms), real(what, 1)) : real(what, ms, ...more));
+      window.FAILS.lyrics = "Navidrome did not answer.";
+      wordsOf.delete(nowFor.id);
+      askWords(nowFor);
+      await new Promise((done) => real(done, 1500));
+      window.setTimeout = real;
+      delete window.FAILS.lyrics;
+      wordsOf.delete(nowFor.id);
+      await askWords(nowFor);
+      return waits;
+    });
+    is("words that never come are not asked for without an end", waited.join() === "5000,10000,20000,40000,80000,160000,320000");
+
     // How the lines sound: Atlas was too slow for it at first. The English of them is there already.
     await see(() => {
       const line = (n, text, english, sound) => ({ from: n * 4000, at: n * 4000, end: n * 4000 + 3800, text, english, ...(sound && { sound: sound.join("").trim(), sounds: sound.map((text, nth) => ({ at: n * 4000 + nth * 900, end: n * 4000 + (nth + 1) * 900, text })) }) });

@@ -53,7 +53,7 @@ function saidForNow(words, stays = 3000, wrong = false) {
 let soundAsked = Promise.resolve(), soundWaits = 0;
 function askSound(what) {
   soundWaits += 1;
-  soundAsked = soundAsked.then(what).finally(() => (soundWaits -= 1));
+  soundAsked = soundAsked.then(what, what).finally(() => (soundWaits -= 1));
   return soundAsked;
 }
 

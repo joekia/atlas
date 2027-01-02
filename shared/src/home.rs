@@ -596,9 +596,9 @@ impl Home {
         if wishes::is_sleeve(path) { self.sleeves.bytes(&server, path) } else { self.parts.desk.cover_bytes(&server, path) }
     }
 
-    /// The queue, and how the engine stands, as the rule for the system's media controls looks at them (`audio_probe::system::Watch`).
+    /// What of the queue, and how the engine stands, the rule for the system's media controls looks at (`audio_probe::system::Watch`).
     pub fn for_controls(&self) -> (Json, Json) {
-        (lock(&self.parts.queue).told(Then::Stay), self.deck.told(u64::MAX))
+        (lock(&self.parts.queue).for_controls(), self.deck.told(u64::MAX))
     }
 
     /// Whether Navidrome can be reached, as far as the calls made so far have shown.
