@@ -15,9 +15,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
+use crate::asking::Asking;
 use crate::browse::{Json, a_song, at_once, broke_off, in_words};
 use crate::days::date;
 use crate::playlists::named;
+use crate::shelf::held;
 use crate::subsonic::{Playlist, Server, Song, SubsonicError};
 use crate::when::{capital, plain};
 
@@ -690,6 +692,7 @@ impl Library {
 #[derive(Default)]
 pub struct Shelf {
     kept: Mutex<Option<(String, Instant, Arc<Library>)>>,
+    reading: Asking,
     lists: Mutex<HashMap<String, (Instant, Arc<HashSet<String>>)>>,
 }
 
@@ -699,19 +702,19 @@ impl Shelf {
     /// The library. Whoever asks while it is being read waits for that one reading.
     fn library(&self, server: &Server) -> Result<Arc<Library>, String> {
         let who = format!("{}\n{}", server.address(), server.user());
-        let mut kept = self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((_, _, library)) = kept.as_ref().filter(|(whose, since, _)| *whose == who && since.elapsed() < FRESH) {
-            return Ok(library.clone());
-        }
-        let library = Arc::new(Library::read(server)?);
-        *kept = Some((who, Instant::now(), library.clone()));
-        Ok(library)
+        let kept = || held(&self.kept).as_ref().filter(|(whose, since, _)| *whose == who && since.elapsed() < FRESH).map(|(.., library)| library.clone());
+        self.reading.once(kept, || {
+            let library = Arc::new(Library::read(server)?);
+            *held(&self.kept) = Some((who.clone(), Instant::now(), library.clone()));
+            Ok(library)
+        })
     }
 
-    /// Lets go of what is kept: somebody opened the editor, and songs may have been played or loved since.
+    /// Lets go of what is kept: somebody opened the editor, and songs may have been played or loved since. A library that is being
+    /// read right now is new enough, and nobody waits for it here.
     pub fn forget(&self) {
-        *self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        self.lists.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        *held(&self.kept) = None;
+        held(&self.lists).clear();
     }
 
     /// Reads the library now, so that it is there when the first rule is. When it can't be, the next question says why.
@@ -720,7 +723,7 @@ impl Shelf {
     }
 
     fn list(&self, server: &Server, id: &str) -> Result<Arc<HashSet<String>>, String> {
-        if let Some((_, songs)) = self.lists.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(id).filter(|(since, _)| since.elapsed() < FRESH) {
+        if let Some((_, songs)) = held(&self.lists).get(id).filter(|(since, _)| since.elapsed() < FRESH) {
             return Ok(songs.clone());
         }
         let songs = match server.playlist_songs(id) {
@@ -730,7 +733,7 @@ impl Shelf {
             Err(why) => return Err(in_words(why)),
         };
         let songs = Arc::new(songs);
-        self.lists.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id.to_string(), (Instant::now(), songs.clone()));
+        held(&self.lists).insert(id.to_string(), (Instant::now(), songs.clone()));
         Ok(songs)
     }
 }
