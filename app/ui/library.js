@@ -52,7 +52,8 @@ async function atHand(place, given, have, what = place.kind) {
 // or { kind: "search", words }. Once it is drawn it also has `marks`, the marks that came with what is on
 // show, and `empty`, the sentence that says nothing is there.
 let here = null;
-// What is being asked for again, so that pressing over and over asks once at a time.
+// What is being asked for again, so that pressing over and over asks once at a time: `{place, quiet, lit, more, done}`. `more` says that it
+// was asked for once more meanwhile, and `done` is over once it is drawn.
 let again = null;
 // Counts what has been asked for, so an answer that comes late, for something left behind, is dropped.
 let asked = 0;
@@ -1040,8 +1041,9 @@ function search(again) {
 
 // Asks Navidrome again for what is on show. Only the light under the tabs tells of it: words would push the page down
 // and up again (Joey, Dec 26). When nothing has changed, what is on show is left as it is: nothing is drawn again and no cover is asked for again. When something has, it is drawn
-// again and put back where it was scrolled to. A song that is playing plays on. A failure is said, and what is on show stays. While one answer is awaited, asking
-// again does nothing.
+// again and put back where it was scrolled to. A song that is playing plays on. A failure is said, and what is on show stays.
+// Asked for again while an answer is awaited: that answer may not know of what was done since, so it is let go, and another one is
+// asked for behind it.
 async function refresh(quiet = false, lit = !quiet) {
   if (!here) {
     return;
@@ -1052,10 +1054,16 @@ async function refresh(quiet = false, lit = !quiet) {
     await go(place, false);
     return;
   }
-  if (again === place) {
-    return;
+  if (again?.place === place) {
+    Object.assign(again, { more: true, quiet: again.quiet && quiet, lit: again.lit || lit });
+    return again.done;
   }
-  again = place;
+  again = { place, quiet, lit, more: false };
+  return (again.done = askAgain(again));
+}
+
+async function askAgain(own) {
+  const { place, lit } = own;
   clearTimeout(typing);
   asked += 1;
   const mine = asked;
@@ -1063,7 +1071,7 @@ async function refresh(quiet = false, lit = !quiet) {
   const from = performance.now();
   try {
     const made = await places[place.kind](place, [...place.marks]);
-    if (mine !== asked) {
+    if (mine !== asked || own.more) {
       return;
     }
     const answered = (place.answered = performance.now());
@@ -1094,19 +1102,25 @@ async function refresh(quiet = false, lit = !quiet) {
     timed(`asked again for ${place.kind}: something new, answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
     // (nobody asked for what was asked behind a saved map: it stays, and the record has why)
-    if (mine === asked && !(quiet && (place.saved || place.unasked))) {
+    if (mine === asked && !own.more && !(own.quiet && (place.saved || place.unasked))) {
       said("library-said", String(why), true);
     }
     note(`page: asked again for ${place.kind}, and it failed: ${why}`);
     // The map on show is an old one, and nobody has been told: it is asked for once more in a while.
     if (place.saved) setTimeout(() => here === place && shown && place.saved && lineUp && refresh(true), 30000);
   } finally {
-    done();
-    if (again === place) {
+    if (again === own) {
       again = null;
     }
-    // It was left and is back on show, and the answer that came meanwhile was let go.
-    if (mine !== asked && here === place && shown && lineUp) refresh(true, lit);
+    let next = null;
+    if (here === place && shown) {
+      if (own.more) next = refresh(own.quiet, own.lit);
+      // It was left and is back on show, and the answer that came meanwhile was let go.
+      else if (mine !== asked && lineUp) refresh(true, lit);
+    }
+    // (the light goes on from one to the next)
+    done();
+    await next;
   }
 }
 

@@ -5581,4 +5581,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./again-steps.js")({ part, open, is, shot });
   await require("./finger-steps.js")({ part, open, is, shot });
   await require("./orbits-steps.js")({ part, open, is, shot });
+  await require("./robust-steps.js")({ part, open, is, shot });
 };
