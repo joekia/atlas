@@ -43,6 +43,8 @@ for (const happening of ["pointerdown", "pointermove", "keydown", "wheel", "inpu
   window.addEventListener(happening, (event) => {
     // A pointer that only moves over the page is not doing anything.
     if (event.type !== "pointermove" || event.buttons) touchedAt = performance.now();
+    // Nor is a button held down: it was let go where the page did not hear of it.
+    else pressed = false;
     if (event.type === "pointerdown") pressed = true;
   }, { capture: true, passive: true });
 }

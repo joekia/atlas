@@ -96,6 +96,24 @@ module.exports = async ({ part, open, is, shot }) => {
     is("two songs that are added to the month one right after the other are both in it, and the row stays where it was", await until((added) => added.every((song) => view.querySelector(`.month-in > .month-strip [data-song="${song}"]`)), added, 3000) && await until((where) => view.querySelector(".month-more .month-strip").scrollLeft === where, where, 1000));
     await see(() => (window.SLOW = {}));
 
+    // ---- The end of a press that the page does not hear of
+    is("a mouse that moves with no button down ends the press", await see(() => {
+      byId("top").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, buttons: 1 }));
+      const held = pressed;
+      byId("top").dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 1 }));
+      const pulled = pressed;
+      byId("top").dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0 }));
+      return held && pulled && !pressed;
+    }));
+
+    // ---- The window is Windows' from a press on its top row on
+    await start({ width: 1280, height: 800 }, { before: () => (window.FAKE_PC = { large: false, whole: false, front: true }) });
+    await page.mouse.move(640, 4);
+    await page.mouse.down();
+    is("a press that moves the window is over for the page", (await asked("window_drag")).length === 1 && !(await see(() => pressed)));
+    await page.mouse.up();
+    await page.close();
+
   }
 
   if (part("robust-long")) {
