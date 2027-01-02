@@ -60,7 +60,7 @@ import atlas_backup  # noqa: E402  (beside this file: what the desktop app keeps
 import atlas_copies  # noqa: E402  (beside this file: every song ready made as Opus, for an iPhone that takes them all, copies1)
 import atlas_mix  # noqa: E402  (beside this file: the one Daily mix of all devices, onemix1)
 
-VERSION = "0.6.86"
+VERSION = "0.6.87"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")

@@ -172,6 +172,26 @@ the.post("do", dict(album, beside="yes"))
 the.post("do", album)
 check("what plays beside the sender says so, and nothing else does", [one.get("beside") for one in the.listen(PC, the.boot, the.rev, told["n"] + 1, 0)[1]["commands"]] == [True, None, None])
 
+print("Songs for another device's queue (control1)")
+the = connect.Connect(clock)
+the.post("now", says(PC, takes=["play", "load", "add"]))
+the.post("now", says(PHONE, kind="iphone"))
+check("who takes them says so, and the others see it", [one["takes"] for one in the.listed() if one["device"] == PC] == [["play", "load", "add"]], the.listed())
+adds = {"from": PHONE, "to": PC, "do": "add", "songs": ["s7", "s8"]}
+sent = [the.post("do", dict(adds, **more)) for more in ({}, {"next": True}, {"next": True, "play": True, "at": 61.5, "index": 3, "place": {"kind": "album"}})]
+got = the.listen(PC, the.boot, the.rev, 0, 0)[1]["commands"]
+check("at the end, as the next, or the next and at once from a moment in it", [{k: v for k, v in one.items() if k not in ("n", "from", "do", "songs")} for one in got]
+      == [{"next": False, "play": False, "at": 0}, {"next": True, "play": False, "at": 0}, {"next": True, "play": True, "at": 61.5}], got)
+check("  with their songs, in order, and nothing else goes along", [one["songs"] for one in got] == [["s7", "s8"]] * 3 and [one["n"] for one in got] == [told["n"] for code, told in sent], got)
+check("an app from before it isn't told", the.post("do", dict(adds, **{"from": PC, "to": PHONE})) == (409, {"error": "phone can't do that."}))
+the.post("now", says(PC, takes=["load", "add"], playing=False, song=None, queue=None))
+check("one with nothing loaded takes them too", the.post("do", adds)[0] == 200)
+for what, odd in (("none at all", {"songs": []}), ("no list", {"songs": "s7"}), ("an address among them", {"songs": ["s7", "http://a/b"]}), ("too many", {"songs": ["s"] * (connect.SONGS + 1)}), ("a next that is a word", {"next": "yes"}),
+                  ("a play that is a number", {"next": True, "play": 1}), ("one that plays from the end of the queue", {"play": True}), ("a time before its start", {"next": True, "play": True, "at": -1}), ("a time that is a word", {"at": "1:01"})):
+    code, told = the.post("do", dict(adds, **odd))
+    check("%s is refused" % what, code == 400 and told["error"], (code, told))
+check("as many as a queue has go along", the.post("do", dict(adds, songs=["s"] * connect.SONGS))[0] == 200)
+
 print("Another Daily mix (onemix1)")
 told = the.listen(PC, the.boot, 0, 10 ** 15, 0)[1]
 check("without one nothing is said of it", "mix" not in told, told)
