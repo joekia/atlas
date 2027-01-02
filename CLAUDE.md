@@ -491,7 +491,7 @@ the normal way from then on.
   what goes in is a list, never Navidrome's own database or beets' config. A new file of Atlas's or Doctor's that can't be worked out
   or fetched again belongs on that list. Keep the zip small, the app waits three minutes for it: the photos Navidrome fetches for
   itself (`artwork/hashed`) made it 3.7 GB. An empty library is an error, never an empty list. `tests/test_backup.py`.
-- **The Opus copies (0.6.84, copies1; Joey, Jan 1, 2027, "Yes, add offline search", to a question that named 42 GB of them):** `server/atlas_copies.py`
+- **The Opus copies (0.6.85, copies1; Joey, Jan 1, 2027, "Yes, add offline search", to a question that named 42 GB of them):** `server/atlas_copies.py`
   makes every song of the library ahead as Opus 320, so that an iPhone can take all of it with exact sizes and go on where a song broke
   off; the shapes are at the top of the file, the agreement with the apps is in `hub/BUILD-JAN-1.md`. A copy goes by the sound: the
   MD5 in the FLAC, or, for the fifth of the library that has none there, how many bytes its sound has and a piece of it. So Rename and
