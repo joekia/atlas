@@ -3587,6 +3587,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./wishes-steps.js")({ part, open, whole, is, shot });
   await require("./repair-steps.js")({ part, open, is, shot });
   await require("./lines-steps.js")({ part, open, whole, is, shot });
+  await require("./formats-steps.js")({ part, open, whole, is, shot });
 
   // Across the room: the picture for the whole screen.
   if (part("room")) {

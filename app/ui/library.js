@@ -262,6 +262,8 @@ function albumCard(album, withArtist) {
     el("span", "small", under),
     factsLine("album", album.facts, [["genres", "genres"], ["songs", "songs"], ["plays", "plays"]]),
   );
+  // How many of its songs are what was looked for, when not all are (formats.js).
+  if (album.some) card.children[2].after(el("span", "small", album.some));
   return card;
 }
 
@@ -799,6 +801,8 @@ const places = {
       }
       nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
     }
+    // The songs and the albums that are what the words say of files (formats.js).
+    if (found.form) nodes.push(...formPart(found.words, found.form));
     // Under a long list the way to the lyrics is on top.
     if (nodes.length) nodes.unshift(lines.jump);
     const empty = nodes.length || lines.box.querySelector(".track") ? "" : found.words ? `Nothing found for "${found.words}".` : "Type something to search for.";

@@ -147,6 +147,11 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 /* What a search found: the line above each kind stands a little apart from the kind before it. */
 .view > .ma-label:not(:first-child) { margin-top: var(--space-4); }
 
+/* What it found by what was said of files (formats.js): how many they are, and the keys for all of them. */
+.form-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.view > :not([hidden]) ~ .form-head { margin-top: var(--space-4); }
+.form-head > :is(.body, .release-actions) { margin: 0; }
+
 /* Albums: covers in a grid. How wide a card is comes from grids.js, for every grid. */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, var(--card, 150px)); gap: var(--space-4); }
 .card { display: flex; flex-direction: column; gap: var(--space-1); }
