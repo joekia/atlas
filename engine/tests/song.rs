@@ -194,7 +194,7 @@ fn what_comes_next_is_what_historys_sittings_have_next() {
     let ask = Question { typed: String::new(), now: now(), zone: zone(), year: None };
     let (mut after, mut from): (HashMap<String, HashMap<String, u64>>, usize) = Default::default();
     loop {
-        let some = history.more(&server, &ask, from).unwrap()["some"].as_array().unwrap().clone();
+        let some = history.more(&server, &ask, from, None).unwrap()["some"].as_array().unwrap().clone();
         if some.is_empty() {
             break;
         }

@@ -214,9 +214,25 @@ fn a_page_gets_so_many_sittings_and_asks_for_more() {
     assert_eq!((&first["count"], first["some"].as_array().unwrap().len()), (&json!(30), SITTINGS));
     let mut days: Vec<String> = first["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()).collect();
     for from in [SITTINGS, 2 * SITTINGS, 30] {
-        days.extend(history.more(&server, &ask(""), from).unwrap()["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()));
+        days.extend(history.more(&server, &ask(""), from, None).unwrap()["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()));
     }
     assert_eq!((days.len(), days[0].as_str(), days[29].as_str()), (30, "nov 30 2026", "nov 1 2026"));
+}
+
+#[test]
+fn more_goes_on_from_where_the_page_is_when_something_was_heard_meanwhile() {
+    let mut many: Vec<(i64, i64)> = (0..20).map(|n| (at(2026, 11, 1 + n, 10, 0), n % 5)).collect();
+    let (nas, folder) = (nas(&many), Folder::new());
+    let (server, history) = (sign_in(&nas), folder.opened());
+    let dates = |told: &Value| told["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let first = history.page(&server, &ask("")).unwrap()["sittings"].clone();
+    let last = first["some"].as_array().unwrap().last().unwrap()["at"].as_i64();
+    many.push((at(2026, 12, 10, 9, 0), 2));
+    *nas.list.lock().unwrap() = list(&many);
+    assert_eq!(history.look(&server).unwrap()["new"], json!(true));
+    let (by_number, by_time) = (history.more(&server, &ask(""), SITTINGS, None).unwrap(), history.more(&server, &ask(""), 0, last).unwrap());
+    assert_eq!(dates(&by_number)[0], *dates(&first).last().unwrap(), "by how many there are on show, the last one comes twice");
+    assert_eq!((&by_time["count"], dates(&by_time)), (&json!(21), (1..=20 - SITTINGS).rev().map(|n| format!("nov {n} 2026")).collect()));
 }
 
 #[test]
