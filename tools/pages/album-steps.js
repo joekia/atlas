@@ -50,7 +50,7 @@ module.exports = async ({ part, open, is: tells, shot }) => {
       return Math.abs(panel.right - queue.right) <= 1 && panel.bottom < document.querySelector("#bar").getBoundingClientRect().top && panel.left <= queue.left + 1;
     }));
     is("the key says so, and the keyboard is in the panel", await see(() => view.querySelector("[data-sign=edit]").getAttribute("aria-expanded") === "true" && document.activeElement.matches(".album-set")));
-    is("it has the moving cover and the still one", (await text(".set-now")) === "MOVES Moving Shown · 15 s · 7.4 MB Still Under it · 1425 px", await text(".set-now"));
+    is("it has the moving cover and the still one", (await text(".set-now")) === "MOVES Moving Shown · 15 s · 7.8 MB Still Under it · 1425 px", await text(".set-now"));
     is("the name stands in two fields", await see(() => [...document.querySelectorAll(".album-set input")].map((one) => one.value).join("|")) === "Glass Harbour|1994");
     is("and Save rests", await key("Save").isDisabled());
     is("the import says what it is now", (await text(".set-match")) === "The Quiet Hours · Glass Harbour As the files said · no release picked Imported Dec 23, 2026 · 10 songs", await text(".set-match"));
@@ -135,9 +135,9 @@ module.exports = async ({ part, open, is: tells, shot }) => {
     is("what comes in stands there while it looks", await until(() => document.querySelectorAll(".set-find:not(.is-wait)").length === 2 && document.querySelector(".set-find.is-wait") && document.querySelector(".set-works")));
     is("and the key rests", (await key("Use this one").isDisabled()) && (await text(".set-foot .set-say")) === "The finds are kept on the NAS for 30 days.");
     await picture("album-cover-looks");
-    await see(() => Object.assign(window.FAKE_SET.covers, { looking: false, looked: 1, finds: window.FAKE_SET.finds(), found: "4 found", says: "Looked today, 18:42 · kept 30 days" }));
+    await see(() => Object.assign(window.FAKE_SET.covers, { looking: false, looked: 1, finds: window.FAKE_SET.finds(), found: "4 found", says: "Looked today, 6:42 PM · kept 30 days" }));
     is("then they are all there", await until(() => document.querySelectorAll(".set-find").length === 5 && !document.querySelector(".is-wait")));
-    is("the one it has is the first", (await text(".set-find")) === "MOVES What it has NOW In the folder Moves · 15 s · 7.4 MB", await text(".set-find"));
+    is("the one it has is the first", (await text(".set-find")) === "MOVES What it has NOW In the folder Moves · 15 s · 7.8 MB", await text(".set-find"));
     is("nothing is picked yet", (await text(".set-foot .set-say")) === "Press one to see it on the album's page.");
 
     // (from the last key that can be seen, Tab goes to the next row)
@@ -181,7 +181,7 @@ module.exports = async ({ part, open, is: tells, shot }) => {
     is("Escape shuts it from there as well", await see(() => document.querySelector(".album-set").hidden));
     await page.close();
 
-    await settings(SMALL, () => Object.assign(window.FAKE_SET, { covers: { ...window.FAKE_SET.covers, looked: 1, says: "Looked today, 18:42 · kept 30 days", found: "4 found", finds: window.FAKE_SET.finds() } }));
+    await settings(SMALL, () => Object.assign(window.FAKE_SET, { covers: { ...window.FAKE_SET.covers, looked: 1, says: "Looked today, 6:42 PM · kept 30 days", found: "4 found", finds: window.FAKE_SET.finds() } }));
     await key("Look for covers").click();
     await until(() => document.querySelectorAll(".set-find").length === 5);
     is("what was found before is not looked for again", (await asked("album_set_covers")).every((what) => !what.again));

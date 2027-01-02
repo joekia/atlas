@@ -15,9 +15,9 @@ use audio_probe::loud::Loud;
 use audio_probe::media::{self, Answer, Desk};
 use audio_probe::offline::Snapshots;
 use audio_probe::queue::{Queue, SavedQueue, Then};
-use audio_probe::subsonic::Server;
+use audio_probe::subsonic::{Marks, Server};
 use audio_probe::waveform::Waveforms;
-use audio_probe::{airplay, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
+use audio_probe::{airplay, album, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
 use serde_json::{Value as Json, json};
 
 /// How many covers are asked of Navidrome at once. A page of albums wants dozens. Navidrome turns callers
@@ -57,6 +57,8 @@ pub(crate) fn seed() -> u64 {
 pub(crate) struct Parts {
     pub places: Places,
     tells: Tells,
+    /// Which picture each album has.
+    marks: Arc<Marks>,
     pub signed: Mutex<Option<Arc<Server>>>,
     pub pages: Arc<Snapshots>,
     pub queue: Mutex<Queue>,
@@ -205,6 +207,9 @@ pub struct Home {
     pub(crate) inbox: inbox::Inbox,
     pub(crate) fixes: fixes::Fixes,
     pub(crate) notices: audio_probe::notices::Notices,
+    pub(crate) albums: album::Albums,
+    /// Held while what was done to albums is taken in (`album_jobs`).
+    pub(crate) follows: Mutex<()>,
     pub(crate) moving: moving::Moving,
     pub(crate) videos: Arc<videos::Videos>,
     pub(crate) history: history::History,
@@ -269,6 +274,9 @@ impl Home {
         desk.keep_covers(&places.cache.join("covers"));
         let pages = Snapshots::default();
         pages.open(&places.cache.join("pages-v1"), 64);
+        let marks = Marks::default();
+        // Beside the covers: what is known of them goes when they go.
+        marks.open(places.cache.join("covers.json"));
         let deck = Arc::new(Deck::new(devices(chosen.clone())));
         let headphones = kept("headphones.json").map(|text| audio_probe::correct::Chosen::read(&text)).unwrap_or_default();
         deck.correct(headphones.clone());
@@ -276,6 +284,7 @@ impl Home {
         backup.open(&places.settings);
         let parts = Arc::new(Parts {
             tells,
+            marks: Arc::new(marks),
             signed: Mutex::default(),
             pages: Arc::new(pages),
             queue: Mutex::new(queue),
@@ -340,6 +349,8 @@ impl Home {
             inbox: inbox::Inbox::default(),
             fixes: fixes::Fixes::default(),
             notices: audio_probe::notices::Notices::default(),
+            albums: album::Albums::default(),
+            follows: Mutex::default(),
             moving: moving::Moving::default(),
             videos: Arc::default(),
             history: history::History::default(),
@@ -364,6 +375,7 @@ impl Home {
         home.videos.open(cache.join("videos-v1"));
         home.history.open(cache.join("history-v1"));
         home.notices.open(home.parts.places.settings.join("notices.json"));
+        home.albums.open(home.parts.places.settings.join("albums.json"));
         home.keep_queue();
         home
     }
@@ -406,6 +418,7 @@ impl Home {
                     }
                     kept => loud_reported = kept.is_err(),
                 }
+                home.parts.marks.keep();
                 if home.parts.server().is_err() {
                     continue;
                 }
@@ -476,7 +489,7 @@ impl Home {
         let whose = format!("{} {}", server.address(), server.user());
         self.parts.saved.sign_in(&self.parts.places.settings, whose, &self.parts.queue);
         let offline = !server.line().up;
-        *lock(&self.parts.signed) = Some(Arc::new(server));
+        *lock(&self.parts.signed) = Some(Arc::new(server.with_marks(self.parts.marks.clone())));
         self.playing.brought_back();
         let told = json!({"signed_in": true, "offline": offline, "address": who.address, "user": who.user, "server": who.server, "note": who.note, "why": null, "can_retry": false});
         *lock(&self.told) = Some(told.clone());
@@ -514,6 +527,8 @@ impl Home {
             self.credits.answer(&server, desk, path)
         } else if wishes::is_sleeve(path) {
             self.sleeves.answer(&server, path)
+        } else if album::is_cover(path) {
+            album::answer(&server, path)
         } else {
             desk.answer_ahead(&server, path, range)
         }
@@ -522,7 +537,13 @@ impl Home {
     /// The bytes of a cover, for a page to work out its colours from (`Desk::cover_bytes`).
     pub fn cover_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         let server = self.parts.server()?;
-        if wishes::is_sleeve(path) { self.sleeves.bytes(&server, path) } else { self.parts.desk.cover_bytes(&server, path) }
+        if wishes::is_sleeve(path) {
+            self.sleeves.bytes(&server, path)
+        } else if album::is_cover(path) {
+            album::bytes(&server, path)
+        } else {
+            self.parts.desk.cover_bytes(&server, path)
+        }
     }
 
     /// The queue, and how the engine stands, as the rule for the system's media controls looks at them (`audio_probe::system::Watch`).

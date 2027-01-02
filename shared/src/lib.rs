@@ -10,6 +10,7 @@
 //!
 //! Most calls may wait for the network, so they don't belong on a thread that draws.
 
+mod album;
 mod commands;
 mod connect;
 mod home;

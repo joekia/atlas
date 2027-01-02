@@ -59,8 +59,8 @@
   const settingsOf = (n) => {
     const { title, name, disambig = null, artist, year, songs } = { disambig: null, ...album(n) };
     return {
-      id: `al-${n}`, title: title || name, disambig, artist, year, songs, size: 980418560, format: "FLAC", facts: "10 songs · FLAC · 935 MB", folder: `${artist}/(${year}) ${title || name}${disambig ? ` [${disambig}]` : ""}`,
-      cover: { shown: "moving", where: "In the folder", facts: "Moves · 15 s · 7.4 MB", moving: { seconds: 15, bytes: 7759462, side: 1080, facts: "Shown · 15 s · 7.4 MB", picture: `/album-cover/al-${n}/moving/1` }, still: { side: 1425, bytes: 412038, inside: false, facts: "Under it · 1425 px", picture: `/album-cover/al-${n}/still/1` } },
+      id: `al-${n}`, title: title || name, disambig, artist, year, songs, size: 980418560, format: "FLAC", facts: "10 songs · FLAC · 980 MB", folder: `${artist}/(${year}) ${title || name}${disambig ? ` [${disambig}]` : ""}`,
+      cover: { shown: "moving", where: "In the folder", facts: "Moves · 15 s · 7.8 MB", moving: { seconds: 15, bytes: 7759462, side: 1080, facts: "Shown · 15 s · 7.8 MB", picture: `/album-cover/al-${n}/moving/1` }, still: { side: 1425, bytes: 412038, inside: false, facts: "Under it · 1425 px", picture: `/album-cover/al-${n}/still/1` } },
       release: null, imported: 1782250000, how: "files", found: { name: `${artist} · ${title || name}`, from: "As the files said · no release picked", when: "Imported Dec 23, 2026 · 10 songs", state: "Imported Dec 23, 2026 · as the files said" },
       undo: { cover: null, name: null, release: null }, job: null, ...albumSet.told,
     };
