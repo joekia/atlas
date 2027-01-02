@@ -8,13 +8,13 @@ mod library;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use atlas_shared::{Home, Locker, Places};
-use common::FakeNavidrome;
+use common::{FakeNavidrome, Reply};
 use library::Library;
 use serde_json::{Value as Json, json};
 
@@ -154,4 +154,33 @@ fn a_library_that_was_never_read_says_so_at_once() {
         assert!(home.ask("search", json!({"words": "stop"})).unwrap_err().starts_with("What is in your library is not known on this device yet."));
     }
     assert_eq!(navidrome.calls().iter().filter(|call| call.path == "/rest/search3").count(), 1);
+}
+
+/// Songs are changed in a playlist by their places, so its page has to know when it is an old copy: an answer was lost, and the
+/// songs may be other ones by now.
+#[test]
+fn a_playlist_that_was_kept_says_that_it_is() {
+    let (folder, chain, down) = (Folder::new(), Chain::default(), Arc::new(AtomicBool::new(false)));
+    let (library, is_down) = (Library::small(), down.clone());
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| match call.path.as_str() {
+        _ if is_down.load(Ordering::SeqCst) => Reply::page(502, "text/plain", b"down"),
+        "/rest/getPlaylists" => Reply::ok(r#""playlists":{"playlist":[{"id":"pl-1","name":"Mine","songCount":1,"duration":200}]}"#),
+        "/api/playlist/pl-1/tracks" => Reply::json(r#"[{"id":"1","mediaFileId":"s-stop","title":"Don't Stop"}]"#),
+        _ => library.answer(call),
+    });
+    let home = home(&folder.0, &chain);
+    let ask = |with: Json| home.ask("playlist", with).unwrap();
+    signs_in(&home, &navidrome);
+    let fresh = ask(json!({"id": "pl-1"}));
+    assert!(fresh["page"].get("offline").is_none(), "{fresh}");
+
+    down.store(true, Ordering::SeqCst);
+    // The page has that mark already. It is told all the same what it has now: a copy.
+    let kept = ask(json!({"id": "pl-1", "have": fresh["mark"]}));
+    assert_eq!((&kept["page"]["offline"], ids(&kept["page"]["tracks"])), (&json!(true), vec!["s-stop"]), "{kept}");
+    assert_eq!(ask(json!({"id": "pl-1", "have": kept["mark"]})), json!({"same": true}));
+
+    down.store(false, Ordering::SeqCst);
+    until("the line", || home.ask("line", json!({})).unwrap()["up"] == true);
+    assert_eq!(ask(json!({"id": "pl-1", "have": kept["mark"]})), fresh, "and it is told when it is fresh again");
 }

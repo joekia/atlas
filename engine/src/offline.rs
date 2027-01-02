@@ -242,23 +242,38 @@ impl Snapshots {
     /// Store the full response before the UI's change detection. This also
     /// refreshes the snapshot when the current page already has the same data.
     pub fn page(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {
+        self.page_or_kept(server, page, fetch).map(|(page, _)| page)
+    }
+
+    /// The same for a page that must not take an old copy for how things are now: without a connection it has `offline`, as what
+    /// a search finds then has (`catalogue::finding`).
+    pub fn page_that_says(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {
+        let (mut page, kept) = self.page_or_kept(server, page, fetch)?;
+        if kept {
+            page["offline"] = true.into();
+        }
+        Ok(page)
+    }
+
+    /// And whether it is the copy that was kept, because there is no connection.
+    fn page_or_kept(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<(Json, bool), String> {
         let name = name_of(server, page);
         let saved = || self.last(server, page);
         if self.first_ask_in_a_hurry(&name)
             && let Some(page) = saved()
         {
-            return Ok(page);
+            return Ok((page, false));
         }
         if server.line().up {
             match fetch() {
                 Ok(value) => {
                     self.put(&name, "application/json", value.to_string().as_bytes());
-                    return Ok(value);
+                    return Ok((value, false));
                 }
                 Err(why) if server.line().up => return Err(why),
                 Err(_) => {}
             }
         }
-        saved().ok_or_else(|| "No saved copy on this computer. Open this while connected to save it for later.".to_string())
+        saved().map(|page| (page, true)).ok_or_else(|| "No saved copy on this computer. Open this while connected to save it for later.".to_string())
     }
 }
