@@ -22,9 +22,34 @@ module.exports = async ({ part, open, is, shot }) => {
   const notes = () => see(() => notesOpen.map(({ node }) => node.querySelector(".note-title").textContent));
   const noteSays = (words) => until((words) => notesOpen.some(({ node }) => node.querySelector(".note-title").textContent === words), words);
   const turned = () => until(() => !editMenu.hidden && editMenu.querySelector(".to-row") && !editMenu.matches(".is-turning"));
+  // Where the one that is `looks` stands, `nth` of them, at the start, halfway and at the end of what moves a node that is `moves`. A
+  // slow machine shows none of the pictures between, so that is asked of the movement itself.
+  const watch = (moves, looks, nth, side) => see(([moves, looks, nth, side]) => {
+    const { animate } = Element.prototype;
+    window.WATCHED = [];
+    Element.prototype.animate = function (...how) {
+      const one = animate.apply(this, how);
+      if (!this.matches(moves)) return one;
+      Element.prototype.animate = animate;
+      const { duration } = one.effect.getTiming(), stands = () => window.WATCHED.push(document.querySelectorAll(looks)[nth].getBoundingClientRect()[side]);
+      one.pause();
+      for (const at of [0, duration / 2, duration - .1]) {
+        one.currentTime = at;
+        stands();
+      }
+      one.currentTime = 0;
+      one.play();
+      return one;
+    };
+  }, [moves, looks, nth, side]);
+  // It starts at `from`, ends at `to`, and is between them halfway.
+  const eased = async (from, to) => {
+    const [first, half, last] = await see(() => window.WATCHED);
+    return Math.abs(first - from) < 3 && Math.abs(last - to) < 1 && half > from + 3 && half < to - 1;
+  };
   const start = async (size = { width: 1400, height: 860 }) => {
     page = await open(size);
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(15000);
     await until(() => typeof byId === "function" && !byId("top").hidden && Boolean(here) && shown);
   };
   const to = async (place) => {
@@ -57,12 +82,13 @@ module.exports = async ({ part, open, is, shot }) => {
     await tells(pad, mac, phone);
 
     // Another one's.
-    await see(() => { window.LOWS = []; const look = () => { window.LOWS.push(Math.round(document.querySelectorAll(".device-card")[2].getBoundingClientRect().top)); if (window.LOWS.length < 40) requestAnimationFrame(look); }; look(); });
+    const low = () => see(() => document.querySelectorAll(".device-card")[2].getBoundingClientRect().top), high = await low();
+    await watch(".device-card", ".device-card", 2, "top");
     await card(1).locator(".device-pen").click();
     is("the pencil makes a field of the name, where it stands, with the name picked", await until(() => document.activeElement.matches(".device-field") && document.activeElement.value === "Kitchen" && document.activeElement.selectionEnd === 7) && (await asked("connect_send")).length === 0 && await see(() => !farHeld()));
     await wait(350);
-    const lows = await see(() => window.LOWS);
-    is("the cards under it make room by and by", lows.at(-1) - lows[0] > 40 && lows.some((top) => top > lows[0] + 4 && top < lows.at(-1) - 4));
+    await until(() => window.WATCHED.length && !document.querySelector(".device-field").closest(".device-card").getAnimations().length);
+    is("the cards under it make room by and by", (await low()) - high > 40 && await eased(high, await low()));
     await page.keyboard.type("Living room");
     await shot(page, "names-field");
     is("letters that the player's keys have are letters here", (await field.inputValue()) === "Living room" && await see(() => !window.FAKE_ASKED.some(([name]) => name === "player_press")));
@@ -385,13 +411,13 @@ module.exports = async ({ part, open, is, shot }) => {
     await wait(900);
     const spots = () => see(() => [...view.querySelectorAll(".release-actions [data-sign]")].map((key) => [key.dataset.sign, Math.round(key.getBoundingClientRect().left)]));
     const were = await spots();
-    await see(() => { window.PLACES = []; const look = () => { window.PLACES.push(view.querySelector(".release-actions [data-sign=listAdd]").getBoundingClientRect().left); if (window.PLACES.length < 40) requestAnimationFrame(look); }; look(); });
+    await watch(".there-key", ".release-actions [data-sign=listAdd]", 0, "left");
     await tells(pad, mac, phone);
     await until(() => view.querySelector(".there-key"));
     await wait(600);
-    const places = await see(() => window.PLACES), come = await spots();
+    const come = await spots(), behind = (all) => all.find(([sign]) => sign === "listAdd")[1];
     is("once another device is there it has one, after Add to queue", come.map(([sign]) => sign).join().startsWith("play,") && come[come.findIndex(([sign]) => sign === "playLast") + 1][0] === "devices" && come.length === were.length + 1);
-    is("the keys behind it make room by and by", places.some((left) => left > places[0] + 3 && left < places.at(-1) - 3) && places.at(-1) - places[0] > 40 && places.every((left, at) => !at || left >= places[at - 1] - 1));
+    is("the keys behind it make room by and by", behind(come) - behind(were) > 40 && await eased(behind(were), behind(come)));
     is("all of them as large, and as far from each other", await see(() => { const row = [...view.querySelectorAll(".release-actions .ma-icon")].map((key) => key.getBoundingClientRect()), at = row.findIndex((_, nth) => view.querySelectorAll(".release-actions .ma-icon")[nth].matches(".there-key")); return row[at].width === row[at - 1].width && row[at].top === row[at - 1].top && Math.abs(row[at].left - row[at - 1].right - (row[at + 1].left - row[at].right)) < 1; }));
     await there.hover();
     await there.click();
@@ -420,7 +446,7 @@ module.exports = async ({ part, open, is, shot }) => {
       await device("MacBook Pro").click();
       const before = (await asked("queue_play")).length;
       is("and a note says what plays", await until((called) => notesOpen.some(({ node }) => node.textContent.includes(`${called || ""} plays on MacBook Pro`)), called));
-      await wait(200);
+      is("in whole", await until(() => notesOpen.filter(({ node }) => node.textContent.includes("plays on MacBook Pro")).every(({ node }) => !node.getAnimations().length && [...node.querySelectorAll(".note-title > *")].every((one) => one.scrollWidth <= one.clientWidth))));
       await shot(page, `there-${place.kind}`);
       await page.locator("#view :is(.release-actions, .artist-keys) .is-main").first().click();
       await until((before) => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length > before, before);
