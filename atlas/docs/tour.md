@@ -34,6 +34,7 @@ the wishlist; Atlas talks to deepcrate.
 | Earlier versions of your Navidrome playlists | `.../beets/atlas/playlist-memory.db` | |
 | Your moments (seconds in songs, kept in the desktop app) | `.../beets/atlas/moments.json` | |
 | What every song sounds like, and the model that understands words (Talk a vibe, From here to there) | `.../beets/atlas/vibe/` | |
+| The Opus copies for the iPhone (42 GB; can be deleted, they are made again) | `.../beets/atlas/copies/` | |
 | Your reports ("Report a problem") | `.../beets/library-doctor/backlog.json` | |
 | Everything you've called "It's fine" | `.../beets/library-doctor/ignore.json` | |
 | Doctor's check of each download | `.../beets/library-doctor/intake.json` | |
@@ -58,6 +59,7 @@ the wishlist; Atlas talks to deepcrate.
 | `server/atlas_way.py` | From here to there: finds the songs of yours between a first and a last one, each a little more like the last, for the desktop app |
 | `server/atlas_connect.py` | ATLAS Connect: which of your devices plays what, and presses passed from one to another. In memory only. How the apps talk to it is in `docs/connect.md` |
 | `server/atlas_backup.py` | ATLAS Backup: says which files the library has, hands them out, and puts everything else (playlists, hearts, plays, what Atlas and Doctor keep) into one zip, for the desktop app to copy. No sign-in ever goes in |
+| `server/atlas_copies.py` | The Opus copies: every song ready made as Opus 320, one after the other in the background, and handed out to an iPhone that takes the whole library with it. A song that only gets new tags or another name keeps its copy |
 | `server/atlas_readings.py` | How lyrics in another script sound, in our letters: Japanese, Chinese, Russian and other Cyrillic, Korean, Greek. For the desktop app |
 | `server/atlas_readings.dat` | The dictionaries it goes by, packed by `tools/build_readings.py` |
 | `doctor/library_doctor.py` | Doctor: scans beets, the nightly health check, duplicates, fixes, its own pages, and the API Atlas calls |

@@ -17,6 +17,7 @@ ND=$(img ix-navidrome-navidrome-1)
 # What Atlas's container keeps in Atlas's own folder: Pillow and numpy, and the model of Talk a vibe (vibemodel1).
 LIBS=/mnt/Main/apps/beets/config/beets/atlas/py
 MODEL=/mnt/Main/apps/beets/config/beets/atlas/vibe/model
+FFMPEG=/mnt/Main/apps/beets/config/beets/bin/ffmpeg
 bad=0
 
 # A command in a throwaway container without a network: `box OPTIONS... IMAGE COMMAND...`.
@@ -82,6 +83,8 @@ sys.exit(1 if bad else 0)' || bad=1
   for t in test_looks.py test_stories.py test_contact.py way_sound.py; do
     py_test $t -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro"
   done
+  # The Opus copies, with the ffmpeg that makes them.
+  py_test test_copies.py $(sudo -n test -f "$FFMPEG" && echo "-v $FFMPEG:/ffmpeg:ro -e ATLAS_FFMPEG=/ffmpeg")
   # Talk a vibe's numbers, and its model against what AudioMuse's own copy says.
   py_test vibe_sound.py -e PYTHONUSERBASE=/libs -v "$LIBS:/libs:ro" $(sudo -n test -f "$MODEL/words.bin" && echo "-v $MODEL:/model:ro")
 fi
