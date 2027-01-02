@@ -93,7 +93,6 @@ async function fillThisDay(place) {
 function thisDayAgain() {
   thisDayAsked = null;
   for (const place of new Set([here, ...drawn().map((was) => was.place)])) if (place && place.thisDay) place.thisDay.comes = fillThisDay(place);
-  for (const place of new Set([here, ...drawn().map((was) => was.place)])) if (place?.made) fillMade(place.made);
   stales("thisday");
   if (here?.kind === "thisday" && shown) refresh(true);
 }

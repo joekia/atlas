@@ -58,7 +58,7 @@ rules, the Roadmap, the What's new screen, the panels for Credits, Devices and Y
 | The menu of a song | a right click on a song. The pencil of a playlist and the dots on Now playing open the same box | `.edit-menu`, `.edit-row` |
 | Covers in playlists and the daily mix, behind the number | any playlist | `.track.has-cover.has-number` |
 | Songs of a playlist that are not in the library yet | they are greyed between the others | `.absent`, `.absent-how` |
-| The covers of the Daily mix and On this day, a dial that moves (`docs/DIAL.md`) | first in Playlists, on Explore, and at the head of their own pages. Small while one of them plays: on the player bar and in the queue | `.made`, `.dial-cover` and what begins with `dial-` in `dial.css`; small: `.is-dial`, `.dial-small` |
+| The covers of the Daily mix and On this day, a dial that moves (`docs/DIAL.md`) | on Explore, and at the head of their own pages. Small while one of them plays: on the player bar and in the queue | `.made`, `.dial-cover` and what begins with `dial-` in `dial.css`; small: `.is-dial`, `.dial-small` |
 | The notes at the bottom left (`docs/NOTICES.md`) | swipe a song for a short one; the others come with an update, or when an album arrives | `.note`, `.note.is-short`, `.note-lead`, `.note-left` (the line that runs out), `.note.is-tinted` |
 | The list behind the bell | the bell at the top right | `.hub`, `.hub-row`, `#go-notices.has-news` for its mark |
 | The panel of a new version | See it, on its note | `.ask-update`, and the names that begin with `--update-`; the strokes over its wave (`contours.svg`) are drawn by a script |
