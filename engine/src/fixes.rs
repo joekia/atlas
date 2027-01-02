@@ -33,7 +33,7 @@ const COUNTED: Duration = Duration::from_secs(600);
 /// How long Doctor has to begin after it was asked to look through everything.
 const BEGINS: Duration = Duration::from_secs(20);
 /// How long Navidrome's list of albums is used again, how many come at once, and how often it is asked for more.
-const ALBUMS: Duration = Duration::from_secs(300);
+pub(crate) const ALBUMS: Duration = Duration::from_secs(300);
 /// The same for the page of a download: an import there makes an album come, or go for another one.
 pub const ALBUMS_NOW: Duration = Duration::from_secs(5);
 const AT_ONCE: usize = 500;
