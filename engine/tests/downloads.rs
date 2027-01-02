@@ -134,7 +134,7 @@ fn a_song_in_mono_comes_at_256_and_a_refusal_is_never_kept() {
     desk.download(&server, "s-mono", false, || true).unwrap();
     assert!(server.small("s-mono", || true).unwrap().0 == *SMALL);
     // One that was kept before this was known goes when the folder is opened.
-    let kept = std::fs::read_dir(folder.0.join("downloads/songs")).unwrap().next().unwrap().unwrap().path();
+    let kept = std::fs::read_dir(folder.0.join("downloads/songs")).unwrap().map(|one| one.unwrap().path()).find(|one| one.is_file()).unwrap();
     let words = Reply::refused(0, "Internal Server Error").body;
     let first = { let file = std::fs::read(&kept).unwrap(); let end = file.iter().position(|byte| *byte == b'\n').unwrap(); String::from_utf8(file[..end].to_vec()).unwrap() };
     std::fs::write(&kept, [first.replace(&SMALL.len().to_string(), &words.len().to_string()).as_bytes(), b"\n", &words].concat()).unwrap();
