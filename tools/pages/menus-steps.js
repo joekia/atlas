@@ -29,16 +29,18 @@ module.exports = async ({ part, open, is, shot }) => {
     // The lyrics beside the page go on by themselves.
     await page.click("#toggle-words");
     await until(() => sungRows.length > 4 && wordsOnShow());
-    await see(() => showSung(1000));
+    // A song that plays is put there itself: its clock brings the words back when they alone are put further on.
+    const sungTo = (ms) => see((ms) => void (playing.can_jump ? jumpTo(ms / 1000) : showSung(ms)), ms);
+    await sungTo(1000);
     await wait(700);
     await page.locator("#view .track").nth(2).click({ button: "right", position: { x: 300, y: 20 } });
-    const goesOn = () => see(async () => {
-      const was = byId("words").scrollTop;
-      showSung(60000);
-      for (let n = 0; n < 60 && byId("words").scrollTop === was; n++) await new Promise((done) => setTimeout(done, 25));
-      await new Promise((done) => setTimeout(done, 100));
-      return byId("words").scrollTop !== was;
-    });
+    const goesOn = async () => {
+      const was = await see(() => byId("words").scrollTop);
+      await sungTo(60000);
+      const went = await until((was) => byId("words").scrollTop !== was, was);
+      await wait(100);
+      return went;
+    };
     is("a song's menu stays when the lyrics beside the page go to the next line", (await goesOn()) && (await menu()).startsWith("Play | Play next"));
     await see(() => (byId("library").scrollTop += 120));
     is("it goes when the page is scrolled under it", await until(() => editMenu.hidden));
@@ -86,10 +88,12 @@ module.exports = async ({ part, open, is, shot }) => {
     await other(row);
     is("not without a connection", !/Love|heart/.test(await menu()) && (await menu()).startsWith("Play | Play next"));
     await page.keyboard.press("Escape");
+    // (at the top, or at the foot when the top is out of sight: saidHere)
+    const isSaid = (words) => until((words) => [byId("library-said"), document.querySelector(".several-said")].some((one) => one?.textContent === words), words);
     await see(() => void addToQueue([1, 2, 3, 4].map((n) => ({ id: `s-${n}`, title: `Song ${n}` })), false));
-    is("how many of them were added is said, and why not all", await until(() => byId("library-said").textContent === "2 of 4 songs added to the queue. The others need a connection."));
+    is("how many of them were added is said, and why not all", await isSaid("2 of 4 songs added to the queue. The others need a connection."));
     await see(() => void addToQueue([1, 3].map((n) => ({ id: `s-${n}`, title: `Song ${n}` })), true));
-    is("all of them are all of them", await until(() => byId("library-said").textContent === "2 songs added to the queue, to play next."));
+    is("all of them are all of them", await isSaid("2 songs added to the queue, to play next."));
     await see(() => (window.FAKE_NO_LINE = false));
     await until(() => lineUp && shown);
 
@@ -118,7 +122,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.keyboard.press("Escape");
 
     // The same on Now playing, whose lyrics are in the middle.
-    await see(() => showSung(1000));
+    await sungTo(1000);
     await wait(700);
     await page.click("#now-more");
     is("the menu on Now playing stays at the next line too", (await goesOn()) && (await menu()).startsWith("Go to the artist"));

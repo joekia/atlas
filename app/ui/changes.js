@@ -36,7 +36,7 @@ const CHANGES = [
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",
       "In the new look, the panel of a new version is new, by Astra, with two large keys.",
-      "The heart stands right after Play, on albums, playlists, artists and the Daily mix.",
+      "The heart stands right after Play, on the page of an album and of an artist.",
       "The Daily mix is the same on all your devices. Get a new one on one, and the others have it too.",
       "Shut the queue beside the map, and the map goes evenly to its new place instead of jumping.",
       "The Daily mix and On this day are on Explore only. Playlists begins with your month.",

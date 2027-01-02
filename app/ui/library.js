@@ -637,7 +637,12 @@ function listOf(place, look) {
   const list = {
     draw,
     // The first `many` parts were asked for again. What has come behind them since stays, unless the list ends before it now.
-    again: (told, many) => draw([...told.map((part, at) => (part.same ? parts[at] : part)), ...(told.length === many ? parts.slice(many) : [])]),
+    // (WebKit goes to the top when all the rows are others: how far down it is, is read before that, and put back)
+    again: (told, many) => {
+      const top = scroller().scrollTop;
+      draw([...told.map((part, at) => (part.same ? parts[at] : part)), ...(told.length === many ? parts.slice(many) : [])]);
+      if (here === place && shown) scroller().scrollTop = top;
+    },
     things: () => parts.flatMap(({ things }) => things),
     next,
     told: () => ({ title: look.title(parts[0].page), nodes: [orders, box, more], empty: box.children.length ? "" : look.empty, marks: marks() }),
@@ -727,9 +732,9 @@ const places = {
     if (songs.length) {
       about.append(signKeys([
         ["play", "Play", () => playSongs(songs, 0, from)],
+        loveKey("album", album),
         ["playNext", "Play Next", () => addToQueue(songs, true)],
         ["playLast", "Play Last", () => addToQueue(songs, false)],
-        loveKey("album", album),
         ["listAdd", "Add to playlist", () => addToPlaylist(songs), "online"],
         el("i", "keys-line online-only"),
         albumSetKey(page),
@@ -1194,7 +1199,7 @@ function drawBack() {
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   forwardKey.disabled = ahead.length === 0 || settings;
-  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", reimport: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", reimport: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", loved: "favorites", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   drawSeen();
   for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
     const active = button.id === "go-" + part;

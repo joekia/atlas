@@ -607,21 +607,39 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     if (wire) await Promise.all([...last.map((x) => tells("mouseMoved", x, shift)), tells("mouseReleased", last.at(-1), shift)]);
     await Promise.all([...(wire ? [] : last).map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
   };
+  // The page writes down what the map does from the moment the hand lets go. Asked for after that, a slow machine misses its
+  // beginning, and a glide can be over before the first question.
+  await sky.evaluate(m => {
+    window.WENT = new Promise(done => window.addEventListener("pointerup", done, { once: true })).then(async () => {
+      const seen = [];
+      while (m.frame.active && seen.length < 240) { seen.push(m.frame.cam.x); await new Promise(requestAnimationFrame); }
+      return { least: Math.min(...seen), last: m.frame.cam.x, frames: seen.length };
+    });
+  });
   await letGo(true, 520, 500);
   await page.keyboard.up("Shift");
-  const thrown = await sky.evaluate(async m => {
-    const seen = [];
-    while (m.frame.active && seen.length < 240) { seen.push(m.frame.cam.x); await new Promise(requestAnimationFrame); }
-    return { least: Math.min(...seen), last: m.frame.cam.x, frames: seen.length };
-  });
+  const thrown = await page.evaluate(() => window.WENT);
   is("let go, it goes on a little and eases to a stop", from - 200 - thrown.last > 15 && thrown.last - thrown.least < 2 && thrown.frames > 15);
   const turned = () => sky.evaluate(m => m.state.rotation);
   await page.mouse.move(700, 400);
   await page.mouse.down();
   for (let x = 700; x <= 780; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  // Five pictures later the map's own clock is stopped, until the hand is there: a glide takes about a second, and on a slow
+  // machine the hand can take longer to come.
+  await sky.evaluate(m => {
+    window.WENT = new Promise(done => window.addEventListener("pointerup", done, { once: true })).then(() => new Promise(done => {
+      const f = m.frame, own = m.tick, began = f.eye.rotation;
+      let pictures = 0;
+      window.GO_ON = () => { m.tick = own; if (m.next) own(); };
+      m.tick = () => {
+        if (f.gliding && pictures < 5) { pictures += 1; own(); return; }
+        done({ pictures, gone: f.eye.rotation - began, left: m.state.rotation - f.eye.rotation });
+      };
+    }));
+  });
   await letGo(false, 790, 800);
   is("a turn goes on as well", (await turned()) > .62);
-  await page.waitForTimeout(60);
+  const caught = await page.evaluate(() => window.WENT);
   // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
   // And beside every song, left of the map's frame: a press on a song waits to hold that song.
   const bareSpot = await sky.evaluate(m => {
@@ -629,10 +647,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return [30, 800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
   });
   await page.mouse.move(bareSpot.x, bareSpot.y);
-  is("it is still going when the hand comes", await sky.evaluate(m => m.frame.gliding));
+  is("it is still going when the hand comes", caught.pictures === 5 && caught.gone > .01 && caught.left > .01 && await sky.evaluate(m => m.frame.gliding));
   await page.mouse.down();
   // (the hand has the map. It drags it only once it moves: a press alone takes nothing up.)
   is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.hand.down && !m.frame.dragging));
+  await page.evaluate(() => window.GO_ON());
   await page.waitForTimeout(120);
   await page.mouse.up();
   is("held still and let go, it stays", await sky.evaluate(m => !m.frame.gliding));
@@ -676,7 +695,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     for (const one of slides) one.play();
     // (the end: the slide has run out, the page has taken back what made it slide, and a picture has come since.
     // The eight steps can have taken longer than the slide itself on a machine that draws slowly.)
-    await Promise.allSettled(slides.map(one => one.finished));
+    // (Going out of sight has a clock of its own, which starts after the eight steps.)
+    await Promise.allSettled([...slides, ...side.getAnimations()].map(one => one.finished));
     while (performance.now() - start < 700 || (byId("page").classList.contains("queue-moves") && performance.now() - start < 5000)) await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     seen.push(place());
@@ -2146,8 +2166,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "search");
   await page.locator("#view .card").first().click();
   await page.waitForTimeout(300);
-  is("album transport offers Play, Play Next and Play Last in order", await page.locator(".release-actions button").evaluateAll(keys =>
-    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Play Next/Play Last/Loved. Press to take it back/Add to playlist/Album settings"));
+  is("album transport offers Play, the heart, Play Next and Play Last in order", await page.locator(".release-actions button").evaluateAll(keys =>
+    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Loved. Press to take it back/Play Next/Play Last/Add to playlist/Album settings"));
   await shot(page, "album");
   // One song's own keys: they show when the row is pointed at or reached with the keyboard.
   const third = page.locator("#view .track").nth(2);
@@ -2209,9 +2229,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "songs-menu");
   await page.keyboard.press("Escape");
   is("Esc closes the menu", !(await shown(page, "shows-menu")));
-  await page.locator("#view > .ma-btn").click();
-  await page.waitForTimeout(300);
-  is("More adds the next hundred", (await page.locator("#view .track").count()) === 200);
+  // (pressed where it is: once it is scrolled to, the next hundred come by themselves and it goes, see lists-steps.js)
+  await page.locator("#view > .ma-btn").evaluate((key) => key.click());
+  is("More adds the next hundred", await page.waitForFunction(() => document.querySelectorAll("#view .track").length === 200, null, { timeout: 5000 }).then(() => true, () => false));
   await page.locator("#view .track >> nth=150").click();
   const played = await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop()[1]);
   is("a press lines up the songs on show and starts there", played.songs.length === 200 && played.at === 150);
@@ -4185,7 +4205,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await until(() => shown && here.kind === "library");
     await page.evaluate(() => { Object.assign(window.FAKE_HEARD, { mark: "g4", listens: 1900 }); window.FAKE_BROUGHT = {}; lookedAt = -Infinity; return lookForListens(); });
     await page.click("#back");
-    is("Back has what was heard meanwhile", await until(() => document.querySelector(".past-numbers dd").textContent === "1,900") && await page.evaluate(() => document.querySelectorAll(".past-session").length === 22));
+    // (in the new look the page slides in, and is not there yet at the first look)
+    is("Back has what was heard meanwhile", await until(() => document.querySelector(".past-numbers dd")?.textContent === "1,900") && await page.evaluate(() => document.querySelectorAll(".past-session").length === 22));
     await page.close();
 
     // The day turns, and the computer is taken to another zone.
@@ -5205,10 +5226,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const menuKey = page.getByRole("button", { name: "Change the look · Tall Houses" });
     await menuKey.click();
     await page.locator(".picks-fonts").waitFor();
-    const on = () => page.evaluate(() => [...document.querySelectorAll(".picks [aria-pressed=true]")].map((key) => key.getAttribute("aria-label") || key.textContent).join());
+    // The settings of an album look the same (album.js), and have the class too.
+    const menu = ".picks:not(.album-set)";
+    const on = () => page.evaluate((menu) => [...document.querySelectorAll(`${menu} [aria-pressed=true]`)].map((key) => key.getAttribute("aria-label") || key.textContent).join(), menu);
     const kept = () => page.evaluate(() => JSON.stringify(window.FAKE_PICKS["ar-1"] || {}));
     // By its own words: the brackets around a key come from the stylesheet, and count for its name.
-    const picksButton = (words) => page.locator(`.picks button[aria-label="${words}"], .picks .ma-btn:text-is("${words}")`);
+    const picksButton = (words) => page.locator(`${menu} button[aria-label="${words}"], ${menu} .ma-btn:text-is("${words}")`);
     const menuPress = async (words) => {
       await picksButton(words).click();
       await page.waitForTimeout(250);
@@ -5244,7 +5267,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await window.setFiles(file);
       await page.waitForTimeout(500);
     };
-    const said2 = () => page.locator(".picks-said").innerText();
+    const said2 = () => page.locator(`${menu} .picks-said`).innerText();
     await choose("Add a font", { name: "My font.woff2", mimeType: "font/woff2", buffer: require("fs").readFileSync("/work/app/ui/fonts/IBMPlexSans-SemiBold.woff2") });
     is("a font of his own is read, shown and on the list for every artist", (await said2()) === "" && (await on()).startsWith("My font,") && await page.evaluate(() => {
       const name = document.querySelector(".artist-name"), family = getComputedStyle(name).fontFamily.split(",")[0];
@@ -5280,10 +5303,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // The menu and where it stands.
     await page.setViewportSize({ width: 900, height: 600 });
     await page.waitForTimeout(300);
-    is("the menu fits in the smallest window, above the player bar", await page.evaluate(() => {
-      const box = document.querySelector(".picks").getBoundingClientRect();
-      return box.top >= byId("top").getBoundingClientRect().bottom && box.bottom <= byId("bar").getBoundingClientRect().top && box.right <= innerWidth && [...document.querySelectorAll(".picks *")].every((one) => one.getBoundingClientRect().right <= box.right + 1);
-    }));
+    is("the menu fits in the smallest window, above the player bar", await page.evaluate((menu) => {
+      const box = document.querySelector(menu).getBoundingClientRect();
+      return box.top >= byId("top").getBoundingClientRect().bottom && box.bottom <= byId("bar").getBoundingClientRect().top && box.right <= innerWidth && [...document.querySelectorAll(`${menu} *`)].every((one) => one.getBoundingClientRect().right <= box.right + 1);
+    }, menu));
     await shot(page, "picks-small");
     await page.setViewportSize(WIDE);
     await page.getByRole("button", { name: "Oldest first" }).click({ force: true });
@@ -5291,12 +5314,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await menuPress("Letters");
     is("it goes on with the page when that is drawn in another order", await page.evaluate(() => document.querySelectorAll(".artist-name").length === 1 && !document.querySelector(".artist-name img") && document.querySelector(".artist-name").isConnected));
     await page.keyboard.press("Escape");
-    is("Esc puts the menu away", await page.locator(".picks").isHidden());
+    is("Esc puts the menu away", await page.locator(menu).isHidden());
     await menuKey.click();
     await page.click("#go-favorites");
     await page.locator(".fav-artist-name.is-picked").first().waitFor({ timeout: 5000 });
     await page.waitForTimeout(700);
-    is("another page puts it away too, and Favorites has the artist as picked", await page.locator(".picks").isHidden() && await page.evaluate(() => {
+    is("another page puts it away too, and Favorites has the artist as picked", await page.locator(menu).isHidden() && await page.evaluate(() => {
       const row = document.querySelectorAll(".fav-artist")[1];
       return row.querySelector(".fav-artist-name").style.fontFamily.includes("pick-") && row.querySelector(".fav-still").src.includes("/pick/") && !document.querySelectorAll(".fav-artist")[0].querySelector(".is-picked");
     }));
