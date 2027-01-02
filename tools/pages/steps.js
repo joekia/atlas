@@ -695,7 +695,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     for (const one of slides) one.play();
     // (the end: the slide has run out, the page has taken back what made it slide, and a picture has come since.
     // The eight steps can have taken longer than the slide itself on a machine that draws slowly.)
-    await Promise.allSettled(slides.map(one => one.finished));
+    // (Going out of sight has a clock of its own, which starts after the eight steps.)
+    await Promise.allSettled([...slides, ...side.getAnimations()].map(one => one.finished));
     while (performance.now() - start < 700 || (byId("page").classList.contains("queue-moves") && performance.now() - start < 5000)) await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     seen.push(place());
@@ -708,7 +709,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const comes = await queueKey();
   is("the queue slides in and the map gives way with it", comes.way === -1 && comes.slides === 2 && comes.stops > 7 && comes.steady && comes.apart < 1.5 && comes.drawn && await shown(page, "side"));
   const goes = await queueKey();
-  is("the queue slides out the same way", goes.way === 1 && goes.slides === 2 && goes.stops > 7 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")) || (console.log(`     ${JSON.stringify(goes)}`), false));
+  is("the queue slides out the same way", goes.way === 1 && goes.slides === 2 && goes.stops > 7 && goes.steady && goes.apart < 1.5 && goes.drawn && goes.to === goes.window && !(await shown(page, "side")));
   is("and at each place on the way the map is drawn once, for the room it has there", comes.pictures === 7 && goes.pictures === 7);
   is("what comes after moves at once", await page.evaluate(() => !byId("page").classList.contains("queue-moves")));
   const apart = await sky.evaluate(m => {
