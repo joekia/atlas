@@ -25,7 +25,7 @@ use crate::home::{Home, listed, lock, now, seed};
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
     "about", "airplay_volume", "album", "album_set", "album_set_changes", "album_set_cover", "album_set_covers", "album_set_folder", "album_set_jobs", "album_set_name", "album_set_release", "album_set_releases", "album_set_undo", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_play", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "notices", "notices_tell", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
@@ -296,7 +296,13 @@ impl Home {
             }
             "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
             "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
-            "connect_name" => self.connected()?.rename(&with.text("name")?),
+            // Another device plays these, and everything stays as it is here. `songs`, `at` and `from` are as "queue_play" has them.
+            "connect_play" => yes(self.connected()?.plays(&with.text("device")?, &with.get("songs")?, with.get("at")?, &with.get::<Option<Json>>("from")?.unwrap_or_default())),
+            // This device, or the one with the id `device`.
+            "connect_name" => match with.get::<Option<String>>("device")? {
+                Some(device) => self.connected()?.rename_there(&device, &with.text("name")?),
+                None => self.connected()?.rename(&with.text("name")?),
+            },
             "sound_out" => Ok(self.sound_out()),
             // Without a name it is the usual rule again.
             "sound_pick" => {
@@ -525,7 +531,7 @@ impl Home {
                     return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str()).then(|| daily::with_dots(page))));
                 }
                 let kept = self.parts.places.settings.join("daily-mix.json");
-                let told = pages.page(server, "explore", || daily::page(server, &kept, &day, again, seed()));
+                let told = pages.page(server, "explore", || daily::page(server, &kept, &day, again, self.parts.reports.load(Ordering::SeqCst), seed()));
                 browse::unless_had(told.map(daily::with_dots), have)
             }
             // The songs played most since `since` (seconds since 1970), when `month` ("2026-12") began where the person is.
