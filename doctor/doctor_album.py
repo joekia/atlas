@@ -488,7 +488,7 @@ def look_for_releases(aid, tag, words):
     got = helper("look", {"aid": aid, "words": words}, 600)
     if got.get("ok"):
         rec["finds"] = got["finds"]
-        rec["why"] = None if rec["finds"] else "Nothing found on MusicBrainz."
+        rec["why"] = None if any(not f["now"] for f in rec["finds"]) else "Nothing else found on MusicBrainz." if rec["finds"] else "Nothing found on MusicBrainz."
     else:
         rec["why"] = got.get("error") or "beets didn't answer."
     rec["looked"] = int(time.time())
@@ -754,12 +754,20 @@ def run_names(job):
     job["words"] = job["words"] if job["step"] else "Writing the old names back" if back else "Writing the new name" if job["kind"] == "name" else "Writing the new names"
     with alone(job):
         a = the_album(job)
+        if job["step"] == "back":
+            take_back(job, a, keep)
         if job["step"] in (None, "write"):
             note(job, step="write", was=called(a), dirs=job.get("dirs") or folders(a))
-            with d._action_lock:
-                out = helper("back" if back else "write", {"aid": a.id, "keep": keep, "room": room(), "album": job.get("values") or {}, "songs": job.get("each") or {}})
-            if not out.get("ok"):
-                take_back(job, a, keep, out.get("error"))
+            if back:
+                out = put_names_back(a, keep)
+                if not out.get("ok"):
+                    raise No("It stopped in the middle: %s Undo can be pressed again." % out.get("error"))
+            else:
+                with d._action_lock:
+                    out = helper("write", {"aid": a.id, "keep": keep, "room": room(), "album": job["values"], "songs": job.get("each") or {}})
+                if not out.get("ok"):
+                    note(job, step="back", why=out.get("error"))
+                    take_back(job, a, keep)
             a = the_album(job)
             note(job, step="read", files=out["songs"], unread=out.get("unread") or [], title=a.album, words="Navidrome reads the names")
             d.invalidate()
@@ -782,7 +790,7 @@ def run_names(job):
         carry(job, a)
     words = {"name": "%s is now %s" % (job["was"], called(a)), "release": "%s is imported again" % a.album}[job["kind"]]
     if back:
-        words = "%s is as it was before" % a.album if job["kind"] == "release" else "%s is called that again" % called(a)
+        words = "%s is as it was before" % a.album if job["kind"] == "release" else "%s has its old name back" % called(a)
     extra = [job["stays"]] if job.get("stays") else []
     if job.get("unread"):
         extra.append("%s can't be read, so the old name is still in there." % plural(len(job["unread"]), "file"))
@@ -792,18 +800,26 @@ def run_names(job):
         album_id=album_number(got or shown(job)) or job["before"], values=None, each=None)
 
 
-def take_back(job, a, keep, why):
+def put_names_back(a, keep):
+    """What keep.json holds into the files and beets again. Three times over a while: something else may have beets' library open."""
+    for wait in (0, 20, 60):
+        time.sleep(wait)
+        with D()._action_lock:
+            out = helper("back", {"aid": a.id, "keep": keep, "room": room()})
+        if out.get("ok"):
+            break
+    return out
+
+
+def take_back(job, a, keep):
     """The writing stopped. What was written goes back, and the job has failed with nothing changed."""
-    d, out = D(), {"ok": True}
-    if not job.get("undoes"):
-        for wait in (0, 20, 60):                       # somebody else may be writing to beets' library right now
-            time.sleep(wait)
-            with d._action_lock:
-                out = helper("back", {"aid": a.id, "keep": keep, "room": room()})
-            if out.get("ok"):
-                break
-        d.nd_rescan_async()
-    raise No("Nothing was changed: %s" % why if out.get("ok") else "It stopped in the middle, and Doctor couldn't take all of it back: %s" % why)
+    out = put_names_back(a, keep)
+    D().nd_rescan_async()
+    if not out.get("ok"):
+        note(job, half=True)                           # start() has it tried again
+        raise No("It stopped in the middle, and Doctor couldn't take all of it back: %s It tries again when it next starts." % job.get("why"))
+    note(job, half=False)
+    raise No("Nothing was changed: %s" % job.get("why"))
 
 
 def shown(job):
@@ -825,8 +841,8 @@ def album_number(songs):
 
 
 def as_read(song, rel, mtime_ns):
-    """Whether Navidrome has read a file as it is now: at this path, with this time. Its "updatedAt" is the file's own time,
-    to the millisecond since 0.66, to the second before."""
+    """Whether Navidrome has read a file as it is now: at this path, and no later than this time. Its "updatedAt" is the time of the
+    file it read, and a file with a later one is what its scan looks for."""
     if not song or song.get("missing") or not D().nd_matches(nfc(song.get("path")), [nfc(rel)]):
         return False
     m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?", song.get("updatedAt") or "")
@@ -837,7 +853,7 @@ def as_read(song, rel, mtime_ns):
     if zone:
         at -= (1 if zone.group(1) == "+" else -1) * (int(zone.group(2)) * 60 + int(zone.group(3))) * 60000
     ms = mtime_ns // 1000000
-    return abs(at - ms) <= 1 if at % 1000 else at // 1000 == ms // 1000
+    return at >= ms if at % 1000 else at // 1000 >= ms // 1000
 
 
 def heard(job, a):
@@ -955,10 +971,10 @@ def run_cover(job):
                 if not folder or not d.inside_library(folder):
                     raise No("Nothing was changed: the album's songs aren't in one folder, so a cover can't be placed safely.")
                 put_in(job, a, folder)
-            note(job, step="show", at=time.time(), words="Navidrome takes it in")
+            note(job, step="show", batch=job["batch"] if job["out"] else None, words="Navidrome takes it in")
         if job["step"] == "show":
             a = the_album(job)
-            looked(job["at"])
+            looked()
     words = ("The old cover of %s is back" if job.get("undoes") else "Moving cover ready: %s" if job["moving"] else "%s has a new cover") % a.album
     end(job, "done", words, title=a.album, album_id=album_number(shown(job)) or job["before"])
 
@@ -996,7 +1012,6 @@ def put_in(job, a, folder):
         raise
     if not job["out"]:                                 # there was none
         shutil.rmtree(job["batch"], ignore_errors=True)
-        note(job, batch=None)
     if first and first.get("batch"):
         shutil.rmtree(first["batch"], ignore_errors=True)
     d.clear_finding(a.id, "cover")
@@ -1007,7 +1022,7 @@ def put_in(job, a, folder):
         save("covers", tag, rec)
 
 
-def looked(since):
+def looked():
     """Has Navidrome look, and waits until it has. A cover that isn't taken in yet is at its next look, so nothing depends on it."""
     d, asked, limit = D(), 0, time.time() + 60
     while d.nd_on() and time.time() < limit:
@@ -1043,6 +1058,8 @@ def undo(jid):
         if not undoable(job):
             if job["state"] == "undone":
                 raise No("That is undone already.")
+            if job.get("undoes"):
+                raise No("An Undo can't be undone.")
             if any(j["album"] == job["album"] and group(j) == group(job) and j["state"] in ("waits", "works") for j in jobs()):
                 raise No("%s already has a job in line. Wait until it is done." % job["title"])
             raise No("That can't be undone any more." if job["state"] != "done" or time.time() > job["until"] else
@@ -1090,6 +1107,9 @@ def tidy():
 def start():
     """Goes on with what was in line, and with a job that was stopped in the middle."""
     with _st["lock"]:
+        for j in jobs():
+            if j.get("half"):
+                note(j, state="works", step="back", ended=None)
         waiting = [j for j in jobs() if j["state"] in ("waits", "works")]
         _st["worker"] = threading.Thread(target=worker, daemon=True)
         _st["worker"].start()
@@ -1179,12 +1199,23 @@ def look_outside(q):
         with open(os.path.join(q["pics"], name), "wb") as f:
             f.write(data)
         return name
+    search, failed = fc.ac.search_albums, []
+
+    def searching(*how):
+        try:
+            return search(*how)
+        except Exception:
+            failed.append(how)
+            raise
+    fc.ac.search_albums = searching
     try:
-        eds = fc.editions(al)[0]
+        eds = fc.editions(al, names_only=True)[0]
     except Exception as e:
         eds = []
-        why.append("Apple Music didn't answer.")
+        failed.append(e)
         print(e, flush=True)
+    if failed and not eds:
+        why.append("Apple Music didn't answer.")
     for e in eds:
         key = "%s-%s" % (e["sf"], e["id"])
         try:

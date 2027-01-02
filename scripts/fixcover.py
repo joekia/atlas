@@ -126,12 +126,12 @@ def pick(rows, first_is_closest, sure):
 
 
 # ---------- Apple Music and the Cover Art Archive ----------
-def editions(al):
+def editions(al, names_only=False):
     """Apple Music's albums that could be this one, in the import hook's order (animated_cover.album_matches: an
     edition named in full like the album first, then name, artist and year), and whether the first is plainly it.
     Plainly means named the same: a matching year alone is enough for the hook, not for taking one unasked here."""
     year = al["year"] if al["year"].isdigit() and al["year"] != "0" else None
-    sf, ranked = ac.album_matches(al["albumartist"], al["album"], year, al["albumdisambig"] or None, wide=True)
+    sf, ranked = ac.album_matches(al["albumartist"], al["album"], year, al["albumdisambig"] or None, wide=True, names_only=names_only)
     if not ranked:
         return [], False
     plain = ranked[0][1][1] >= 0.95 or len({ac.norm_full(c[3]) for _, c in ranked}) == 1
