@@ -203,7 +203,8 @@ mod tests {
         assert!(good_for() > SOON.as_secs());
         // The one that came stays when the next can't be asked for. It is the same one: nothing has to be made of it again.
         later();
-        let (came, still) = (held(&lists.here).as_ref().unwrap().2.clone(), lists.of(&server, no_line, || Some(1)).unwrap());
+        let came = held(&lists.here).as_ref().unwrap().2.clone();
+        let still = lists.of(&server, no_line, || Some(1)).unwrap();
         assert!(Arc::ptr_eq(&came, &still) && good_for() <= SOON.as_secs());
     }
 }
