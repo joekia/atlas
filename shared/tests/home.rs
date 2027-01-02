@@ -274,6 +274,22 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     assert!(files >= 4, "{files}");
 }
 
+/// A setting is written beside the old one, which it then takes the place of. So a computer that stops in between has one of
+/// the two, and never half of one: whoever has the old file open still reads all of it.
+#[test]
+fn a_setting_is_never_half_written() {
+    use std::io::Read;
+    let (folder, chain) = (Folder::new(), Chain::default());
+    let (home, _news) = home(&folder.0, &chain);
+    let file = folder.0.join("settings/room.json");
+    home.ask("room_set", json!({"on": true, "minutes": 5, "shows": "cover"})).unwrap();
+    let old = std::fs::read_to_string(&file).unwrap();
+    let (mut open, mut still) = (std::fs::File::open(&file).unwrap(), String::new());
+    home.ask("room_set", json!({"on": false, "minutes": 10, "shows": "cover"})).unwrap();
+    open.read_to_string(&mut still).unwrap();
+    assert!(still == old && std::fs::read_to_string(&file).unwrap() != old);
+}
+
 #[test]
 fn a_wrong_sign_in_says_why_and_keeps_nothing() {
     let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());

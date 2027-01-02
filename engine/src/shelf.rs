@@ -175,7 +175,7 @@ pub(crate) fn letters(name: &str) -> String {
 }
 
 /// Writes a file under another name first, so that it is never half of it. Its folder is made if it is not there.
-pub(crate) fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     path.parent().map_or(Ok(()), fs::create_dir_all)?;
     let part = path.with_extension("part");
     fs::write(&part, bytes)?;

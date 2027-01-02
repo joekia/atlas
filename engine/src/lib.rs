@@ -207,7 +207,7 @@ pub mod notices;
 /// Whether ATLAS runs for the first time since the computer was started.
 pub mod started;
 #[cfg(feature = "navidrome")]
-mod shelf;
+pub mod shelf;
 #[cfg(feature = "navidrome")]
 mod asking;
 mod bounds;
