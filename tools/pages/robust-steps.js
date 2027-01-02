@@ -172,5 +172,22 @@ module.exports = async ({ part, open, is, shot }) => {
     is("a smart playlist that is being made is there after an update", await anew(comes, 9000) && rules === 1 && await until(() => here.kind === "smart" && here.draft?.rules.length === 1 && view.querySelectorAll(".smart-pick").length > 0 && view.querySelector("input").value === "Dusty ones"));
     await shot(page, "robust-smart");
 
+    // ---- What is left behind
+    await see(() => {
+      const add = document.addEventListener;
+      Object.assign(window, { HEARS: 0, FAKE_LOOK: { video: { f: "film.mp4", w: 192, h: 108, s: 1 } } });
+      document.addEventListener = function (kind, ...more) {
+        if (kind === "visibilitychange") window.HEARS += 1;
+        return add.call(this, kind, ...more);
+      };
+    });
+    let films = 0;
+    for (let n = 0; n < 3; n += 1) {
+      await to({ kind: "artist", id: `ar-${n}` });
+      if (await until(() => view.querySelector(".artist-stage video"), null, 3000)) films += 1;
+    }
+    is("an artist's video leaves no listener behind", films === 3 && (await see(() => window.HEARS)) === 0);
+    await see(() => (window.FAKE_LOOK = null));
+
   }
 };
