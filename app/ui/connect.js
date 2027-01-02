@@ -174,6 +174,7 @@ function tookFar(list) {
     saidForNow(`${farName(held || was || {})} can't be reached any more.`, 4000);
   }
   drawFar();
+  thereChanged();
 }
 
 // The network came back, or is another one. A computer that slept is noticed by the engine itself.

@@ -161,10 +161,10 @@ async function does(key, act) {
   key.disabled = false;
 }
 
-// Play, Shuffle and Play Last for the songs of `name`. `pressed` turns what a key does with
+// Play, Shuffle and Play Last for the songs of `name`, and Play there. `pressed` turns what a key does with
 // songs into what its press does.
 function playKeys(name, from, pressed) {
-  return [
+  return [...[
     ["play", "Play", (all) => playSongs(all, 0, from)],
     ["shuffle", "Shuffle", async (all) => {
       if ((await playSongs(all, Math.floor(Math.random() * all.length), from)) !== false) setShuffle(true);
@@ -174,7 +174,7 @@ function playKeys(name, from, pressed) {
     const key = press(`ma-icon${icon === "play" ? " is-main" : ""}`, pressed(act));
     buttonIcon(key, icon, `${label} · ${name}`);
     return key;
-  });
+  }), thereKey({ name, given: (plays) => pressed((all) => plays(all, from))() })];
 }
 
 // Puts the keyboard on something it does not stop at by itself, so that the next Tab goes on from there.
@@ -733,7 +733,7 @@ const places = {
         ["listAdd", "Add to playlist", () => addToPlaylist(songs), "online"],
         el("i", "keys-line online-only"),
         albumSetKey(page),
-      ]));
+      ], { name: album.title || album.name || "No name", given: (plays) => plays(songs, from) }));
     }
     const sleeve = el("div", "release-cover");
     sleeve.append(largeCover(album.cover));

@@ -169,6 +169,7 @@ function signKeys(all, there) {
     key.classList.toggle("is-danger", /danger/.test(kind));
     key.classList.toggle("is-on", /\bon\b/.test(kind));
     line.append(key);
+    if (there && sign === "playLast") line.append(thereKey(there));
   }
   return line;
 }

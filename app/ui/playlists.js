@@ -647,7 +647,7 @@ async function playlistPlace(place, have) {
       }
     }, "danger"],
   );
-  about.append(signKeys(keys));
+  about.append(signKeys(keys, { name, given: (plays) => plays(songs, fromList(list)) }));
   if (absent.length) about.append(absentTold(list, place));
   else if (list.absent_why) about.append(el("p", "small", list.absent_why));
   if (list.rules) {

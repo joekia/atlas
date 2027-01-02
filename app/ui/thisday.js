@@ -349,7 +349,7 @@ async function thisDayPlace(place, have) {
     about.append(el("p", "ma-data", thisDayFacts(years).join("  //  ")), signKeys([
       ["play", "Play · On this day", () => withAll((all) => playSongs(all, 0, fromThisDay(all)))], ["playNext", "Play Next", () => withAll((all) => addToQueue(all, true))], ["playLast", "Play Last", () => withAll((all) => addToQueue(all, false))],
       ["listAdd", "Keep as playlist", () => withAll(addToPlaylist), "online apart"],
-    ]));
+    ], { name: "On this day", given: (plays) => withAll((all) => plays(all, fromThisDay(all))) }));
   }
   head.append(dialCover("thisday", told.dots, "On this day", told.today), about);
   for (const part of parts) {
