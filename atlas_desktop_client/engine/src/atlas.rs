@@ -134,19 +134,19 @@ fn send(server: &Server, path: &str, what: &Value) -> Result<(u16, Value), Strin
     Who::Atlas.sent(server, path, what, Duration::from_secs(30))
 }
 
-/// A picture that Atlas may have to ask for elsewhere first, or nothing when there is none.
-pub(crate) fn picture(server: &Server, path: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
+/// A picture that one of them may have to ask for elsewhere first, or nothing when there is none.
+pub(crate) fn picture(server: &Server, who: Who, path: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
     let agent = subsonic::agent(server.address(), Duration::from_secs(40));
-    let mut response = agent.get(format!("{}/atlas{path}", server.address())).call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    let mut response = agent.get(format!("{}/{}{path}", server.address(), who.place())).call().map_err(|why| format!("{} can't be reached: {}.", who.name(), subsonic::plainly(why)))?;
     match response.status().as_u16() {
         200 => {}
         404 => return Ok(None),
-        status => return Err(refused(status, &Value::Null)),
+        status => return Err(who.refused(status, &Value::Null)),
     }
     if !response.headers().get("Content-Type").and_then(|kind| kind.to_str().ok()).is_some_and(|kind| kind.starts_with("image/")) {
-        return Err("Atlas sent something else than a picture.".to_string());
+        return Err(format!("{} sent something else than a picture.", who.name()));
     }
-    response.body_mut().with_config().limit(most).read_to_vec().map(Some).map_err(|_| "Atlas's answer could not be read.".to_string())
+    response.body_mut().with_config().limit(most).read_to_vec().map(Some).map_err(|_| format!("{}'s answer could not be read.", who.name()))
 }
 
 /// What became of asking for a file, by the mark (its ETag) of the one that is here.
@@ -205,17 +205,47 @@ pub(crate) fn bring(server: &Server, desk: &Desk, path: &str, to: &Path, most: u
     came
 }
 
+/// Why a file did not come.
+#[derive(Debug)]
+pub(crate) enum NoFile {
+    /// What Atlas answered with, and why in words.
+    Said(u16, String),
+    /// It came, and this computer did not take it.
+    NotWritten(std::io::Error),
+    Other(String),
+}
+
+impl From<String> for NoFile {
+    fn from(why: String) -> NoFile {
+        NoFile::Other(why)
+    }
+}
+
+impl std::fmt::Display for NoFile {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NoFile::Said(_, why) | NoFile::Other(why) => to.write_str(why),
+            NoFile::NotWritten(why) => write!(to, "The file could not be kept: {why}."),
+        }
+    }
+}
+
 /// Fetches a file of Atlas's a part at a time, over one line, each part taking its turn at the desk's gate, so that songs
 /// and covers go first. What came of it stays when it ends early, to go on from, unless it was no such file.
 pub(crate) fn fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, String> {
-    let on_disk = |why: std::io::Error| format!("The file could not be kept: {why}.");
+    try_fetch(server, desk, file).map_err(|why| why.to_string())
+}
+
+/// The same, for whoever has to tell one failure from another.
+pub(crate) fn try_fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, NoFile> {
+    let on_disk = NoFile::NotWritten;
     let (agent, place) = (subsonic::agent(server.address(), Duration::from_secs(30)), desk.gate().long());
     let mut mark = file.begun.unwrap_or_default().to_string();
     let mut here = file.begun.and_then(|mark| fs::metadata((file.to)(mark).ok()?).ok()).map_or(0, |about| about.len());
     let (mut out, mut whole, mut step) = (None, None, STEP);
     while whole.is_none_or(|total| here < total) {
         if !(file.wanted)() {
-            return Err("Another one was asked for before all of it was here.".to_string());
+            return Err("Another one was asked for before all of it was here.".to_string().into());
         }
         let (part, took) = {
             let _turn = desk.gate().enter_for(&place);
@@ -226,7 +256,7 @@ pub(crate) fn fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, St
             Part::Of(bytes, total, its) => (bytes, total, its),
             Part::Same => return Ok(Got::Same),
             Part::Nothing if here == 0 => return Ok(Got::Nothing),
-            Part::Nothing => return Err("The file went away part way.".to_string()),
+            Part::Nothing => return Err("The file went away part way.".to_string().into()),
             Part::Past => (Vec::new(), 0, String::new()),
         };
         // What was here is the beginning of another file, or all of one: it starts over.
@@ -239,7 +269,7 @@ pub(crate) fn fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, St
             if out.is_some() {
                 let _ = fs::remove_file((file.to)(&mark)?);
             }
-            return Err("Atlas sent something else than the file.".to_string());
+            return Err("Atlas sent something else than the file.".to_string().into());
         }
         if out.is_none() {
             let to = (file.to)(&its)?;
@@ -254,7 +284,7 @@ pub(crate) fn fetch(server: &Server, desk: &Desk, file: &File) -> Result<Got, St
     // Two apps that are open at once, as while an update takes over, may both have written to it.
     if out.and_then(|out| out.metadata().ok()).is_some_and(|about| about.len() != here) {
         let _ = fs::remove_file((file.to)(&mark)?);
-        return Err("Something else wrote to the file while it came.".to_string());
+        return Err("Something else wrote to the file while it came.".to_string().into());
     }
     Ok(Got::New(mark))
 }
@@ -292,7 +322,7 @@ fn total_of(range: &str, from: u64) -> Option<u64> {
 }
 
 /// The bytes of a file from one place to another, both included, when that is another file than `have`.
-pub(crate) fn part(agent: &ureq::Agent, server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> Result<Part, String> {
+pub(crate) fn part(agent: &ureq::Agent, server: &Server, path: &str, have: Option<&str>, from: u64, to: u64) -> Result<Part, NoFile> {
     let mut asked = agent.get(format!("{}/atlas{path}", server.address())).header("Range", format!("bytes={from}-{to}"));
     if let Some(mark) = have {
         asked = asked.header("If-None-Match", format!("\"{mark}\""));
@@ -303,12 +333,15 @@ pub(crate) fn part(agent: &ureq::Agent, server: &Server, path: &str, have: Optio
         304 => return Ok(Part::Same),
         404 => return Ok(Part::Nothing),
         416 => return Ok(Part::Past),
-        status => return Err(refused(status, &Value::Null)),
+        status => {
+            let body = response.body_mut().with_config().limit(64 * 1024).read_to_vec().unwrap_or_default();
+            return Err(NoFile::Said(status, refused(status, &serde_json::from_slice(&body).unwrap_or_default())));
+        }
     }
     let said = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
     let (range, mark) = (said("Content-Range"), said("ETag").trim_matches('"').to_string());
     let total = total_of(&range, from);
-    let total = total.ok_or("Atlas sent another part than the one asked for.")?;
+    let total = total.ok_or_else(|| "Atlas sent another part than the one asked for.".to_string())?;
     // (one more than there can be, so that the end is read too: only then is the line free for the next part)
     let bytes = response.body_mut().with_config().limit(to - from + 2).read_to_vec().map_err(|_| "Atlas's answer could not be read.".to_string())?;
     Ok(Part::Of(bytes, total, mark))

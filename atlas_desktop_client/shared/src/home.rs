@@ -8,17 +8,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::awake::Awake;
+use audio_probe::catalogue::Catalogue;
 use audio_probe::deck::{Deck, Devices, Follower};
 use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
 use audio_probe::loud::Loud;
 use audio_probe::media::{self, Answer, Desk};
 use audio_probe::offline::Snapshots;
-use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::queue::{Queue, SavedQueue};
 use audio_probe::shelf::put;
-use audio_probe::subsonic::Server;
+use audio_probe::subsonic::{Marks, Server};
 use audio_probe::waveform::Waveforms;
-use audio_probe::{airplay, browse, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
+use audio_probe::{airplay, album, browse, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
 use serde_json::{Value as Json, json};
 
 /// How many covers are asked of Navidrome at once. A page of albums wants dozens. Navidrome turns callers
@@ -60,6 +61,8 @@ pub(crate) fn seed() -> u64 {
 pub(crate) struct Parts {
     pub places: Places,
     tells: Tells,
+    /// Which picture each album has.
+    marks: Arc<Marks>,
     pub signed: Mutex<Option<Arc<Server>>>,
     pub pages: Arc<Snapshots>,
     pub queue: Mutex<Queue>,
@@ -247,11 +250,16 @@ pub struct Home {
     pub(crate) inbox: inbox::Inbox,
     pub(crate) fixes: fixes::Fixes,
     pub(crate) notices: audio_probe::notices::Notices,
-    pub(crate) moving: moving::Moving,
+    pub(crate) albums: album::Albums,
+    /// Held while what was done to albums is taken in (`album_jobs`).
+    pub(crate) follows: Mutex<()>,
+    pub(crate) moving: Arc<moving::Moving>,
     pub(crate) videos: Arc<videos::Videos>,
     pub(crate) history: history::History,
     pub picks: picks::Picks,
     pub(crate) downloads: Arc<downloads::Downloads>,
+    /// The whole library, for when there is no connection.
+    pub(crate) catalogue: Arc<Catalogue>,
     pub backup: Arc<audio_probe::backup::Backup>,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
@@ -310,6 +318,9 @@ impl Home {
         desk.keep_covers(&places.cache.join("covers"));
         let pages = Snapshots::default();
         pages.open(&places.cache.join("pages-v1"), 64);
+        let marks = Marks::default();
+        // Beside the covers: what is known of them goes when they go.
+        marks.open(places.cache.join("covers.json"));
         let deck = Arc::new(Deck::new(devices(chosen.clone())));
         let headphones = kept("headphones.json").map(|text| audio_probe::correct::Chosen::read(&text)).unwrap_or_default();
         deck.correct(headphones.clone());
@@ -317,6 +328,7 @@ impl Home {
         backup.open(&places.settings);
         let parts = Arc::new(Parts {
             tells,
+            marks: Arc::new(marks),
             signed: Mutex::default(),
             pages: Arc::new(pages),
             queue: Mutex::new(queue),
@@ -379,11 +391,14 @@ impl Home {
             inbox: inbox::Inbox::default(),
             fixes: fixes::Fixes::default(),
             notices: audio_probe::notices::Notices::default(),
-            moving: moving::Moving::default(),
+            albums: album::Albums::default(),
+            follows: Mutex::default(),
+            moving: Arc::default(),
             videos: Arc::default(),
             history: history::History::default(),
             picks,
             downloads: Arc::default(),
+            catalogue: Arc::default(),
             backup,
             room: Mutex::new(room),
             awake: Awake::default(),
@@ -402,7 +417,12 @@ impl Home {
         home.moving.open(cache.join("moving-v2"));
         home.videos.open(cache.join("videos-v1"));
         home.history.open(cache.join("history-v1"));
+        home.catalogue.open(home.parts.places.settings.join("library"));
+        home.downloads.with(home.catalogue.clone(), home.moving.clone(), home.parts.pages.clone());
+        let library = home.catalogue.clone();
+        home.parts.desk.covers_by(move |server, song| library.cover_of(server, song));
         home.notices.open(home.parts.places.settings.join("notices.json"));
+        home.albums.open(home.parts.places.settings.join("albums.json"));
         home.keep_queue();
         home
     }
@@ -467,9 +487,9 @@ impl Home {
                     }
                     kept => loud_reported = kept.is_err(),
                 }
-                if home.parts.server().is_err() {
-                    continue;
-                }
+                home.parts.marks.keep();
+                let Ok(server) = home.parts.server() else { continue };
+                home.catalogue.tick(&home.parts.desk, &server);
                 home.tell_kept_listens();
                 home.look_at_downloads();
                 home.playing.lines_up(|queue| queue.look_at_clock(now().as_secs()));
@@ -503,6 +523,11 @@ impl Home {
     }
 
     // ---- Signing in
+
+    /// Whoever the downloads belong to: who is signed in, and before that whoever is kept as it (`account::holder`).
+    pub(crate) fn holder(&self) -> Result<Arc<Server>, String> {
+        self.parts.server().or_else(|why| account::holder(&self.sign_in_file()).map(Arc::new).ok_or(why))
+    }
 
     fn sign_in_file(&self) -> PathBuf {
         self.parts.places.settings.join("sign-in.json")
@@ -547,7 +572,7 @@ impl Home {
         if self.downloads_folder().is_dir() {
             self.open_downloads(&server);
         }
-        *lock(&self.parts.signed) = Some(Arc::new(server));
+        *lock(&self.parts.signed) = Some(Arc::new(server.with_marks(self.parts.marks.clone())));
         self.playing.brought_back();
         let told = json!({"signed_in": true, "offline": offline, "address": who.address, "user": who.user, "server": who.server, "note": who.note, "why": null, "can_retry": false});
         *lock(&self.told) = Some(told.clone());
@@ -585,6 +610,8 @@ impl Home {
             self.credits.answer(&server, desk, path)
         } else if wishes::is_sleeve(path) {
             self.sleeves.answer(&server, path)
+        } else if album::is_cover(path) {
+            album::answer(&server, path)
         } else {
             desk.answer_ahead(&server, path, range)
         }
@@ -593,7 +620,13 @@ impl Home {
     /// The bytes of a cover, for a page to work out its colours from (`Desk::cover_bytes`).
     pub fn cover_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         let server = self.parts.server()?;
-        if wishes::is_sleeve(path) { self.sleeves.bytes(&server, path) } else { self.parts.desk.cover_bytes(&server, path) }
+        if wishes::is_sleeve(path) {
+            self.sleeves.bytes(&server, path)
+        } else if album::is_cover(path) {
+            album::bytes(&server, path)
+        } else {
+            self.parts.desk.cover_bytes(&server, path)
+        }
     }
 
     /// What of the queue, and how the engine stands, the rule for the system's media controls looks at (`audio_probe::system::Watch`).

@@ -7,7 +7,8 @@
 
 // ---- Hearts
 
-// The heart of an album or an artist. `thing` is what the page shows of it. Every page of it that is kept for Back says the same.
+// The heart of an album or an artist, right after Play in the row of keys (Joey, Jan 2, 2027). `thing` is what the page shows of it.
+// Every page of it that is kept for Back says the same.
 function loveKey(kind, thing) {
   const key = press("ma-icon online-only love-key", () => does(key, async () => {
     const { loved } = await tauri.core.invoke("love_mark", { kind, id: thing.id, on: !thing.loved });

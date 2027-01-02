@@ -1,6 +1,6 @@
 // Explore: the first page. The daily mix up front, then what was played on this day in other years (thisday.js), then a
 // few albums: picked for the day, played last, added last, played most. What is in the mix is decided by the Rust side
-// (engine/src/daily.rs), once a day.
+// (engine/src/daily.rs), once a day, and it is the same on all devices.
 //
 // Read after app.js and before library.js, whose functions it uses once things are pressed.
 "use strict";
@@ -30,6 +30,16 @@ async function anotherMix(event) {
     said("library-said", String(why), true);
     key.disabled = false;
   }
+}
+
+// The mix may be another one now: "Get a new one" was pressed on another device, or Atlas, which has it, can be asked again. What shows
+// it asks once more, and when it is the one on show nothing is drawn. What plays stays in the queue as it is.
+if (tauri.event) {
+  tauri.event.listen("mix", async () => {
+    await scriptsRead();
+    stales("explore", "mix");
+    if (here && shown && ["explore", "mix"].includes(here.kind)) refresh(true);
+  });
 }
 
 // Where the mix's songs come from, for the queue to say.
@@ -65,7 +75,7 @@ function mixHead(page, whole) {
     about.append(signKeys([
       ["play", "Play · Daily mix", () => playSongs(songs, 0, fromMix(songs))], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)],
       ["again", "Get a new one", anotherMix, "online apart"], ["listAdd", "Keep as playlist", () => addToPlaylist(songs), "online"],
-    ]));
+    ], { name: "Daily mix", given: (plays) => plays(songs, fromMix(songs)) }));
   } else {
     about.append(el("p", "body", "There are no songs to make a mix from yet."));
   }

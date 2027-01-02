@@ -9,6 +9,7 @@ mod common;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use audio_probe::album::{Done, Moved};
 use audio_probe::media::Desk;
 use audio_probe::moving::{self, Moving};
 use audio_probe::subsonic::Server;
@@ -59,7 +60,7 @@ fn row(key: &str, navidrome: &str, moves: u8) -> Value {
 /// that is not a success.
 struct Has {
     albums: Vec<Value>,
-    copy: Option<(Vec<u8>, &'static str)>,
+    copy: Option<(Vec<u8>, String)>,
     down: Option<u16>,
 }
 
@@ -84,7 +85,7 @@ fn atlas(has: &Arc<Mutex<Has>>) -> FakeNavidrome {
 }
 
 fn has() -> Arc<Mutex<Has>> {
-    Arc::new(Mutex::new(Has { albums: vec![row("a437", "al-1", 1), row("a2", "al-2", 0), row("../lib", "al-3", 1), row("a9", "", 1)], copy: Some((video(1_300_000), "67a1-1f")), down: None }))
+    Arc::new(Mutex::new(Has { albums: vec![row("a437", "al-1", 1), row("a2", "al-2", 0), row("../lib", "al-3", 1), row("a9", "", 1)], copy: Some((video(1_300_000), "67a1-1f".into())), down: None }))
 }
 
 fn sign_in(atlas: &FakeNavidrome) -> Server {
@@ -134,7 +135,7 @@ fn a_kept_one_is_compared_once_and_a_new_one_takes_its_place() {
     assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.67a1-1f.mp4");
     assert_eq!(atlas.calls().len(), before + 2, "the list and the comparing, each once more");
     assert_eq!(atlas.calls()[before + 1].header("if-none-match"), Some("\"67a1-1f\""));
-    has.lock().unwrap().copy = Some((video(9000), "70b2-2c"));
+    has.lock().unwrap().copy = Some((video(9000), "70b2-2c".into()));
     assert_eq!(folder.opened().of(&server, &desk, "al-1").unwrap().unwrap(), "a437.70b2-2c.mp4");
     assert_eq!(folder.holds(), ["a437.70b2-2c.mp4", "albums.json", "small"]);
 }
@@ -230,11 +231,11 @@ fn a_video_that_is_not_made_yet_is_asked_for_again_and_what_is_no_video_is_not_k
     has.lock().unwrap().copy = None;
     assert_eq!(moving.of(&server, &desk, "al-1").unwrap(), None);
     for (bytes, mark) in [(b"RIFF....WEBPVP8 still".to_vec(), "1-1"), (b"<html>".to_vec(), "1-1"), (video(90), "../1"), (video(90), "")] {
-        has.lock().unwrap().copy = Some((bytes, mark));
+        has.lock().unwrap().copy = Some((bytes, mark.into()));
         assert_eq!(moving.of(&server, &desk, "al-1").unwrap_err(), "Atlas sent something else than a moving cover.", "{mark}");
     }
     assert_eq!(folder.holds(), ["albums.json", "small"]);
-    has.lock().unwrap().copy = Some((video(90), "2-2"));
+    has.lock().unwrap().copy = Some((video(90), "2-2".into()));
     assert_eq!(moving.of(&server, &desk, "al-1").unwrap().unwrap(), "a437.2-2.mp4");
 }
 
@@ -335,7 +336,7 @@ fn what_has_begun_is_gone_on_with_only_while_it_is_the_same_video() {
     assert_eq!(get(&folder.opened())[..2], [1_300_000, 0]);
     // Atlas has another one now.
     std::fs::write(&begun, &video(1_300_000)[..900_000]).unwrap();
-    has.lock().unwrap().copy = Some((video(1_000_000), "70b2-2c"));
+    has.lock().unwrap().copy = Some((video(1_000_000), "70b2-2c".into()));
     assert_eq!(get(&folder.opened())[..2], [900_000, 0]);
     // The line breaks: what came stays.
     std::fs::write(folder.0.join("a437.70b2-2c.part"), &video(1_000_000)[..900_000]).unwrap();
@@ -389,6 +390,66 @@ fn a_page_reads_nothing_but_moving_covers() {
     for name in ["albums.json", "a1.mp4", "a.b.webp", "coming.part", "a.b.part", "", "../a.b.mp4", "a.b.mp4/..", "%2e%2e.b.mp4", "a.b.c.mp4", "a.b.mp4"] {
         assert_eq!(moving.answer(&format!("/moving/{name}"), None).status, 404, "{name}");
     }
+}
+
+/// A mark of Atlas's for a cover that was made so many seconds ago.
+fn made(ago: i64) -> String {
+    format!("{:x}-1f", now() - ago)
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+fn done(before: &str, id: &str, back: Option<i64>) -> Done {
+    Done { job: "j".into(), before: before.into(), id: id.into(), cover: true, when: now() - 30, back }
+}
+
+#[test]
+fn the_video_of_the_old_cover_is_never_shown_for_the_new_one() {
+    let has = has();
+    let (day, short) = (86_400, |tag: &str| format!("a437.{tag}.mp4"));
+    let first = made(9 * day);
+    has.lock().unwrap().copy = Some((video(9000), first.clone()));
+    let atlas = atlas(&has);
+    let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
+    let moving = folder.opened();
+    assert_eq!(moving.of(&server, &desk, "al-1").unwrap(), Some(short(&first)));
+
+    // Another cover that moves, and the album has another number. Atlas knows neither yet.
+    moving.changed(&server, &Moved { server: &server, before: "al-1", id: "al-9", cover: None }, Some(true), &done("al-1", "al-9", None));
+    assert_eq!(folder.holds(), ["albums.json", "small"], "the old one is gone");
+    assert!(!std::fs::read_to_string(folder.0.join("albums.json")).unwrap().contains("al-1"));
+    assert_eq!(moving.albums(&server).unwrap(), json!(["al-9"]));
+    assert_eq!((moving.of(&server, &desk, "al-9").unwrap(), moving.has_come(&server, "al-9"), moving.is_to_come("al-9")), (None, false, true));
+    assert_eq!(folder.holds(), ["albums.json", "small"], "nothing of it is fetched");
+    // Atlas made the new one.
+    let second = made(90);
+    has.lock().unwrap().copy = Some((video(8000), second.clone()));
+    assert!(moving.has_come(&server, "al-9"));
+    assert_eq!(moving.of(&server, &desk, "al-9").unwrap(), Some(short(&second)));
+
+    // Undo: the one from before is made anew, with the time it always had.
+    moving.changed(&server, &Moved { server: &server, before: "al-9", id: "al-9", cover: None }, Some(true), &done("al-9", "al-9", Some(now() - 60)));
+    assert_eq!(moving.of(&server, &desk, "al-9").unwrap(), None);
+    has.lock().unwrap().copy = Some((video(9000), first.clone()));
+    assert_eq!(moving.of(&server, &desk, "al-9").unwrap(), Some(short(&first)));
+}
+
+#[test]
+fn a_cover_that_stands_still_now_stands_still_before_atlas_knows_it() {
+    let has = has();
+    let atlas = atlas(&has);
+    let (server, desk, folder) = (sign_in(&atlas), Desk::new(3), Folder::new());
+    let moving = folder.opened();
+    moving.of(&server, &desk, "al-1").unwrap();
+    let moved = |before, id| Moved { server: &server, before, id, cover: None };
+    moving.changed(&server, &moved("al-1", "al-1"), Some(false), &done("al-1", "al-1", None));
+    assert_eq!((moving.albums(&server).unwrap(), moving.of(&server, &desk, "al-1").unwrap()), (json!([]), None));
+    // It is named again right after that: it has another number, and stands still by that one too.
+    moving.changed(&server, &moved("al-1", "al-5"), None, &Done { cover: false, ..done("al-1", "al-5", None) });
+    assert_eq!(moving.albums(&server).unwrap(), json!([]));
+    assert!(!moving.is_to_come("al-5"));
 }
 
 /// Every cover in sight asks whether it moves. While Atlas hangs they wait for one asking, and not one after the other.

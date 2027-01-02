@@ -46,6 +46,9 @@ pub mod wishes;
 /// New music: what is found on Soulseek, what is on its way, and what waits in the Inbox.
 #[cfg(feature = "navidrome")]
 pub mod inbox;
+/// An album's own settings: another cover, another name, or another release.
+#[cfg(feature = "navidrome")]
+pub mod album;
 /// What Library Doctor found wrong in the library, and what can be done about it.
 #[cfg(feature = "navidrome")]
 pub mod fixes;
@@ -68,6 +71,9 @@ pub mod mixing;
 pub mod media;
 #[cfg(feature = "navidrome")]
 pub mod offline;
+/// The list of the whole library that is kept on the device, for when there is no connection.
+#[cfg(feature = "navidrome")]
+pub mod catalogue;
 /// A song's lyrics, as a page shows them. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod lyrics;

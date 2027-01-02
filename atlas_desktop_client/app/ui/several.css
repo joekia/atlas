@@ -25,6 +25,10 @@
 @container (max-width: 680px) {
   .several-key span { display: none; }
 }
+/* With "Play there" and "Take out of the playlist" it is the longest. */
+@container (max-width: 860px) {
+  .several-bar:has(.several-devices):has(.several-out) .several-key span { display: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .several-bar { animation: several-in 160ms ease-out; }
 }

@@ -23,6 +23,10 @@ pub struct Desk {
     pub fussy: bool,
     /// It is an Atlas from before a report had "app", and refuses what it does not know.
     pub before_app: bool,
+    /// Every queue that was sent to a device.
+    pub loads: Vec<Json>,
+    /// The mark of the Daily mix that was made last.
+    pub mix: String,
     /// Why it did not take something.
     pub refused: Vec<String>,
 }
@@ -108,7 +112,11 @@ impl Atlas {
                             told
                         }).collect();
                         let wants = if is_here { json!([]) } else { json!(["now"]) };
-                        return Some(Reply::json(&json!({"boot": desk.boot, "rev": desk.rev, "wants": wants, "devices": devices, "commands": commands}).to_string()));
+                        let mut told = json!({"boot": desk.boot, "rev": desk.rev, "wants": wants, "devices": devices, "commands": commands});
+                        if !desk.mix.is_empty() {
+                            told["mix"] = desk.mix.as_str().into();
+                        }
+                        return Some(Reply::json(&told.to_string()));
                     }
                     desk = self.changed.wait_timeout(desk, Duration::from_millis(200)).unwrap().0;
                 }
@@ -140,6 +148,10 @@ impl Atlas {
                 if !device.1["takes"].as_array().unwrap().contains(&body["do"]) {
                     return refused(409, "It can't do that.");
                 }
+                if body["do"] == "load" {
+                    desk.loads.push(body.clone());
+                }
+                let Some(device) = desk.devices.iter_mut().find(|device| to == device.0.as_str()) else { return refused(404, "gone") };
                 let mut command = body.clone();
                 command["n"] = number.into();
                 device.6.push(command);

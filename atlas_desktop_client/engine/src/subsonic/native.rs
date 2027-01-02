@@ -56,14 +56,14 @@ impl Server {
 
     fn some_songs(&self, (sort, way): (&str, &str), count: usize, from: usize, only: Option<(&str, &str)>) -> Result<Songs, SubsonicError> {
         let (rows, total) = self.song_rows((sort, way), count, from, only)?;
-        Ok(Songs { songs: rows.iter().filter_map(a_native_song).collect(), taken: rows.len(), total })
+        Ok(Songs { songs: rows.iter().filter_map(|row| self.a_native_song(row)).collect(), taken: rows.len(), total })
     }
 
     /// Songs with all that Navidrome tells about each, by title, for what a `Song` leaves out: `count` of them, leaving
     /// out the first `from`. And how many there are in all, when Navidrome says.
     pub fn whole_songs(&self, count: usize, from: usize) -> Result<(Vec<(Song, Value)>, Option<u64>), SubsonicError> {
         let (rows, total) = self.song_rows(("title", "ASC"), count, from, None)?;
-        Ok((rows.into_iter().filter_map(|row| Some((a_native_song(&row)?, row))).collect(), total))
+        Ok((rows.into_iter().filter_map(|row| Some((self.a_native_song(&row)?, row))).collect(), total))
     }
 
     fn song_rows(&self, (sort, way): (&str, &str), count: usize, from: usize, only: Option<(&str, &str)>) -> Result<(Vec<Value>, Option<u64>), SubsonicError> {
@@ -132,7 +132,8 @@ impl Server {
         let unmade = |_| SubsonicError::Setup("that call to Navidrome could not be put together".into());
         let made = match body {
             Some((kind, bytes)) => self.agent.run(request.header("Content-Type", kind).body(bytes.to_vec()).map_err(unmade)?),
-            None => self.agent.run(request.body(()).map_err(unmade)?),
+            // Its lists are long, so they come packed (`read_text`).
+            None => self.agent.run(request.header("Accept-Encoding", "gzip").body(()).map_err(unmade)?),
         };
         match made {
             Ok(response) => {
@@ -148,7 +149,7 @@ impl Server {
         }
     }
 
-    fn native_json(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
+    pub(super) fn native_json(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
         serde_json::from_str(&self.read_text(response)?).map_err(|_| SubsonicError::BadAnswer("it isn't JSON. Is the address right?".into()))
     }
 }
@@ -162,39 +163,41 @@ pub(crate) fn written_out(text: &str) -> String {
     text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
-/// Reads one song as this API tells it: other names than Subsonic's for the same things. None when it has no
-/// id, or when its file is gone.
-fn a_native_song(song: &Value) -> Option<Song> {
-    let number = |key: &str| song.get(key).and_then(Value::as_u64);
-    if song.get("missing").and_then(Value::as_bool).unwrap_or(false) {
-        return None;
+impl Server {
+    /// Reads one song as this API tells it: other names than Subsonic's for the same things. None when it has no
+    /// id, or when its file is gone.
+    fn a_native_song(&self, song: &Value) -> Option<Song> {
+        let number = |key: &str| song.get(key).and_then(Value::as_u64);
+        if song.get("missing").and_then(Value::as_bool).unwrap_or(false) {
+            return None;
+        }
+        let album_id = text(song, "albumId").filter(|id| !id.is_empty());
+        Some(Song {
+            id: text(song, "id").filter(|id| !id.is_empty())?,
+            title: text(song, "title").unwrap_or_default(),
+            artist: text(song, "artist").unwrap_or_default(),
+            album: text(song, "album"),
+            // It names no picture. The album's is the one Subsonic would name.
+            cover_art: album_id.as_ref().map(|id| self.marks.on(format!("al-{id}"))),
+            // Here with fractions of a second.
+            duration: song.get("duration").and_then(Value::as_f64).filter(|seconds| *seconds >= 0.0).map(|seconds| seconds as u64),
+            suffix: text(song, "suffix").map(|suffix| suffix.to_lowercase()),
+            size: number("size"),
+            bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
+            sampling_rate: number("sampleRate").and_then(|n| u32::try_from(n).ok()),
+            track: above_zero(song, "trackNumber"),
+            disc: above_zero(song, "discNumber"),
+            starred: song.get("starred").and_then(Value::as_bool).unwrap_or(false),
+            album_id,
+            artist_id: text(song, "artistId").filter(|id| !id.is_empty()),
+            artist_ids: text(song, "artistId").filter(|id| !id.is_empty()).into_iter().collect(),
+            genres: names(song, "genres"),
+            bpm: above_zero(song, "bpm"),
+            bit_rate: above_zero(song, "bitRate"),
+            plays: number("playCount").unwrap_or(0),
+            year: above_zero(song, "year"),
+        })
     }
-    let album_id = text(song, "albumId").filter(|id| !id.is_empty());
-    Some(Song {
-        id: text(song, "id").filter(|id| !id.is_empty())?,
-        title: text(song, "title").unwrap_or_default(),
-        artist: text(song, "artist").unwrap_or_default(),
-        album: text(song, "album"),
-        // It names no picture. The album's is the one Subsonic would name.
-        cover_art: album_id.as_ref().map(|id| format!("al-{id}")),
-        // Here with fractions of a second.
-        duration: song.get("duration").and_then(Value::as_f64).filter(|seconds| *seconds >= 0.0).map(|seconds| seconds as u64),
-        suffix: text(song, "suffix").map(|suffix| suffix.to_lowercase()),
-        size: number("size"),
-        bit_depth: number("bitDepth").and_then(|n| u32::try_from(n).ok()),
-        sampling_rate: number("sampleRate").and_then(|n| u32::try_from(n).ok()),
-        track: above_zero(song, "trackNumber"),
-        disc: above_zero(song, "discNumber"),
-        starred: song.get("starred").and_then(Value::as_bool).unwrap_or(false),
-        album_id,
-        artist_id: text(song, "artistId").filter(|id| !id.is_empty()),
-        artist_ids: text(song, "artistId").filter(|id| !id.is_empty()).into_iter().collect(),
-        genres: names(song, "genres"),
-        bpm: above_zero(song, "bpm"),
-        bit_rate: above_zero(song, "bitRate"),
-        plays: number("playCount").unwrap_or(0),
-        year: above_zero(song, "year"),
-    })
 }
 
 // ---- Playlists
@@ -289,7 +292,7 @@ impl Server {
             .filter_map(|row| {
                 // Here `id` is the place in the list, and the song's own id has another name.
                 let place = text(row, "id")?.parse().ok()?;
-                let mut song = a_native_song(row)?;
+                let mut song = self.a_native_song(row)?;
                 song.id = text(row, "mediaFileId").filter(|id| !id.is_empty())?;
                 Some((place, song))
             })

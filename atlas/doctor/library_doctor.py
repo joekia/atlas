@@ -36,6 +36,7 @@ os.environ.setdefault("BEETSDIR", "/config/beets")
 
 from beets import config  # noqa: E402
 from beets.library import Album, Library  # noqa: E402
+import doctor_album as albumset  # noqa: E402
 import doctor_intake as intake  # noqa: E402
 import doctor_inbox as inbox  # noqa: E402
 import doctor_lyrics as live  # noqa: E402
@@ -221,6 +222,20 @@ def duplicate_groups(asum, by_album):
     return [(sorted(ids), sorted(reasons[root])) for root, ids in members.items() if len(ids) > 1]
 
 
+def song_facts(it):
+    """What Doctor wants to know of a song in beets, and whether its file is there."""
+    path = p(it.path)
+    size = fsize(path)
+    return {"id": it.id, "path": path, "size": size, "exists": size >= 0,
+            "title": it.title, "artist": it.artist, "album": it.album,
+            "album_id": it.album_id, "track": it.track or 0,
+            "tracktotal": it.tracktotal or 0, "disc": it.disc or 1,
+            "disctotal": it.disctotal or 0, "format": (it.format or "").upper(),
+            "bitdepth": it.bitdepth or 0, "samplerate": it.samplerate or 0,
+            "length": it.length or 0, "mb_trackid": it.mb_trackid or "",
+            "mb_releasetrackid": it.get("mb_releasetrackid") or ""}
+
+
 def scan():
     t0 = time.time()
     ignore = load_ignore()
@@ -230,17 +245,8 @@ def scan():
     path_count = defaultdict(int)
     info = {}
     for it in items:
-        path = p(it.path)
-        size = fsize(path)
-        info[it.id] = {"id": it.id, "path": path, "size": size, "exists": size >= 0,
-                       "title": it.title, "artist": it.artist, "album": it.album,
-                       "album_id": it.album_id, "track": it.track or 0,
-                       "tracktotal": it.tracktotal or 0, "disc": it.disc or 1,
-                       "disctotal": it.disctotal or 0, "format": (it.format or "").upper(),
-                       "bitdepth": it.bitdepth or 0, "samplerate": it.samplerate or 0,
-                       "length": it.length or 0, "mb_trackid": it.mb_trackid or "",
-                       "mb_releasetrackid": it.get("mb_releasetrackid") or ""}
-        path_count[path] += 1
+        info[it.id] = song_facts(it)
+        path_count[info[it.id]["path"]] += 1
         if it.album_id:
             by_album[it.album_id].append(info[it.id])
 
@@ -502,7 +508,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.26.0"
+DOCTOR_VERSION = "2.29.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -522,7 +528,8 @@ def mb_ua():
     return _ua["v"]
 MB_WS = os.environ.get("DOCTOR_MB_URL", "https://musicbrainz.org/ws/2").rstrip("/")
 _mb_lock = threading.Lock()
-_mb = {"cache": None, "queue": [], "busy": False, "last": 0.0, "errors": {}}
+_mb = {"cache": None, "queue": [], "busy": False, "last": 0.0, "errors": {}, "failed": {}}
+MB_AGAIN = 600          # seconds until a release that MusicBrainz didn't give is asked for again, when somebody wants to see it
 
 
 def mb_cache():
@@ -552,25 +559,31 @@ def mb_fetch(mbid):
         data = json.load(resp)
     return {
         "title": data.get("title"), "date": data.get("date"), "country": data.get("country"),
-        "artist": credit(data.get("artist-credit")), "fetched": time.strftime("%Y-%m-%d"),
+        "artist": credit(data.get("artist-credit")), "fetched": time.strftime("%Y-%m-%d"), "v": 2,      # mb_old
         "media": [{"position": m.get("position") or n + 1, "format": m.get("format"), "title": m.get("title"),
                    "tracks": [{"id": t.get("id"), "pos": t.get("position"), "number": t.get("number"),
                                "title": t.get("title"), "length": t.get("length"),
-                               "artist": credit(t.get("artist-credit"))} for t in m.get("tracks") or []]}
+                               "artist": credit(t.get("artist-credit")), "rec": (t.get("recording") or {}).get("id"),
+                               "video": bool((t.get("recording") or {}).get("video"))} for t in m.get("tracks") or []]}
                   for n, m in enumerate(data.get("media") or [])],
     }
 
 
-def mb_release(mbid, fetch=True):
+def mb_old(release):
+    """Kept before a track's recording, and whether it is a video, were written down (Doctor 2.29). Good until MusicBrainz has been asked once more."""
+    return release.get("v", 1) < 2
+
+
+def mb_release(mbid, fetch=True, anew=False):
     with _mb_lock:
         hit = mb_cache().get(mbid)
-    if hit or not fetch or not mbid:
+    if hit and not anew or not fetch or not mbid:
         return hit
     try:
         rel_ = mb_fetch(mbid)
     except Exception as e:
-        _mb["errors"][mbid] = str(e)
-        return None
+        _mb["errors"][mbid], _mb["failed"][mbid] = str(e), time.time()
+        return hit
     with _mb_lock:
         mb_cache()[mbid] = rel_
         _mb["errors"].pop(mbid, None)
@@ -578,26 +591,34 @@ def mb_release(mbid, fetch=True):
     return rel_
 
 
-def mb_prefetch(mbids):
-    """Look up any uncached releases in the background so pages never wait on the network."""
+def mb_prefetch(mbids, first=False):
+    """Look up any uncached releases in the background so pages never wait on the network. first: somebody has that album open, so it goes
+    before the others, and one that failed is tried again after a while."""
     with _mb_lock:
         cache = mb_cache()
-        todo = [m for m in dict.fromkeys(mbids) if m not in cache and m not in _mb["errors"]]
-        _mb["queue"] = todo
-        if not todo or _mb["busy"]:
+        if first:
+            for m in mbids:
+                if time.time() - _mb["failed"].get(m, 0) > MB_AGAIN:
+                    _mb["errors"].pop(m, None)
+        todo = [m for m in dict.fromkeys(mbids) if (m not in cache or mb_old(cache[m])) and m not in _mb["errors"]]
+        _mb["queue"] = list(dict.fromkeys(todo + _mb["queue"] if first else _mb["queue"] + todo))
+        if not _mb["queue"] or _mb["busy"]:
             return
         _mb["busy"] = True
 
     def run():
-        try:
-            while True:
-                with _mb_lock:
-                    if not _mb["queue"]:
-                        break
-                    mbid = _mb["queue"].pop(0)
-                mb_release(mbid)
-        finally:
-            _mb["busy"] = False
+        while True:
+            with _mb_lock:
+                if not _mb["queue"]:
+                    _mb["busy"] = False
+                    return
+                mbid = _mb["queue"].pop(0)
+                hit = mb_cache().get(mbid)
+            if not hit or mb_old(hit):
+                try:
+                    mb_release(mbid, anew=True)
+                except Exception as e:             # it couldn't be written down
+                    print("musicbrainz:", e, flush=True)
     threading.Thread(target=run, daemon=True).start()
 
 
@@ -618,10 +639,38 @@ def tracklist(album_items, release):
             if it:
                 used.add(it["id"])
             rows.append({"disc": m["position"], "pos": t["pos"], "number": t["number"], "title": t["title"],
-                         "artist": t["artist"], "length": t["length"], "item": it,
+                         "artist": t["artist"], "length": t["length"], "item": it, "rec": t.get("rec"),
+                         "unheard": t.get("video") or m.get("format") in UNHEARD or t["title"] == "[data track]",
                          "multi": len(release["media"]) > 1, "abs": offset + (t["pos"] or 0)})
         offset += len(m["tracks"])
     extras = [i for i in album_items if i["id"] not in used]
+    return rows, extras
+
+
+UNHEARD = {"Data CD", "DVD", "DVD-Video", "Blu-ray", "HD-DVD", "VCD", "SVCD", "UMD", "VHS"}        # beets' ignored_media: it never asks for their files
+
+
+def lined_up(album_items, release):
+    """tracklist for somebody who wants to know what is missing (the album's page in the apps, Fixes): (rows, extras).
+    Videos and data tracks without a file are left out, as beets does. And a file that is on no row is tried on the rows that are still
+    open, or a song that is there would count as missing: files that were bought or matched elsewhere have no number of this release's,
+    or another one. Each file goes on one row: the same recording, the same title, or the same place with the same name or length."""
+    rows, extras = tracklist(album_items, release)
+    rows = [r for r in rows if r["item"] or not r["unheard"]]
+
+    def near(r, i):
+        return i["disc"] == r["disc"] and i["track"] in (r["pos"], r["abs"])
+
+    def titled(r, i, how):
+        return how(r["title"] or "") == how(i["title"] or "") != ""
+    for same in (lambda r, i: r["rec"] and r["rec"] == i["mb_trackid"],
+                 lambda r, i: near(r, i) and titled(r, i, str.casefold), lambda r, i: titled(r, i, str.casefold),
+                 lambda r, i: near(r, i) and titled(r, i, norm), lambda r, i: titled(r, i, song_title),
+                 lambda r, i: near(r, i) and r["length"] and abs(r["length"] / 1000 - i["length"]) <= 3):
+        for r in rows:
+            if not r["item"]:
+                r["item"] = next((i for i in extras if same(r, i)), None)
+                extras = [i for i in extras if i is not r["item"]]
     return rows, extras
 
 
@@ -1555,31 +1604,9 @@ def beets_run(aid, cmd, apply=False):
 
 
 def album_rename(aid, title=None, disambig=None):
-    """Atlas's Rename (2.13): a new title and/or disambiguation for one album. The beets helper does it with the same
-    beets, config and plugins as an import, so the tags in the files and the album folder follow. Then Navidrome
-    rescans and Atlas rebuilds. Returns (message, {"title", "disambig"} as beets now has them, or None)."""
-    if not LIB.get_album(aid):
-        return "That album isn't in beets any more.", None
-    if title is not None and not title.strip():
-        return "Couldn't rename: the album needs a title.", None
-    args = ["rename", str(aid)] + ([f"--album={title}"] if title is not None else []) + \
-           ([f"--disambig={disambig}"] if disambig is not None else [])
-    out = inbox.helper(args, 300)
-    if not out.get("ok"):
-        err = str(out.get("error") or "beets stopped without an answer.")
-        return (err if err.startswith("That album isn't") else f"Couldn't rename: {err}"), None
-    after = {"title": out["after"]["album"], "disambig": out["after"]["albumdisambig"]}
-    if not out.get("changed"):
-        return "Nothing to change.", after
-    nd_rescan_async()
-    atlas_rebuild()
-    msg = "Renamed." + (" beets moved the folder to match." if out.get("moved") else "")
-    if out.get("unwritten"):
-        n = len(out["unwritten"])
-        msg += f" beets couldn't write the new name into {n} file{'s' if n != 1 else ''}, so other apps still show the old one there."
-    if out.get("left"):
-        msg += " Some files stayed in the old folder: " + ", ".join(out["left"][:3]) + ("…" if len(out["left"]) > 3 else "") + "."
-    return msg, after
+    """Atlas's Rename (2.13), since 2.28 the same job as in the apps (doctor_album.py): the new name into the files, and the
+    folder only once Navidrome has read it. (message, {"title", "disambig"} as beets has them then, or None)."""
+    return albumset.rename(aid, title, disambig)
 
 
 def api_tracks(v):
@@ -1824,11 +1851,14 @@ def forget_album(aid):
     return f"Removed {a.albumartist} – {a.album} from beets (files untouched)."
 
 
-def trash_item(iid, batch=None):
+def trash_item(iid, batch=None, others=()):
+    """others: the ids of the other copies of this song, where one is picked out of several. The last one stays."""
     it = LIB.get_item(int(iid))
     if not it:
         return "Track already gone."
     path = p(it.path)
+    if others and not any(o and os.path.exists(p(o.path)) for o in map(LIB.get_item, map(int, others))):
+        return f"Refused: that is the only copy of {it.title} left, so it stays."
     batch = batch or new_batch(f"{it.artist} - {it.title}")
     if path not in shared_paths({it.id}) and os.path.exists(path) and inside_library(path):
         to_trash(path, batch)
@@ -2329,7 +2359,7 @@ def do_action(f):
     if op == "forget_album":
         return forget_album(f["id"])
     if op == "trash_item":
-        return trash_item(f["id"])
+        return trash_item(f["id"], others=[i for i in f.get("others", "").split(",") if i])
     if op == "forget_item":
         return forget_item(f["id"])
     if op == "forget_missing":
@@ -2685,7 +2715,8 @@ def view_tracks(r):
                 act = btn("forget_item", "Remove extra entry", "danger", "Remove this duplicate beets entry? The file stays.",
                           id=i["id"]) if n else '<span class="badge b-keep">Keep</span>'
             else:
-                act = btn("trash_item", "Trash", "danger", "Trash this track?", id=i["id"])
+                act = btn("trash_item", "Trash", "danger", "Trash this track?", id=i["id"],
+                          others=",".join(str(o["id"]) for o in g["items"] if o["id"] != i["id"]))
             rows.append(f"<tr><td>{esc(i['title'])}</td><td>{esc(a['album'] if a else '(single)')}</td>"
                         f"<td>{human(i['size'])}</td><td class='path'>{esc(rel(i['path']))}</td><td>{act}</td></tr>")
         label = "Same file, two beets entries" if g["same_file"] else esc(g["items"][0]["artist"])
@@ -2706,7 +2737,7 @@ def view_incomplete(r):
     for a in r["incomplete"]:
         release = mb_release(a["mb_albumid"], fetch=False) if a["mb_albumid"] else None
         if release:
-            tl, _ = tracklist(by_album[a["id"]], release)
+            tl, _ = lined_up(by_album[a["id"]], release)
             gone = [t for t in tl if not t["item"]]
             miss = "<br>".join(f"<span style='color:var(--warn)'>{esc(trackno(t))}</span> {esc(t['title'])}" for t in gone[:8])
             if len(gone) > 8:
@@ -2756,7 +2787,7 @@ def view_album(r, aid):
                                 f"{a['samplerate'] / 1000:g} kHz" if a["samplerate"] else "") if x)
     meta = " · ".join(str(x) for x in (a["year"], a["country"], a["label"], a["catalognum"]) if x)
     if release:
-        rows_, extras = tracklist(its, release)
+        rows_, extras = lined_up(its, release)
         missing = [t for t in rows_ if not t["item"]]
         trs = []
         for t in rows_:
@@ -3298,7 +3329,7 @@ def api_fine_filter(r, f, files, ignore):
 
 def api_missing_titles(release, its):
     try:
-        rows, _ = tracklist(its, release)
+        rows, _ = lined_up(its, release)
     except Exception:
         return None, None
     return [x["title"] for x in rows if not x["item"]], len(rows)
@@ -3470,6 +3501,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(d) if d else self.send_json({"error": "That folder isn't in the Inbox any more."}, 404)
             if url.path == "/api/inbox/history":
                 return self.send_json(inbox.api_history())
+            if url.path.startswith("/api/album/"):
+                code, got = albumset.get(url.path[len("/api/album/"):], url.query)
+                if isinstance(got, bytes):
+                    return self.send(code, got, "image/jpeg", {"Cache-Control": "max-age=31536000, immutable"})
+                return self.send_json(got, code)
             if url.path == "/api/bin":
                 return self.send_json(inbox.api_bin())
             if url.path not in VIEWS:
@@ -3511,13 +3547,18 @@ class Handler(BaseHTTPRequestHandler):
         f["_multi"] = multi
         op, undo, extra = f.get("op", ""), None, {}
         try:
+            if op == "album_rename" or op.startswith("album_set_"):      # a job: it takes the lock itself, each time it writes
+                if op == "album_rename":
+                    msg, after = album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))
+                    ok, extra = not msg.startswith(API_REFUSED), {"album": after} if after else {}
+                else:
+                    ok, msg, extra = albumset.action(f)
+                print(time.strftime("%F %T"), "api", op, "→", msg, flush=True)
+                return self.send_json(dict({"ok": ok, "msg": msg, "undo": None}, **extra), 200 if ok else 400)
             with _action_lock:
                 if op == "album_fine":
                     msg, keys = album_fine(int(f.get("aid") or 0), report())
                     undo = {"op": "unignore", "keys": keys} if keys else None
-                elif op == "album_rename":
-                    msg, after = album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))
-                    extra = {"album": after} if after else {}
                 elif op == "album_english":
                     msg, after = album_english(int(f.get("aid") or 0), f.get("english"), api_tracks(body.get("tracks")))
                     extra = {"album": after} if after else {}
@@ -3631,6 +3672,7 @@ if __name__ == "__main__":
     intake.start()
     inbox.start()
     repair.start()
+    albumset.start()
     ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"), nd_tracks, nd_move,
                   nd_pictured, nd_picture)
     ndplays.start(ND_URL, ND_USER, ND_PASS, nd_on, ND_PLAYS_WANT, os.path.join(DATA_DIR, "nd-plays.json"))

@@ -65,6 +65,13 @@ impl<T> Lists<T> {
             Ok(list)
         })
     }
+
+    /// What is on the list is in doubt: it is believed for so long at the most.
+    pub(crate) fn ends(&self, soon: Duration) {
+        if let Some((_, until, _)) = held(&self.here).as_mut() {
+            *until = (*until).min(Instant::now() + soon);
+        }
+    }
 }
 
 /// What Atlas answers with there, unless it is known already that nothing gets through.

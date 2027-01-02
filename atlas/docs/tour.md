@@ -34,6 +34,7 @@ the wishlist; Atlas talks to deepcrate.
 | Earlier versions of your Navidrome playlists | `.../beets/atlas/playlist-memory.db` | |
 | Your moments (seconds in songs, kept in the desktop app) | `.../beets/atlas/moments.json` | |
 | What every song sounds like, and the model that understands words (Talk a vibe, From here to there) | `.../beets/atlas/vibe/` | |
+| The Opus copies for the iPhone (42 GB; can be deleted, they are made again) | `.../beets/atlas/copies/` | |
 | Your reports ("Report a problem") | `.../beets/library-doctor/backlog.json` | |
 | Everything you've called "It's fine" | `.../beets/library-doctor/ignore.json` | |
 | Doctor's check of each download | `.../beets/library-doctor/intake.json` | |
@@ -58,12 +59,15 @@ the wishlist; Atlas talks to deepcrate.
 | `server/atlas_way.py` | From here to there: finds the songs of yours between a first and a last one, each a little more like the last, for the desktop app |
 | `server/atlas_connect.py` | ATLAS Connect: which of your devices plays what, and presses passed from one to another. In memory only. How the apps talk to it is in `docs/connect.md` |
 | `server/atlas_backup.py` | ATLAS Backup: says which files the library has, hands them out, and puts everything else (playlists, hearts, plays, what Atlas and Doctor keep) into one zip, for the desktop app to copy. No sign-in ever goes in |
+| `server/atlas_copies.py` | The Opus copies: every song ready made as Opus 320, one after the other in the background, and handed out to an iPhone that takes the whole library with it. A song that only gets new tags or another name keeps its copy |
+| `server/atlas_mix.py` | The mix of the day, the same on every device: the first app of a day makes it and hands it over, the others take it from here. Song ids and a day, nothing else |
 | `server/atlas_readings.py` | How lyrics in another script sound, in our letters: Japanese, Chinese, Russian and other Cyrillic, Korean, Greek. For the desktop app |
 | `server/atlas_readings.dat` | The dictionaries it goes by, packed by `tools/build_readings.py` |
 | `doctor/library_doctor.py` | Doctor: scans beets, the nightly health check, duplicates, fixes, its own pages, and the API Atlas calls |
 | `doctor/doctor_inbox.py` | The Inbox: beets lookups and imports, the Inbox trash, import history |
 | `doctor/doctor_intake.py` | The download check: decodes every file, holds damaged downloads, passes clean ones to the Inbox |
 | `doctor/doctor_playlists.py` | Makes and fills the Navidrome playlists you import on Atlas's Playlists page (Doctor has the Navidrome login). In one you changed, a new song goes behind the one it follows in the original |
+| `doctor/doctor_album.py` | An album's settings in the apps (another cover, another name, importing it again), and which songs of its release aren't here. Its beets half is `doctor/album_beets.py` |
 | `doctor/atlas_beets.py` | The helper Doctor runs to talk to beets. Its nightly fill-in adds what songs lack: the musical key (from Atlas's `songkeys.json`, into the file's key tag), BPM and lyrics |
 | `plugins/genrecap.py` | beets' genre plugin: fixes capitals and keeps your top 3 genres on every import |
 | `app/js/*.js` | Atlas's pages, one file per area: `doctor.js` (Doctor pages and the wishlist store), `pages.js` (Library, Wishlist…), `inbox.js`, `soulseek.js` (slskd's downloads and Soulseek search, through Atlas's server), `playlists.js` (Playlists: Apple Music's, and Spotify playlists read from a link and imported), `lab.js` (the home page, with New releases since releases1), `wish.js` (the quick add both wishlists use), `add.js` (the quick add page at /atlas/add, `app/add.html`, for the iOS Shortcut; quickadd1), `stats.js` (Stats, and the listening calendar the home page shares), `history.js` (History: every listen by day and session, and its search), `sky.js` (Explore's sky), `real.js` (turns the server's data into what the pages use) |
@@ -111,10 +115,11 @@ cd /mnt/Main/documents/code/atlas_app/atlas && grep -n "def album_fine\|def unig
 
 1. `app/js/pages.js`, `renameAlbum`: the form (title and disambiguation). `setName` sends
    `A.api.doctor('album_rename', { aid, title, disambig })`.
-2. `doctor/library_doctor.py`, `album_rename`: runs the helper (`atlas_beets.py rename`), then asks Navidrome to rescan
-   and Atlas to rebuild (`atlas_rebuild`). It answers with the names as beets now has them.
-3. `doctor/atlas_beets.py`, `cmd_rename`: what `beet modify -a` does, without its templates. beets stores the new
-   names, writes the tags, and moves the folder to match its path format; extra files (the animated cover) follow.
+2. `doctor/library_doctor.py`, `album_rename`: hands it to `doctor/doctor_album.py`, `rename`, which puts a job in line and waits for
+   it. The same jobs serve the album's settings in the apps (`api/album/...`, `album_set_...`).
+3. `run_names` there does it in the order that keeps hearts and plays: `doctor/album_beets.py write` puts the new names into the
+   files and beets; `heard` waits until Navidrome says it has read them; only then `album_beets.py place` moves the folder to match
+   beets' path format, and extra files (the animated cover) follow; then Navidrome looks once more, and Atlas rebuilds.
 4. Undo in the toast sends the old names back the same way. The disambiguation shows under the album's title once
    Atlas has rebuilt (`dis` in the album files, column 15 of `GET /api/lib`).
 5. The same sheet has English names (0.6.23): one for the album, one per song. `setEnglish` sends

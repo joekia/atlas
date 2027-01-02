@@ -1,6 +1,6 @@
 //! ATLAS Connect in the Swift app: this device beside the others (`audio_probe::connect`). It is asked by the names "connect",
-//! "connect_send", "connect_here", "connect_there", "connect_name" and "connect_app", and tells "connect" when
-//! the list changed, and "bring" when a phone asks this Mac for the new ATLAS.
+//! "connect_send", "connect_here", "connect_there", "connect_play", "connect_name" and "connect_app", and tells "connect" when
+//! the list changed, "mix" when the Daily mix may be another one, and "bring" when a phone asks this Mac for the new ATLAS.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,6 +16,10 @@ pub(crate) type Connected = Arc<Connect<Here>>;
 impl connect::House for Here {
     fn connected(&self, news: Json) {
         self.0.tell("connect", &news);
+    }
+
+    fn mixed(&self) {
+        self.0.tell("mix", &json!({}));
     }
 
     fn brings(&self, to: &str) -> Result<(), String> {

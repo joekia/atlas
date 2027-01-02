@@ -19,6 +19,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Map, Value as Json, json};
 
+use crate::album::Moved;
 use crate::looks::refused;
 use crate::media::{Answer, plain};
 use crate::shelf::{held, put};
@@ -125,6 +126,14 @@ impl Picks {
         kept.fonts.push(new.clone());
         write(dir, &kept)?;
         Ok(new)
+    }
+
+    /// An album has another number now, or another cover. An artist's page may have that behind it.
+    pub fn follow(&self, moved: &Moved) {
+        let _mine = held(&self.turn);
+        if let Ok(dir) = self.dir() {
+            moved.in_file(&dir.join("picks.json"));
+        }
     }
 
     /// Takes a font of his off the list. Artists who had it have the app's own again.

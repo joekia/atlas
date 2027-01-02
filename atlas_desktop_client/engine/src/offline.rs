@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::album::Moved;
 use crate::browse::Json;
 use crate::kept::{Disk, key};
 use crate::subsonic::Server;
@@ -75,6 +76,21 @@ impl Snapshots {
         }
     }
 
+    /// The same, and nothing is kept of them: what made them is taken off to have its room back.
+    pub(crate) fn forget(&self, names: impl Iterator<Item = String>) {
+        if let Some(good) = self.good().as_mut() {
+            names.map(|name| key(&name)).for_each(|key| {
+                good.names.remove(&key);
+                good.disk.remove(&key);
+            });
+        }
+    }
+
+    /// How much room what stays takes, in bytes.
+    pub(crate) fn good_takes(&self) -> u64 {
+        self.good().as_ref().map_or(0, |good| good.disk.used().1)
+    }
+
     /// True when it is in the folder for what stays.
     pub(crate) fn stays(&self, name: &str) -> bool {
         self.good().as_ref().is_some_and(|good| good.disk.has(&key(name)))
@@ -110,23 +126,34 @@ impl Snapshots {
         Some((file.content_type, bytes))
     }
 
+    /// The bytes of something, and the order in which the others go stays as it is.
+    fn peek(&self, name: &str) -> Option<Vec<u8>> {
+        let key = key(name);
+        let stays = self.good().as_ref().and_then(|good| good.disk.peek(&key).cloned());
+        let file = stays.or_else(|| self.disk.get()?.lock().ok()?.peek(&key).cloned())?;
+        file.read(0, file.total).ok()
+    }
+
     pub(crate) fn put(&self, name: &str, kind: &str, bytes: &[u8]) {
+        self.put_at(&key(name), kind, bytes);
+    }
+
+    fn put_at(&self, key: &str, kind: &str, bytes: &[u8]) {
         // A cache failure must never hide a live response. Write outside the
         // index lock so a slow disk cannot block another cover from being read.
-        let key = key(name);
-        let before = self.good().as_mut().filter(|good| good.names.contains(&key)).map(|good| (good.disk.dir().to_owned(), good.disk.next_number(), good.disk.peek(&key).cloned()));
+        let before = self.good().as_mut().filter(|good| good.names.contains(key)).map(|good| (good.disk.dir().to_owned(), good.disk.next_number(), good.disk.peek(key).cloned()));
         if let Some((dir, number, before)) = before {
             if before.as_ref().is_some_and(|old| old.total == bytes.len() as u64 && old.read(0, old.total).is_ok_and(|had| had == bytes)) {
                 return;
             }
             if let Ok(file) = Disk::write(&dir, number, kind, bytes)
                 && let Some(good) = self.good().as_mut()
-                && good.disk.adopt(&key, &file).is_ok()
+                && good.disk.adopt(key, &file).is_ok()
             {
                 good.news |= before.is_some();
                 // Once is enough.
                 if let Some(mut disk) = self.disk.get().and_then(|disk| disk.lock().ok()) {
-                    disk.remove(&key);
+                    disk.remove(key);
                 }
                 return;
             }
@@ -139,7 +166,41 @@ impl Snapshots {
         if let Ok(file) = Disk::write(&dir, number, kind, bytes)
             && let Ok(mut disk) = index.lock()
         {
-            let _ = disk.adopt(&key, &file);
+            let _ = disk.adopt(key, &file);
+        }
+    }
+
+    /// Lets go of what is kept under a name. Whether it stays is asked by name too, and holds for what comes there next.
+    pub(crate) fn drop(&self, name: &str) {
+        if let Some(good) = self.good().as_mut() {
+            good.disk.remove(&key(name));
+        }
+        if let Some(Ok(mut disk)) = self.disk.get().map(Mutex::lock) {
+            disk.remove(&key(name));
+        }
+    }
+
+    /// An album has another number now, or another cover: so it has in every page that is kept, and its own page, which was just
+    /// asked for, is kept under the new one.
+    pub fn follow(&self, server: &Server, moved: &Moved, album: &Json) {
+        let name = |id: &str| name_of(server, &format!("album/{id}"));
+        if moved.before != moved.id {
+            if let Some(good) = self.good().as_mut()
+                && good.names.remove(&key(&name(moved.before)))
+            {
+                good.names.insert(key(&name(moved.id)));
+            }
+            self.drop(&name(moved.before));
+        }
+        self.put(&name(moved.id), "application/json", album.to_string().as_bytes());
+        let stay = self.good().as_ref().map(|good| good.disk.keys()).unwrap_or_default();
+        let others = self.disk.get().and_then(|disk| Some(disk.lock().ok()?.keys())).unwrap_or_default();
+        for key in stay.into_iter().chain(others) {
+            let stays = self.good().as_ref().and_then(|good| good.disk.peek(&key).cloned());
+            let Some(stored) = stays.or_else(|| self.disk.get()?.lock().ok()?.peek(&key).cloned()) else { continue };
+            if let Some(now) = stored.read(0, stored.total).ok().and_then(|text| moved.in_text(&text)) {
+                self.put_at(&key, &stored.content_type, &now);
+            }
         }
     }
 
@@ -147,12 +208,16 @@ impl Snapshots {
     /// While pages are being put back on show it counts as the first ask: the next one goes to Navidrome.
     pub(crate) fn saved(&self, server: &Server, page: &str) -> Option<Json> {
         self.first_ask_in_a_hurry(&name_of(server, page));
-        self.kept(server, page)
+        self.last(server, page)
     }
 
-    /// What is kept of a page, for the app's own use: it counts as no ask.
-    pub(crate) fn kept(&self, server: &Server, page: &str) -> Option<Json> {
+    fn last(&self, server: &Server, page: &str) -> Option<Json> {
         serde_json::from_slice(&self.get(&name_of(server, page))?.1).ok()
+    }
+
+    /// What is kept of a page, for the app's own use: it counts as no ask, and thousands of them can be looked through.
+    pub(crate) fn kept(&self, server: &Server, page: &str) -> Option<Json> {
+        serde_json::from_slice(&self.peek(&name_of(server, page))?).ok()
     }
 
     /// The same for a page that is opened for the first time since the start: `{mark, page}`, so that it stands there at
@@ -178,7 +243,7 @@ impl Snapshots {
     /// refreshes the snapshot when the current page already has the same data.
     pub fn page(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {
         let name = name_of(server, page);
-        let saved = || self.kept(server, page);
+        let saved = || self.last(server, page);
         if self.first_ask_in_a_hurry(&name)
             && let Some(page) = saved()
         {

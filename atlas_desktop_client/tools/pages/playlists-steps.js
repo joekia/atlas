@@ -185,6 +185,76 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.close();
   }
 
+  // Small and large covers (listSizeKey in app/ui/playlists.js).
+  if (part("playlists-size")) {
+    await start();
+    await to({ kind: "playlists" });
+    const key = page.locator("#view .list-size");
+    is("where none is pinned the playlists have no heading, and no key", (await key.count()) === 0);
+    const folder = await see(async () => {
+      const ask = window.__TAURI__.core.invoke, { id } = await ask("folder_make", { name: "Moods", parent: null });
+      for (const list of ["pl-1", "pl-2", "pl-3", "pl-4"]) await ask("playlist_put", { id: list, folder: id });
+      await ask("playlist_pin", { id: "pl-0", on: true });
+      await refresh(true);
+      return id;
+    });
+    await until(() => view.querySelector(".pins") && view.querySelector(".lists-grid .folder-covers .cover"));
+    // How wide a card is and how many stand in a row, and the sizes of what is in it.
+    const grid = () => see(() => {
+      const all = [...view.querySelectorAll(".lists-grid > *")], box = (one) => one.getBoundingClientRect(), top = box(all[0]).top, type = (of) => { const how = getComputedStyle(view.querySelector(`.lists-grid ${of}`)); return `${how.fontSize}/${how.lineHeight}`; };
+      const covers = view.querySelector(".lists-grid .folder-covers"), [one, two] = covers ? [...covers.children].map(box) : [];
+      return { wide: box(all[0]).width, row: getComputedStyle(view.querySelector(".lists-grid")).gridTemplateColumns.split(" ").length, name: type(".card-title"), count: type(".card > .small"), around: one && Math.round(one.left - box(covers).left), between: two && Math.round(two.left - one.right), pin: view.querySelector(".pin") && box(view.querySelector(".pin")).width };
+    });
+    const says = () => key.evaluate((one) => `${one.dataset.sign}: ${one.title}`);
+    const large = await grid();
+    is("they start large, with the key at the end of the heading", large.wide >= 150 && (await says()) === "small: Show them smaller" && await see(() => {
+      const head = view.querySelector(".list-size").closest(".artist-kind"), right = (one) => one.getBoundingClientRect().right;
+      return head.querySelector("h3").textContent === "All playlists" && head.nextElementSibling.matches(".lists-grid") && Math.abs(right(view.querySelector(".list-size")) - right(head)) < 1;
+    }));
+    await see(() => view.querySelector(".lists-grid").scrollIntoView({ block: "end" }));
+    await wait(500);
+    await shot(page, "playlists-large");
+    // Where everything is right after the press: where it was. The page is at its end, and gets shorter.
+    const jump = await see(() => {
+      const spots = () => [...view.querySelectorAll(".lists-grid > *"), view.querySelector(".list-size"), view.querySelector(".pin")].map((one) => one.getBoundingClientRect()), were = spots();
+      view.querySelector(".list-size").click();
+      return Math.max(...spots().map((now, nth) => Math.max(Math.abs(now.left - were[nth].left), Math.abs(now.top - were[nth].top), Math.abs(now.width - were[nth].width))));
+    });
+    is(`pressed, each goes from where it was and as large as it was, and nothing else jumps (${jump.toFixed(1)} px off)`, jump < 2);
+    await until(() => !view.getAnimations({ subtree: true }).some((one) => one.id === "size"));
+    const small = await grid();
+    is("then they are small, more in a row, and what is pinned is as it was", small.wide >= 112 && small.wide < 150 && small.row > large.row && small.pin === large.pin);
+    is("with small words, and less room around a folder's covers", `${small.name} ${small.count} ${small.around} ${small.between}` === "12px/16px 11px/14px 8 5" && `${large.around} ${large.between}` === "13 8");
+    is("the key says the way back, and the choice is kept", (await says()) === "large: Show them larger" && (await see(() => localStorage.getItem("lists-small"))) === "on");
+    const last = page.locator("#view .list-spot:not(.has-edit-only)").first();
+    await last.hover();
+    await wait(300);
+    is("the pencil and the pin come with the mouse, both on the cover", await last.evaluate((spot) => {
+      const cover = spot.querySelector(".cover").getBoundingClientRect(), keys = [...spot.querySelectorAll(".mini")];
+      return keys.length === 2 && keys.every((one) => { const box = one.getBoundingClientRect(); return getComputedStyle(one).opacity === "1" && box.left >= cover.left && box.right <= cover.right && box.top >= cover.top; });
+    }));
+    await shot(page, "playlists-small");
+    await to({ kind: "playlists", id: folder });
+    is("in a folder they are small too, without a key", (await grid()).wide === small.wide && (await key.count()) === 0);
+    await see(() => back());
+    await until(() => shown && here.kind === "playlists" && !here.id);
+    await see(async () => { await window.__TAURI__.core.invoke("playlist_pin", { id: "pl-0", on: false }); await refresh(true); });
+    is("small ones have the heading with none pinned too, so that there is a way back", await until(() => !view.querySelector(".pins")) && (await says()) === "large: Show them larger");
+    await key.click();
+    await until(() => !view.getAnimations({ subtree: true }).some((one) => one.id === "size"));
+    is("and pressed again they are as large as before", (await grid()).wide === large.wide && (await says()) === "small: Show them smaller" && (await see(() => localStorage.getItem("lists-small"))) === "off");
+    await key.click();
+    await page.reload();
+    await until(() => typeof byId === "function" && !byId("top").hidden && Boolean(here) && shown);
+    await to({ kind: "playlists" });
+    is("opened anew they are as they were chosen", (await grid()).wide === small.wide && (await says()) === "large: Show them larger");
+    await page.setViewportSize({ width: 820, height: 700 });
+    await wait(300);
+    is("a small window has them in the same way", await see(() => view.scrollWidth <= view.clientWidth + 1) && (await grid()).wide >= 112 && (await grid()).row >= 3);
+    await shot(page, "playlists-small-window");
+    await page.close();
+  }
+
   if (part("playlists-again")) {
     await start();
     await to({ kind: "playlists" });

@@ -8,10 +8,14 @@
 //! file is here. The files are fetched a part at a time, so a song goes first. A large one that nobody waits for any more
 //! stops where it is, and goes on from there the next time.
 //!
+//! The small one of an album that is downloaded lies with the download (`stay`), so that it moves without a connection too. A
+//! large one never does.
+//!
 //! A file that was damaged on this computer would stand still for good, since Atlas still has the same one: so each is
 //! looked over once whenever the app is opened, and one that a page can't play is fetched anew (`anew`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -20,6 +24,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
+use crate::album::{Done, Moved};
 use crate::atlas::{self, File, Got};
 use crate::looks;
 use crate::media::{Answer, Desk};
@@ -32,6 +37,12 @@ const MOST: u64 = 200 * 1024 * 1024;
 const ROOM: u64 = 2 * 1024 * 1024 * 1024;
 /// How long the list of who has one is believed: it changes when an album is added.
 const LIST_GOOD: Duration = Duration::from_secs(3600);
+/// For how long after an album got another cover or another number Atlas may not know of it, in seconds: it looks through the library
+/// again, and then makes the videos anew. Meanwhile it is asked this often.
+const LAGS: i64 = 20 * 60;
+pub const LIST_SOON: Duration = Duration::from_secs(15);
+/// No longer before it is in its place than this, in seconds, a moving cover is made on the NAS.
+const MAKES: i64 = 10 * 60;
 /// Where the list is kept.
 const LIST: &str = "albums.json";
 /// Where the small ones are kept, in the folder of the large ones.
@@ -51,6 +62,8 @@ pub struct Moving {
     list: Lists<Albums>,
     /// The files that were fetched anew since the app was opened, because a page could not play them.
     renewed: Mutex<BTreeSet<String>>,
+    /// The albums that have another cover or another number since a while ago, by Navidrome's id.
+    turned: Mutex<BTreeMap<String, Turned>>,
     /// The album whose large one was asked for last.
     newest: Mutex<String>,
     /// How far the last large one is that was fetched: its album, how much of it is here, and how much there is.
@@ -59,6 +72,40 @@ pub struct Moving {
     small: Size,
     /// The room there is, when it is not `ROOM`.
     room: OnceLock<u64>,
+    /// Where the small ones lie that belong to a download.
+    good: OnceLock<PathBuf>,
+}
+
+/// What was done to an album that Atlas may not know of yet.
+#[derive(Debug, Clone, Default)]
+struct Turned {
+    /// The numbers it had before.
+    before: Vec<String>,
+    /// Whether its cover moves now. None when it has the cover it had.
+    moves: Option<bool>,
+    /// When, in seconds since 1970.
+    when: i64,
+    /// When the cover was put in that was taken back, if that is what was done: the one from before it is there again.
+    back: Option<i64>,
+    /// Atlas's key of it, when its cover moved before.
+    key: Option<String>,
+}
+
+impl Turned {
+    /// Whether Atlas's video with this mark is of the cover the album had: of one made before, or after an Undo of the one that was made
+    /// last.
+    fn is_old(&self, tag: &str) -> bool {
+        self.moves == Some(true) && self.back.map_or_else(|| made(tag) < self.when - MAKES, |put_in| made(tag) >= put_in - MAKES)
+    }
+}
+
+/// When the cover was made that a video is of, in seconds since 1970, by Atlas's mark of it: "67a1f0c2-1fe0a4".
+fn made(tag: &str) -> i64 {
+    tag.split('-').next().and_then(|time| i64::from_str_radix(time, 16).ok()).unwrap_or(0)
+}
+
+fn clock() -> i64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
 
 /// What is known of the videos of one size.
@@ -134,7 +181,6 @@ impl Moving {
     pub fn anew(&self, server: &Server, desk: &Desk, file: &str) -> Result<Option<String>, String> {
         let (small, name) = file.strip_prefix("small/").map_or((false, file), |name| (true, name));
         let Some(key) = key_of(name).filter(|_| is_a_file(name)) else { return Ok(None) };
-        let dir = self.folder(small).ok_or("There is no folder to keep moving covers in.")?;
         if !server.line().up {
             return Err("It is fetched anew when Navidrome can be reached.".to_string());
         }
@@ -145,12 +191,89 @@ impl Moving {
         {
             let _mine = size.turn(key);
             held(&size.current).remove(key);
-            let _ = fs::remove_file(dir.join(name));
+            let _ = fs::remove_file(self.place(small, name).unwrap_or_default());
         }
         if !small {
             *held(&self.newest) = key.to_string();
         }
         Ok(self.fetched(server, desk, key, small)?.map(|name| if small { format!("{SMALL}/{name}") } else { name }))
+    }
+
+    /// An album has another number now, or another cover: then `moves` says whether that one moves. The video of the old one goes, and
+    /// the one Atlas still has of it is not taken for the new one.
+    pub fn changed(&self, server: &Server, moved: &Moved, moves: Option<bool>, done: &Done) {
+        let (before, id) = (moved.before.to_string(), moved.id.to_string());
+        let key = self.list(server).ok().and_then(|list| list.get(&before).or_else(|| list.get(&id)).cloned());
+        for dir in [&self.dir, &self.good].into_iter().filter_map(OnceLock::get) {
+            moved.in_file(&dir.join(LIST));
+        }
+        let mut one = held(&self.turned).remove(&before).unwrap_or_default();
+        one.before.push(before);
+        if one.moves.is_none() || moves.is_some() {
+            one.when = done.when;
+        }
+        if moves.is_some() {
+            (one.moves, one.back) = (moves, done.back);
+            for (key, small) in key.iter().flat_map(|key| [(key, false), (key, true)]) {
+                let size = if small { &self.small } else { &self.large };
+                let _mine = size.turn(key);
+                // (one that is of the new cover already is found to be when Atlas is asked)
+                held(&size.current).remove(key);
+                for name in self.kept(small).iter().chain(&self.begun(small)).filter(|name| key_of(name) == Some(key) && clock() - done.when < LAGS) {
+                    let _ = fs::remove_file(self.place(small, name).unwrap_or_default());
+                }
+            }
+            one.key = key;
+        }
+        held(&self.turned).insert(id, one);
+        self.list.ends(LIST_SOON);
+    }
+
+    /// Whether the moving cover that an album has now is still to come from Atlas, as far as is known.
+    pub fn is_to_come(&self, id: &str) -> bool {
+        held(&self.turned).get(id).is_some_and(|one| one.moves == Some(true) && clock() - one.when < LAGS)
+    }
+
+    /// Asks Atlas whether it has come.
+    pub fn has_come(&self, server: &Server, id: &str) -> bool {
+        let key = self.list(server).ok().and_then(|list| list.get(id).cloned());
+        // (the small one is made last)
+        key.is_some_and(|key| self.tag(server, &key, true).is_ok_and(|tag| tag.is_some_and(|tag| !self.is_old(&key, &tag))))
+    }
+
+    fn is_old(&self, key: &str, tag: &str) -> bool {
+        held(&self.turned).values().any(|one| one.key.as_deref() == Some(key) && clock() - one.when < LAGS && one.is_old(tag))
+    }
+
+    /// The mark of the video that Atlas has now, or none when it has none.
+    fn tag(&self, server: &Server, key: &str, small: bool) -> Result<Option<String>, String> {
+        let agent = crate::subsonic::agent(server.address(), shelf::WAIT);
+        Ok(match atlas::part(&agent, server, &address(key, small), None, 0, 0).map_err(|why| why.to_string())? {
+            atlas::Part::Of(.., tag) => Some(tag),
+            _ => None,
+        })
+    }
+
+    /// Atlas's list as it is for the albums that were changed since it looked, and whether it knows of all of them.
+    fn as_turned(&self, list: &Albums) -> (Albums, bool) {
+        let mut turned = held(&self.turned);
+        turned.retain(|_, one| clock() - one.when < LAGS);
+        if turned.is_empty() {
+            return (list.clone(), true);
+        }
+        let (mut list, mut knows) = (list.clone(), true);
+        for (id, one) in turned.iter() {
+            for key in one.before.iter().filter(|before| *before != id).filter_map(|before| list.remove(before)).collect::<Vec<_>>() {
+                knows = false;
+                list.entry(id.clone()).or_insert(key);
+            }
+            match one.moves {
+                Some(false) => knows &= list.remove(id).is_none(),
+                Some(true) => knows &= list.contains_key(id),
+                None => {}
+            }
+        }
+        (list, knows)
     }
 
     /// The albums whose covers move: Navidrome's ids.
@@ -163,31 +286,91 @@ impl Moving {
         self.dir.get().map(|dir| if small { dir.join(SMALL) } else { dir.clone() })
     }
 
+    /// Where a video is.
+    fn place(&self, small: bool, name: &str) -> Option<PathBuf> {
+        let good = self.good.get().filter(|_| small).map(|dir| dir.join(name));
+        good.filter(|path| path.exists()).or_else(|| Some(self.folder(small)?.join(name)))
+    }
+
+    /// Has a folder for the small ones that belong to a download.
+    pub(crate) fn keep_in(&self, dir: PathBuf) {
+        let _ = self.good.set(dir);
+    }
+
+    /// The small one of an album comes, and lies with the downloads from now on. Whether the album has one.
+    pub(crate) fn stay(&self, server: &Server, desk: &Desk, album: &str) -> Result<bool, String> {
+        let Some(file) = self.small(server, desk, album)? else { return Ok(false) };
+        let (name, good) = (file.strip_prefix("small/").unwrap_or(&file), self.good.get().ok_or("There is no folder for downloads.")?);
+        let moved = || {
+            fs::create_dir_all(good)?;
+            // Who has one, for a time when nobody can be asked.
+            let _ = self.dir.get().map(|dir| fs::copy(dir.join(LIST), good.join(LIST)));
+            let from = self.place(true, name).ok_or(std::io::ErrorKind::NotFound)?;
+            if from.starts_with(good) { Ok(()) } else { fs::rename(from, good.join(name)) }
+        };
+        moved().map(|()| true).map_err(|why: std::io::Error| format!("The moving cover could not be kept: {why}."))
+    }
+
+    /// Of the small ones that lie with the downloads only those of these albums are needed any longer.
+    pub(crate) fn only(&self, server: &Server, albums: &HashSet<&str>) {
+        let Some(good) = self.good.get() else { return };
+        if albums.is_empty() {
+            let _ = fs::remove_dir_all(good);
+            held(&self.small.current).clear();
+            return;
+        }
+        let Some(list) = self.known(server) else { return };
+        let keys: HashSet<&str> = list.iter().filter(|(album, _)| albums.contains(album.as_str())).map(|(_, key)| key.as_str()).collect();
+        for (name, key) in names_in(good).iter().filter_map(|name| Some((name, key_of(name)?))).filter(|(_, key)| !keys.contains(key)) {
+            held(&self.small.current).remove(key);
+            let _ = fs::remove_file(good.join(name));
+        }
+    }
+
+    /// The albums whose small one lies there.
+    pub(crate) fn staying(&self, server: &Server) -> HashSet<String> {
+        let names = self.good.get().map(|good| names_in(good)).unwrap_or_default();
+        let keys: HashSet<&str> = names.iter().filter(|name| is_a_file(name)).filter_map(|name| key_of(name)).collect();
+        self.known(server).into_iter().flatten().filter(|(_, key)| keys.contains(key.as_str())).map(|(album, _)| album).collect()
+    }
+
+    /// How much room those take, in bytes.
+    pub(crate) fn good_takes(&self) -> u64 {
+        let files = self.good.get().and_then(|good| fs::read_dir(good).ok());
+        files.into_iter().flatten().flatten().filter_map(|file| file.metadata().ok()).map(|about| about.len()).sum()
+    }
+
     fn fetched(&self, server: &Server, desk: &Desk, key: &str, small: bool) -> Result<Option<String>, String> {
         let dir = self.folder(small).ok_or("There is no folder to keep moving covers in.")?;
         let size = if small { &self.small } else { &self.large };
         let _mine = size.turn(key);
-        let known = held(&size.current).contains(key);
+        // (while Atlas may be making another one, it is asked each time)
+        let known = held(&size.current).contains(key) && !held(&self.turned).values().any(|one| one.key.as_deref() == Some(key) && clock() - one.when < LAGS);
         // One that is not whole is as good as none.
+        let place = |name: &str| self.place(small, name).unwrap_or_default();
         let kept = self.kept(small).into_iter().find(|name| key_of(name) == Some(key)).filter(|name| {
-            let whole = known || is_a_video(&dir.join(name));
+            let whole = known || is_a_video(&place(name));
             if !whole {
-                let _ = fs::remove_file(dir.join(name));
+                let _ = fs::remove_file(place(name));
             }
             whole
         });
         if let Some(name) = kept.as_ref().filter(|_| known || !server.line().up) {
-            shown(&dir.join(name));
+            shown(&place(name));
             return Ok(kept);
         }
         let no_video = || "Atlas sent something else than a moving cover.".to_string();
+        let old = Cell::new(false);
         let begun = self.begun(small).into_iter().find(|name| key_of(name) == Some(key));
         let came = atlas::fetch(server, desk, &File {
-            path: &format!("/live/{key}.mp4{}", if small { "?s=1" } else { "" }),
+            path: &address(key, small),
             most: MOST,
             have: kept.as_deref().and_then(tag_of),
             begun: begun.as_deref().and_then(tag_of),
-            to: &|tag| is_plain(tag).then(|| dir.join(format!("{key}.{tag}.part"))).ok_or_else(no_video),
+            to: &|tag| {
+                old.set(self.is_old(key, tag));
+                Some(tag).filter(|tag| is_plain(tag) && !old.get()).map(|tag| dir.join(format!("{key}.{tag}.part"))).ok_or_else(no_video)
+            },
             wanted: &|| small || *held(&self.newest) == key,
             far: &|here, total| {
                 if !small {
@@ -203,20 +386,25 @@ impl Moving {
                     let _ = fs::remove_file(&part);
                     return Err(no_video());
                 }
-                fs::rename(&part, dir.join(&name)).map_err(|why| format!("The moving cover could not be kept: {why}."))?;
-                if let Some(old) = kept.filter(|old| *old != name) {
-                    let _ = fs::remove_file(dir.join(old));
+                // Where the one before was: it may belong to a download.
+                let old = kept.map(|old| place(&old));
+                let to = old.as_deref().and_then(Path::parent).unwrap_or(&dir).join(&name);
+                fs::rename(&part, &to).map_err(|why| format!("The moving cover could not be kept: {why}."))?;
+                if let Some(old) = old.filter(|old| *old != to) {
+                    let _ = fs::remove_file(old);
                 }
                 self.make_room(&name, small);
                 Some(name)
             }
             // Atlas has not made it yet. It is asked again the next time.
             Ok(Got::Nothing) => return Ok(None),
+            // The album has another cover since, and the video of that one is still to come.
+            Err(_) if old.get() => return Ok(None),
             // What is kept will do.
             Err(why) => return kept.map(Some).ok_or(why),
         };
         if let Some(name) = &name {
-            shown(&dir.join(name));
+            shown(&place(name));
         }
         held(&size.current).insert(key.to_string());
         Ok(name)
@@ -226,7 +414,7 @@ impl Moving {
     pub fn answer(&self, path: &str, range: Option<&str>) -> Answer {
         let name = path.strip_prefix("/moving/");
         let small = name.and_then(|name| name.strip_prefix("small/"));
-        let kept = small.or(name).filter(|name| is_a_file(name)).zip(self.folder(small.is_some())).and_then(|(name, dir)| looks::piece(&dir.join(name), range).ok());
+        let kept = small.or(name).filter(|name| is_a_file(name)).and_then(|name| looks::piece(&self.place(small.is_some(), name)?, range).ok());
         kept.unwrap_or_else(|| looks::refused(404, "There is no such moving cover."))
     }
 
@@ -246,7 +434,8 @@ impl Moving {
     }
 
     fn kept(&self, small: bool) -> Vec<String> {
-        self.files(small, "mp4")
+        let good = self.good.get().filter(|_| small).map(|dir| names_in(dir)).unwrap_or_default();
+        good.into_iter().chain(self.files(small, "mp4")).collect()
     }
 
     /// The ones of which a part is here.
@@ -255,8 +444,7 @@ impl Moving {
     }
 
     fn files(&self, small: bool, end: &str) -> Vec<String> {
-        let files = self.folder(small).and_then(|dir| fs::read_dir(dir).ok());
-        files.into_iter().flatten().flatten().filter_map(|file| file.file_name().into_string().ok()).filter(|name| parts_of(name).is_some_and(|(.., its)| its == end)).collect()
+        self.folder(small).map(|dir| names_in(&dir)).unwrap_or_default().into_iter().filter(|name| parts_of(name).is_some_and(|(.., its)| its == end)).collect()
     }
 
     /// Who has one: from Atlas, or as it was kept when Atlas can't be asked.
@@ -264,21 +452,37 @@ impl Moving {
         let file = self.dir.get().map(|dir| dir.join(LIST)).unwrap_or_default();
         let asks = || -> Result<(Albums, Duration), String> {
             let list = who(&shelf::ask(server, "/api/lib")?).ok_or("Atlas answered, but not with its albums.")?;
-            let _ = shelf::put(&file, json!({"from": server.address(), "albums": list}).to_string().as_bytes());
+            let (turned, knows) = self.as_turned(&list);
+            let _ = shelf::put(&file, json!({"from": server.address(), "albums": turned}).to_string().as_bytes());
             // An empty list says nothing: Atlas may only just have started.
             for small in [false, true].into_iter().filter(|_| !list.is_empty()) {
                 for name in self.kept(small).iter().chain(&self.begun(small)).filter(|name| !list.values().any(|key| key_of(name) == Some(key))) {
-                    let _ = fs::remove_file(self.folder(small).unwrap_or_default().join(name));
+                    let _ = fs::remove_file(self.place(small, name).unwrap_or_default());
                 }
             }
-            Ok((list, LIST_GOOD))
+            Ok((list, if knows { LIST_GOOD } else { LIST_SOON }))
         };
-        let kept = || {
-            let kept: Value = serde_json::from_slice(&fs::read(&file).ok()?).ok()?;
-            serde_json::from_value(kept["albums"].clone()).ok().filter(|_| kept["from"] == server.address())
-        };
-        self.list.of(server, asks, kept)
+        let list = self.list.of(server, asks, || self.known(server))?;
+        Ok(Arc::new(self.as_turned(&list).0))
     }
+
+    /// The list as it was kept: the one that is asked for, or the one with the downloads.
+    fn known(&self, server: &Server) -> Option<Albums> {
+        [&self.dir, &self.good].into_iter().filter_map(OnceLock::get).find_map(|dir| {
+            let kept: Value = serde_json::from_slice(&fs::read(dir.join(LIST)).ok()?).ok()?;
+            serde_json::from_value(kept["albums"].clone()).ok().filter(|_| kept["from"] == server.address())
+        })
+    }
+}
+
+/// The videos in a folder, and what has come of some.
+fn names_in(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|file| file.file_name().into_string().ok()).filter(|name| parts_of(name).is_some()).collect()
+}
+
+/// Where Atlas has the video of an album.
+fn address(key: &str, small: bool) -> String {
+    format!("/live/{key}.mp4{}", if small { "?s=1" } else { "" })
 }
 
 /// True for a path that is answered here.

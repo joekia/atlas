@@ -11,7 +11,8 @@
 //! - `connect_here` (`here`): this device takes over from another. Answers once sound comes out here.
 //! - `connect_there` (`there`): the other way round.
 //! - `connect_app` (`says`): what this device says of its own ATLAS, or, on a Mac, of the one it can bring to a phone.
-//! - `connect_name` (`rename`): what this device is called. An empty name brings the computer's own back.
+//! - `connect_play` (`plays`): another device plays what was picked on this one, and nothing changes here.
+//! - `connect_name` (`rename`, `rename_there`): what this device is called, or another one. An empty name brings the computer's own back.
 //!
 //! What goes wrong is a sentence for the page, and only ever comes as the answer to a press. Without Atlas everything plays
 //! as before: all of this is done on threads of its own, and nothing waits for it.
@@ -69,12 +70,18 @@ const PAGE: usize = 500;
 const AT_ONCE: usize = 6;
 const LONGEST_NAME: usize = 60;
 /// What this device does when it is told to. `volume` is left out until Joey has said what the volume wheel is to do.
-const TAKES: [&str; 9] = ["play", "pause", "next", "previous", "seek", "repeat", "shuffle", "jump", "load"];
+const TAKES: [&str; 10] = ["play", "pause", "next", "previous", "seek", "repeat", "shuffle", "jump", "load", "name"];
+/// And with nothing loaded.
+const TAKES_IDLE: [&str; 2] = ["load", "name"];
+/// The most that Atlas takes of where a queue comes from.
+const PLACE: usize = 8;
 
 /// The version of ATLAS that is connected.
 pub trait House: playing::House + Send + 'static {
     /// The list changed.
     fn connected(&self, news: Json);
+    /// The Daily mix may be another one now: another device made it, or Atlas can be asked again (`daily`).
+    fn mixed(&self) {}
     /// The device with this id asks for the new ATLAS that this one has for it (`Connect::says`).
     fn brings(&self, _to: &str) -> Result<(), String> {
         Err("This ATLAS doesn't know that yet.".to_string())
@@ -147,6 +154,8 @@ struct Held {
     heard: Instant,
     /// Whether Atlas answers.
     on: bool,
+    /// The mark of the Daily mix that was made last, as Atlas says it.
+    mix: String,
     said: Option<Said>,
     /// What this device says of its ATLAS. Atlas passes it on and does not read it.
     app: Json,
@@ -193,7 +202,7 @@ impl<T: House> Connect<T> {
         let held = Held {
             own: Own::open(file, kind, computer)?,
             boot: String::new(), rev: 0, after: 0, did: 0, refused: String::new(),
-            devices: Vec::new(), heard: Instant::now(), on: false,
+            devices: Vec::new(), heard: Instant::now(), on: false, mix: String::new(),
             said: None, app: Json::Null, songs: String::new(), told: 0, noted: String::new(), anew: None,
             brought: None, joined: 0, gone: 0,
         };
@@ -329,7 +338,7 @@ impl<T: House> Connect<T> {
         let has = song["id"].is_string();
         let text = |what: &Json| what.as_str().unwrap_or_default().to_string();
         let held = self.held();
-        let mut takes = if has { TAKES.to_vec() } else { vec!["load"] };
+        let mut takes = if has { TAKES.to_vec() } else { TAKES_IDLE.to_vec() };
         if held.app["brings"].is_object() && held.app["phones"].is_object() {
             takes.push("bring");
         }
@@ -447,20 +456,26 @@ impl<T: House> Connect<T> {
         *failed = 0;
         let list = |what: &str| answer[what].as_array().cloned().unwrap_or_default();
         let (commands, wants_now) = (list("commands"), list("wants").iter().any(|what| what == "now"));
-        let is_news = {
+        let (is_news, is_mixed) = {
             let mut held = self.held();
             let (me, was) = (held.own.id.clone(), std::mem::replace(&mut held.devices, list("devices")));
             let is_news = !held.on || others(&was, &me) != others(&held.devices, &me);
+            let mix = answer["mix"].as_str().unwrap_or_default();
+            let is_mixed = !held.on || held.mix != mix;
+            held.mix = mix.to_string();
             held.boot = answer["boot"].as_str().unwrap_or_default().to_string();
             (held.rev, held.heard, held.on) = (answer["rev"].as_u64().unwrap_or(0), Instant::now(), true);
             if wants_now {
                 (held.said, held.songs) = (None, String::new());
             }
-            is_news
+            (is_news, is_mixed)
         };
         // The page has the news before the press that made it is answered.
         if is_news {
             self.playing.house().connected(self.list());
+        }
+        if is_mixed {
+            self.playing.house().mixed();
         }
         self.changed.notify_all();
         for command in commands {
@@ -504,6 +519,7 @@ impl<T: House> Connect<T> {
             }),
             "jump" => return self.did(number, self.jumps(command)),
             "load" => return self.loads(server, command, number),
+            "name" => return self.did(number, self.rename(command["name"].as_str().unwrap_or_default()).map(|list| self.playing.house().connected(list))),
             "bring" => return self.did(number, self.playing.house().brings(command["from"].as_str().unwrap_or_default())),
             _ => return self.did(number, Err("This ATLAS doesn't know that yet.".to_string())),
         };
@@ -532,16 +548,19 @@ impl<T: House> Connect<T> {
         Ok(())
     }
 
-    /// A queue is handed over to this device. It counts as done once it is heard.
+    /// A queue is handed over to this device, or was picked for it on another one that plays on (`beside`). It counts as done once it
+    /// is heard.
     fn loads(self: &Arc<Self>, server: &Arc<Server>, command: &Json, number: u64) {
         let goes = command["playing"] == true;
         let taken = self.takes(server, command, &command["place"], || command["at"].as_f64().unwrap_or(0.0), goes);
         match taken {
             // The sound is waited for beside it: Pause is to work meanwhile.
             Ok(()) if goes => {
-                let (this, from) = (self.clone(), command["from"].as_str().unwrap_or_default().to_string());
+                let (this, over) = (self.clone(), command["beside"] != true);
+                // With nobody to take it over from, it begins where it was told to, and nobody is ever told to pause.
+                let from = command["from"].as_str().filter(|_| over).unwrap_or_default().to_string();
                 thread::spawn(move || {
-                    let heard = this.brings(&from, true);
+                    let heard = this.brings(&from, over);
                     // It counts as taken over, and the other one pauses by itself.
                     if heard.is_ok() {
                         this.held().brought = None;
@@ -583,6 +602,15 @@ impl<T: House> Connect<T> {
                 return Err(why);
             }
         }
+        Ok(self.list())
+    }
+
+    /// The same for another device, which keeps its name itself. Comes back once it is called that.
+    pub fn rename_there(&self, device: &str, name: &str) -> Result<Json, String> {
+        if device == self.me() {
+            return self.rename(name);
+        }
+        self.send(&json!({"to": device, "do": "name", "name": tidy(name)}))?;
         Ok(self.list())
     }
 
@@ -690,6 +718,23 @@ impl<T: House> Connect<T> {
         }
         self.send(&json!({"to": device, "do": "load", "songs": songs, "index": now["queue"]["index"], "at": now["at"], "playing": now["playing"], "repeat": now["repeat"], "place": now["from"]}))?;
         if now["playing"] == true { self.playing.from_afar(Press::Pause) } else { Ok(()) }
+    }
+
+    /// Another device plays these songs from the one at `at` on, and everything here stays as it is. `songs` are as a page has them,
+    /// or only their ids, and `place` says where they come from, as a queue has it. Comes back once they are heard over there.
+    pub fn plays(&self, device: &str, songs: &Json, at: usize, place: &Json) -> Result<(), String> {
+        let id = |song: &Json| Some(song.as_str().or(song["id"].as_str())?.to_string());
+        let ids: Vec<String> = songs.as_array().into_iter().flatten().map(id).collect::<Option<_>>().unwrap_or_default();
+        if at >= ids.len() {
+            return Err("There is nothing to play.".to_string());
+        }
+        let first = at.min(ids.len().saturating_sub(SONGS));
+        let some = &ids[first..ids.len().min(first + SONGS)];
+        let repeat = self.held().device(device).map_or(Json::Null, |device| device["repeat"].clone());
+        // Atlas takes all of a command or nothing, and this is only for the eye.
+        let place: serde_json::Map<String, Json> = place.as_object().into_iter().flatten().filter(|(_, what)| what.is_string() || what.is_u64()).take(PLACE).map(|(name, what)| (name.clone(), what.clone())).collect();
+        self.send(&json!({"to": device, "do": "load", "songs": some, "index": at - first, "at": 0, "playing": true, "repeat": repeat.as_str().unwrap_or("off"),
+            "place": (!place.is_empty()).then_some(place), "beside": true}))
     }
 
     // ---- A queue that comes from another device
@@ -861,7 +906,7 @@ fn in_address(device: &str) -> String {
 }
 
 /// These songs by their ids, as a queue takes them. Those that are not in the library any more are left out.
-fn songs_of(server: &Arc<Server>, ids: &[&str]) -> Result<HashMap<String, Json>, String> {
+pub(crate) fn songs_of(server: &Server, ids: &[&str]) -> Result<HashMap<String, Json>, String> {
     let mut wanted: Vec<&str> = ids.to_vec();
     wanted.sort_unstable();
     wanted.dedup();

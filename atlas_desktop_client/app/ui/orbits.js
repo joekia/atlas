@@ -547,6 +547,7 @@ class LibraryOrbits extends HTMLElement {
     if (!this.visible || !this.isConnected) return;
     const f = this.frame;
     f.env.now = performance.now() / 1000;
+    if (this.clientWidth !== f.W) this.slides();
     f.update(this.clientWidth, this.clientHeight, this.ratio, this.reduced.matches);
     if (!soon || !(this.next || f.gliding)) f.draw();
     if (f.active && !this.next) {
@@ -554,6 +555,16 @@ class LibraryOrbits extends HTMLElement {
       this.before = 0;
       this.next = requestAnimationFrame(this.tick);
     }
+  }
+
+  // The map's right edge moves with the queue beside it. Where it will stand tells the camera where it goes (`slidesTo`).
+  slides() {
+    const ends = (one) => parseFloat(one.effect?.getKeyframes().at(-1)?.right);
+    // One that is over, or whose end can't be told (WebKit, as it is taken away), is none.
+    const slide = this.getAnimations().find((one) => one.transitionProperty === "right" && one.playState !== "finished" && Number.isFinite(ends(one)));
+    const end = slide && ends(slide);
+    this.frame.slidesTo(slide && this.clientWidth + innerWidth - this.getBoundingClientRect().right - end, slide !== this.slid);
+    this.slid = slide;
   }
 
   tick = () => {

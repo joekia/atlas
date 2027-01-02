@@ -185,7 +185,7 @@ function vibePage(place, head, light) {
     keys.replaceChildren(...(songs.length ? [signKeys([
       ["play", "Play", () => playSongs(songs, 0, from())], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)],
       ...(left || before.length ? [["again", "Get other songs", others, "online apart"]] : []), ["listAdd", "Keep as playlist", keep, "online"],
-    ])] : []));
+    ], { name: from().name, given: (plays) => plays(songs, from()) })] : []));
     foot.hidden = !left || !songs.length;
     rows.hidden = !songs.length;
     lightFrom(light, lightCovers(songs));

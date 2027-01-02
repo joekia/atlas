@@ -167,8 +167,9 @@ async function roomWhole(on) {
 // Asks the rule, with how things stand here.
 async function askRoom() {
   if (roomOn.running || byId("top").hidden) return;
+  // (rounded down: with half a millisecond more than it was, an answer that comes at once would look like somebody came back)
   const told = {
-    music: isGoing(), still: Math.round(performance.now() - roomOn.touched), shown: roomIsOpen(), by_hand: roomOn.byHand,
+    music: isGoing(), still: Math.floor(performance.now() - roomOn.touched), shown: roomIsOpen(), by_hand: roomOn.byHand,
     busy: byId("ask").open || newsIsOpen() || pressed, sleeps: Boolean(queue.sleep),
   };
   let does;

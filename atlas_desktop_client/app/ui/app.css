@@ -58,8 +58,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 }
 @keyframes asking { from { transform: translateX(-100%); } to { transform: translateX(455%); } }
 .wordmark { font-family: var(--font-display); font-size: 34px; letter-spacing: .045em; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; }
-/* Shown while Navidrome can't be reached: the words, and under them for how long. */
-.no-line { flex: none; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+/* Shown while Navidrome can't be reached: the words, and for how long. */
+.no-line { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .top .search { flex: 1; min-width: 0; }
 .top .search .field { min-width: 0; }
 /* The Mac's scroll bar lies over what scrolls. It has the gap beside the library to itself (--bar-room), so that it is never
@@ -229,6 +229,13 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 .folder-covers { box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: var(--space-2); width: 100%; aspect-ratio: 1; padding: var(--space-3); border: 1px solid var(--line-strong); }
 .card.is-over .folder-covers { border-color: var(--ink); background: var(--surface-2); }
 .link.is-over { color: var(--ink); border-color: var(--ink); }
+/* Small ones, and the key for it at the end of their heading. Below it nothing moves for the key. */
+.small-lists .lists-grid { grid-template-columns: repeat(auto-fill, var(--card-small, 112px)); }
+.small-lists .lists-grid .card-title { font-size: 12px; line-height: 16px; margin-top: 2px; }
+.small-lists .lists-grid .card > .small { font-size: 11px; line-height: 14px; }
+.small-lists .lists-grid .folder-covers { gap: 5px; padding: 7px; }
+.list-size { order: 1; align-self: center; margin: -6px 0 -6px auto; border-color: var(--line-strong); border-radius: var(--round-field, var(--radius-pill)); }
+.list-size:hover { border-color: var(--ink); }
 .card.is-held { opacity: .4; }
 .is-dragging, .is-dragging * { cursor: grabbing !important; }
 .depth-1 { padding-left: 24px !important; }

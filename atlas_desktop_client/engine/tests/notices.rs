@@ -72,7 +72,7 @@ fn out(groups: Vec<Value>) -> Heard {
 /// A list that has heard each source before, with nothing in it.
 fn new_list() -> List {
     let mut list = List::default();
-    let nothing = Heard { fixes: Some(0), inbox: waits(&[]).inbox, past: came(vec![], &[]).past, wishes: out(vec![]).wishes };
+    let nothing = Heard { fixes: Some(0), inbox: waits(&[]).inbox, past: came(vec![], &[]).past, wishes: out(vec![]).wishes, jobs: None };
     list.hear(&nothing, NOW);
     assert_eq!(list.told(&Asked::default(), NOW), json!({"new": 0, "waits": [], "days": [], "notes": []}));
     list
@@ -114,7 +114,7 @@ fn an_album_that_came_in_has_a_note_and_a_row() {
 fn what_was_there_before_is_old() {
     let mut list = List::default();
     let imports = vec![import("h-1", NOW.time - 20, "Currents", json!({})), import("h-2", NOW.time - 40 * DAY, "Lonerism", json!({})), import("h-3", NOW.time - 3 * DAY, "Innerspeaker", json!({}))];
-    let all = Heard { fixes: Some(4), inbox: waits(&["a", "b"]).inbox, past: came(imports, &["Currents"]).past, wishes: out(vec![release(1, "Deadbeat", "Tame Impala", "2026-12-20", "album")]).wishes };
+    let all = Heard { fixes: Some(4), inbox: waits(&["a", "b"]).inbox, past: came(imports, &["Currents"]).past, wishes: out(vec![release(1, "Deadbeat", "Tame Impala", "2026-12-20", "album")]).wishes, jobs: None };
     assert_eq!(list.hear(&all, NOW), Left::default(), "nobody asks how good the old ones are");
     let told = told(&mut list, NOW);
     assert_eq!((told["new"].clone(), told["notes"].clone()), (json!(0), json!([])));
@@ -316,26 +316,26 @@ fn the_list_is_kept_and_asks_only_what_is_due() {
     let (inbox, fixes, asked) = (Inbox::default(), Fixes::default(), Asked::default());
     let notices = Notices::default();
     notices.open(file.clone());
-    let all = notices.ask(&server, &inbox, &credits, &fixes, &asked, NOW);
+    let all = notices.ask(&server, &inbox, &credits, &fixes, None, &asked, NOW);
     assert_eq!((notes(&all), all["waiting"].clone()), (vec!["Inbox · Just came in: Currents / Tame Impala · 12 songs · FLAC 24/44.1".to_string()], json!(1)));
     let history = || is.calls().iter().filter(|call| call.path.ends_with("/history")).count();
-    notices.ask(&server, &inbox, &credits, &fixes, &asked, NOW);
+    notices.ask(&server, &inbox, &credits, &fixes, None, &asked, NOW);
     assert_eq!(history(), 1, "Doctor did nothing since");
-    notices.ask(&server, &inbox, &credits, &fixes, &asked, NOW);
+    notices.ask(&server, &inbox, &credits, &fixes, None, &asked, NOW);
     assert_eq!(history(), 2);
 
     assert_eq!(notices.tell("seen", &["in/h-1".to_string()]), Ok(Value::Null));
     assert!(notices.tell("shout", &[]).is_err());
     // What is kept is there at once, and nobody is asked for it.
     let asks = is.calls().len();
-    let all = notices.ask(&server, &inbox, &credits, &fixes, &Asked { kept: true, ..Asked::default() }, NOW);
+    let all = notices.ask(&server, &inbox, &credits, &fixes, None, &Asked { kept: true, ..Asked::default() }, NOW);
     assert_eq!((lines(&all).len(), all["waiting"].clone(), is.calls().len()), (2, Value::Null, asks));
 
     // Another start, without a connection: the list is there, and nobody says how many wait.
     IS_GONE.store(true, Ordering::SeqCst);
     let again = Notices::default();
     again.open(file.clone());
-    let all = again.ask(&server, &Inbox::default(), &credits, &Fixes::default(), &asked, later(HOUR));
+    let all = again.ask(&server, &Inbox::default(), &credits, &Fixes::default(), None, &asked, later(HOUR));
     assert_eq!((lines(&all), all["waiting"].clone()), (vec!["Today: 1 album waits to be imported (1 h)".to_string(), "Today: Currents came in (1 h)".to_string()], Value::Null));
     // A damaged file is a new list.
     fs::write(&file, "{").unwrap();

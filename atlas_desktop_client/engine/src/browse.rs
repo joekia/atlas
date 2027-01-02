@@ -24,7 +24,8 @@ pub use serde_json::Value as Json;
 use crate::account::sentence;
 use crate::queue::MOST;
 use crate::source::hex;
-use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SongOrder, SubsonicError};
+use crate::sounds;
+use crate::subsonic::{Album, AlbumOrder, Artist, Found, Server, Song, SongOrder, SubsonicError};
 
 /// How many albums a list of albums is asked for at a time.
 pub const PAGE: usize = 60;
@@ -72,7 +73,7 @@ pub fn line_checked(server: &Server, old_up: Duration, old_down: Duration) -> Js
 }
 
 /// The mark of an answer: the same for the same answer, another for any other.
-fn mark_of(answer: &Json) -> String {
+pub(crate) fn mark_of(answer: &Json) -> String {
     hex(&Md5::digest(answer.to_string().as_bytes()))
 }
 
@@ -110,10 +111,22 @@ pub(crate) fn an_artist(artist: &Artist) -> Json {
     json!({"id": artist.id, "name": artist.name, "albums": artist.album_count})
 }
 
+/// An album's title, and what tells it from others of the same title, which Navidrome puts behind the name in brackets:
+/// "Weezer (Blue Album)". An English name behind one in another script stands there the same way, and stays part of the name.
+pub(crate) fn title_of(album: &Album) -> (&str, Option<&str>) {
+    let Some(version) = album.version.as_deref() else { return (&album.name, None) };
+    let title = album.name.strip_suffix(')').and_then(|name| name.strip_suffix(version)?.strip_suffix(" (")).unwrap_or(&album.name);
+    if sounds::in_another_script(title) && !sounds::in_another_script(version) { (&album.name, None) } else { (title, Some(version)) }
+}
+
+/// `name` is all of it, for a place with one line, and `title` and `disambig` are its two parts: `disambig` is null for most.
 pub(crate) fn an_album(album: &Album) -> Json {
+    let (title, disambig) = title_of(album);
     json!({
         "id": album.id,
         "name": album.name,
+        "title": title,
+        "disambig": disambig,
         "artist": album.artist,
         "artist_id": album.artist_id,
         "year": album.year,
@@ -141,7 +154,7 @@ pub(crate) fn counted(count: u64, one: &str, many: &str) -> String {
 }
 
 /// A file's size as the Mac counts it, a thousand to the next: "24.1 MB", "812 KB".
-fn a_size(bytes: u64) -> String {
+pub(crate) fn a_size(bytes: u64) -> String {
     if bytes >= 1_000_000 { format!("{:.1} MB", bytes as f64 / 1e6) } else { format!("{} KB", bytes.div_ceil(1000)) }
 }
 
@@ -251,12 +264,15 @@ pub fn artists(server: &Server) -> Result<Json, String> {
 /// One artist and the artist's albums: `{id, name, loved, albums: [album], groups, newest, genre}`. `newest` is the place in `albums`
 /// of the release of the last year, and `genre` the one that most of them have first. Each is null when nobody can say.
 pub fn artist(server: &Server, id: &str) -> Result<Json, String> {
-    let (artist, albums) = server.artist(id).map_err(in_words)?;
-    let groups = groups(&albums);
+    server.artist(id).map(|(artist, albums)| artist_page(&artist, &albums)).map_err(in_words)
+}
+
+pub(crate) fn artist_page(artist: &Artist, albums: &[Album]) -> Json {
+    let groups = groups(albums);
     // Of several of one year it is the one that the page has first.
     let years = groups.iter().filter_map(|set| set["newest"][0].as_u64()).map(|at| at as usize).filter(|at| albums[*at].year.is_some());
     let newest = years.reduce(|one, other| if albums[other].year > albums[one].year { other } else { one });
-    Ok(json!({"id": artist.id, "name": artist.name, "loved": artist.starred, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups, "newest": newest, "genre": genre(&albums)}))
+    json!({"id": artist.id, "name": artist.name, "loved": artist.starred, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups, "newest": newest, "genre": genre(albums)})
 }
 
 /// The genre that most of these albums have first. Of two with as many, the one that comes first.
@@ -489,14 +505,17 @@ pub fn songs_after(server: &Server, order: &str, from: usize) -> Result<Vec<Json
 /// One album and its songs: an album's fields, and `discs` (how many discs its songs are on) and
 /// `tracks: [song]`.
 pub fn album(server: &Server, id: &str) -> Result<Json, String> {
-    let (album, songs) = server.album(id).map_err(in_words)?;
+    server.album(id).map(|(album, songs)| album_page(&album, &songs)).map_err(in_words)
+}
+
+pub(crate) fn album_page(album: &Album, songs: &[Song]) -> Json {
     let mut discs: Vec<Option<u32>> = songs.iter().map(|song| song.disc).collect();
     discs.sort_unstable();
     discs.dedup();
-    let mut page = an_album(&album);
+    let mut page = an_album(album);
     page["discs"] = json!(discs.len().max(1));
     page["tracks"] = songs.iter().map(a_song).collect();
-    Ok(page)
+    page
 }
 
 /// What a search for `words` finds: `{words, artists: [{id, name, albums}], albums: [album], songs: [song],
@@ -504,24 +523,35 @@ pub fn album(server: &Server, id: &str) -> Result<Json, String> {
 /// space between words. Each list is cut at what a search shows (`FOUND_ARTISTS` and so on), and `more` says
 /// which lists were cut. With no words, Navidrome is not asked and nothing is found.
 pub fn search(server: &Server, words: &str) -> Result<Json, String> {
-    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = asked_for(words)?;
     if words.is_empty() {
-        return Ok(json!({"words": "", "artists": [], "albums": [], "songs": [], "more": {"artists": false, "albums": false, "songs": false}}));
+        return Ok(found_page(&words, Found::default()));
     }
+    // One more of each is asked for than is shown. When it comes, there is more than is shown.
+    let found = server.search(&words, FOUND_ARTISTS + 1, FOUND_ALBUMS + 1, FOUND_SONGS + 1).map_err(in_words)?;
+    Ok(found_page(&words, found))
+}
+
+/// The words of a search, tidied.
+pub(crate) fn asked_for(words: &str) -> Result<String, String> {
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
     if words.chars().count() > LONGEST_SEARCH {
         return Err(format!("That is too long to search for. Use {LONGEST_SEARCH} characters or fewer."));
     }
-    // One more of each is asked for than is shown. When it comes, there is more than is shown.
-    let mut found = server.search(&words, FOUND_ARTISTS + 1, FOUND_ALBUMS + 1, FOUND_SONGS + 1).map_err(in_words)?;
+    Ok(words)
+}
+
+/// The page of what was found: of each kind one more than is shown, when there is more.
+pub(crate) fn found_page(words: &str, mut found: Found) -> Json {
     let more = json!({"artists": found.artists.len() > FOUND_ARTISTS, "albums": found.albums.len() > FOUND_ALBUMS, "songs": found.songs.len() > FOUND_SONGS});
     found.artists.truncate(FOUND_ARTISTS);
     found.albums.truncate(FOUND_ALBUMS);
     found.songs.truncate(FOUND_SONGS);
-    Ok(json!({
+    json!({
         "words": words,
         "artists": found.artists.iter().map(an_artist).collect::<Vec<_>>(),
         "albums": found.albums.iter().map(an_album).collect::<Vec<_>>(),
         "songs": found.songs.iter().map(a_song).collect::<Vec<_>>(),
         "more": more,
-    }))
+    })
 }

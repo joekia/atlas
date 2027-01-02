@@ -8,12 +8,13 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use audio_probe::autoplay::Setting;
+use audio_probe::catalogue::Known;
 use audio_probe::player::Said;
 use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
-    absent, airplay, atlas, awake, browse, credits, daily, days, downloads, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
+    absent, airplay, atlas, awake, browse, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
     radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
@@ -23,10 +24,10 @@ use crate::home::{Home, listed, lock, now, seed};
 
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
-    "about", "airplay_volume", "album", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
-    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
+    "about", "airplay_volume", "album", "album_set", "album_set_changes", "album_set_cover", "album_set_covers", "album_set_folder", "album_set_jobs", "album_set_name", "album_set_release", "album_set_releases", "album_set_undo", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
+    "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_play", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "downloads_give", "downloads_give_back", "downloads_given", "downloads_missed", "downloads_room", "downloads_take", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
-    "inbox_tell", "library", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
+    "inbox_tell", "library", "library_download", "library_keep", "library_pause", "library_retry", "library_sizes", "library_stop", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "notices", "notices_tell", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
     "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_places", "playlist_put", "playlist_rename", "playlist_take", "playlists", "queue", "queue_add",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_put_back", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
@@ -68,7 +69,7 @@ pub const UPDATES: [&str; 3] = ["update", "update_check", "update_key"];
 /// What changes something of the listener's outside this computer. Refused until `Home::report` is on, as plays are not
 /// told either: a version that is being built or tried leaves the library as it is.
 pub const WRITES: &[&str] = &[
-    "fixes_tell", "folder_delete", "folder_make", "folder_move", "folder_rename", "history_look", "imports_back", "imports_bring", "imports_delete", "inbox_tell", "love", "love_mark", "love_song",
+    "album_set_cover", "album_set_name", "album_set_release", "album_set_undo", "fixes_tell", "folder_delete", "folder_make", "folder_move", "folder_rename", "history_look", "imports_back", "imports_bring", "imports_delete", "inbox_tell", "love", "love_mark", "love_song",
     "month_make", "playlist_add", "playlist_back", "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_places", "playlist_put", "playlist_rename", "playlist_take", "release_ignore", "releases_look",
     "rules_save", "soulseek_change", "soulseek_clear", "soulseek_search", "soulseek_take", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove",
 ];
@@ -82,18 +83,20 @@ struct Rest {
 
 const LEAVES_IT: &str = "This version is being tried, and changes nothing in your library yet.";
 
-type Answer = Result<Json, String>;
+const NOT_KNOWN: &str = "What is in your library is not known on this device yet. ATLAS reads it by itself when there is a connection.";
+
+pub(crate) type Answer = Result<Json, String>;
 
 /// What came with a question, by name.
-struct With(Json);
+pub(crate) struct With(pub Json);
 
 impl With {
     /// Left out and null are the same.
-    fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
+    pub fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
         serde_json::from_value(self.0[name].clone()).map_err(|why| format!("\"{name}\" is not what was expected: {why}."))
     }
 
-    fn text(&self, name: &str) -> Result<String, String> {
+    pub fn text(&self, name: &str) -> Result<String, String> {
         self.get(name)
     }
 }
@@ -112,7 +115,7 @@ impl Home {
             return Err(format!("Nothing here is called \"{what}\"."));
         }
         let with = With(with);
-        let answer = self.of_the_player(what, &with);
+        let answer = self.of_the_downloads(what, &with).unwrap_or_else(|| self.of_the_player(what, &with));
         // What is downloaded of a playlist goes by what is in it.
         if answer.is_ok() && (what.starts_with("playlist_") || what == "rules_save") && let Ok(id) = with.text("id") {
             self.downloads.changed(&id);
@@ -293,7 +296,13 @@ impl Home {
             }
             "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
             "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
-            "connect_name" => self.connected()?.rename(&with.text("name")?),
+            // Another device plays these, and everything stays as it is here. `songs`, `at` and `from` are as "queue_play" has them.
+            "connect_play" => yes(self.connected()?.plays(&with.text("device")?, &with.get("songs")?, with.get("at")?, &with.get::<Option<Json>>("from")?.unwrap_or_default())),
+            // This device, or the one with the id `device`.
+            "connect_name" => match with.get::<Option<String>>("device")? {
+                Some(device) => self.connected()?.rename_there(&device, &with.text("name")?),
+                None => self.connected()?.rename(&with.text("name")?),
+            },
             "sound_out" => Ok(self.sound_out()),
             // Without a name it is the usual rule again.
             "sound_pick" => {
@@ -385,13 +394,42 @@ impl Home {
         }
     }
 
-    /// Does something with the downloads, sees to it that what is wanted is fetched, and says how they stand. The list is
-    /// opened with the first of these, and from then on at the sign-in, so a version that never asks has none.
-    fn of_downloads(&self, server: &Arc<Server>, what: impl FnOnce(&downloads::Downloads) -> Result<(), String>) -> Result<Json, String> {
-        self.open_downloads(server);
-        what(&self.downloads)?;
-        self.fetch_downloads();
-        Ok(self.downloads.told(&self.parts.desk, server))
+    /// What the list of the library says, while there is no connection.
+    fn offline<T>(&self, server: &Server, what: impl FnOnce(&Known) -> Option<T>) -> Option<T> {
+        if server.line().up {
+            return None;
+        }
+        what(&*self.catalogue.known(server)?)
+    }
+
+    /// A page from Navidrome, else what was kept of it, else the same made from the list of the library.
+    fn or_known(&self, server: &Server, page: &str, load: impl FnOnce() -> Answer, known: impl FnOnce(&Known) -> Option<Json>) -> Answer {
+        self.parts.pages.page(server, page, load).or_else(|why| self.offline(server, known).ok_or(why))
+    }
+
+    /// What `album_page` (album.rs) goes by.
+    pub(crate) fn album(&self, server: &Server, id: &str) -> Answer {
+        self.or_known(server, &format!("album/{id}"), || browse::album(server, id), |all| all.album(&self.album_now(id.to_string())))
+    }
+
+    fn albums(&self, server: &Server, order: &str, from: usize) -> Answer {
+        self.or_known(server, &format!("albums/{order}/{from}"), || browse::albums(server, order, from), |all| all.albums(order, from, self.last_before(server, "albums", order, from, browse::PAGE).as_deref()))
+    }
+
+    fn songs(&self, server: &Server, order: &str, from: usize) -> Answer {
+        self.or_known(server, &format!("songs/{order}/{from}"), || browse::songs(server, order, from), |all| all.songs(order, from, self.last_before(server, "songs", order, from, browse::SONGS_PAGE).as_deref()))
+    }
+
+    /// The last one on the page before the one that leaves out the first `from`, when that page was kept: the list goes on behind it.
+    fn last_before(&self, server: &Server, kind: &str, order: &str, from: usize, most: usize) -> Option<String> {
+        let page = self.parts.pages.page(server, &format!("{kind}/{order}/{}", from.checked_sub(most)?), || Err(String::new())).ok()?;
+        Some(page[kind].as_array()?.last()?["id"].as_str()?.to_string())
+    }
+
+    fn search(&self, server: &Server, words: &str) -> Answer {
+        let here = || (!server.line().up).then(|| self.catalogue.known(server).ok_or(NOT_KNOWN)?.search(&self.parts.desk, server, words));
+        // It can turn out only now that there is no connection.
+        here().unwrap_or_else(|| browse::search(server, words).or_else(|why| here().unwrap_or(Err(why))))
     }
 
     /// What Navidrome and Atlas are asked for.
@@ -400,15 +438,16 @@ impl Home {
         let have = with.0["have"].as_str();
         // A page that has something on show sends its mark, and is told `{same: true}` when nothing has changed.
         let page = |key: &str, load: &dyn Fn() -> Answer| browse::unless_had(pages.page(server, key, load), have);
+        // The same for what can be made from the list of the library when nothing was kept of it.
+        let listed = |key: &str, load: &dyn Fn() -> Answer, known: &dyn Fn(&Known) -> Option<Json>| browse::unless_had(self.or_known(server, key, load, known), have);
         // With `saved` only what is kept is told, for a page that is opened for the first time since the start (`Snapshots::at_hand`).
-        // An album that was opened before is there offline.
-        let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+        let album = |id: &str| self.album_page(server, id);
         let artists = || pages.page(server, "artists", || browse::artists(server));
         match what {
-            "artists" => page("artists", &|| browse::artists(server)),
+            "artists" => listed("artists", &|| browse::artists(server), &|all| Some(all.artists())),
             "artist" => {
                 let id = with.text("id")?;
-                page(&format!("artist/{id}"), &|| browse::artist(server, &id))
+                listed(&format!("artist/{id}"), &|| browse::artist(server, &id), &|all| all.artist(&id))
             }
             "library" => {
                 if with.get::<Option<bool>>("saved")? == Some(true) {
@@ -419,23 +458,23 @@ impl Home {
             // The next ones, leaving out the first `from`. `order` is "newest", "name" or "artist".
             "albums" => {
                 let (order, from) = (with.text("order")?, with.get("from")?);
-                pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)).and_then(|all| browse::unless_had(Ok(all), None))
+                browse::unless_had(self.albums(server, &order, from), None)
             }
             // `have` is the marks of the pages it has, in order. When one has changed it is told the first page, to start again from.
             "albums_again" => {
                 let (order, have) = (with.text("order")?, with.get::<Vec<String>>("have")?);
-                browse::check_albums(&have, |from| pages.page(server, &format!("albums/{order}/{from}"), || browse::albums(server, &order, from)))
+                browse::check_albums(&have, |from| self.albums(server, &order, from))
             }
             // All songs or all albums (`list`, as the command for a part of them is called) for a page that has some parts of them: it is
             // told as many again (`browse::check_parts`).
             "list_again" => {
                 let (list, order, have) = (with.text("list")?, with.text("order")?, with.get::<Vec<String>>("have")?);
                 let load = match list.as_str() {
-                    "albums" => browse::albums,
-                    "songs" => browse::songs,
+                    "albums" => Self::albums,
+                    "songs" => Self::songs,
                     _ => return Err("That is not a whole list.".to_string()),
                 };
-                browse::check_parts(&have, |from| pages.page(server, &format!("{list}/{order}/{from}"), || load(server, &order, from)))
+                browse::check_parts(&have, |from| load(self, server, &order, from))
             }
             "album" => {
                 let id = with.text("id")?;
@@ -444,24 +483,22 @@ impl Home {
             // `order` is "title", "artist", "newest" or "plays".
             "songs" => {
                 let (order, from) = (with.text("order")?, with.get("from")?);
-                page(&format!("songs/{order}/{from}"), &|| browse::songs(server, &order, from))
+                browse::unless_had(self.songs(server, &order, from), have)
             }
-            "song" => browse::song(server, &with.text("id")?),
+            "song" => {
+                let id = with.text("id")?;
+                self.offline(server, |all| all.song(&id)).map_or_else(|| browse::song(server, &id), Ok)
+            }
             "song_keys" => atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect()),
-            "search" => browse::unless_had(browse::search(server, &with.text("words")?), have),
-            "search_lines" => Ok(lines::found(server, &with.text("words")?, with.get::<Option<String>>("all")?.as_deref())),
+            // Without a connection the answer has `offline`, and `here` for each song, album and artist: whether it can be played now.
+            "search" => browse::unless_had(self.search(server, &with.text("words")?), have),
+            "search_lines" => {
+                let (words, list) = (with.text("words")?, with.get::<Option<String>>("all")?);
+                Ok(self.offline(server, |all| Some(all.lines(desk, server, pages, &words, list.as_deref()))).unwrap_or_else(|| lines::found(server, &words, list.as_deref())))
+            }
             "line" => Ok(browse::line(server)),
             // Why a picture did not load: what an address is answered with, in a line.
             "look" => Ok(media::describe(&media::answer(server, &with.text("path")?, None)).into()),
-            "downloads" => self.of_downloads(server, |_| Ok(())),
-            "download_add" => self.of_downloads(server, |all| all.add(desk, server, pages, with.get("kind")?, &with.text("id")?, &with.text("name")?)),
-            "download_remove" => self.of_downloads(server, |all| all.remove(desk, server, pages, with.get("kind")?, &with.text("id")?)),
-            // Whether songs come as they are ("raw") or made small ("small"), and whether downloads may be fetched now.
-            "download_way" => self.of_downloads(server, |all| {
-                desk.come_small(Some(server), with.text("way")? == "small");
-                all.may_fetch(with.get("fetches")?);
-                Ok(())
-            }),
             // The ones that are here whole. Nothing is fetched to answer this.
             "available" => Ok(with.get::<Vec<String>>("ids")?.into_iter().filter(|id| desk.song_on_disk(server, id)).collect()),
             "lyrics" => {
@@ -476,7 +513,7 @@ impl Home {
                     return Ok(pages.at_hand(server, "explore", |page| (page["day"] == day.as_str()).then(|| daily::with_dots(page))));
                 }
                 let kept = self.parts.places.settings.join("daily-mix.json");
-                let told = pages.page(server, "explore", || daily::page(server, &kept, &day, again, seed()));
+                let told = pages.page(server, "explore", || daily::page(server, &kept, &day, again, self.parts.reports.load(Ordering::SeqCst), seed()));
                 browse::unless_had(told.map(daily::with_dots), have)
             }
             // The songs played most since `since` (seconds since 1970), when `month` ("2026-12") began where the person is.
@@ -494,7 +531,7 @@ impl Home {
                 }
                 page("favorites", &|| loved::page(server))
             }
-            "love_mark" => loved::mark(server, &with.text("kind")?, &with.text("id")?, with.get("on")?),
+            "love_mark" => loved::mark(server, &with.text("kind")?, &self.album_now(with.text("id")?), with.get("on")?),
             "video_songs" => self.videos.songs(server),
             "video_of" => self.videos.of(server, &with.text("id")?),
             // Where a song's video stands when the song is at `seconds`, or with `back` the other way round.
@@ -502,14 +539,14 @@ impl Home {
             "artist_videos" => self.videos.of_artist(server, &with.text("id")?),
             "video_wrong" => self.videos.wrong(server, &with.text("id")?, &with.text("name")?, with.get("wrong")?),
             "moving_albums" => self.moving.albums(server),
-            "moving_small" => self.moving.small(server, desk, &with.text("id")?).map(Json::from),
-            "moving_cover" => self.moving.of(server, desk, &with.text("id")?).map(Json::from),
+            "moving_small" => self.moving.small(server, desk, &self.album_now(with.text("id")?)).map(Json::from),
+            "moving_cover" => self.moving.of(server, desk, &self.album_now(with.text("id")?)).map(Json::from),
             "moving_anew" => self.moving.anew(server, desk, &with.text("file")?).map(Json::from),
             // An artist's video. The answer comes once all of it is here to be played.
             "look_bring" => yes(self.looks.bring(server, desk, &with.text("file")?)),
             "artist_look" => self.artist_look(server, with),
             "artist_photos" => self.artist_photos(server),
-            "album_story" => self.stories.album(server, &with.text("id")?),
+            "album_story" => self.stories.album(server, &self.album_now(with.text("id")?)),
             "artist_story" => self.stories.artist(server, &with.text("name")?, &with.get::<Vec<String>>("albums")?),
             "who_made" => self.credits.song(server, &with.text("id")?),
             "person" => {
@@ -535,6 +572,8 @@ impl Home {
         let have = with.0["have"].as_str();
         let ids = || with.get::<Vec<String>>("ids");
         let songs = || with.get::<Vec<String>>("songs");
+        // Having Doctor look elsewhere for covers or releases is something that is done (`WRITES`), and hearing what it found is not.
+        let looks = |again: bool| if again && !self.parts.reports.load(Ordering::SeqCst) { Err(LEAVES_IT.to_string()) } else { Ok(again) };
         let day = || Ok::<_, String>(wishes::Now { time: with.get("now")?, ahead: with.get("ahead")? });
         match what {
             // Without `audiomuse` the ones AudioMuse made are left out.
@@ -602,7 +641,7 @@ impl Home {
             "history_more" => self.history.more(server, &question(with)?, with.get::<Option<usize>>("from")?.unwrap_or_default(), with.get("before")?),
             "history_look" => self.history.look(server),
             "history_songs" => {
-                let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
+                let album = |id: &str| self.album_page(server, id);
                 match with.get("at")? {
                     Some(at) => self.history.sitting(server, at, &album),
                     None => self.history.songs(server, &with.get::<Option<Vec<String>>>("ids")?.unwrap_or_default(), &album),
@@ -610,8 +649,9 @@ impl Home {
             }
             "this_day" => self.history.this_day(server, with.get("now")?, &days::Zone::new(with.get("zone")?)),
             "this_day_songs" => {
-                let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
-                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), with.get::<Option<bool>>("once")? == Some(true), &album)
+                let album = |id: &str| self.album_page(server, id);
+                let (once, missing) = (with.get::<Option<bool>>("once")? == Some(true), with.get::<Option<bool>>("missing")? == Some(true));
+                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), once, missing, &album)
             }
             "song_past" => {
                 let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);
@@ -657,7 +697,8 @@ impl Home {
             // What came in and what is new. It leaves out whoever does not answer, and has the list without a connection too.
             "notices" => {
                 let asked = notices::Asked { ready: with.get("ready")?, running: with.get("running")?, open: with.get::<Option<_>>("open")?.unwrap_or_default(), kept: with.get::<Option<_>>("kept")?.unwrap_or_default() };
-                Ok(self.notices.ask(server, &self.inbox, &self.credits, &self.fixes, &asked, day()?))
+                let jobs = if asked.kept { None } else { self.album_jobs(server).ok() };
+                Ok(self.notices.ask(server, &self.inbox, &self.credits, &self.fixes, jobs, &asked, day()?))
             }
             "fixes" => {
                 let day = day()?;
@@ -666,6 +707,43 @@ impl Home {
             "fixes_count" => self.fixes.count(server),
             "fixes_tell" => self.fixes.tell(server, &with.get("what")?).inspect(|answer| self.playing.swapped(&answer["swapped"])),
             "fixes_song" => fixes::hear(server, &with.get("song")?),
+            // An album's own settings (`album`).
+            "album_set" => {
+                let day = day()?;
+                self.of_album(server, &with.text("id")?, |id| self.albums.told(server, id, day))
+            }
+            "album_set_folder" => {
+                let (title, disambig) = (with.text("title")?, with.text("disambig")?);
+                self.of_album(server, &with.text("id")?, |id| self.albums.folder(server, id, &title, &disambig))
+            }
+            "album_set_covers" => {
+                let (again, day) = (looks(with.get::<Option<_>>("again")?.unwrap_or_default())?, day()?);
+                self.of_album(server, &with.text("id")?, |id| self.albums.covers(server, id, again, day))
+            }
+            "album_set_releases" => {
+                // With words it looks, and without them it tells what was found.
+                let words = with.get::<Option<String>>("words")?;
+                let again = looks(words.is_some() || with.get::<Option<_>>("again")?.unwrap_or_default())?;
+                self.of_album(server, &with.text("id")?, |id| self.albums.releases(server, id, words.as_deref(), again))
+            }
+            "album_set_changes" => {
+                let key = with.text("key")?;
+                self.of_album(server, &with.text("id")?, |id| self.albums.changes(server, id, &key))
+            }
+            "album_set_name" => {
+                let (title, disambig) = (with.text("title")?, with.text("disambig")?);
+                self.of_album(server, &with.text("id")?, |id| self.albums.press(server, "name", json!({"id": id, "title": title, "disambig": disambig})))
+            }
+            "album_set_cover" => {
+                let (key, moving) = (with.text("key")?, with.get::<bool>("moving")?);
+                self.of_album(server, &with.text("id")?, |id| self.albums.press(server, "cover", json!({"id": id, "key": key, "moving": moving})))
+            }
+            "album_set_release" => {
+                let key = with.text("key")?;
+                self.of_album(server, &with.text("id")?, |id| self.albums.press(server, "release", json!({"id": id, "key": key})))
+            }
+            "album_set_undo" => self.albums.press(server, "undo", json!({"job": with.text("job")?})),
+            "album_set_jobs" => self.album_jobs(server),
             "soulseek_search" => inbox::search(server, &with.get("what")?),
             "soulseek_found" => browse::unless_had(inbox::found(server, &with.text("id")?), have),
             "soulseek_folder" => inbox::folder(server, &with.text("user")?, &with.text("dir")?),

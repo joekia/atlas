@@ -481,6 +481,25 @@ function kindHead(words, count, ...more) {
   return head;
 }
 
+// The folders and the playlists in the grid have small covers or large ones, as was chosen on this computer. Those that are pinned and
+// the months stay as they are.
+let smallLists = keptChoice("lists-small") === "on";
+const wearListSize = () => byId("library").classList.toggle("small-lists", smallLists);
+wearListSize();
+
+// The key for it, at the end of the heading over them (Joey, Jan 2, 2027: "Yes, add it").
+const drawListSize = (key) => buttonIcon(key, smallLists ? "large" : "small", smallLists ? "Show them larger" : "Show them smaller");
+function listSizeKey() {
+  const key = press("ma-icon list-size", () => {
+    smallLists = !smallLists;
+    keepChoice("lists-small", smallLists ? "on" : "off");
+    resizeCards(view.querySelector(".lists-grid"), wearListSize);
+    everywhere(".list-size").forEach(drawListSize);
+  });
+  drawListSize(key);
+  return key;
+}
+
 // A folder: up to four covers of what is in it, its name, and how many playlists it holds.
 function folderCard(folder, lists) {
   const card = press("card folder", () => go({ kind: "playlists", id: folder.id }));
@@ -604,8 +623,9 @@ async function playlistsPlace(place, have) {
     row.append(...pins.map(pinCard));
     nodes.push(kindHead("Pinned", pins.length), row);
   }
-  if (apart.length && (lists.length > apart.length || folders.length)) nodes.push(kindHead("All playlists", lists.length - apart.length));
-  const grid = el("div", "grid");
+  // With none apart from them they need no heading, unless they are small: its key is the way back.
+  if (!folder && (apart.length || smallLists) && (lists.length > apart.length || folders.length)) nodes.push(kindHead("All playlists", lists.length - apart.length, listSizeKey()));
+  const grid = el("div", "grid lists-grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
     makeDraggable(card, folderInHand(one));
@@ -647,7 +667,7 @@ async function playlistPlace(place, have) {
       }
     }, "danger"],
   );
-  about.append(signKeys(keys));
+  about.append(signKeys(keys, { name, given: (plays) => plays(songs, fromList(list)) }));
   if (absent.length) about.append(absentTold(list, place));
   else if (list.absent_why) about.append(el("p", "small", list.absent_why));
   if (list.rules) {

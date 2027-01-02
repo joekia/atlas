@@ -506,6 +506,117 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.close();
   }
 
+  // Joey, Jan 2, 2027, to the bookmark of History for the songs of a day that are not in the library: "Yes".
+  if (part("thisday-missing")) {
+  const years = [[YEAR - 1, 16, 9, ["Ines Duarte"], 2, { missing: 4 }], [YEAR - 2, 5, 0, ["Outsider"], 0, { missing: 4 }], [YEAR - 4, 6, 6, ["Mira Vale"], 1]];
+  // Opens the page. The songs take so long.
+  const start = async (size, hash, long = 0) => {
+    page = await open(size, hash);
+    await see(([years, long, one]) => {
+      Object.assign(window, { FAKE_YEARS: years, FAKE_SLOW_SONGS: () => long });
+      window.FAKE_WANTED[`Missing 2 of ${one}`] = "w-2";
+      thisDayAsked = thisDayKnown = null;
+      go({ kind: "thisday" });
+    }, [years, long, YEAR - 1]);
+    await until(() => shown && here.kind === "thisday" && document.querySelectorAll(".this-day-year-part").length === 3);
+  };
+  const there = () => until(() => document.querySelectorAll("#view .track").length === 15 && document.querySelectorAll("#view .absent").length === 8);
+  // Each year's rows: a song by its number, one that is missing by "-".
+  const drawn = () => see(() => [...document.querySelectorAll(".this-day-year-part")].map((year) => [...year.querySelectorAll(".track, .absent")].map((row) => (row.matches(".track") ? row.querySelector(".track-number").textContent : `-${row.querySelector(".track-number").textContent}`)).join(" ")));
+  const grey = (nth) => page.locator("#view .absent").nth(nth);
+  // Of each grey row: what it says, and its bookmark.
+  const marks = () => see(() => [...document.querySelectorAll("#view .absent")].map((row) => { const key = row.querySelector(".want-key"); return `${row.querySelector(".absent-line").textContent}${key ? (key.classList.contains("is-on") ? " *" : " o") : ""}`; }));
+  const NOT = "Not in your library", ON = "On your wishlist";
+  await start(WIDE, "", 900);
+  const tops = () => see(() => [...document.querySelectorAll(".this-day-year-part")].map((one) => Math.round(one.getBoundingClientRect().top)).join());
+  const empty = await tops(), waits = await see(() => document.querySelectorAll("#view .absent").length === 0);
+  is("the songs that are not in the library stand among the others, in the order they were heard, and have no number", await there() && JSON.stringify(await drawn()) === JSON.stringify(["1 2 3 - 4 5 6 - 7 8 9 - -", "- - - -", "1 2 3 4 5 6"]));
+  await wait(400);
+  is(`their room is there before they are (${empty} and ${await tops()})`, waits && (await tops()) === empty);
+  await see(() => { delete window.FAKE_SLOW_SONGS; });
+  is("each year is asked for them, also one with nothing else", await see(() => { const all = window.FAKE_ASKED.filter(([name]) => name === "this_day_songs").map(([, given]) => given); return all.length === 3 && all.every((one) => one.once && one.missing === true); }));
+  is("the numbers are those of the songs that are here", (await page.locator("#view .about .ma-data").first().innerText()).toLowerCase().replace(/\s+/g, " ") === "15 songs // 3 years");
+  is("each says what it is and has the bookmark, lit where it is wanted already, and none where nobody knows whose it is", await until(() => document.querySelector("#view .absent .want-key.is-on")) && JSON.stringify(await marks()) === JSON.stringify([`${NOT} o`, `${ON} *`, NOT, `${NOT} o`, `${NOT} o`, `${NOT} o`, NOT, `${NOT} o`]));
+  // The pictures have the grey rows in them.
+  const pictured = async (name) => {
+    await see(() => document.querySelectorAll("#view .absent")[3].scrollIntoView({ block: "center" }));
+    await wait(200);
+    await shot(page, name);
+  };
+  await pictured("thisday-missing");
+  await grey(0).locator(".want-key").click();
+  is("a press puts it on the wishlist, as in History", await until(() => document.querySelector("#view .absent .want-key").matches(".is-on")) && (await marks())[0] === `${ON} *` && await see((year) => { const [{ what }] = window.FAKE_ASKED.filter(([name]) => name === "want_add").map(([, given]) => given); return what.kind === "song" && what.title === `Missing 1 of ${year}` && what.artist === "Outsider" && what.album === "Elsewhere" && what.source === "stats"; }, YEAR - 1));
+  await grey(0).locator(".want-key").click();
+  is("and another takes it off again", await until(() => !document.querySelector("#view .absent .want-key").matches(".is-on")) && (await marks())[0] === `${NOT} o` && (await asked("want_remove")).length === 1);
+  // (scrolled to first: a page that moves under the menu takes it away)
+  await grey(3).scrollIntoViewIfNeeded();
+  await wait(300);
+  await grey(3).click({ button: "right" });
+  is("the right button has the bookmark, and no more", await until(() => document.querySelector(".edit-row")?.checkVisibility()) && (await page.locator(".edit-row").allInnerTexts()).map((one) => one.trim()).join() === "Want it");
+  await page.keyboard.press("Escape");
+  await grey(3).locator(".absent-title").dblclick();
+  await wait(300);
+  is("the row itself plays nothing", (await asked("queue_play")).length === 0);
+
+  // What is played, lined up and picked is what is here.
+  const ours = (given) => given.songs.length === 15 && given.songs.every((song) => /^s-/.test(song.id));
+  await page.locator("#view .about").getByRole("button", { name: "Play · On this day" }).click();
+  await until(() => window.FAKE_ASKED.some(([name]) => name === "queue_play"));
+  is("Play plays the others, and does not say that some were not found", ours((await asked("queue_play"))[0]) && await see(() => byId("library-said").textContent === ""));
+  await page.locator("#view .about").getByRole("button", { name: "Play Next" }).click();
+  await until(() => window.FAKE_ASKED.some(([name]) => name === "queue_add"));
+  is("so does Play Next", ours((await asked("queue_add"))[0]));
+  for (const [year, nth, at] of [[0, 3, 3], [0, 8, 8], [2, 2, 11]]) {
+    const before = (await asked("queue_play")).length, song = page.locator(".this-day-year-part").nth(year).locator(".track").nth(nth), title = await song.locator(".track-title").innerText();
+    await wait(600);
+    await song.locator(".track-title").click();
+    await until((before) => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length > before, before);
+    const given = (await asked("queue_play")).at(-1);
+    is(`a song behind missing ones plays the list from itself (${at + 1} of 15)`, ours(given) && given.at === at && given.songs[at].title === title);
+  }
+  await page.locator("#view .track").first().hover();
+  await page.keyboard.press("Control+a");
+  is("all that can be picked are the others", await see(() => document.querySelectorAll("#view .is-picked").length === 15 && !document.querySelector("#view .absent.is-picked")) && /^15 /.test(await page.locator(".several-said").innerText()));
+  await page.keyboard.press("Escape");
+
+  // Hidden and shown, where playlists do it.
+  await page.click("#shows");
+  is("the switch for them is under Show", /years show/i.test(await page.locator("#shows-menu").innerText()));
+  await wait(400);
+  await shot(page, "thisday-missing-menu");
+  const gone = page.locator("#shows-menu").getByText("Songs that are not here yet");
+  await gone.click();
+  is("they can be hidden there", await see(() => [...document.querySelectorAll("#view .absent")].every((row) => !row.checkVisibility()) && localStorage.getItem("absent-songs") === "hidden"));
+  await wait(200);
+  await shot(page, "thisday-missing-hidden");
+  await see(() => { window.FAKE_SLOW_SONGS = () => 900; thisDayKnown = null; here.marks = [""]; refresh(); });
+  await until(() => !document.querySelector("#view .track"));
+  const bare = await tops();
+  await there();
+  await wait(400);
+  is("and then no room is kept for them", (await tops()) === bare);
+  await see(() => { delete window.FAKE_SLOW_SONGS; });
+  await gone.click();
+  is("and shown again", await see(() => [...document.querySelectorAll("#view .absent")].every((row) => row.checkVisibility())));
+  await page.keyboard.press("Escape");
+
+  // In less room, and with the queue open.
+  for (const [width, height] of SIZES.slice(2)) {
+    await page.setViewportSize({ width, height });
+    await wait(500);
+    is(`nothing is cut off at ${width} by ${height}`, await see(() => { const box = byId("library").getBoundingClientRect(); return byId("library").scrollWidth <= byId("library").clientWidth && [...document.querySelectorAll("#view .absent")].every((row) => { const its = row.getBoundingClientRect(); return [...row.querySelectorAll("*")].every((one) => { const at = one.getBoundingClientRect(); return !at.width || (at.right <= Math.min(box.right, its.right) + 1 && at.bottom <= its.bottom + 1 && at.top >= its.top - 1); }); }); }));
+    await pictured(`thisday-missing-${width}`);
+  }
+  await page.close();
+  // Away from the NAS they are told and can't be wanted. Back again, the bookmarks are there and say how things stand.
+  await start(WIDE, "#offline");
+  is("without a connection the rows are there and the bookmarks are not", await there() && await see(() => [...document.querySelectorAll("#view .absent")].every((row) => row.checkVisibility() && !row.querySelector(".want-key")?.checkVisibility())) && (await asked("wanted_songs")).length === 0);
+  await pictured("thisday-missing-offline");
+  await see(() => { location.hash = "#connected"; });
+  is("they come back with the connection, and the one that is wanted is lit", await until(() => [...document.querySelectorAll("#view .absent .want-key")].filter((key) => key.checkVisibility()).map((key) => Number(key.classList.contains("is-on"))).join("") === "010000", null, 12000));
+  await page.close();
+  }
+
   if (part("thisday-midnight")) {
   const dates = () => see(() => [document.querySelector("#view .about > .ma-label").textContent, ...[...document.querySelectorAll("#view .this-day-row")].map((one) => one.getAttribute("aria-label"))].join(" | "));
   const LAST = "Thursday, December 31 | Dec 31, 2025 | Dec 31, 2024 | Dec 31, 2022 | Dec 31, 2019", NEW = "Friday, January 1 | Jan 1, 2026 | Jan 1, 2025 | Jan 1, 2023 | Jan 1, 2020";

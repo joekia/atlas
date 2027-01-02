@@ -471,6 +471,23 @@ the normal way from then on.
   `repair`), and Restore there is the same as Undo. `ends` in `api/state` says whether a short song breaks off or dies away.
   How alike two files sound (`same`) was measured on this library; measure again before changing `SAME` or `OTHER`.
   `tests/test_repair_api.py`. docs/history/repair1-NOTES.md.
+- **An album's settings (Doctor 2.28.0, albumset1; Joey, Jan 1, 2027: another cover, another name, importing it again under another release,
+  from the apps):** `doctor/doctor_album.py` (addresses `api/album/...`, jobs `album_set_...`) and its beets half `doctor/album_beets.py`. Atlas's
+  Rename is one of those jobs. **The order is the point:** tags first, in the same file (a new file would be new in Navidrome), then Navidrome
+  reads them, and only then the folder moves. Path and tags changed at once lose hearts, plays, playlist places and the date added. Navidrome
+  has read a file when a song's `updatedAt` is no older than the file (`as_read`); if it doesn't say so in time, the folder stays. The album gets
+  another number in Navidrome, and keeps its own heart and stars. An import again never goes through beets' import or `mbsync`: those
+  fetch covers, words, tempo and genres again or write over what Joey typed; only fields that differ are written. Navidrome 0.66 puts a
+  mark of the picture in a cover's number and makes it some seconds after its scan, so a cover's job waits for that (`cover_mark`). Every step is
+  written down before it is done and can be done twice. Run `tests/navidrome/album.sh` and `tests/beets/album_*.sh` (from nas-check) after any change there.
+- **The whole album (Doctor 2.29.0, server 0.6.86, wholealbum1; Joey, Jan 2, 2027: "autopopulate the other songs that aren't there and have it be
+  able to be bookmarked"):** the album's page in the apps shows the release's songs that aren't in the library, greyed, each with a bookmark.
+  Doctor lines them up (`lined_up`, which goes on where `tracklist` stops; `GET api/album/<Navidrome's id>/songs`), Atlas adds the wishlist
+  (`album_behind`, the same address below `/atlas/`). **What is there must never show as missing:** a file goes on a row by its track's number, its
+  recording, its title, or its place with the same length; videos are left out as beets does. It answers from `mb-cache.json`. A release that
+  isn't in it is asked of MusicBrainz by `mb_prefetch`, in the background, before the others; none is asked when the files' own numbers say that
+  all are there. "Bookmark all" is one wish for the album, a clean copy (`why: replace`, `ref`): a plain one would count as arrived at once. So
+  would a song whose name is in the library already, so its wish is one too. The form is in `hub/BUILD-JAN-2.md`, part 6. `tests/test_whole_album.py`.
 - **English under foreign lyrics (0.6.71, english1; Joey, Dec 26: "Yes, install it", about the translator):** `server/atlas_english.py`,
   `GET`/`POST api/english`. Which songs are foreign goes by their words (`sort_out`), and only the languages that were tried
   and passed get any (`LANGUAGES`; `docs/english-lyrics-trial.md` has the counts, try another one the same way first). The translator
@@ -486,11 +503,27 @@ the normal way from then on.
   Everything is in memory, and nothing of it goes to the log. A question stays open up to 25 s, on a thread of its own. It has no
   sign-in, like the rest of Atlas. A command makes one of Joey's devices play or stop: a test uses made-up devices, never his.
   `tests/test_connect.py`.
+- **One Daily mix for all devices (0.6.86, wholealbum1; Joey, Jan 2, 2027: "1 Yes"):** `server/atlas_mix.py` keeps the mix of each day and never
+  makes one; the apps do. A new one counts only when it names the mark of the one it takes the place of, and the answer is always the mix
+  that holds, so two devices at once end with one. Ids and a day go in, nothing else. A new one wakes Connect's open questions (`mix`).
+  The same day Connect got `name` (a device is given a name from another one) and `beside` in `load` ("Play there": the sender plays on).
+  The agreement with the apps is in `hub/BUILD-JAN-2.md`. `tests/test_daily_mix.py`, `tests/test_connect.py`.
 - **ATLAS Backup (0.6.82, backup1; Joey, Dec 28: "Backup all"):** `server/atlas_backup.py` says what there is and hands it out; the
   copying is the desktop app's (`engine/src/backup.rs` there), and the shapes are at the top of the file. No sign-in ever goes in:
   what goes in is a list, never Navidrome's own database or beets' config. A new file of Atlas's or Doctor's that can't be worked out
   or fetched again belongs on that list. Keep the zip small, the app waits three minutes for it: the photos Navidrome fetches for
   itself (`artwork/hashed`) made it 3.7 GB. An empty library is an error, never an empty list. `tests/test_backup.py`.
+- **The Opus copies (0.6.85, copies1; Joey, Jan 1, 2027, "Yes, add offline search", to a question that named 42 GB of them):** `server/atlas_copies.py`
+  makes every song of the library ahead as Opus 320, so that an iPhone can take all of it with exact sizes and go on where a song broke
+  off; the shapes are at the top of the file, the agreement with the apps is in `hub/BUILD-JAN-1.md`. A copy goes by the sound: the
+  MD5 in the FLAC, or, for the fifth of the library that has none there, how many bytes its sound has and a piece of it. So Rename and
+  the nightly fill-in cost no new copy; only an MP3, M4A or Opus with new tags does. A file ffmpeg complained about goes by its
+  time, because a whole one in its place can have the same MD5. A look that shows a fifth fewer songs at once counts for nothing for
+  three days, a song that went stays on the list for one day (a rename takes it away for a moment, and a phone takes 404 for gone), its
+  copy for five. iOS asks for the files by itself over days: keep the addresses, the marks and what 404, 409 and 410 mean, and
+  `If-Range` in `send_part`. The making is `nice 19`, one at a time by day and two from 01:00 to 08:00 New York time; the container's
+  clock is UTC. The switch is `copies_off` in settings.json (`POST api/copies`), on no page yet; the foot of the home page says how far it is.
+  `tests/test_copies.py` (with `ATLAS_FFMPEG` set it makes real copies too).
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
   the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and

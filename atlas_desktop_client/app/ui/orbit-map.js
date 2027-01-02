@@ -37,14 +37,14 @@ const HOLD=.2;
    the first of two quick clicks the second one is still about the same song. A finger is less exact than a mouse. (How far a
    mouse reaches is the look's: `pick`.) `rest`, in seconds: a finger that let go sooner than that only tapped slowly. */
 const MOUSE={slip:4,near:6}, FINGER={reach:16,slip:10,near:24,rest:.35};
-function homeTilt(mode,ordered=false,portrait=false) {
-  return mode==='genres' ? (portrait ? .95 : .5) : Math.asin(ordered ? .68 : .4);
+function homeTilt(mode,ordered=false,upright=0) {
+  return mode==='genres' ? lerp(.5,.95,upright) : Math.asin(ordered ? .68 : .4);
 }
 function homeCamera(mode,ordered=false) {
   return {rotation:0,tilt:homeTilt(mode,ordered),zoom:1,panX:0,panY:0};
 }
-function cameraTilt(v,portrait) {
-  return v.mode==='genres' && v.tilt===.5 ? homeTilt('genres',false,portrait) : v.tilt;
+function cameraTilt(v,upright) {
+  return v.mode==='genres' && v.tilt===.5 ? homeTilt('genres',false,upright) : v.tilt;
 }
 // Rings apply half the drag angle. Wrapping after only a single turn
 // would jump half a circle when crossing the boundary during a long drag.
@@ -201,15 +201,22 @@ function orbitLayout(model) {
 
 // Pan is expressed in viewport units, so a saved camera can be resized.
 // Scaling both the radius and the focal length keeps the pointer anchored.
-function camera(v,w,h) {
-  const portrait=h>w*1.15;
+function camera(v,w,h,lies=homeLies(w,h)) {
+  const {upright}=lies;
   const cxG=w*(.5+v.panX), cyG=h*(.5+v.panY);
-  const cxA=w*((portrait ? .5 : .58)+v.panX),cyA=h*((portrait ? .44 : .5)+v.panY);
-  const RG=Math.min(w*(portrait ? .56 : .42),h*.62)/.9*v.zoom;
-  const RS=(portrait?Math.max(w*1.2,h*.62):Math.max(w*.52,h*.74))*v.zoom;
+  const cxA=w*(lies.x+v.panX),cyA=h*(lies.y+v.panY);
+  const RG=lies.RG*v.zoom, RS=lies.RS*v.zoom;
   const ring=v.mode==='rings';
-  return {w,h,portrait,cxG,cyG,cxA,cyA,RG,RS,x:ring?cxA:cxG,y:ring?cyA:cyG};
+  return {w,h,upright,cxG,cyG,cxA,cyA,RG,RS,x:ring?cxA:cxG,y:ring?cyA:cyG};
 }
+// How the map lies at home in a window of this size: the middle of the disc, in parts of the window, and both radii. In an
+// upright window (1, not 0) it lies another way. Between two of these (`between`) it is on its way from the one to the other.
+function homeLies(w,h) {
+  return h>w*1.15
+    ? {upright:1,x:.5,y:.44,RG:Math.min(w*.56,h*.62)/.9,RS:Math.max(w*1.2,h*.62)}
+    : {upright:0,x:.58,y:.5,RG:Math.min(w*.42,h*.62)/.9,RS:Math.max(w*.52,h*.74)};
+}
+const between=(one,other,part)=>Object.fromEntries(Object.keys(one).map(k=>[k,lerp(one[k],other[k],part)]));
 function zoomAround(v,cam,zoom,x=cam.w/2,y=cam.h/2) {
   const after=clamp(zoom,minZoom,maxZoom);
   const k=1-after/v.zoom;
@@ -294,7 +301,7 @@ function createOrbitFrame(top,model,v,look) {
     arrive,grab,drag,letGo,pinch,zoomBy,turnBy,panBy,go,get gliding(){return gliding;},get landing(){return landing;},
     // False when nothing moves any more: the page asks for no further picture then.
     get active(){
-      return !still && (busy || intro<1 || settling || gliding || v.motion || hand.maybe>=0 || swapT<Math.max(RET,swapDur) ||
+      return !still && (busy || intro<1 || settling || gliding || turned || v.motion || hand.maybe>=0 || swapT<Math.max(RET,swapDur) ||
         morph!==Number(v.mode==='rings') || order!==Number(v.ordered));
     },
     get time(){return time;},get morph(){return morph;},get order(){return order;},get still(){return still;},
@@ -306,10 +313,11 @@ function createOrbitFrame(top,model,v,look) {
     get tilt(){return {sin:sA,cos:cA,focal:FA};},get turn(){return {cos:cr,sin:sr,ct,st,focal:FG,sysRot};},
     // The disc as the home camera shows it in this window, wherever the camera is now: its middle, its radius,
     // its focal length and its tilt. (The grain counts by it how much the window holds at home: orbit-grain.js.)
-    get home(){return discAs(camera({...homeCamera('rings'),mode:'rings'},W,H),0);},
+    get home(){return discAs(camera({...homeCamera('rings'),mode:'rings'},W,H,lies),0);},
     start,end,startIntro,skipIntro,endIntro,ink,ringPoint:ringAt,ringPath,crowd,under,followed,
     // What the page has measured: where its own words and keys lie. The look lays its frame out by that.
     setRoom(room){ frame.room=room; look.room(frame,room); },
+    slidesTo,get turning(){return Boolean(turned);},
   };
   // Following another song is a move, not a cut (swapT counts the seconds since; RET is how long the bracket takes).
   // Where the map stays as it is (the constellation), the bracket glides over to the new song. Where the map turns
@@ -319,17 +327,43 @@ function createOrbitFrame(top,model,v,look) {
   let star0 = star, swapT = 9, swapDur = 0, swing0 = 0, swingNow = 0, glide = false, oldShown = false, fromX = 0, fromY = 0, fl0x = false, fl0y = false;
   let settling = false;
   let retX = 0, retY = 0, retSeen = false, retFx = false, retFy = false;
+  /* How the map lies in the window now. Beside a panel that slides it goes evenly from how it lay to how it will lie: the page
+     says how wide the map will be (`slidesTo`). By its width alone it would grow as in an upright window, and be cut back to a
+     wide one's in one picture (Joey, Jan 2, 2027: "the view resets harshly"). A window that is pulled from upright to wide, or
+     the other way, has no such end: there the map goes over in TURNS seconds. */
+  const TURNS=.45;
+  let lies=null, upright=0, slide=null, turned=null;
+  function slidesTo(end,anew) {
+    if (!end || still || !lies) slide=null;
+    else if (anew || !slide) slide={from:lies,start:W,end};
+    else slide.end=end;
+  }
+  function settle() {
+    const home=homeLies(W,H);
+    const part=slide ? (W-slide.start)/(slide.end-slide.start) : 1;
+    if (part>=0 && part<1) {
+      turned=null;
+      lies=between(slide.from,homeLies(slide.end,H),part);
+    } else {
+      if (still) turned=null;
+      else if (lies && !slide && home.upright!==upright) turned={from:lies,left:1};
+      slide=null;
+      lies=turned ? between(home,turned.from,easeIO(turned.left)) : home;
+    }
+    upright=home.upright;
+  }
   let oE = 0, sA = 0.4, cA = Math.sqrt(1 - sA * sA), RSe = 0;   // how ordered the system is this frame, and its tilt
   // The tilt each view is going to. The one that is not on show waits at its home.
+  // (a map that was left before it was ever on show lies in no window yet)
   const skyTo=()=>{
-    const portrait=H>W*1.15;
-    return v.mode==='genres'?cameraTilt(v,portrait):homeTilt('genres',false,portrait);
+    const leans=lies ? lies.upright : 0;
+    return v.mode==='genres'?cameraTilt(v,leans):homeTilt('genres',false,leans);
   };
   const discTo=()=>v.mode==='rings'?v.tilt-homeTilt('rings',v.ordered):0;
   // What is still to go, for each part of the camera. The zoom is counted in steps of the same size to the eye.
   // The pan is counted from where the zoom alone would have it, so the held point does not slide meanwhile.
   function pinned(zoom) {
-    const {x,y}=camera(v,W,H), k=1-zoom/v.zoom;
+    const {x,y}=camera(v,W,H,lies), k=1-zoom/v.zoom;
     return {x:v.panX+((held?held.x:W/2)-x)/W*k,y:v.panY+((held?held.y:H/2)-y)/H*k};
   }
   function toGo() {
@@ -399,10 +433,10 @@ function createOrbitFrame(top,model,v,look) {
   // In order by year it stands steeper and is drawn smaller.
   function discAs(cam,lean) {
     const sin=Math.sin(clamp(Math.asin(lerp(.4,.68,oE))+lean,.09,Math.PI/2));
-    return {sin,cos:Math.sqrt(1-sin*sin),RS:cam.RS*lerp(1,cam.portrait ? .72 : .9,oE),focal:cam.RS*2.6,disc:[cam.cxA,cam.cyA]};
+    return {sin,cos:Math.sqrt(1-sin*sin),RS:cam.RS*lerp(1,lerp(.9,.72,cam.upright),oE),focal:cam.RS*2.6,disc:[cam.cxA,cam.cyA]};
   }
   function place() {
-    const cam=frame.cam=camera(eye,W,H);
+    const cam=frame.cam=camera(eye,W,H,lies);
     ({RG,cxG,cyG,RS,cxA,cyA}=cam);
     FG=RG*3.4;
     FA=RS*2.6;
@@ -416,7 +450,7 @@ function createOrbitFrame(top,model,v,look) {
   // `by` is a logarithm: the same number in and out are the same step.
   function zoomBy(by,x=W/2,y=H/2,push=true) {
     const was=v.zoom;
-    zoomAround(v,camera(v,W,H),was*Math.exp(by),x,y);
+    zoomAround(v,camera(v,W,H,lies),was*Math.exp(by),x,y);
     soft=SOFT;
     held={x,y};
     const got=Math.log(v.zoom/was);
@@ -427,12 +461,12 @@ function createOrbitFrame(top,model,v,look) {
   }
   function turnBy(across,down) {
     soft=SOFT;
-    turnCamera(v,camera(v,W,H),across,down);
+    turnCamera(v,camera(v,W,H,lies),across,down);
     kick('turn',KICK*across);
   }
   function panBy(dx,dy) {
     soft=SOFT;
-    panCamera(v,camera(v,W,H),dx,dy);
+    panCamera(v,camera(v,W,H,lies),dx,dy);
     kick('x',KICK*dx/W);
     kick('y',KICK*dy/H);
   }
@@ -449,12 +483,12 @@ function createOrbitFrame(top,model,v,look) {
     const {sky,disc}=toGo();
     Object.assign(v,{zoom:clamp(eye.zoom,minZoom,maxZoom),panX:eye.panX,panY:eye.panY,rotation:wrapDrag(eye.rotation)});
     const tilted=v.mode==='rings'?disc:sky;
-    if (Math.abs(tilted)>1e-3) turnCamera(v,camera(v,W,H),0,tilted);
+    if (Math.abs(tilted)>1e-3) turnCamera(v,camera(v,W,H,lies),0,tilted);
     arrive();
   }
   // While it is held the map stays under the pointer: no spring.
   function drag(dx,dy,pan,at) {
-    const cam=camera(v,W,H);
+    const cam=camera(v,W,H,lies);
     if (pan) panCamera(v,cam,dx,dy);
     else turnCamera(v,cam,dx*.006,dy*Math.PI/(2*cam.h));
     arrive();
@@ -462,7 +496,7 @@ function createOrbitFrame(top,model,v,look) {
   }
   // Two fingers on a screen: a the middle between them and their distance, before and after.
   function pinch(a,b) {
-    const cam=camera(v,W,H);
+    const cam=camera(v,W,H,lies);
     zoomAround(v,cam,v.zoom*b.d/a.d,a.x,a.y);
     panCamera(v,cam,b.x-a.x,b.y-a.y);
     arrive();
@@ -474,7 +508,7 @@ function createOrbitFrame(top,model,v,look) {
     let [x,y]=['dx','dy'].map(k=>clamp(last.reduce((sum,one)=>sum+(one.pan===pan?one[k]:0),0)/time,-most,most));
     lately=[];
     if (still || Math.hypot(x,y)<30) return;
-    const cam=camera(v,W,H);
+    const cam=camera(v,W,H,lies);
     if (pan) {
       speed.x=x/W;
       speed.y=y/H;
@@ -570,6 +604,7 @@ function createOrbitFrame(top,model,v,look) {
     W=w;
     H=h;
     dpr=ratio;
+    settle();
     if (first || still) arrive();
     else {
       const left=toGo();
@@ -643,6 +678,11 @@ function createOrbitFrame(top,model,v,look) {
     // (look.drift: the look can hold the drift too, while its glass lies on the map)
     if (v.motion) time+=dt*look.drift*(1-calm);
     if (swapT<Math.max(RET,swapDur)) swapT+=dt;
+    if (turned && dt) {
+      if ((turned.left-=dt/TURNS)<=0) turned=null;
+      settle();
+      gliding=true;
+    }
     if (gliding && dt) {
       travel(dt);
       place();
@@ -908,7 +948,7 @@ function panCamera(v,cam,dx,dy) {
 }
 function turnCamera(v,cam,dx,dy) {
   v.rotation=wrapDrag(v.rotation+dx);
-  if (dy) v.tilt=clamp(cameraTilt(v,cam.portrait)+dy,v.mode==='rings' ? Math.PI/30 : -Math.PI/2,Math.PI/2);
+  if (dy) v.tilt=clamp(cameraTilt(v,cam.upright)+dy,v.mode==='rings' ? Math.PI/30 : -Math.PI/2,Math.PI/2);
 }
 function mapKey(event,frame,resetMap,play,redraw) {
   const {key,shiftKey}=event;

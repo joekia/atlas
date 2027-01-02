@@ -180,7 +180,7 @@ fn as_history_has_it(history: &History, server: &Server, now: i64, zone: &Zone, 
         assert_eq!(theirs["sittings"]["count"], sittings.len(), "all of them are on the page");
         sittings.reverse();
         let heard: Vec<String> = sittings.iter().flat_map(|one| one["songs"].as_array().unwrap()).filter(|song| song["hit"] == true && song["id"].is_string()).map(|song| song["title"].as_str().unwrap().to_string()).collect();
-        assert_eq!(titles(&history.day_again(server, one, zone, false, &album).unwrap()), heard, "{:?}", date(one));
+        assert_eq!(titles(&history.day_again(server, one, zone, false, false, &album).unwrap()), heard, "{:?}", date(one));
         assert_eq!(row["here"], heard.len());
     }
     assert!(rows.next().is_none(), "nothing else is told, and not this year");
@@ -325,16 +325,57 @@ fn it_is_told_who_it_was_mostly() {
 #[test]
 fn what_is_not_in_the_library_counts_and_is_not_played() {
     let one = a_day(&[0, -1, 0, 40, -2, 72, 8, 8, 8, 16]);
-    assert_eq!(one, json!({"day": day(2022, 11, 23), "year": 2022, "date": "dec 23 2022", "name": "Dec 23, 2022", "listens": 10, "here": 8, "songs": 5, "who": ["Artist 0"], "mostly": true, "others": 4, "covers": ["al-1", "al-0", "al-2", "al-9"]}));
+    assert_eq!(one, json!({"day": day(2022, 11, 23), "year": 2022, "date": "dec 23 2022", "name": "Dec 23, 2022", "listens": 10, "here": 8, "songs": 5, "missing": 2, "who": ["Artist 0"], "mostly": true, "others": 4, "covers": ["al-1", "al-0", "al-2", "al-9"]}));
     let none = a_day(&[-1, -2]);
-    assert_eq!((&none["listens"], &none["here"], &none["songs"], &none["covers"]), (&json!(2), &json!(0), &json!(0), &json!([])));
+    assert_eq!((&none["listens"], &none["here"], &none["songs"], &none["missing"], &none["covers"]), (&json!(2), &json!(0), &json!(0), &json!(2), &json!([])));
+    assert_eq!(a_day(&[-1, 0, -1, -1])["missing"], 1, "different songs, however often");
     // Atlas knows these two, but Navidrome's id of the one is not known, and nobody knows the album of the other.
     let mut all = list(&[(at(2022, 12, 23, 12, 0), 0), (at(2022, 12, 23, 12, 4), 1), (at(2022, 12, 23, 12, 8), 2)], 40, 1);
     (all["songs"][0][0], all["songs"][1][3]) = (json!(""), Value::Null);
     let (nas, folder) = (nas(all), Folder::new());
     let (server, history) = (sign_in(&nas), folder.opened());
-    assert_eq!(history.this_day(&server, at(2026, 12, 23, 9, 0), &zone()).unwrap()["years"][0]["here"], 1);
-    assert_eq!(titles(&history.day_again(&server, day(2022, 11, 23), &zone(), false, &album).unwrap()), ["Song 0002 here"]);
+    let year = &history.this_day(&server, at(2026, 12, 23, 9, 0), &zone()).unwrap()["years"][0];
+    assert_eq!((&year["here"], &year["missing"]), (&json!(1), &json!(1)), "the one without an album is in the library, so nothing is missing there");
+    assert_eq!(titles(&history.day_again(&server, day(2022, 11, 23), &zone(), false, false, &album).unwrap()), ["Song 0002 here"]);
+    assert_eq!(titles(&history.day_again(&server, day(2022, 11, 23), &zone(), false, true, &album).unwrap()), ["Song 0000 here", "Song 0002 here"]);
+}
+
+#[test]
+fn what_is_not_in_the_library_is_told_when_it_is_asked_for() {
+    // Each heard again later on. The two in the middle follow each other.
+    let heard: Vec<(i64, i64)> = [-1, 0, -2, -3, 40, -1, 0].into_iter().enumerate().map(|(nth, song)| (at(2022, 12, 23, 12, 0) + nth as i64 * 240, song)).collect();
+    let alone = [(at(2021, 12, 23, 9, 0), -3), (at(2021, 12, 23, 9, 4), -2), (at(2021, 12, 23, 9, 8), -3)];
+    let mut all = list(&[&alone[..], &heard].concat(), 100, 3);
+    all["outside"][2][2] = json!("");
+    let (nas, folder) = (nas(all), Folder::new());
+    let (server, history) = (sign_in(&nas), folder.opened());
+    let ask = |year: i64, once: bool, missing: bool| history.day_again(&server, day(year, 11, 23), &zone(), once, missing, &album).unwrap();
+    let places = |songs: &Value| songs.as_array().unwrap().iter().map(|song| (song["id"].as_str().unwrap_or("-").to_string(), song["nth"].as_u64().unwrap())).collect::<Vec<_>>();
+    let told = |all: &[(&str, u64)]| all.iter().map(|(id, nth)| (id.to_string(), *nth)).collect::<Vec<_>>();
+    let missing = |n: usize, album: &str, nth: u64| json!({"id": null, "title": format!("Song {n:04} there"), "artist": format!("Stranger {n}"), "album": album, "nth": nth});
+    // Not asked for, nothing says that there are any.
+    assert_eq!(places(&ask(2022, false, false)), told(&[("s-0", 1), ("s-40", 4), ("s-0", 6)]));
+    assert_eq!(places(&ask(2022, true, false)), told(&[("s-0", 1), ("s-40", 4)]));
+    // In the order they were heard, as often as they were, or each once.
+    let often = ask(2022, false, true);
+    assert_eq!(places(&often), told(&[("-", 0), ("s-0", 1), ("-", 2), ("-", 3), ("s-40", 4), ("-", 5), ("s-0", 6)]));
+    assert_eq!((&often[0], &often[2], &often[3], &often[5]), (&missing(0, "Elsewhere 0", 0), &missing(1, "Elsewhere 1", 2), &missing(2, "", 3), &missing(0, "Elsewhere 0", 5)), "no more of them than their names");
+    let once = ask(2022, true, true);
+    assert_eq!(places(&once), told(&[("-", 0), ("s-0", 1), ("-", 2), ("-", 3), ("s-40", 4)]));
+    // The others are as they are without them.
+    let ours = |songs: &Value| songs.as_array().unwrap().iter().filter(|song| !song["id"].is_null()).cloned().collect::<Vec<_>>();
+    assert_eq!((json!(ours(&often)), json!(ours(&once))), (ask(2022, false, false), ask(2022, true, false)));
+    // As many as the year says.
+    let years = history.this_day(&server, at(2026, 12, 23, 15, 0), &zone()).unwrap()["years"].clone();
+    assert_eq!((&years[0]["songs"], &years[0]["missing"], &years[1]["songs"], &years[1]["missing"]), (&json!(2), &json!(3), &json!(0), &json!(2)));
+    // A day with none of it in the library: no album is asked for, so it can't go wrong either.
+    let away = |_: &str| Err("No line.".to_string());
+    let only = |once: bool, missing: bool| history.day_again(&server, day(2021, 11, 23), &zone(), once, missing, &away).unwrap();
+    assert_eq!(only(true, false), json!([]));
+    assert_eq!(only(true, true), json!([missing(2, "", 0), missing(1, "Elsewhere 1", 1)]));
+    assert_eq!(only(false, true), json!([missing(2, "", 0), missing(1, "Elsewhere 1", 1), missing(2, "", 2)]));
+    // Where the albums can't be had, it is said as ever: the missing ones are not passed off as the day.
+    assert_eq!(history.day_again(&server, day(2022, 11, 23), &zone(), true, true, &away).unwrap_err(), "No line.");
 }
 
 #[test]
@@ -348,20 +389,20 @@ fn a_day_is_played_as_it_was_heard() {
         asked.lock().unwrap().push(id.to_string());
         album(id)
     };
-    let songs = history.day_again(&server, day(2022, 11, 23), &zone(), false, &count).unwrap();
+    let songs = history.day_again(&server, day(2022, 11, 23), &zone(), false, false, &count).unwrap();
     assert_eq!(songs.as_array().unwrap().iter().map(|song| (song["id"].as_str().unwrap(), song["nth"].as_u64().unwrap())).collect::<Vec<_>>(), [("s-1", 0), ("s-40", 1), ("s-1", 3), ("s-1", 4), ("s-80", 5)], "what was heard three times comes three times");
     assert_eq!((&songs[0]["cover"], &songs[0]["album"]), (&json!("c-0"), &json!("Album 0")));
-    let once = history.day_again(&server, day(2022, 11, 23), &zone(), true, &album).unwrap();
+    let once = history.day_again(&server, day(2022, 11, 23), &zone(), true, false, &album).unwrap();
     assert_eq!(once.as_array().unwrap().iter().map(|song| (song["id"].as_str().unwrap(), song["nth"].as_u64().unwrap())).collect::<Vec<_>>(), [("s-1", 0), ("s-40", 1), ("s-80", 5)], "or each once, where it was heard first");
     assert_eq!(history.this_day(&server, at(2026, 12, 23, 15, 0), &zone()).unwrap()["years"][0]["songs"], 3, "as many as the year says");
     let mut asked = asked.into_inner().unwrap();
     asked.sort();
     assert_eq!(asked, ["al-0", "al-10", "al-5"], "each album is asked for once");
-    assert_eq!(history.day_again(&server, day(2021, 11, 23), &zone(), false, &album).unwrap(), json!([]), "a day with nothing on it");
+    assert_eq!(history.day_again(&server, day(2021, 11, 23), &zone(), false, false, &album).unwrap(), json!([]), "a day with nothing on it");
     // An album that went since is no reason to play nothing, and with nothing at all it is said why.
     let gone = |id: &str| if id == "al-0" { album(id) } else { Err("That album is gone.".to_string()) };
-    assert_eq!(titles(&history.day_again(&server, day(2022, 11, 23), &zone(), false, &gone).unwrap()), ["Song 0001 here"; 3]);
-    assert_eq!(history.day_again(&server, day(2022, 11, 23), &zone(), false, &|_| Err("No line.".to_string())).unwrap_err(), "No line.");
+    assert_eq!(titles(&history.day_again(&server, day(2022, 11, 23), &zone(), false, false, &gone).unwrap()), ["Song 0001 here"; 3]);
+    assert_eq!(history.day_again(&server, day(2022, 11, 23), &zone(), false, false, &|_| Err("No line.".to_string())).unwrap_err(), "No line.");
 }
 
 #[test]
@@ -376,7 +417,7 @@ fn a_long_day_asks_for_a_few_albums_at_a_time() {
         now.fetch_sub(1, Ordering::SeqCst);
         album(id)
     };
-    assert_eq!(history.day_again(&server, day(2022, 11, 23), &zone(), false, &slow).unwrap().as_array().unwrap().len(), 182);
+    assert_eq!(history.day_again(&server, day(2022, 11, 23), &zone(), false, false, &slow).unwrap().as_array().unwrap().len(), 182);
     assert!(most.into_inner() <= 4);
 }
 

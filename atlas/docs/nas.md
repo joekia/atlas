@@ -35,7 +35,7 @@ in `atlas/english/`. `vidarr` and `vidarr-fill`: the music videos (`docs/music-v
 
 The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/config/beets` in the containers.
 
-- `scripts/`: `atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `atlas_beets.py` (the files this
+- `scripts/`: `atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `doctor_album.py`, `atlas_beets.py`, `album_beets.py` (some of the files this
   repo deploys), plus `rollback-<release>.sh`, `set-contact.sh`, `lyrics-check.sh`, `deepcrate-check.sh` and older
   scripts (credits, top songs, history import, animated covers).
 - `atlas/app6/`: the Atlas front end (built from `app/`). `atlas/lib.json`: the last build, as the rows the app
@@ -56,6 +56,12 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   out of AudioMuse's image by the one-off `vibemodel1`).
   `atlas/live/` (of each animated cover a small copy and a video for the player app, Apple's own at its best where the
   picture is the same, about 3 GB; remade when missing),
+  `atlas/copies/` (every song of the library once more as Opus 320, for an iPhone that takes all of it with it; copies1. About
+  42 GB for 5,211 songs, one file for each sound, named by it. `known.json` in it says which file has which sound. All of it can be
+  deleted: Atlas makes it again at its next look, in about three hours. It is not in ATLAS Backup. The daily snapshot of the beets
+  folder does have it, because a snapshot can't leave a folder out: a copy that stays costs nothing there, one that is deleted
+  frees its room only after 14 days. Nothing is made while the NAS has less than 200 GB free. `copies_off` in `settings.json`
+  stops the making),
   `atlas/video-want/` (the songs without a video, for Vidarr's helper, and
   how far it is), `atlas/video-stills/` (a picture of each video, remade
   when missing), `atlas/videos.json` (what is in each music video file), `atlas/videos-at.json`
@@ -82,16 +88,19 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1),
   `atlas/listenbrainz-token.txt` (Joey's ListenBrainz token, topsongs1; put in with
   `sudo python3 /mnt/Main/apps/beets/config/beets/scripts/lb_token.py`, taken out with `--clear` behind it).
-- `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
+- `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `mb-cache.json` (the songs of releases, from
+  MusicBrainz: the incomplete albums', and those somebody opened in an app; it can be fetched again), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`, `backfill-keys.jsonl` (every song file the
   fill-in wrote a key into: the key, and the file's size and time before and after; songkey1), `keys-on` (the key
-  step's switch: no file, no keys written).
+  step's switch: no file, no keys written), `album/` (an album's settings, albumset1: `jobs.json`, what was done to albums in the
+  last 14 days, `jobs/<job>/keep.json`, the old tags an Undo writes back, and what looks found with their small pictures).
 - `plugins/genrecap.py`, `plugins/engtitles.py` (English names), `config.yaml` (beets), `genres.txt`.
 - `backups/<release>/`: what each release replaced. `repo-backups/<release>.bundle`: a copy of this repo per release.
 
 Music (`/music` = `/mnt/Main/media/Music`):
 
 - `library/` (ZFS dataset): the library. `library/.doctor-trash/` holds Doctor's trash (hidden from Navidrome).
+  `library/.doctor-album/` is where a new cover waits while it is made, and a spare copy of a song while its tags are written.
 - `review/` (dataset): what the Inbox shows. `inbox/` (dataset): beets-flask's Drop folder.
 - `intake/`, `quarantine/`: plain folders for the download check. `.inbox-trash/`: the Inbox's trash (14 days).
 - `slskd/complete`, `slskd/incomplete`: slskd's folders.

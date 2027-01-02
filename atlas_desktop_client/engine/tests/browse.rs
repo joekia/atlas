@@ -127,8 +127,8 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
     assert_eq!(
         browse::artist(&server, "ar-balu").unwrap(),
         json!({"id": "ar-balu", "name": "Balu Brigada", "loved": true, "albums": [
-            {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}},
-            {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null, "loved": false, "facts": {"plays": "0 plays", "songs": "4 songs"}},
+            {"id": "al-portal", "name": "Portal", "title": "Portal", "disambig": null, "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}},
+            {"id": "al-ep", "name": "An EP With An Old Name", "title": "An EP With An Old Name", "disambig": null, "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null, "loved": false, "facts": {"plays": "0 plays", "songs": "4 songs"}},
         ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}], "newest": 0, "genre": null})
     );
 }
@@ -234,7 +234,7 @@ fn an_artists_albums_are_set_out_by_kind_in_a_fixed_order() {
     // By name: First, Odd, Old, Second, Twin.
     assert_eq!(told["groups"][0]["name"], json!([2, 8, 10, 7, 9]));
     // The album's own JSON has not changed.
-    assert_eq!(told["albums"][1].as_object().unwrap().len(), 10);
+    assert_eq!(told["albums"][1].as_object().unwrap().len(), 12);
 
     // Navidrome's mark alone is a word on the album. An empty type is none.
     let groups_of = |albums: &'static str| {
@@ -271,7 +271,7 @@ fn an_album_comes_with_its_songs_and_how_many_discs_they_are_on() {
     );
     let mut rest = page.clone();
     rest.as_object_mut().unwrap().retain(|key, _| key != "tracks" && key != "discs");
-    assert_eq!(rest, json!({"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 3, "seconds": 560, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "3 songs"}}));
+    assert_eq!(rest, json!({"id": "al-portal", "name": "Portal", "title": "Portal", "disambig": null, "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 3, "seconds": 560, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "3 songs"}}));
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn albums_come_a_page_at_a_time_until_the_list_runs_out() {
     let server = sign_in(&navidrome);
     let first = browse::albums(&server, "newest", 0).unwrap();
     assert_eq!((first["albums"].as_array().unwrap().len(), &first["next"]), (PAGE, &json!(PAGE)));
-    assert_eq!(first["albums"][0], json!({"id": "al-0", "name": "Album 0", "artist": "Artist 0", "artist_id": "ar-0", "year": 1990, "songs": 10, "seconds": 2400, "cover": "al-al-0_0", "loved": false, "facts": {"plays": "0 plays", "songs": "10 songs"}}));
+    assert_eq!(first["albums"][0], json!({"id": "al-0", "name": "Album 0", "title": "Album 0", "disambig": null, "artist": "Artist 0", "artist_id": "ar-0", "year": 1990, "songs": 10, "seconds": 2400, "cover": "al-al-0_0", "loved": false, "facts": {"plays": "0 plays", "songs": "10 songs"}}));
     let second = browse::albums(&server, "newest", PAGE).unwrap();
     assert_eq!((second["albums"][0]["id"].as_str(), &second["next"]), (Some("al-60"), &json!(2 * PAGE)));
     let last = browse::albums(&server, "newest", 2 * PAGE).unwrap();
@@ -414,7 +414,7 @@ fn a_search_finds_artists_albums_and_songs() {
         json!({
             "words": "balu",
             "artists": [{"id": "ar-balu", "name": "Balu Brigada", "albums": 2}],
-            "albums": [{"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}}],
+            "albums": [{"id": "al-portal", "name": "Portal", "title": "Portal", "disambig": null, "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}}],
             "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "bytes": 25000000, "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}}],
             "more": {"artists": false, "albums": false, "songs": false},
         })
@@ -736,6 +736,43 @@ fn an_album_says_what_a_list_can_show_of_it() {
     });
     let told = browse::album(&sign_in(&navidrome), "a").unwrap();
     assert_eq!((&told["loved"], &told["facts"]), (&json!(true), &json!({"genres": "House, Pop", "plays": "1 play", "songs": "1 song"})));
+}
+
+#[test]
+fn what_tells_albums_of_one_name_apart_is_told_apart_from_the_title() {
+    let navidrome = FakeNavidrome::start(|call| {
+        let (name, version) = [
+            ("Weezer (Blue Album)", "Blue Album"), ("Weezer", ""), ("Weezer", "Blue Album"), ("Live (Live)", "Live"), ("Weezer (Blue Album)", "Album)"),
+            // The English name of one in another script, and a remark in its own.
+            ("夜のしじま (Silence of the Night)", "Silence of the Night"), ("夜のしじま (初回盤)", "初回盤"),
+        ][call.param("id").unwrap().parse::<usize>().unwrap()];
+        Reply::ok(&format!("\"album\":{}", json!({"id": "a", "name": name, "version": version})))
+    });
+    let server = sign_in(&navidrome);
+    let told: Vec<Value> = (0..7).map(|n| browse::album(&server, &n.to_string()).unwrap()).map(|album| json!([album["name"], album["title"], album["disambig"]])).collect();
+    assert_eq!(json!(told), json!([
+        ["Weezer (Blue Album)", "Weezer", "Blue Album"], ["Weezer", "Weezer", null], ["Weezer", "Weezer", "Blue Album"], ["Live (Live)", "Live", "Live"], ["Weezer (Blue Album)", "Weezer (Blue Album)", "Album)"],
+        ["夜のしじま (Silence of the Night)", "夜のしじま (Silence of the Night)", null], ["夜のしじま (初回盤)", "夜のしじま", "初回盤"],
+    ]));
+}
+
+/// What was kept of the old picture is not shown again: each cover of the album has another address, also those with no mark of their own.
+#[test]
+fn an_album_with_another_picture_has_another_cover_everywhere() {
+    let picture = Arc::new(AtomicUsize::new(1));
+    let now = picture.clone();
+    let navidrome = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/getAlbum" => Reply::ok(&format!(r#""album":{{"id":"a","name":"A","coverArt":"al-a_{}","song":[{{"id":"s-1","coverArt":"dc-a:1"}}]}}"#, now.load(Ordering::SeqCst))),
+        _ => Reply::ok(r#""song":{"id":"s-1","coverArt":"dc-a:1"}"#),
+    });
+    let server = sign_in(&navidrome);
+    let covers = || {
+        let album = browse::album(&server, "a").unwrap();
+        [album["cover"].clone(), album["tracks"][0]["cover"].clone(), browse::song(&server, "s-1").unwrap()["cover"].clone()]
+    };
+    assert_eq!(covers(), ["al-a_1", "dc-a:1", "dc-a:1"]);
+    picture.store(2, Ordering::SeqCst);
+    assert_eq!(covers(), ["al-a_2", "dc-a:1_2", "dc-a:1_2"]);
 }
 
 // ---- Every song, from Navidrome's own API

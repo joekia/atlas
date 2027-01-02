@@ -36,6 +36,9 @@ most; give the request 40). Then ask again at once. After an error wait 2 second
   again, so nothing has to begin anew. A command can be in two answers; do each number once.
 - `wants`: `now` means that Atlas does not know this device, or took it for away. Send `now` with everything, `songs` too, before asking again.
 - `devices`: all of them, the asking one too.
+- `mix` (Atlas 0.6.86 on): the mark of the Daily mix that was kept last, whichever day it is for, and left out while there is none. Another
+  one than before: ask `GET /api/daily-mix?day=…` for the mix of this device's own day (`server/atlas_mix.py`). It is no more than a
+  sign that there is something to ask for.
 
 `DEVICE` is what that device last said (below), without its songs, with `"here": true` and `age`: how many milliseconds ago it said so.
 Where the song is by now is `at + age / 1000` while `playing`, and it goes on from there by the clock of whoever shows it. No clock of one
@@ -95,7 +98,8 @@ again with them.
 | `repeat` | `mode`: `off`, `all`, `one` | |
 | `shuffle` | `on`, true or false | |
 | `jump` | `index`, `stamp` | Plays that song of the queue. Refuse it when the stamp is not the queue's any more |
-| `load` | `songs`, `index`, `at`, `playing`, `repeat`, `place` | Takes this queue in place of its own. `place` is the queue's `from` |
+| `load` | `songs`, `index`, `at`, `playing`, `repeat`, `place`, `beside` | Takes this queue in place of its own. `place` is the queue's `from`. `beside` is for "Play there" of something picked (below) |
+| `name` | `name`, one line of 60 characters at most | It is called that from now on, and keeps it, as if it had been typed there. Empty: the computer's own name again (Atlas 0.6.86 on) |
 | `bring` | | From a phone to a Mac: install the version you have on me. `did` says that it was heard; how it goes is in the Mac's `app` |
 
 Refusals have an `error`, a sentence for the screen: 404, the device is not here any more; 409, it does not take this command; 400, the
@@ -105,7 +109,7 @@ command is not written as above. A command that waited 15 seconds is dropped, so
 `ok` means that it is on its way. That it was done shows in the device's next `now`: `did` reaches `n`. The controller shows the
 press at once, and goes back to what the device says when nothing came after 5 seconds.
 
-## Play here, and play there
+## Play here, hand over, and play there
 
 **Play here** (this device takes over from another):
 
@@ -113,8 +117,13 @@ press at once, and goes back to what the device says when nothing came after 5 s
 2. Load that queue here and go to `at`, plus `age` while it plays there. Keep this device's own volume.
 3. As soon as sound comes out here, send the other one `pause`. When it can't be played here, send nothing: the music goes on where it was.
 
-**Play there** (hand this device's queue over): send `load` to the other one, and pause here as soon as its `now` has `did` at that number, no
+**Hand over** (this device's queue goes on over there): send `load` to the other one, and pause here as soon as its `now` has `did` at that number, no
 `said`, and `playing`. When that has not come after 10 seconds, go on playing here and say so.
+
+**Play there** (an album, a playlist, a song picked on this device begins on the other one, and nothing changes here): send `load` with those
+songs, `at` 0, `playing` true, the other one's own `repeat`, and `"beside": true`. Nothing is handed over then, so the one that gets it starts at `at`
+and not where the sender is by now, and it never sends the sender a `pause`. An ATLAS or an Atlas from before `beside` (0.6.86) plays
+it all the same.
 
 The songs of a queue are in the order they play. A shuffled queue arrives in its shuffled order, with shuffle off. Devices do not stop each
 other in any other way: two may play at once.

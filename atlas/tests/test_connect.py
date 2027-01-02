@@ -156,6 +156,37 @@ for what, odd in (("a word", "new"), ("a list", [old]), ("over 1 KB", {"a": "x" 
     check("an app that is %s is left out, and the rest counts" % what, code == 200 and "app" not in of(PHONE) and of(PHONE)["at"] == 77, told)
 del deep
 
+print("A name from another device, and Play there (onemix1)")
+the = connect.Connect(clock)
+the.post("now", says(PC, takes=["play", "load", "name"]))
+the.post("now", says(PHONE, kind="iphone"))
+code, told = the.post("do", {"from": PHONE, "to": PC, "do": "name", "name": "  Living\n room " + "x" * 80})
+got = the.listen(PC, the.boot, the.rev, 0, 0)[1]["commands"]
+check("a device is told what it is called, in one line of 60", code == 200 and got == [{"n": told["n"], "from": PHONE, "do": "name", "name": ("Living room " + "x" * 80)[:60]}], got)
+check("  an empty one goes along too: the computer's own name again", the.post("do", {"from": PHONE, "to": PC, "do": "name", "name": ""})[0] == 200 and the.listen(PC, the.boot, the.rev, told["n"], 0)[1]["commands"][0]["name"] == "")
+check("  none at all, or a number, is refused", [the.post("do", {"from": PHONE, "to": PC, "do": "name", **more})[0] for more in ({}, {"name": 7})] == [400, 400])
+check("  an app from before it isn't told", the.post("do", {"from": PC, "to": PHONE, "do": "name", "name": "Mine"}) == (409, {"error": "phone can't do that."}))
+album = {"from": PHONE, "to": PC, "do": "load", "songs": ["s5"], "index": 0, "repeat": "all", "place": None}
+the.post("do", dict(album, beside=True))
+the.post("do", dict(album, beside="yes"))
+the.post("do", album)
+check("what plays beside the sender says so, and nothing else does", [one.get("beside") for one in the.listen(PC, the.boot, the.rev, told["n"] + 1, 0)[1]["commands"]] == [True, None, None])
+
+print("Another Daily mix (onemix1)")
+told = the.listen(PC, the.boot, 0, 10 ** 15, 0)[1]
+check("without one nothing is said of it", "mix" not in told, told)
+rev, answer = told["rev"], []
+waits = threading.Thread(target=lambda: answer.append(connect.Connect.listen(the, PC, the.boot, rev, 10 ** 15, 20)))
+the.clock = time.monotonic          # a question that really stays open
+for device in the.devices.values():
+    device.seen = device.said_at = time.monotonic()
+waits.start()
+time.sleep(0.1)
+the.mix_is("c7719e02b6d3aa10")
+waits.join(5)
+check("the open questions hear of a new one at once", bool(answer) and answer[0][1]["mix"] == "c7719e02b6d3aa10" and answer[0][1]["rev"] == rev + 1, answer)
+the.clock = clock
+
 print("What is not as it should be")
 the = connect.Connect(clock)
 the.post("now", says(PC))

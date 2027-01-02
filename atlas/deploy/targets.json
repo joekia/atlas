@@ -89,6 +89,16 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_copies.py",
+      "dest": "scripts/atlas_copies.py",
+      "container": "atlas"
+    },
+    {
+      "src": "server/atlas_mix.py",
+      "dest": "scripts/atlas_mix.py",
+      "container": "atlas"
+    },
+    {
       "src": "server/atlas_words.py",
       "dest": "scripts/atlas_words.py",
       "container": "atlas"
@@ -143,6 +153,16 @@
     {
       "src": "doctor/doctor_repair.py",
       "dest": "scripts/doctor_repair.py",
+      "container": "doctor"
+    },
+    {
+      "src": "doctor/doctor_album.py",
+      "dest": "scripts/doctor_album.py",
+      "container": "doctor"
+    },
+    {
+      "src": "doctor/album_beets.py",
+      "dest": "scripts/album_beets.py",
       "container": "doctor"
     },
     {

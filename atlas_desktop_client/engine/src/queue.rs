@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Map, Value as Json, json};
 
+use crate::album::Moved;
 use crate::smart::{self, Facts, key_of, roll};
 
 mod file;
@@ -129,6 +130,8 @@ pub struct Queue {
     sleep: Option<Sleep>,
     /// What `clear_rest` took out last, for `undo_clear`.
     cleared: Option<Cleared>,
+    /// How often what it says of its songs changed while they stayed (`follow`).
+    followed: u64,
 }
 
 /// When the sound is to stop: at the end of a song, always. A time that is up lets the song that plays then
@@ -303,8 +306,32 @@ impl Queue {
     pub fn standing(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (&self.serials, self.at, self.repeat.word(), &self.straight).hash(&mut hasher);
+        (&self.serials, self.at, self.repeat.word(), &self.straight, self.followed).hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// An album has another number now, another name or another cover: so have its songs that are lined up, whose place and order
+    /// stay as they are. `album` is its page (`browse::album`). True when something here changed.
+    pub fn follow(&mut self, moved: &Moved, album: &Json) -> bool {
+        let mut changed = moved.follow(&mut self.from);
+        if self.from["kind"] == "album" && self.from["id"] == moved.id && self.from["name"] != album["name"] {
+            (self.from["name"], changed) = (album["name"].clone(), true);
+        }
+        let now: HashMap<&str, &Json> = album["tracks"].as_array().into_iter().flatten().filter_map(|song| Some((song["id"].as_str()?, song))).collect();
+        let cleared = self.cleared.iter_mut().flat_map(|cleared| cleared.songs.iter_mut().map(|(_, song)| song));
+        for song in self.songs.iter_mut().chain(cleared) {
+            let Some(new) = song["id"].as_str().and_then(|id| now.get(id)) else {
+                changed |= moved.follow(song);
+                continue;
+            };
+            for field in ["title", "artist", "album", "album_id", "artist_id", "cover", "track", "disc"] {
+                if song[field] != new[field] {
+                    (song[field], changed) = (new[field].clone(), true);
+                }
+            }
+        }
+        self.followed += u64::from(changed);
+        changed
     }
 
     /// How many songs are lined up.

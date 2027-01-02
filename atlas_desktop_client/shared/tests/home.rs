@@ -502,6 +502,28 @@ fn a_question_nobody_knows_or_without_its_words_is_answered_in_words() {
     assert_eq!(quiet, Vec::<&&str>::new());
 }
 
+/// On this day asks for the songs that are not in the library too. Who does not ask is told nothing of them.
+#[test]
+fn a_days_missing_songs_are_told_to_who_asks_for_them() {
+    let folder = Folder::new();
+    let (home, _news) = home(&folder.0, &Chain::default());
+    // One listen on the second day there ever was, at noon.
+    let listens = json!({"v": 1, "dt": [129_600], "s": [-1], "songs": [], "albums": [], "artists": [], "outside": [["Blue Nines", "Tall Houses", "Attic"]], "families": [], "own": []}).to_string();
+    let navidrome = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/ping" => Reply::ok(""),
+        "/atlas/api/listens" if call.param("by").is_some() => Reply::json(&listens),
+        _ => Reply::refused(70, "not found"),
+    });
+    signs_in(&home, &navidrome);
+    let ask = |more: Json| {
+        let mut with = json!({"day": 1, "zone": [[0, 0]], "once": true});
+        with.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        home.ask("this_day_songs", with).unwrap()
+    };
+    assert_eq!((ask(json!({})), ask(json!({"missing": false}))), (json!([]), json!([])));
+    assert_eq!(ask(json!({"missing": true})), json!([{"id": null, "title": "Blue Nines", "artist": "Tall Houses", "album": "Attic", "nth": 0}]));
+}
+
 /// One time the device was opened: at which rate, whether as the song is, and every sample it was handed.
 #[derive(Default)]
 struct Heard {
@@ -669,7 +691,7 @@ fn the_volume_is_there_the_next_time() {
 }
 
 /// Two devices on one Atlas, asked by name as the app asks: each sees the other, a press here is done there, and a video that is on
-/// show takes it.
+/// show takes it. One gives the other its name, and has it play something.
 #[test]
 fn two_devices_know_each_other_once_they_are_asked_to() {
     let (navidrome, folders) = (navidrome(), [Folder::new(), Folder::new()]);
@@ -697,6 +719,23 @@ fn two_devices_know_each_other_once_they_are_asked_to() {
 
     mac.ask("connect_name", json!({"name": "Desk"})).unwrap();
     until("the new name", || phone.ask("connect", json!({})).unwrap()["devices"][1]["name"] == "Desk");
+    // Another one is given its name from here, and keeps it.
+    let list = mac.ask("connect_name", json!({"device": id, "name": "Pocket"})).unwrap();
+    assert_eq!(list["name"], "Desk");
+    assert_eq!(phone.ask("connect", json!({})).unwrap()["name"], "Pocket");
+    until("the iPhone's new name", || other()["name"] == "Pocket");
+    assert!(mac.ask("connect_name", json!({"device": "nobody", "name": "x"})).is_err());
+
+    // "Play there": over there it plays, and here nothing has changed.
+    let from = json!({"kind": "album", "id": "al-1", "name": "Souvlaki", "cover": null});
+    mac.ask("connect_play", json!({"device": id, "songs": songs(&["s-3", "s-4"]), "at": 1, "from": from})).unwrap();
+    let there = phone.ask("queue", json!({})).unwrap();
+    assert_eq!((&there["player"]["song"]["id"], &there["player"]["goes"], &there["from"]["name"]), (&json!("s-4"), &json!(true), &json!("Souvlaki")));
+    assert_eq!(mac.ask("queue", json!({})).unwrap()["songs"], json!([]));
+    assert_eq!(mac.ask("connect_play", json!({"device": id, "songs": [], "at": 0})).unwrap_err(), "There is nothing to play.");
+
+    // The Daily mix may be another one: said once Atlas is there.
+    assert!(phone_news.lock().unwrap().iter().any(|(name, news)| name == "mix" && *news == json!({})));
     phone.connect_bye();
     until("the iPhone to be away", || other()["here"] == false);
 }
