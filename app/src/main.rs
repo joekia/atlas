@@ -141,9 +141,9 @@ fn make_home(app: &tauri::App) -> Arc<Home> {
 
 /// What `Home` answers right where it is asked, one after the other: what is pressed twice is done in that order. None of it waits
 /// for the network. Everything else is asked on a thread of its own.
-const AT_ONCE: [&str; 29] = [
+const AT_ONCE: [&str; 28] = [
     "about", "artist_pick", "autoplay", "autoplay_set", "moving_far", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_switch", "playlist_pin", "queue",
-    "queue_add", "queue_clear", "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "room",
+    "queue_add", "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_remove", "queue_sleep", "queue_undo_clear", "room",
     "room_ask", "room_set", "video_trouble",
 ];
 

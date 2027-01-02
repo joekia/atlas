@@ -33,6 +33,13 @@ fn playing(names: &str, at: usize) -> Queue {
     queue
 }
 
+/// Takes one song out after the other, until there is none.
+fn takes_all_out(queue: &mut Queue) {
+    while !queue.is_empty() {
+        queue.remove(0).unwrap();
+    }
+}
+
 #[test]
 fn a_new_queue_is_empty_and_nothing_is_current() {
     let queue = Queue::new();
@@ -395,7 +402,7 @@ fn what_was_learnt_of_a_song_holds_when_a_page_brings_it_in_again_with_older_new
     queue.play(&page, 1).unwrap();
     assert_eq!(loved(&queue), [true, false, true], "a song nothing was learnt of keeps the page's word");
     // Added, the same.
-    queue.clear();
+    takes_all_out(&mut queue);
     queue.add(&page, false).unwrap();
     queue.add(&json!([{"id": "s-a", "title": "a"}]), true).unwrap();
     assert_eq!(loved(&queue), [true, true, false, true]);
@@ -583,9 +590,9 @@ fn shuffle_with_nothing_current_or_nothing_at_all() {
     assert!(order(&queue).starts_with('x'));
     queue.shuffle(false, 0);
     assert_eq!((queue.at(), order(&queue)), (None, "xabcdefgh".to_string()));
-    // Clearing leaves shuffle on, for the next list.
+    // With every song taken out shuffle stays on, for the next list.
     queue.shuffle(true, 3);
-    assert_eq!(queue.clear(), Then::Stop);
+    takes_all_out(&mut queue);
     assert!(queue.is_shuffled());
     queue.add(&songs("ab"), true).unwrap();
     queue.shuffle(false, 0);
@@ -655,15 +662,6 @@ fn taking_the_current_song_out_plays_the_one_after_it() {
     // The first one: the second takes its place and plays.
     let mut queue = playing("abc", 0);
     assert_eq!((queue.remove(0), line(&queue)), (Ok(Then::Play), "[b]c".to_string()));
-}
-
-#[test]
-fn clearing_empties_the_queue_and_stops_the_sound() {
-    let mut queue = playing("abc", 1);
-    queue.repeat("one").unwrap();
-    assert_eq!(queue.clear(), Then::Stop);
-    assert_eq!(queue.told(Then::Stop), empty("one", "stop"), "how it repeats is kept");
-    assert_eq!(Queue::new().clear(), Then::Stop);
 }
 
 #[test]
@@ -1089,7 +1087,7 @@ mod on_disk {
         q.next();
         q.progress("a", serial, 30);
         assert_eq!(q.told(Then::Stay)["position"], 0);
-        q.clear();
+        takes_all_out(&mut q);
         drop(q);
         saved.save(&queue).unwrap();
         assert!(folder.open("me").1.lock().unwrap().is_empty());
