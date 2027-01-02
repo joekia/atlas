@@ -30,7 +30,7 @@ from atlas_memory import Unsure, navidrome, reading
 from atlas_plays import opened, when
 
 # Of Atlas's folder, of Doctor's and of Navidrome's: files, and folders with everything of these kinds in them. What can be worked out
-# or fetched again stays out: covers, artists' looks, the moving covers, the sound map's numbers, and the photos Navidrome fetches for
+# or fetched again stays out: covers, artists' looks, the moving covers, the Opus copies, the sound map's numbers, and the photos Navidrome fetches for
 # itself (artwork/hashed, 3.7 GB of them on Dec 30, 2026: too much for a file that is made anew each month).
 ATLAS = ("listens.json", "moments.json", "wants.json", "playlist-folders.json", "playlists-removed.json", "releases-ignored.json", "nd-playlists.json",
          "songkeys.json", "credits.json", "apple-credits.json", "videos-wrong.json", "videos-at.json", "lyric-sounds.json", "stories.json")
