@@ -1158,7 +1158,7 @@ mod on_disk {
         saved.save(&queue).unwrap();
         saved.sign_in(&folder.0, "server one".into(), &queue);
         assert_eq!(line(&queue.lock().unwrap()), "a[b]");
-        queue.lock().unwrap().clear();
+        takes_all_out(&mut queue.lock().unwrap());
         saved.save(&queue).unwrap();
         assert_eq!(folder.read("server one"), "", "clear must override the old file");
         assert_eq!(folder.read("server two"), "c[d]");

@@ -367,6 +367,8 @@ fn finds_the_download(folder: &Folder, chain: &Chain) {
         let cover = home.media(&format!("/cover/al-1_66f1/{size}"), None);
         assert_eq!((cover.status, cover.body.len()), (200, 3_000), "{size}");
     }
+    // How songs come is the device's own setting: the app says it at each start.
+    home.ask("download_way", json!({"way": "small", "fetches": true})).unwrap();
     assert_eq!(home.ask("available", json!({"ids": ["s-1", "s-2", "s-3"]})).unwrap(), json!(["s-1", "s-2"]));
     let told = home.ask("downloads", json!({})).unwrap();
     assert_eq!((&told["albums"], &told["waits"]), (&json!(["al-1"]), &json!(0)));
