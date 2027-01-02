@@ -247,12 +247,12 @@ async function chooseCover(id) {
 // ---- Moving songs
 
 // These songs go to other places: `ways` are `{at, song, to}`. Then the playlist is asked for again, and drawn as it is now.
-async function moveSongs(list, ways) {
+async function moveSongs(list, ways, title) {
   if ((await changeList("playlist_places", { id: list.id, songs: ways })) === undefined) {
     return;
   }
-  carryKept(["playlist_places", { id: list.id, songs: ways.map(({ at, song, to }) => ({ at: to, song, to: at })) }], list.id);
-  severalLetGo();
+  const move = carryKept(["playlist_places", { id: list.id, songs: ways.map(({ at, song, to }) => ({ at: to, song, to: at })) }], list.id);
+  severalSay(ways.length > 1 ? `${ways.length} songs moved` : `"${title || "No title"}" moved`, () => carryBack(move));
   await refresh();
   const grip = view.querySelector(`.track[data-at="${ways[0].to}"] .grip`);
   if (grip) {
@@ -284,7 +284,7 @@ function makeGrip(row, list, songs, at) {
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       if (other && !event.repeat) {
-        moveSongs(list, [{ at: song.at, song: song.id, to: other.at }]);
+        moveSongs(list, [{ at: song.at, song: song.id, to: other.at }], song.title);
       }
     }
   });
@@ -342,7 +342,7 @@ function makeGrip(row, list, songs, at) {
       if (last) several.spent = performance.now() + 60;
       rows.forEach((other) => other.classList.remove("is-held", "is-before", "is-after"));
       if (moved && ways.some((one) => one.at !== one.to)) {
-        moveSongs(list, ways);
+        moveSongs(list, ways, pile[0].several.song.title);
       }
     };
     const up = () => end(true);
@@ -372,6 +372,7 @@ function longClock(seconds) {
 
 // A playlist as it is picked up (carry.js).
 const listInHand = (list) => ({ id: list.id, name: list.name || "No name", was: list.folder });
+const folderInHand = (folder) => ({ id: folder.id, name: folder.name, isFolder: true, was: folder.parent });
 
 function listCard(list) {
   const card = press("card", () => go({ kind: "playlist", id: list.id }));
@@ -406,24 +407,19 @@ function listEdits(list) {
       if (await askSure(`Take the cover of ${list.name} off? Navidrome then makes one from its albums.`, "Take it off")) changeAndShow("playlist_cover", { id: list.id, picture: null });
     }],
     ["folder", "Move to folder", async () => {
-      let folders;
+      let page;
       try {
-        const page = (await askPlaylists()).page;
+        page = (await askPlaylists()).page;
         if (page.why) {
           throw page.why;
         }
-        folders = page.folders;
       } catch (why) {
         saidHere(String(why), true);
         return;
       }
-      const to = await askFolder(`Move ${list.name} to`, folders, null);
-      if (to && (await changeList("playlist_put", { id: list.id, folder: to.id })) !== undefined) {
-        const folder = folders.find((one) => one.id === to.id);
-        // On the page of all of them it has another place now.
-        if (here && here.kind === "playlists") await refresh();
-        said("library-said", folder ? `${list.name} is in ${folder.name} now.` : `${list.name} is in no folder now.`, false);
-      }
+      carry.folders = page.folders;
+      const to = await askFolder(`Move ${list.name} to`, page.folders, null);
+      if (to) carryInto(listInHand(page.lists.find((one) => one.id === list.id) || list), to.id);
     }],
   ];
 }
@@ -437,7 +433,7 @@ function folderEdits(folder, folders) {
     }],
     ["folder", "Move to folder", async () => {
       const to = await askFolder(`Move ${folder.name} to`, folders, folder.id);
-      if (to) changeAndShow("folder_move", { id: folder.id, parent: to.id });
+      if (to) carryInto(folderInHand(folder), to.id);
     }],
   ];
 }
@@ -601,7 +597,7 @@ async function playlistsPlace(place, have) {
   const grid = el("div", "grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
-    makeDraggable(card, { id: one.id, name: one.name, isFolder: true, was: one.parent });
+    makeDraggable(card, folderInHand(one));
     const spot = el("div", "list-spot has-edit-only");
     spot.append(card, editKey("mini", one.name, () => folderEdits(one, folders)));
     grid.append(spot);

@@ -115,6 +115,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // By the number, all that are picked go together.
     const grip = async (nth) => { const box = await row(nth).locator(".grip").boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
     // What is said over the list pushed it down, and WebKit scrolls after it once the hand moves.
+    // At the end of the page, so that the sixth row is not at the edge, where the page would scroll on.
+    await page.evaluate(() => (scroller().scrollTop = scroller().scrollHeight));
     await row(0).hover();
     await calm();
     const [x, y] = await grip(5);
@@ -138,7 +140,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await shot(page, "several-menu");
     await page.locator(".edit-row", { hasText: "Play next" }).click();
     await calm();
-    is("Play next puts it there", (await asked("queue_add")).pop().songs.length === 1 && (await page.locator("#library-said").innerText()).includes("to play next"));
+    is("Play next puts it there", (await asked("queue_add")).pop().songs.length === 1 && (await page.evaluate(() => `${byId("library-said").innerText} ${document.querySelector(".several-said").innerText}`)).includes("to play next"));
     await opens(2);
     await page.locator(".edit-row", { hasText: "Pick several" }).click();
     is("Pick several begins with it", (await picked()) === "2");

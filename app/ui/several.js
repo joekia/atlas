@@ -205,9 +205,10 @@ async function severalDo(rows, act) {
 // Takes these songs out of the playlist they are in. The bar has an Undo then, and Ctrl+Z does the same (carry.js).
 async function severalOut(rows) {
   const { list } = rows[0].several, songs = rows.map((row) => ({ at: Number(row.dataset.at), song: row.dataset.song }));
-  if ((await changeAndShow("playlist_take", { id: list.id, songs })) === undefined) return;
-  carryKept(["playlist_back", { id: list.id, songs }], list.id);
-  severalSay(songs.length > 1 ? `${songs.length} songs taken out` : `"${rows[0].several.song.title || "No title"}" taken out`, carryBack);
+  const done = await changeAndShow("playlist_take", { id: list.id, songs });
+  if (done === undefined) return;
+  const move = carryKept(["playlist_back", { id: list.id, songs, left: done?.left }], list.id);
+  severalSay(songs.length > 1 ? `${songs.length} songs taken out` : `"${rows[0].several.song.title || "No title"}" taken out`, () => carryBack(move));
 }
 
 // What goes for one song as for many: sign, words, what it does, whether it needs a connection.

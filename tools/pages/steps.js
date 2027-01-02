@@ -5225,7 +5225,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await now();
   await page.locator("#ask").getByText("Years").click();
   await now();
-  is("a playlist is moved from its own page", /Sunday is in Years now/.test(await page.locator("#library-said").innerText()));
+  is("a playlist is moved from its own page", (await page.locator(".several-said").textContent()) === "Sunday is in Years now");
   await page.click("#back");
   await now();
   is("and Back shows it gone from the top", (await card("Sunday").count()) === 0);
@@ -5403,4 +5403,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./knob-steps.js")({ part, open, is, shot });
   await require("./several-steps.js")({ part, open, whole, is, shot });
   await require("./dial-steps.js")({ part, open, is, shot });
+  await require("./playlists-steps.js")({ part, open, is, shot });
 };
