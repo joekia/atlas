@@ -502,7 +502,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.26.0"
+DOCTOR_VERSION = "2.27.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1824,11 +1824,14 @@ def forget_album(aid):
     return f"Removed {a.albumartist} – {a.album} from beets (files untouched)."
 
 
-def trash_item(iid, batch=None):
+def trash_item(iid, batch=None, others=()):
+    """others: the ids of the other copies of this song, where one is picked out of several. The last one stays."""
     it = LIB.get_item(int(iid))
     if not it:
         return "Track already gone."
     path = p(it.path)
+    if others and not any(o and os.path.exists(p(o.path)) for o in map(LIB.get_item, map(int, others))):
+        return f"Refused: that is the only copy of {it.title} left, so it stays."
     batch = batch or new_batch(f"{it.artist} - {it.title}")
     if path not in shared_paths({it.id}) and os.path.exists(path) and inside_library(path):
         to_trash(path, batch)
@@ -2329,7 +2332,7 @@ def do_action(f):
     if op == "forget_album":
         return forget_album(f["id"])
     if op == "trash_item":
-        return trash_item(f["id"])
+        return trash_item(f["id"], others=[i for i in f.get("others", "").split(",") if i])
     if op == "forget_item":
         return forget_item(f["id"])
     if op == "forget_missing":
@@ -2685,7 +2688,8 @@ def view_tracks(r):
                 act = btn("forget_item", "Remove extra entry", "danger", "Remove this duplicate beets entry? The file stays.",
                           id=i["id"]) if n else '<span class="badge b-keep">Keep</span>'
             else:
-                act = btn("trash_item", "Trash", "danger", "Trash this track?", id=i["id"])
+                act = btn("trash_item", "Trash", "danger", "Trash this track?", id=i["id"],
+                          others=",".join(str(o["id"]) for o in g["items"] if o["id"] != i["id"]))
             rows.append(f"<tr><td>{esc(i['title'])}</td><td>{esc(a['album'] if a else '(single)')}</td>"
                         f"<td>{human(i['size'])}</td><td class='path'>{esc(rel(i['path']))}</td><td>{act}</td></tr>")
         label = "Same file, two beets entries" if g["same_file"] else esc(g["items"][0]["artist"])

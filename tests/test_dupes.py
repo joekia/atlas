@@ -238,5 +238,48 @@ check("the page merges by default when the folder is a part of the album you hav
       "a.files.length >= Math.max(...dups.map((d) => d.tracks || 0)) ? 'replace' :" in inbox_js      # what it picks: tests/inbox_replace.js
       and inbox_js.count("dupDefault(") == 2 and "|| 'replace'" not in inbox_js)
 
+print("Throwing out one copy of a song that is here twice")
+
+
+class Song:
+    def __init__(self, n, title, path):
+        self.id, self.artist, self.title, self.path = n, "Aphex Twin", title, path
+
+    def remove(self, **_):
+        LIB.songs.pop(self.id)
+
+
+class LIB:
+    songs = {}
+    get_item = staticmethod(lambda n: LIB.songs.get(n))
+
+
+TRASHED = []
+trash = lift(os.path.join(ROOT, "doctor", "library_doctor.py"), ["trash_item", "do_action"],
+             {"LIB": LIB, "p": lambda path: path, "report": dict, "new_batch": lambda label: "batch", "shared_paths": lambda ids: set(),
+              "inside_library": lambda path: True, "to_trash": lambda path, batch: (TRASHED.append(path), HERE.discard(path)), "tidy_dir": lambda *_: None,
+              "os": type("os", (), {"path": type("path", (), {"exists": staticmethod(lambda path: path in HERE), "dirname": staticmethod(os.path.dirname)})})})["do_action"]
+
+
+def songs(*ids):
+    """These are in beets, each with its file."""
+    global HERE
+    LIB.songs, HERE = {n: Song(n, "Nanou2", "%d.flac" % n) for n in ids}, {"%d.flac" % n for n in ids}
+    TRASHED.clear()
+
+
+songs(41, 42)
+first, second = trash({"op": "trash_item", "id": "41", "others": "42"}), trash({"op": "trash_item", "id": "42", "others": "41"})
+check("the first one goes, and the last one stays, also when its page still shows both",
+      (first, second, TRASHED) == ("Moved Aphex Twin – Nanou2 to trash.", "Refused: that is the only copy of Nanou2 left, so it stays.", ["41.flac"]) and 42 in LIB.songs, (first, second, TRASHED))
+songs(41, 42, 43)
+check("of three, two can go", [trash({"op": "trash_item", "id": n, "others": o})[:5] for n, o in (("41", "42,43"), ("42", "41,43"), ("43", "41,42"))] == ["Moved", "Moved", "Refus"])
+songs(41, 42)
+HERE.discard("42.flac")
+check("one whose file is gone is no copy", trash({"op": "trash_item", "id": "41", "others": "42"}).startswith("Refused") and not TRASHED)
+songs(41)
+check("an app of before says nothing of others, and has it thrown out as ever", trash({"op": "trash_item", "id": "41"}) == "Moved Aphex Twin – Nanou2 to trash." and TRASHED == ["41.flac"])
+check("Doctor's own page says which the others are", 'others=",".join(str(o["id"]) for o in g["items"] if o["id"] != i["id"])' in read("doctor", "library_doctor.py"))
+
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)
