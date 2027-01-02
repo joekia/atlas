@@ -503,7 +503,7 @@ the normal way from then on.
   Everything is in memory, and nothing of it goes to the log. A question stays open up to 25 s, on a thread of its own. It has no
   sign-in, like the rest of Atlas. A command makes one of Joey's devices play or stop: a test uses made-up devices, never his.
   `tests/test_connect.py`.
-- **One Daily mix for all devices (0.6.86, onemix1; Joey, Jan 2, 2027: "1 Yes"):** `server/atlas_mix.py` keeps the mix of each day and never
+- **One Daily mix for all devices (0.6.86, wholealbum1; Joey, Jan 2, 2027: "1 Yes"):** `server/atlas_mix.py` keeps the mix of each day and never
   makes one; the apps do. A new one counts only when it names the mark of the one it takes the place of, and the answer is always the mix
   that holds, so two devices at once end with one. Ids and a day go in, nothing else. A new one wakes Connect's open questions (`mix`).
   The same day Connect got `name` (a device is given a name from another one) and `beside` in `load` ("Play there": the sender plays on).

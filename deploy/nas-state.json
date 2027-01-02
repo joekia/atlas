@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "albumset",
+  "release": "wholealbum1",
   "installed": "2027-01-02",
   "versions": {
-    "atlas_server": "0.6.85",
+    "atlas_server": "0.6.86",
     "atlas_app": "0.6.75",
-    "doctor": "2.28.0",
+    "doctor": "2.29.0",
     "inbox": "2.21.0",
     "intake": "2.9"
   },
   "files": {
-    "scripts/atlas.py": "b1c39b867c665a89f3c086cf87b3e46710c5e5817e3adbfe0827353dd57d9b79",
-    "scripts/library_doctor.py": "e0c6c66ed57531a323b68923e3131fa56e71a0d499bd2ff93ebec9ae1896abe8",
+    "scripts/atlas.py": "9e9ee4a7b682fb9cbd68c031822336b854f1888d6aacfcc029b5868afe84ed62",
+    "scripts/library_doctor.py": "6b59067d011afc1d42b475d294c6159e6eb0a896b7cb05f27682c9b84885fee0",
     "scripts/doctor_inbox.py": "99f8a9bbe54ac29b82463bd579e38a3ac167a64844cefcf6462fc44f810e9a65",
     "scripts/doctor_intake.py": "6cf02fae0f07b5ac90199a754963ac1f8bf380bf71a0ac94d5d9c81d15c34cd9",
     "scripts/atlas_beets.py": "4d5d9928ffd7ecefd01cd39b3a92c2ebea6dcfb268b30b0b2fa3b499d421824d",
@@ -39,11 +39,12 @@
     "scripts/doctor_repair.py": "2b679a262ecff7cab00d1b04d095a2c043bd8aaa8f89d8601614b095f112e3cf",
     "scripts/atlas_english.py": "5189b14be679935e11bd256d0760ec41242ccf777cd6a5bd6a3e30da58ae6e95",
     "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff",
-    "scripts/atlas_connect.py": "cca0540fada9386c9c77dfb7796241e7a8c8767bb94656d6e7e5d3b0ac2ab822",
+    "scripts/atlas_connect.py": "66975e5ad347b70f0673d4eb929bf339e18a472dfc57493ae3b6556b79c89458",
     "scripts/atlas_backup.py": "8cd4c8038337bf7a3c6c8069c34f68cbf40d56a2b72c2f92f91f544ae458d902",
     "scripts/atlas_copies.py": "badbf0171e0d089dc022f7a1b5ac06dc07cda99505db6ab8aba13d052680c3fd",
-    "scripts/doctor_album.py": "ea6037e9dad5a2d04197d9f061e30746b8fd818bfadd68f5097e02b5886fca43",
-    "scripts/album_beets.py": "401bb8603a6e126349a25bc249bbb4d2061f8b3da52eecb15d4ffe9114b58109"
+    "scripts/doctor_album.py": "9622874e3f13b64b6cbc8f6a5595ce94378eb8a4da27a19979dc9b59e5d77a71",
+    "scripts/album_beets.py": "401bb8603a6e126349a25bc249bbb4d2061f8b3da52eecb15d4ffe9114b58109",
+    "scripts/atlas_mix.py": "e4e14d41124b3535eed8a1a6aec6e2dc5f2ab7b30914dc17ef156078da4663f0"
   },
   "app": "cf32381f0f841078dac26900ccb768d2347d707fc3adb237a1a48bfea619b675",
   "history": [
@@ -1132,6 +1133,14 @@
       "commit": "ac6885f90de8c6190f419e753e537a460b2325c9",
       "sha256": "b4c36bf4ebb85ef10ca66058085714b1134ea54ac97e6dab117978963bd2f6f5",
       "note": "An album's settings: another cover, its name and what tells it apart, import it again; each with an Undo for 14 days"
+    },
+    {
+      "release": "wholealbum1",
+      "action": "installed",
+      "date": "2027-01-02",
+      "commit": "402361b7b60f5597f55bc2ae5ed2866a1ea2efad",
+      "sha256": "67e423706fda0aef623a684823855d6b3ece1d50c5a3e054d86a78f1a6f7c2e3",
+      "note": "An album's page shows every song of its release; one Daily mix for all devices; names and Play there in Connect"
     }
   ]
 }
