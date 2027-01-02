@@ -3591,6 +3591,23 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.keyboard.press("Space");
     await page.keyboard.press("Control+ArrowUp");
     is("the player's keys steer it, and the picture stays", await page.evaluate(() => window.PRESSED.join() === "play,volume" && roomOn.wanted));
+    // The bar stands for the Mac (connect.js), while the picture shows what plays here.
+    await page.evaluate(() => {
+      const song = { id: "s-31", title: "Lanterns", artist: "Tall Houses", album: "Low Rooms", albumId: "al-31", cover: "al-31", length: 200 };
+      window.WERE = [pressNext, pressPrevious, pressLove, jumpTo];
+      window.PRESSED.length = 0;
+      pressNext = () => window.PRESSED.push("next"), pressPrevious = () => window.PRESSED.push("previous"), pressLove = () => window.PRESSED.push("love"), jumpTo = (to) => window.PRESSED.push(Math.round(to - playingAt()));
+      FAKE_EMIT("connect", (window.FAKE_FAR_LIST = { me: "pc", name: "This PC", on: true, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }, { device: "mac", here: true, name: "MacBook Pro", kind: "mac", takes: ["play", "pause", "next", "previous", "seek"], playing: true, at: 40, song, queue: { stamp: "a", index: 2, of: 12 } }] }));
+    });
+    await until(() => far.list);
+    await page.evaluate(() => farControl("mac"));
+    for (const key of ["Space", "Control+ArrowRight", "Control+ArrowLeft", "Control+ArrowUp", "Control+l", "Shift+ArrowRight", "Shift+ArrowLeft"]) await page.keyboard.press(key);
+    is("they steer what the picture shows, also while the bar controls another device", await page.evaluate(() => window.PRESSED.join() === "play,next,previous,volume,love,5,-5" && roomOn.wanted && !window.FAKE_ASKED.some(([name]) => name === "connect_send")));
+    await page.evaluate(() => {
+      farBack();
+      [pressNext, pressPrevious, pressLove, jumpTo] = window.WERE;
+      FAKE_EMIT("connect", (window.FAKE_FAR_LIST = { me: "pc", name: "This PC", on: true, devices: [] }));
+    });
     const side = await page.evaluate(() => byId("room").classList.contains("is-turned"));
     await plays(62);
     is("the next song has it the other way round", await until((side) => roomOn.scene.includes("s-62") && byId("room").classList.contains("is-turned") !== side, side) && await here() && (await page.locator("#room-text").textContent()).startsWith("Song 62"));

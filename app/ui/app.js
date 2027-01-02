@@ -1325,9 +1325,12 @@ document.addEventListener("keydown", (event) => {
   // What the key does, or nothing. Keys held down repeat only where that helps: louder, quieter, on, back.
   let does = null;
   let repeats = false;
+  // Across the room shows what plays here, so its keys are this player's own, whichever one the bar stands for.
+  const away = farHeld() && !roomOn.wanted;
+  const jumpBy = (seconds) => (away ? jumpOnBar(timeOnBar().at + seconds) : jumpTo(playingAt() + seconds));
   if (!command && !event.altKey && !event.shiftKey) {
     if (event.code === "Space") {
-      does = () => pressBar("play");
+      does = () => (away ? pressBar("play") : pressPlay());
     } else if (key === "/") {
       does = () => {
         mapOnly(false);
@@ -1338,30 +1341,30 @@ document.addEventListener("keydown", (event) => {
     }
   } else if (command && !event.altKey && !event.shiftKey) {
     if (key === "ArrowRight") {
-      does = () => pressBar("next");
+      does = () => (away ? pressBar("next") : pressNext());
     } else if (key === "ArrowLeft") {
-      does = () => pressBar("previous");
+      does = () => (away ? pressBar("previous") : pressPrevious());
     } else if (key === "ArrowUp") {
-      does = () => farHeld() || notchVolume(1);
+      does = () => away || notchVolume(1);
       repeats = true;
     } else if (key === "ArrowDown") {
-      does = () => farHeld() || notchVolume(-1);
+      does = () => away || notchVolume(-1);
       repeats = true;
     } else if (key === "[") {
       does = () => turnPage(back);
     } else if (key === "]") {
       does = () => turnPage(forward);
     } else if (key.toLowerCase() === "l") {
-      does = () => farHeld() || pressLove();
+      does = () => away || pressLove();
     }
   } else if (command && event.shiftKey && !event.altKey && key.toLowerCase() === "m") {
     does = () => byId("toggle-pop").click();
   } else if (event.shiftKey && !command && !event.altKey) {
     if (key === "ArrowRight") {
-      does = () => jumpOnBar(timeOnBar().at + 5);
+      does = () => jumpBy(5);
       repeats = true;
     } else if (key === "ArrowLeft") {
-      does = () => jumpOnBar(timeOnBar().at - 5);
+      does = () => jumpBy(-5);
       repeats = true;
     }
   } else if (event.altKey && !command && !event.shiftKey && ["ArrowLeft", "ArrowRight"].includes(key)) {
