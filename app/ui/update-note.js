@@ -24,7 +24,9 @@ function drawUpdateNote() {
   if (byId("bar-update-new").textContent !== words) noticesSoon();
   byId("bar-update-new").textContent = words;
   byId("bar-update").querySelector("img").src = atlasLogo();
-  if (open) open.querySelector(".update-new").textContent = words;
+  if (!open) return;
+  open.querySelector(".update-new").textContent = words;
+  artNumber(ready.number);
 }
 
 // Sent away or opened, it is not new in the list behind the bell any more.
@@ -37,7 +39,8 @@ function shutUpdateNote() {
 }
 
 // The moving ground of the panel (Joey, Dec 29, 2026, with a clip of flowing strokes): a grid of short strokes, each with a dot at
-// its end, that turn and light up in slow waves. The same numbers as on the Mac. It ends with the panel.
+// its end, that turn and light up in slow waves. The same numbers as on the Mac. It ends with the panel. It begins under the art
+// (release-art.js), where it would cross the bars and hide the number. The new look had it on top only, so there it is left out.
 function flowUnder(canvas) {
   const GRID = 13, STEPS = 10, STILL = 6;
   const pen = canvas.getContext("2d"), wide = canvas.clientWidth, high = canvas.clientHeight, sharp = devicePixelRatio || 1;
@@ -89,7 +92,7 @@ function flowUnder(canvas) {
 function openUpdate() {
   const ready = updateReady();
   if (!ready || byId("ask").open) return;
-  const part = el("form", "ask-part ask-update"), ground = el("canvas", "update-ground"), icon = el("img", "update-icon"), facts = el("dl", "update-facts"), keys = el("div", "line");
+  const part = el("form", "ask-part ask-update has-release-art"), ground = el("canvas", "update-ground"), icon = el("img", "update-icon"), facts = el("dl", "update-facts"), keys = el("div", "line");
   icon.src = atlasLogo();
   icon.alt = "";
   for (const [label, words, name] of [["New version", versionWords(ready), "update-new"], ["Current version", versionWords({ version: updates.version, number: updates.running }), "update-now"]]) {
@@ -98,7 +101,8 @@ function openUpdate() {
   const go = boxKey("Update", null, "submit"), says = el("p", "small", "ATLAS closes and opens again. Your song waits where it was.");
   keys.append(go, boxKey("Later", () => answerWith(null)));
   ground.setAttribute("aria-hidden", "true");
-  part.append(ground, icon, el("h2", "", updates.canary ? "ATLAS Canary" : "ATLAS"), facts, says, keys);
+  if (!refreshOn) part.append(ground);
+  part.append(artPlace(ready.number), icon, el("h2", "", updates.canary ? "ATLAS Canary" : "ATLAS"), facts, says, keys);
   part.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (part.classList.contains("is-going")) return;
@@ -116,7 +120,7 @@ function openUpdate() {
   });
   askWith([part]);
   seenUpdate();
-  flowUnder(ground);
+  if (!refreshOn) flowUnder(ground);
   go.focus();
 }
 

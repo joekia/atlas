@@ -73,8 +73,8 @@
 /* The panel of a new version (update-note.js). */
 .ask:has(.ask-update) { width: 386px; background: #000; }
 .ask-update { align-items: center; gap: 14px; padding-top: 34px; text-align: center; }
-/* The strokes are weaker where there is something to read. */
-.update-ground { position: absolute; inset: 0; width: 100%; height: 100%; mask-image: linear-gradient(#000 40%, rgb(0 0 0 / .3) 56%); }
+/* The strokes begin under the art, and are weak where there is something to read. */
+.update-ground { position: absolute; inset: 0; width: 100%; height: 100%; mask-image: linear-gradient(#0000 var(--art), rgb(0 0 0 / .4) calc(var(--art) + 40px), rgb(0 0 0 / .3) 56%); }
 .ask-update > :not(.update-ground) { position: relative; }
 .ask-update h2 { margin: 0 0 var(--space-4); font: 700 28px/28px var(--font-display); text-transform: uppercase; }
 .ask-update .ma-btn { padding: 10px var(--space-6); }
@@ -86,6 +86,14 @@
 .update-facts dd { text-align: right; }
 .ask-update .small { margin: 0; color: var(--ink-muted); }
 .ask-update .is-wrong { color: var(--signal); }
+/* The art on top of it (release-art.js). The new look has its size and its place in refresh/look.css. */
+.ask-update { --art: clamp(132px, 23vh, 150px); padding-top: calc(var(--art) + var(--space-2)); }
+.ask-update > .release-art { position: absolute; inset: 0 0 auto; height: var(--art); cursor: grab; touch-action: pinch-zoom; }
+.ask-update > .release-art:active { cursor: grabbing; }
+.release-art { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.release-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.release-art .ma-label { position: absolute; left: var(--update-pad, var(--space-4)); top: var(--space-4); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .ask-update > .release-art { cursor: default; touch-action: auto; } }
 
 @media (max-height: 680px) {
   .news-foot { padding: 10px 0 12px; }
