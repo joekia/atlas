@@ -160,6 +160,10 @@ fn answers(invoke: tauri::ipc::Invoke) {
         // Whether the window is in front is this side's to know.
         with["front"] = page.get_webview_window(page.label()).is_some_and(|window| row::front(&window) && !window.is_minimized().unwrap_or(false)).into();
     }
+    if what == "connect_send" {
+        // Each goes out on a thread of its own, and the other device is to have them in the order in which they were pressed.
+        with["place"] = home.connect_joins().into();
+    }
     if AT_ONCE.contains(&what.as_str()) {
         return resolver.respond(home.ask(&what, with).map_err(Into::into));
     }
