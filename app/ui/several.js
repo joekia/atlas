@@ -230,9 +230,19 @@ const severalOut = (rows) => takeTurn(async () => {
 const severalWays = (rows) => [
   ["playNext", "Play next", () => severalDo(rows, (songs) => addToQueue(songs, true))],
   ["playLast", "Add to queue", () => severalDo(rows, (songs) => addToQueue(songs, false))],
+  ...severalThere(rows),
   ["listAdd", "Add to playlist", () => severalDo(rows, addToPlaylist), true],
   ...(severalListed(rows) ? [["out", "Take out of the playlist", () => severalOut(rows), true]] : []),
 ];
+
+// "Play there" (there.js). Of a song of the past only the names are known, and it has none. What was picked is let go of once it plays,
+// unless others were picked meanwhile.
+function severalThere(rows) {
+  if (!rows.length || rows.some((row) => row.several.past)) return [];
+  const songs = rows.map((row) => row.several.song), was = several.rows;
+  if (songs.length === 1) return thereRow(thereSong(songs[0]));
+  return thereRow({ name: plural(songs.length, "song", "songs"), plays: "play", given: async (plays) => (await plays(songs)) && several.rows === was && severalLetGo() });
+}
 
 // Loves a song, or takes that back, where no key of its own says why it can't be: the player says it.
 const loveOrSay = (song, on) => loveSong(song, on).catch((why) => saidForNow(String(why), REFUSED_STAYS, true));
@@ -299,7 +309,7 @@ function drawSeveral() {
   if (!severalFoot) makeSeveralBar();
   severalFoot.hidden = !words;
   if (!words) return severalBar.replaceChildren();
-  const list = severalListed([...several.rows]), drawn = JSON.stringify([many > 0, list, Boolean(several.said?.undo)]);
+  const list = severalListed([...several.rows]), drawn = JSON.stringify([many > 0, list, severalThere([...several.rows]).length, Boolean(several.said?.undo)]);
   // Only the number changes while the hand still picks.
   if (severalBar.dataset.drawn !== drawn || !severalBar.children.length) {
     severalBar.dataset.drawn = drawn;
@@ -313,9 +323,10 @@ function drawSeveral() {
 
 function severalKeys(list) {
   const keys = severalWays([...several.rows]).filter(([sign]) => sign !== "out" || list).map(([sign, words, , online]) => {
-    const key = press(`several-key${online ? " online-only" : ""}`, () => {
-      const rows = severalPicked();
-      severalWays(rows).find(([one]) => one === sign)[2]();
+    const key = press(`several-key several-${sign}${online ? " online-only" : ""}`, () => {
+      const rows = severalPicked(), does = severalWays(rows).find(([one]) => one === sign)?.[2];
+      if (typeof does === "object") openEdit(key, plural(rows.length, "song", "songs"), does);
+      else does?.();
     });
     key.innerHTML = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">${SIGNS[sign]}</svg>`;
     key.append(el("span", "", words));

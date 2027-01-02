@@ -16,7 +16,7 @@ module.exports = async ({ part, open, is, shot }) => {
   const mac = { device: "mac", here: true, name: "MacBook Pro", kind: "mac", takes: ALL, playing: true, at: 40, repeat: "off", shuffle: false, song: song(31, "Lanterns"), sound: "FLAC 24/96", queue: { stamp: "a", index: 2, of: 12 } };
   const phone = { device: "phone", here: true, name: "iPhone", kind: "iphone", takes: ALL, playing: false, at: 12, repeat: "all", shuffle: true, song: song(47, "Salt Roads"), sound: "", queue: { stamp: "b", index: 0, of: 3 } };
   const pad = { device: "pad", here: false, name: "iPad", kind: "ipad", away: 2 * 3600e3 + 5000 };
-  const tells = (...others) => see((others) => FAKE_EMIT("connect", (window.FAKE_FAR_LIST = { me: "pc", name: "This PC", on: true, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }, ...others] })), others);
+  const tells = (...others) => see((others) => FAKE_EMIT("connect", (window.FAKE_FAR_LIST = { me: "pc", name: "Gaming PC", on: true, devices: [{ device: "pc", here: true, name: "Gaming PC", kind: "windows" }, ...others] })), others);
 
   // Before Atlas was reached once.
   await page.click("#go-explore");
@@ -24,7 +24,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await tells();
   is("then it stands between the queue and the mini player", await until(() => byId("toggle-devices").checkVisibility()) && await see(() => byId("toggle-queue").nextElementSibling.contains(byId("toggle-devices")) && byId("toggle-pop").previousElementSibling.contains(byId("toggle-devices"))));
   await page.click("#toggle-devices");
-  is("it opens the panel in the queue's place, with this PC on top", await until(() => byId("devices-box").checkVisibility() && !byId("queue-box").checkVisibility()) && (await page.locator(".device-card h3").innerText()).toUpperCase() === "THIS PC");
+  is("it opens the panel in the queue's place, with this PC on top", await until(() => byId("devices-box").checkVisibility() && !byId("queue-box").checkVisibility()) && (await page.locator(".device-card h3").innerText()).toUpperCase() === "GAMING PC");
   is("alone, it says how another device gets there", (await text("devices")).includes("ATLAS on your other devices shows here once it is open there."));
 
   // The others.
@@ -66,7 +66,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await wait(500);
   await shot(page, "devices-control");
   is("the panel shows the card of the one that was pressed", await see(() => byId("devices").scrollTop === 0));
-  is("the card on top is the Mac's, and this PC has one with the way back", /^MacBook Pro \| you control it/i.test((await cards())[0]) && /^This PC \| .+ \/ .+ \| Paused \| BACK$/i.test((await cards())[1]));
+  is("the card on top is the Mac's, and this PC has one with the way back", /^MacBook Pro \| you control it/i.test((await cards())[0]) && /^Gaming PC \| this PC \| .+ \/ .+ \| Paused \| BACK$/i.test((await cards())[1]));
   const at = await see(() => timeOnBar().at);
   await wait(700);
   is("its time runs on by itself", await see((at) => timeOnBar().at > at + 0.5 && timeOnBar().at < at + 3, at) && await see(() => Number(byId("seek").value) >= 40));
@@ -74,7 +74,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("Now playing, the queue and the system's keys stay with this PC", await see((own) => current().title === own && navigator.mediaSession.metadata?.title !== "Lanterns", own));
 
   await page.locator("#title").click({ button: "right", force: true });
-  is("its song has a menu on the bar, without what is the Mac's own", await until(() => !editMenu.hidden) && await see(() => [...editMenu.children].map((row) => row.textContent)).then((all) => all.length > 0 && !all.some((one) => /radio|Take out/.test(one)) && all[0] === "Add to playlist"));
+  is("its song has a menu on the bar, without what is the Mac's own", await until(() => !editMenu.hidden) && await see(() => [...editMenu.children].map((row) => row.textContent)).then((all) => all.length > 0 && !all.some((one) => /radio|Take out/.test(one)) && all.slice(0, 2).join() === "Play there,Add to playlist"));
   await page.keyboard.press("Escape");
   await page.click("#open-now");
   is("its cover on the bar leads to the devices, not to this PC's Now playing", await until(() => !devicesOnShow() && !nowIsOpen()));
@@ -129,7 +129,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("asks for the Mac's music, and the bar is this PC's", await until(() => !byId("device-held").textContent) && await see(() => window.FAKE_ASKED.filter(([name]) => name === "connect_here").map(([, given]) => given.device).join() === "mac"));
 
   // Atlas can't be reached.
-  await see(() => FAKE_EMIT("connect", (window.FAKE_FAR_LIST = { me: "pc", name: "This PC", on: false, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }] })));
+  await see(() => FAKE_EMIT("connect", (window.FAKE_FAR_LIST = { me: "pc", name: "Gaming PC", on: false, devices: [{ device: "pc", here: true, name: "Gaming PC", kind: "windows" }] })));
   is("without Atlas the key stays, and the panel says what is wrong", await until(() => byId("devices").textContent.includes("Atlas can't be asked right now.")) && await page.locator("#toggle-devices").isVisible());
 
   // Every size, with the longest names, and the bar in another device's hand.

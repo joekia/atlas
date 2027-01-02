@@ -75,7 +75,7 @@ function mixHead(page, whole) {
     about.append(signKeys([
       ["play", "Play · Daily mix", () => playSongs(songs, 0, fromMix(songs))], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)],
       ["again", "Get a new one", anotherMix, "online apart"], ["listAdd", "Keep as playlist", () => addToPlaylist(songs), "online"],
-    ]));
+    ], { name: "Daily mix", given: (plays) => plays(songs, fromMix(songs)) }));
   } else {
     about.append(el("p", "body", "There are no songs to make a mix from yet."));
   }

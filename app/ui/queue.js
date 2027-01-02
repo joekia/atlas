@@ -125,7 +125,7 @@ function moveInQueue(row, to) {
 function songMenu(from, row, song, at) {
   const all = [];
   if (songAt(row) > nextPlace()) all.push(["playNext", "Play next", () => moveInQueue(row, nextPlace())]);
-  if (lineUp) all.push(["listAdd", "Add to playlist", () => addToPlaylist([song])]);
+  if (lineUp) all.push(...thereRow(thereSong(song)), ["listAdd", "Add to playlist", () => addToPlaylist([song])]);
   all.push(...songLeads(song, row.querySelector(".cover")), ["out", "Take out of the queue", () => takeOut(row)]);
   openEdit(from, `"${song.title || "No title"}"`, all, at);
 }
@@ -143,7 +143,7 @@ document.querySelector(".bar-song").addEventListener("contextmenu", (event) => {
   }
   // The queue of another device, and its radio, are not this one's to change.
   const leads = songLeads(song).filter(([sign]) => ["albums", "artists"].includes(sign));
-  if (lineUp) leads.unshift(["listAdd", "Add to playlist", () => addToPlaylist([song])]);
+  if (lineUp) leads.unshift(...thereRow({ ...thereSong(song), but: far.held }), ["listAdd", "Add to playlist", () => addToPlaylist([song])]);
   if (leads.length) openEdit(from, `"${song.title || "No title"}"`, leads, at);
 });
 

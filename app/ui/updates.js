@@ -56,7 +56,7 @@ for (const happening of ["pointerup", "pointercancel", "blur"]) {
 // show (news-screen.js): it is left there until it is closed.
 function isQuiet() {
   return byId("news").hidden && (document.hidden || (
-    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open && !hubIsOpen() && !several.rows.size && !(barOnShow() && notesOpen.some((one) => one.clock))
+    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open && !hubIsOpen() && !several.rows.size && !(barOnShow() && notesOpen.some((one) => one.clock || one.node.matches(".is-short")))
   ));
 }
 

@@ -119,7 +119,7 @@ function chainPage(place, page, light) {
         const made = called !== null && (await changeList("playlist_make", { name: called, songs: songs.map((song) => song.id) }));
         if (made) go({ kind: "playlist", id: made.id });
       }, "online"]] : []),
-    ]));
+    ], { name, given: (plays) => plays(songs, from) }));
     let nth = 0;
     steps.replaceChildren(...got.people.flatMap((person, at) => {
       const who = el("div", "chain-who"), link = got.links[at], card = chainCard(person);

@@ -32,7 +32,9 @@ const CHANGES = [
       "The panel of a new version follows your music: the song that plays lights the update's number. Drag or press it to play with the bars.",
       "Playlists can have small covers: the key beside All playlists changes them, in folders too.",
       "In the Inbox, a song of a playlist can be imported alone: the plus in its row, or the right mouse button.",
-      "On this day also shows the songs that are not in your library, in grey, each with a bookmark that puts it on your wishlist."
+      "On this day also shows the songs that are not in your library, in grey, each with a bookmark that puts it on your wishlist.",
+      "Give each of your devices a name: the pencil beside it in Devices.",
+      "Play there: a song, several, an album, a playlist or the Daily mix plays on another of your devices. What plays here plays on."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",

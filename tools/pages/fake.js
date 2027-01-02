@@ -1138,13 +1138,31 @@
     }])),
     // Your devices: `FAKE_FAR_LIST`, or Atlas was never reached. A press is refused with the words in `FAKE_FAR_REFUSES`, and
     // answered once `FAKE_FAR_WAITS` is over.
-    connect: () => window.FAKE_FAR_LIST || { me: "pc", name: "This PC", on: false, devices: [{ device: "pc", here: true, name: "This PC", kind: "windows" }] },
+    connect: () => window.FAKE_FAR_LIST || { me: "pc", name: "Gaming PC", on: false, devices: [{ device: "pc", here: true, name: "Gaming PC", kind: "windows" }] },
     connect_send: async () => {
       await window.FAKE_FAR_WAITS;
       if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
       return null;
     },
     connect_again: () => null,
+    // A device keeps its name, and an empty one is the one it came with.
+    connect_name: async ({ device, name }) => {
+      await window.FAKE_FAR_WAITS;
+      if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
+      const list = (window.FAKE_FAR_LIST = JSON.parse(JSON.stringify(answers.connect()))), id = device || list.me, called = name || { pc: "Gaming PC", mac: "MacBook Pro", phone: "iPhone", pad: "iPad" }[id];
+      for (const one of list.devices) if (one.device === id) one.name = called;
+      if (id === list.me) list.name = called;
+      return list;
+    },
+    // Another one plays what was picked here. What comes of it there, the list says.
+    connect_play: async ({ device, songs, at }) => {
+      await window.FAKE_FAR_WAITS;
+      if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
+      const list = JSON.parse(JSON.stringify(answers.connect())), one = list.devices.find((other) => other.device === device);
+      Object.assign(one, { playing: true, at: 0, song: { id: songs[at], title: `Song ${songs[at]}`, artist: "Tall Houses", album: "Low Rooms", albumId: "al-1", cover: "al-1", length: 200 }, queue: { stamp: "p", index: at, of: songs.length } });
+      window.FAKE_EMIT("connect", (window.FAKE_FAR_LIST = list));
+      return null;
+    },
     connect_here: async () => {
       await window.FAKE_FAR_WAITS;
       if (window.FAKE_FAR_REFUSES) throw window.FAKE_FAR_REFUSES;
