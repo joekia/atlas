@@ -548,6 +548,9 @@ module.exports = async ({ part, open, is, shot }) => {
   is("a press puts it on the wishlist, as in History", await until(() => document.querySelector("#view .absent .want-key").matches(".is-on")) && (await marks())[0] === `${ON} *` && await see((year) => { const [{ what }] = window.FAKE_ASKED.filter(([name]) => name === "want_add").map(([, given]) => given); return what.kind === "song" && what.title === `Missing 1 of ${year}` && what.artist === "Outsider" && what.album === "Elsewhere" && what.source === "stats"; }, YEAR - 1));
   await grey(0).locator(".want-key").click();
   is("and another takes it off again", await until(() => !document.querySelector("#view .absent .want-key").matches(".is-on")) && (await marks())[0] === `${NOT} o` && (await asked("want_remove")).length === 1);
+  // (scrolled to first: a page that moves under the menu takes it away)
+  await grey(3).scrollIntoViewIfNeeded();
+  await wait(300);
   await grey(3).click({ button: "right" });
   is("the right button has the bookmark, and no more", await until(() => document.querySelector(".edit-row")?.checkVisibility()) && (await page.locator(".edit-row").allInnerTexts()).map((one) => one.trim()).join() === "Want it");
   await page.keyboard.press("Escape");
