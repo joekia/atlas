@@ -109,7 +109,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.mouse.up();
     await page.locator(".several-key", { hasText: "Take out of the playlist" }).click();
     await calm();
-    is("when it was changed meanwhile, that is said and they stay picked", (await page.locator("#library-said").innerText()).startsWith("The playlist was changed") && (await picked()) === "0,1");
+    const changed = await page.evaluate(() => byId("library-said").innerText || several.said?.words || "");
+    is(`when it was changed meanwhile, that is said and they stay picked (${changed}; ${await picked()})`, changed.startsWith("The playlist was changed") && (await picked()) === "0,1");
     await page.evaluate(() => (window.FAKE_CHANGED = false));
 
     // By the number, all that are picked go together.
@@ -135,7 +136,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const opens = async (nth, aside = 300) => { const at = await spot(nth, aside); await page.mouse.click(...at, { button: "right" }); return at; };
     const at = await opens(2);
     await page.waitForTimeout(250);
-    is("the other button opens a song's menu at the pointer", (await menu()) === "Play | Play next | Add to queue | Add to playlist | Take out of the playlist | Love | Go to the album | Go to the artist | Song radio | Pick several"
+    is(`the other button opens a song's menu at the pointer (${await menu()})`, (await menu()) === "Play | Play next | Add to queue | Add to playlist | Take out of the playlist | Love | Go to the album | Go to the artist | Song radio | Pick several"
       && await page.evaluate(([x, y]) => { const box = document.querySelector(".edit-menu").getBoundingClientRect(); return Math.abs(box.left - x) < 2 && box.top <= y + 1 && box.bottom >= y - 1 && box.bottom < byId("bar").getBoundingClientRect().top; }, at));
     await shot(page, "several-menu");
     await page.locator(".edit-row", { hasText: "Play next" }).click();
