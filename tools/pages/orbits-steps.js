@@ -120,11 +120,19 @@ module.exports = async ({ part, open, is, shot }) => {
       byId("toggle-queue").click();
       const back = at(.01);
       for (const one of all()) one.play();
-      await new Promise((done) => setTimeout(done, 700));
-      return { was, half, back, now: lies() };
+      // Until it lies still: a busy machine draws the way back slowly.
+      let now = lies(), still = 0;
+      for (let n = 0; n < 100 && still < 5; n++) {
+        await new Promise((done) => setTimeout(done, 100));
+        const then = lies();
+        still = all().length === 0 && then.join() === now.join() ? still + 1 : 0;
+        now = then;
+      }
+      return { was, half, back, now };
     });
     const near = ([one, other], [RS, x], far) => Math.abs(one / RS - 1) < far && Math.abs(other - x) < far;
     is("pressed again half way, the map turns round from where it is", !near(turned.half, turned.was, .01) && near(turned.back, turned.half, .01) && near(turned.now, turned.was, .0001));
+    if (near(turned.half, turned.was, .01) || !near(turned.back, turned.half, .01) || !near(turned.now, turned.was, .0001)) console.log(`     ${JSON.stringify(turned)}`);
     // A window that is pulled from upright to wide. The size of the page alone is changed here, as the browser does it in one go.
     const pulled = await sky(page).evaluate(async (m) => {
       const lies = () => m.frame.cam.x / m.frame.W, seen = [];
