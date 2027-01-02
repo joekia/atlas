@@ -185,3 +185,175 @@ fn all_of_them_go_on_the_wishlist_at_once_and_off_it_again() {
     assert_eq!(sent, [json!({"action": "wish", "id": "spotify-X"}), json!({"action": "unwish", "ids": ["w1", "w2"]})]);
     assert_eq!(absent::want_all(&server, "nope").unwrap_err(), "Atlas says: That playlist isn't there any more.");
 }
+
+// ---- an album, and the songs of its release
+
+/// Navidrome with an Atlas that says this of the album "al-1". Null: an Atlas from before this.
+fn release(album: Value) -> (FakeNavidrome, Server) {
+    let navidrome = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/atlas/api/album/al-1/songs" if !album.is_null() => Reply::json(&json!({"album": album}).to_string()),
+        "/atlas/api/album/two/songs" => Reply { status: 404, ..Reply::json(r#"{"error":"Navidrome shows 2 of your albums as this one.","why":"two"}"#) },
+        _ => Reply::page(404, "text/plain", b"Not found"),
+    });
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    (navidrome, server)
+}
+
+/// A release of `of` songs, of which these are here, by number: "s1" is the first one.
+fn songs_of(of: usize, here: &[usize]) -> Value {
+    let rows: Vec<Value> = (1..=of)
+        .map(|n| {
+            let is_here = here.contains(&n);
+            json!({"disc": 1, "no": n, "title": format!("Song {n}"), "artist": "Bobby Womack", "length": 129.0, "song": is_here.then(|| format!("s{n}")), "here": is_here, "apart": false, "want": null,
+                   "wish": (!is_here).then(|| json!({"kind": "song", "title": format!("Song {n}")})), "elsewhere": null})
+        })
+        .collect();
+    json!({"id": "al-1", "title": "Fly Me to the Moon", "artist": "Bobby Womack", "state": "known", "why": null, "hunting": true, "rows": rows, "others": [], "want": null,
+           "wish": {"kind": "album", "title": "Fly Me to the Moon", "why": "replace", "ref": "a548"}})
+}
+
+fn page_of(album: &Value, songs: &[&str]) -> Value {
+    let (_navidrome, server) = release(album.clone());
+    absent::on_album(&server, "al-1", &songs.iter().map(|one| one.to_string()).collect::<Vec<_>>())
+}
+
+/// The rows in short: "s10" for a song that is here, "1 Song 1" for one that is not, and "other s20" for one on no row of the release.
+fn in_short(page: &Value) -> Vec<String> {
+    let rows = page["rows"].as_array().unwrap().iter();
+    rows.map(|row| match (row["song"].as_str(), &row["absent"]) {
+        (Some(song), _) => format!("{}{song}", if row["disc"].is_null() { "other " } else { "" }),
+        (None, away) => format!("{} {}", away["number"], away["title"].as_str().unwrap()),
+    })
+    .collect()
+}
+
+#[test]
+fn an_albums_page_has_every_song_of_its_release() {
+    let page = page_of(&songs_of(12, &[10]), &["s10"]);
+    assert_eq!(in_short(&page)[8..11], ["9 Song 9", "s10", "11 Song 11"]);
+    assert_eq!((page["state"].as_str(), page["count"].as_str(), page["line"].as_str()), (Some("known"), Some("1 of 12 songs"), Some("This release has 12 songs. 11 are not in your library.")));
+    assert_eq!(page["all"], json!({"words": "Bookmark all 11", "what": {"kind": "album", "title": "Fly Me to the Moon", "why": "replace", "ref": "a548"}}));
+    assert_eq!((&page["off"], &page["missing"], &page["discs"], &page["more"], &page["again_in"], &page["anew"]), (&Value::Null, &json!(11), &json!(1), &Value::Null, &Value::Null, &json!(false)));
+    assert_eq!(
+        page["rows"][0],
+        json!({"disc": 1, "absent": {"number": 1, "title": "Song 1", "artist": "Bobby Womack", "who": "", "album": "Fly Me to the Moon", "seconds": 129.0, "late": false, "with_album": false, "elsewhere": null,
+                                     "again": {"kind": "song", "title": "Song 1"}, "wanted": null, "line": "", "more": "", "stands": "", "far": null, "retry": null}})
+    );
+    // Whoever plays on it with others is named.
+    let mut with_gull = songs_of(3, &[1]);
+    with_gull["rows"][1]["artist"] = "Bobby Womack feat. Gull".into();
+    assert_eq!(page_of(&with_gull, &["s1"])["rows"][1]["absent"]["who"], "Bobby Womack feat. Gull");
+}
+
+#[test]
+fn nothing_of_the_page_gets_lost() {
+    // Songs on no row of the release stand at the end, also those Atlas never heard of. And each stands once.
+    let page = page_of(&songs_of(4, &[2, 4]), &["s4", "x", "s2", "y"]);
+    assert_eq!(in_short(&page), ["1 Song 1", "s2", "3 Song 3", "s4", "other x", "other y"]);
+    assert_eq!(page["count"], "2 of 4 songs, 2 more");
+    // One that came in since the page was drawn: the page is to ask for the album again.
+    let page = page_of(&songs_of(3, &[1, 2]), &["s1"]);
+    assert_eq!((&page["anew"], page["rows"][1]["absent"]["line"].as_str(), &page["rows"][1]["absent"]["again"]), (&json!(true), Some("Imported. Here in a few minutes"), &Value::Null));
+}
+
+#[test]
+fn an_album_that_is_whole_stays_as_it_is() {
+    for all in [songs_of(3, &[1, 2, 3]), json!({"state": "whole", "rows": [], "others": [], "want": null, "wish": null})] {
+        let page = page_of(&all, &["s2", "s1", "s3", "x"]);
+        assert_eq!(page, absent::as_it_is("known"));
+    }
+}
+
+#[test]
+fn what_navidrome_has_elsewhere_or_not_yet_is_not_missing() {
+    let mut album = songs_of(4, &[1, 2, 3]);
+    album["rows"][1]["apart"] = true.into();
+    album["rows"][2]["song"] = Value::Null;
+    album["rows"][3]["elsewhere"] = json!({"song": "b7", "album": "The Best of", "album_id": "al-9"});
+    let page = page_of(&album, &["s1"]);
+    let line = |at: usize| page["rows"][at]["absent"]["line"].as_str().unwrap().to_string();
+    assert_eq!((line(1), line(2), line(3)), ("In your library, under another album".into(), "Imported. Here in a few minutes".into(), "You have it on “The Best of”".into()));
+    assert_eq!((&page["rows"][1]["absent"]["again"], &page["rows"][3]["absent"]["again"]["kind"], &page["rows"][3]["absent"]["elsewhere"]["album_id"]), (&Value::Null, &json!("song"), &json!("al-9")));
+    // One is missing: its own bookmark does it.
+    assert_eq!((page["line"].as_str(), &page["all"], &page["missing"], &page["again_in"], &page["anew"]), (Some("This release has 4 songs. One is not in your library."), &Value::Null, &json!(1), &json!(30), &json!(false)));
+}
+
+#[test]
+fn songs_on_the_wishlist_say_how_they_stand() {
+    let want = |dl: Value| json!({"id": "w1", "kind": "song", "title": "x", "hold": null, "dl": dl});
+    let mut album = songs_of(12, &[10]);
+    album["rows"][0]["want"] = want(Value::Null);
+    let page = page_of(&album, &["s10"]);
+    assert_eq!((page["line"].as_str(), page["all"]["words"].as_str(), &page["again_in"]), (Some("One of the 11 is on your wishlist."), Some("Bookmark the other 10"), &json!(30)));
+    album["rows"][2]["want"] = want(json!({"state": "waiting", "label": "In line"}));
+    album["rows"][5]["want"] = want(json!({"state": "downloading", "label": "Downloading 40%", "pct": 40}));
+    album["rows"][6]["want"] = want(json!({"state": "inbox", "finished": true, "label": "In your Inbox. Import it there"}));
+    let page = page_of(&album, &["s10"]);
+    assert_eq!((page["line"].as_str(), page["all"]["words"].as_str()), (Some("4 of the 11 are on your wishlist."), Some("Bookmark the other 7")));
+    let told = |at: usize| (page["rows"][at]["absent"]["line"].as_str().unwrap().to_string(), page["rows"][at]["absent"]["stands"].as_str().unwrap().to_string(), page["rows"][at]["absent"]["wanted"].clone());
+    let says = |line: &str, stands: &str| (line.to_string(), stands.to_string(), json!("w1"));
+    assert_eq!((told(0), told(2), told(5), told(6)), (says("On your wishlist", ""), says("In line at deepcrate", ""), says("Downloading 40%", "moving"), says("Waits in your Inbox", "here")));
+    assert_eq!(page["rows"][5]["absent"]["far"], 0.4);
+    for row in album["rows"].as_array_mut().unwrap().iter_mut().filter(|row| row["here"] != true) {
+        row["want"] = want(Value::Null);
+    }
+    let page = page_of(&album, &["s10"]);
+    assert_eq!((page["line"].as_str(), &page["all"]), (Some("All 11 are on your wishlist."), &Value::Null));
+    album["rows"][0]["want"] = Value::Null;
+    assert_eq!(page_of(&album, &["s10"])["all"], Value::Null);
+    let mut one = songs_of(2, &[1]);
+    one["rows"][1]["want"] = want(Value::Null);
+    assert_eq!(page_of(&one, &["s1"])["line"], "The one that is not in your library is on your wishlist.");
+}
+
+#[test]
+fn the_album_is_wanted_as_one() {
+    let mut album = songs_of(12, &[10]);
+    let whole = |dl: Value, hold: Value| json!({"id": "w9", "kind": "album", "title": "Fly Me to the Moon", "hold": hold, "dl": dl});
+    let mut with = |want: Value| {
+        for row in album["rows"].as_array_mut().unwrap().iter_mut().filter(|row| row["here"] != true) {
+            row["want"] = want.clone();
+        }
+        album["rows"][1]["want"] = json!({"id": "w1", "kind": "song", "title": "x", "hold": null, "dl": null});
+        album["want"] = want;
+        page_of(&album, &["s10"])
+    };
+    let page = with(whole(json!({"state": "waiting", "label": "In line"}), Value::Null));
+    assert_eq!((page["line"].as_str(), &page["off"], &page["all"]), (Some("The album is on your wishlist: in line at deepcrate."), &json!({"words": "Take it off", "id": "w9"}), &Value::Null));
+    // Its songs are marked with it, and can't be taken off one by one. One that had its own bookmark keeps it.
+    let row = &page["rows"][0]["absent"];
+    assert_eq!((row["line"].as_str(), &row["with_album"], &row["wanted"], &row["retry"]), (Some("With the album"), &json!(true), &Value::Null, &Value::Null));
+    assert_eq!((&page["rows"][1]["absent"]["wanted"], &page["rows"][1]["absent"]["with_album"]), (&json!("w1"), &json!(false)));
+    assert_eq!(with(whole(Value::Null, Value::Null))["line"], "The album is on your wishlist.");
+    assert_eq!(with(whole(Value::Null, true.into()))["line"], "The album is on your wishlist, for you to find.");
+    let page = with(whole(json!({"state": "inbox", "finished": true, "label": "In your Inbox. Import it there"}), Value::Null));
+    assert_eq!((page["line"].as_str(), page["stands"].as_str()), (Some("The album is on your wishlist: waits in your Inbox."), Some("here")));
+    let page = with(whole(json!({"state": "lost", "finished": true, "retry": "Get another copy", "label": "No files came through. The other user most likely refused them"}), Value::Null));
+    assert_eq!((page["line"].as_str(), &page["retry"], page["stands"].as_str()), (Some("The album is on your wishlist: no files came through."), &json!("w9"), Some("wrong")));
+}
+
+#[test]
+fn a_long_release_shows_the_first_ten_at_first() {
+    let late = |page: &Value| page["rows"].as_array().unwrap().iter().filter(|row| row["absent"]["late"] == true).count();
+    let page = page_of(&songs_of(57, &[3]), &["s3"]);
+    assert_eq!((page["more"].as_str(), late(&page), &page["rows"][10]["absent"]["late"], &page["rows"][11]["absent"]["late"]), (Some("Show all 56"), 46, &json!(false), &json!(true)));
+    let page = page_of(&songs_of(26, &[3]), &["s3"]);
+    assert_eq!((&page["more"], late(&page)), (&Value::Null, 0));
+    // Two discs of it: a heading for each, also for one with nothing of yours.
+    let mut two = songs_of(4, &[1]);
+    (two["rows"][2]["disc"], two["rows"][3]["disc"]) = (2.into(), 2.into());
+    assert_eq!(page_of(&two, &["s1"])["discs"], 2);
+}
+
+#[test]
+fn what_nobody_can_say_leaves_the_page_as_it_is() {
+    let (_navidrome, server) = release(Value::Null);
+    let ask = |id: &str| absent::on_album(&server, id, &["s1".to_string()]);
+    assert_eq!((ask("al-1"), ask("two")), (absent::as_it_is("unsure"), absent::as_it_is("unsure")));
+    let state = |state: &str| page_of(&json!({"state": state, "why": "MusicBrainz doesn't answer right now.", "rows": [], "others": [], "want": null, "wish": null}), &["s1"]);
+    assert_eq!(state("failed"), absent::as_it_is("unsure"));
+    let asked = state("looking");
+    assert_eq!((asked["state"].as_str(), &asked["again_in"], &asked["rows"], &asked["count"]), (Some("looking"), &json!(3), &json!([]), &Value::Null));
+    let none = state("none");
+    assert_eq!((none["state"].as_str(), none["line"].as_str(), &none["again_in"]), (Some("none"), Some("ATLAS does not know which release this is, so it cannot tell which songs are missing."), &Value::Null));
+}

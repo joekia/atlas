@@ -129,6 +129,10 @@ fn nas(after: Arc<AtomicUsize>) -> FakeNavidrome {
             "/doctor/api/album/picture/own-1.jpg" => Reply::page(200, "image/jpeg", &picture("of Doctor's")),
             "/doctor/api/state" => Reply::json(r#"{"token":"t"}"#),
             "/doctor/api/action" => Reply::json(&json!({"ok": true, "msg": "Starts in a moment", "job": job("j-3", "name", AFTER), "looking": true}).to_string()),
+            path if path == format!("/atlas/api/album/{id}/songs") && !is_gone => {
+                let row = |no: u32, song: Json| json!({"disc": 1, "no": no, "title": format!("Song {no}"), "artist": "Weezer", "length": 200, "here": !song.is_null(), "song": song, "apart": false, "want": null, "wish": {"title": "x"}, "elsewhere": null});
+                Reply::json(&json!({"album": {"id": id, "title": "Weezer", "artist": "Weezer", "state": "known", "why": null, "rows": [row(1, json!("s-1")), row(2, json!("s-2")), row(3, Json::Null)], "others": [], "want": null, "wish": null, "hunting": true}}).to_string())
+            }
             // Atlas looks through the library less often: it has the old number for now, and the old cover.
             "/atlas/api/lib" => Reply::json(&json!({"v": 2, "albums": [["a437", "Weezer", "Weezer", "ar", 1994, 2, 400, "FLAC 16/44", "x.jpg", "", [], "#aabbcc", "album", BEFORE, 0, "", "", 1]], "tracks": []}).to_string()),
             "/atlas/live/a437.mp4" => {
@@ -265,4 +269,22 @@ fn looking_and_pressing_wait_until_things_may_be_changed() {
     // The pictures come by the app's own address.
     assert_eq!(home.media("/album-cover/picture/own-1.jpg", None).body, picture("of Doctor's"));
     assert_eq!(home.cover_bytes("/album-cover/picture/own-1.jpg").unwrap(), picture("of Doctor's"));
+}
+
+#[test]
+fn the_songs_an_album_lacks_are_asked_for_by_the_number_it_has_now_and_are_told_once() {
+    let (folder, after) = (Folder::new(), Arc::new(AtomicUsize::new(0)));
+    let nas = nas(after.clone());
+    let (home, _) = home(&folder);
+    signs_in(&home, &nas);
+    after.store(1, Ordering::SeqCst);
+    home.ask("album_set_jobs", json!({})).unwrap();
+    let ask = |have: Json| home.ask("album_songs", json!({"id": BEFORE, "songs": ["s-1", "s-2"], "have": have})).unwrap();
+    let first = ask(Json::Null);
+    assert_eq!((first["page"]["count"].as_str(), &first["page"]["rows"][2]["absent"]["title"]), (Some("2 of 3 songs"), &json!("Song 3")));
+    assert_eq!(ask(first["mark"].clone()), json!({"same": true}));
+    // When Atlas has nothing to say that is no failure, and the page stays as it is.
+    after.store(2, Ordering::SeqCst);
+    let away = ask(first["mark"].clone());
+    assert_eq!((away["page"]["state"].as_str(), &away["page"]["rows"]), (Some("unsure"), &json!([])));
 }
