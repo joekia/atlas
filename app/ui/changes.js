@@ -25,7 +25,9 @@ const CHANGES = [
       "Right-click the song on the player bar for its menu, the same as in the queue: Add to playlist, Go to the album or the artist, Song radio, Take out of the queue.",
       "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never.",
       "An artist's page has their best known songs, their newest release and the genre. Favorites has a list of every song you love.",
-      "Settings, Orbits: the map over the whole window, without its frame and scales."
+      "Settings, Orbits: the map over the whole window, without its frame and scales.",
+      "An album's page has a pencil, beside the brush: its settings. Another cover from Apple Music or MusicBrainz, moving or still, seen on the page before you take it.",
+      "The same place changes an album's title and what tells it from others of the same name (\"Blue Album\"), or imports it again as another release. Hearts, plays, playlists and your cover stay, and each of these can be undone for 14 days."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",
