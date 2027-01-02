@@ -454,6 +454,18 @@ fn a_device_that_goes_away_has_the_other_player_go_on_from_there_and_the_song_is
 }
 
 #[test]
+fn a_device_that_goes_away_in_a_pause_starts_nothing() {
+    let mut table = Table::playing(2);
+    table.look(&table.deck("playing", 41.0));
+    assert_eq!(table.asks(Player::press_play), [Do::Pause]);
+    table.look(&table.deck("paused", 42.0));
+    let mut lost = table.deck("failed", 42.0);
+    lost["device_lost"] = json!(true);
+    table.look(&lost);
+    assert_eq!((table.shown()["other"]["on"].clone(), table.shown()["at"].clone(), table.sign()), (json!(false), json!(42.0), "play".to_string()));
+}
+
+#[test]
 fn a_song_that_breaks_off_says_so_and_play_starts_it_again() {
     let mut table = Table::playing(2);
     assert_eq!(table.look(&table.deck("failed", 42.0)), []);

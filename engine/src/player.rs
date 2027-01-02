@@ -585,7 +585,7 @@ impl Player {
             }
             Stands::Failed if deck["device_lost"] == true && here.id() == self.engine.song => {
                 // The device went away. The song is not at fault: the other player plays it on from where it was. What was
-                // heard of it is counted already, and the rest is not counted again.
+                // heard of it is counted already, and the rest is not counted again. One that is paused stays paused.
                 let from = self.engine.at;
                 self.note(format!("sound: the device was lost at {}. The web player plays the song on", clock(from)));
                 self.engine = Engine::default();
@@ -593,6 +593,7 @@ impl Player {
                 self.other_is_told = true;
                 if let Some(song) = here.song() {
                     self.give(song, from, false, here.now, &mut todo);
+                    self.other.on = was != Stands::Paused;
                 }
             }
             Stands::Failed => self.complains(bar::BROKE_OFF),
