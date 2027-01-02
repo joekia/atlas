@@ -199,6 +199,32 @@ fn an_artist_s_best_known_songs_are_here_or_can_be_wanted() {
     assert_eq!(sent(&is), [json!({"action": "add", "kind": "song", "title": "Not here", "artist": "Tall Houses", "album": "Later", "mbid": id(12), "source": "top-songs"})]);
 }
 
+/// A song that could not be asked for is not one that is gone: it is asked for once more, and a list with a hole never comes.
+#[test]
+fn best_known_songs_have_no_holes() {
+    static ASKED: AtomicU64 = AtomicU64::new(0);
+    static LATER: AtomicU64 = AtomicU64::new(1);
+    let is = FakeNavidrome::start(|call: &Call| match (call.path.as_str(), call.param("id")) {
+        ("/atlas/api/credits", _) => Reply::json(&json!({"v": 1, "people": [], "what": [], "albums": [], "songs": {}, "artists": [{"id": id(77), "name": "Tall Houses", "albums": ["al-1"]}]}).to_string()),
+        (path, _) if path.contains("topsongs") => {
+            let songs = ["s-1", "s-gone", "s-2"].map(|song| json!({"mbid": id(1), "title": song, "nd": song}));
+            Reply::json(&json!({"songs": songs}).to_string())
+        }
+        ("/rest/getSong", Some("s-gone")) => Reply::refused(70, "not found"),
+        // It answers the second time it is asked, and later not at all.
+        ("/rest/getSong", Some("s-2")) if ASKED.fetch_add(1, Ordering::SeqCst) != LATER.load(Ordering::SeqCst) => Reply::page(502, "text/plain", b"busy"),
+        ("/rest/getSong", Some(song)) => Reply::ok(&format!(r#""song":{{"id":"{song}","title":"{song}"}}"#)),
+        _ => Reply::page(404, "application/json", b"{}"),
+    });
+    let (server, folder, credits) = (Server::new(&is.base, "joey-test", "zebra-7").unwrap(), Folder::new(), Credits::default());
+    credits.open(folder.0.join("credits"));
+    let top = || wishes::top(&server, &credits, "Tall Houses", &["al-1".to_string()]);
+    let songs: Vec<Value> = top().unwrap()["songs"].as_array().unwrap().iter().map(|one| one["song"]["id"].clone()).collect();
+    assert_eq!(songs, ["s-1", "s-2"]);
+    LATER.store(u64::MAX, Ordering::SeqCst);
+    assert_eq!(top(), Err("Navidrome's address answered with HTTP 502.".to_string()));
+}
+
 #[test]
 fn when_atlas_looked_is_said_in_words() {
     let mut all = all();
@@ -253,6 +279,7 @@ fn nas() -> (FakeNavidrome, Server, Folder, Credits) {
             ("GET", path) if path.contains("getSong") && call.param("id").as_deref() == Some("s-1") => {
                 Reply::json(r#"{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"s-1","title":"Here","artist":"Tall Houses","artistId":"ar-1","album":"First","albumId":"al-1","duration":200}}}"#)
             }
+            ("GET", path) if path.contains("getSong") => Reply::refused(70, "not found"),
             ("POST", "/atlas/api/wants") if said["title"] == "Full" => Reply::page(400, "application/json", br#"{"error":"the wishlist is full (5,000 items)"}"#),
             ("POST", "/atlas/api/wants") if said["action"] == "retry" => Reply::json(r#"{"ok":true,"msg":"deepcrate will look for another copy of Doomsday."}"#),
             ("POST", "/atlas/api/wants") => Reply::json(r#"{"ok":true,"already":false,"item":{"id":"w-new"}}"#),

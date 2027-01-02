@@ -411,3 +411,30 @@ fn a_still_is_fetched_once_and_no_other_name_is_answered() {
     }
     assert_eq!(fake.calls().len(), before, "nothing was asked for");
 }
+
+/// Atlas hangs. Each song asks whether it has a video: they wait for one asking, and go by what was known before.
+#[test]
+fn while_atlas_hangs_it_is_asked_once_and_what_was_kept_counts() {
+    let folder = Folder::new();
+    {
+        let fake = library(&has(vec![("s1", DARE)]));
+        folder.opened().songs(&sign_in(&fake)).unwrap();
+    }
+    let kept = std::fs::read_to_string(folder.0.join("videos.json")).unwrap();
+    let hangs = FakeNavidrome::start_with_open_lines(|_: &Call| {
+        std::thread::sleep(Duration::from_millis(400));
+        Reply::page(504, "text/html", b"Gateway Timeout")
+    });
+    let (server, before) = (sign_in(&hangs), serde_json::from_str::<Value>(&kept).unwrap()["from"].as_str().unwrap().to_string());
+    std::fs::write(folder.0.join("videos.json"), kept.replace(&before, &hangs.base)).unwrap();
+    let videos = folder.opened();
+    let began = Instant::now();
+    std::thread::scope(|all| {
+        let asks: Vec<_> = (0..4).map(|_| all.spawn(|| videos.songs(&server))).collect();
+        assert!(asks.into_iter().all(|ask| ask.join().unwrap() == Ok(json!(["s1"]))));
+    });
+    // The next song does not wait again right away.
+    assert_eq!(videos.songs(&server).unwrap(), json!(["s1"]));
+    assert!(began.elapsed() < Duration::from_millis(900), "{:?}", began.elapsed());
+    assert_eq!(asked(&hangs, "/atlas/api/videos"), 1);
+}

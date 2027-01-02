@@ -49,4 +49,4 @@ autoplay lined up or that was added by hand shows its own cover, as everywhere.
 
 ## Where it stands
 
-First in Playlists under "Made for you", on its own page, on Explore, in the player bar and in the queue. On this day is not there on a date with nothing.
+On Explore, on its own page, in the player bar and in the queue. Not in Playlists (Joey, Jan 1, 2027: "Keep these two out of playlists and only in explore."). On this day is not there on a date with nothing.

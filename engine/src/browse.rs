@@ -12,7 +12,7 @@
 //!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use md5::{Digest, Md5};
@@ -22,6 +22,7 @@ use serde_json::json;
 pub use serde_json::Value as Json;
 
 use crate::account::sentence;
+use crate::queue::MOST;
 use crate::source::hex;
 use crate::sounds;
 use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SongOrder, SubsonicError};
@@ -30,6 +31,8 @@ use crate::subsonic::{Album, AlbumOrder, Artist, Server, Song, SongOrder, Subson
 pub const PAGE: usize = 60;
 /// How many songs a list of songs is asked for at a time.
 pub const SONGS_PAGE: usize = 100;
+/// And at a time when all that follow are lined up (`songs_after`): a library of 5,000 takes six calls.
+const SONGS_AT_ONCE: usize = 1000;
 /// The most a search shows of each kind.
 pub const FOUND_ARTISTS: usize = 12;
 pub const FOUND_ALBUMS: usize = 24;
@@ -46,9 +49,15 @@ pub const MOST_CHECKED: usize = 20;
 pub const LINE_OLD_UP: Duration = Duration::from_secs(10);
 pub const LINE_OLD_DOWN: Duration = Duration::from_secs(3);
 
+/// How long Navidrome has to refuse the sign-in before it counts as changed. After some wrong tries, from wherever, it turns
+/// the right password away too, for 20 s (`account::COUNTED_FOR`).
+pub const REFUSED_FOR: Duration = Duration::from_secs(25);
+
 /// How the line to Navidrome stands, for a notice at the top of the page: `{up, why, seconds}`. `why` is a
 /// sentence for the screen while the line is down, and null while it is up. `seconds` is how long it has
 /// stood this way. Navidrome is asked only when what the other calls have shown is old news.
+///
+/// `refused` is there, and true, once Navidrome takes the sign-in no more: then the page asks who is signed in again.
 pub fn line(server: &Server) -> Json {
     line_checked(server, LINE_OLD_UP, LINE_OLD_DOWN)
 }
@@ -56,7 +65,11 @@ pub fn line(server: &Server) -> Json {
 /// The same, with how old the news may be said by the caller.
 pub fn line_checked(server: &Server, old_up: Duration, old_down: Duration) -> Json {
     let line = server.check_line(old_up, old_down);
-    json!({"up": line.up, "why": line.why.as_deref().map(sentence), "seconds": line.lasted.as_secs()})
+    let mut told = json!({"up": line.up, "why": line.why.as_deref().map(sentence), "seconds": line.lasted.as_secs()});
+    if line.refused.is_some_and(|lasted| lasted >= REFUSED_FOR) {
+        told["refused"] = true.into();
+    }
+    told
 }
 
 /// The mark of an answer: the same for the same answer, another for any other.
@@ -156,6 +169,8 @@ pub(crate) fn a_song(song: &Song) -> Json {
         "cover": song.cover_art,
         "seconds": song.duration,
         "readout": song.readout(),
+        // How long its file is. By this a download knows that the file is another one now.
+        "bytes": song.size,
         "track": song.track,
         "disc": song.disc,
         "loved": song.starred,
@@ -177,6 +192,17 @@ pub(crate) fn a_song(song: &Song) -> Json {
 /// facts}`. `loved` is true when the song has Navidrome's star. `facts` is what a list can show beside it.
 pub fn song(server: &Server, id: &str) -> Result<Json, String> {
     server.song(id).map(|song| a_song(&song)).map_err(in_words)
+}
+
+/// The same, or None when the library has the song no more. Any other failure says nothing about the song: it is asked for once
+/// more, and then it is a failure.
+pub(crate) fn song_if_there(server: &Server, id: &str) -> Result<Option<Json>, SubsonicError> {
+    let ask = || match server.song(id) {
+        Ok(song) => Ok(Some(a_song(&song))),
+        Err(SubsonicError::Refused { code: 70, .. }) => Ok(None),
+        Err(why) => Err(why),
+    };
+    ask().or_else(|_| ask())
 }
 
 /// How many albums are asked for at once (`songs_in`).
@@ -235,10 +261,60 @@ pub fn artists(server: &Server) -> Result<Json, String> {
         .collect())
 }
 
-/// One artist and the artist's albums: `{id, name, loved, albums: [album], groups}`.
+/// One artist and the artist's albums: `{id, name, loved, albums: [album], groups, newest, genre}`. `newest` is the place in `albums`
+/// of the release of the last year, and `genre` the one that most of them have first. Each is null when nobody can say.
 pub fn artist(server: &Server, id: &str) -> Result<Json, String> {
     let (artist, albums) = server.artist(id).map_err(in_words)?;
-    Ok(json!({"id": artist.id, "name": artist.name, "loved": artist.starred, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups(&albums)}))
+    let groups = groups(&albums);
+    // Of several of one year it is the one that the page has first.
+    let years = groups.iter().filter_map(|set| set["newest"][0].as_u64()).map(|at| at as usize).filter(|at| albums[*at].year.is_some());
+    let newest = years.reduce(|one, other| if albums[other].year > albums[one].year { other } else { one });
+    Ok(json!({"id": artist.id, "name": artist.name, "loved": artist.starred, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups, "newest": newest, "genre": genre(&albums)}))
+}
+
+/// The genre that most of these albums have first. Of two with as many, the one that comes first.
+fn genre(albums: &[Album]) -> Option<&str> {
+    let mut many: Vec<(&str, usize)> = Vec::new();
+    for genre in albums.iter().filter_map(|album| album.genres.first()).map(String::as_str) {
+        match many.iter_mut().find(|(name, _)| *name == genre) {
+            Some((_, count)) => *count += 1,
+            None => many.push((genre, 1)),
+        }
+    }
+    many.into_iter().reduce(|one, other| if other.1 > one.1 { other } else { one }).map(|(genre, _)| genre)
+}
+
+/// How many of an artist's songs are told that were played most (`most_played`), and how many albums are asked for at a time.
+const MOST_PLAYED: usize = 20;
+const ALBUMS_AT_ONCE: usize = 3;
+
+/// The songs of an artist that were played most here, for where nobody can say which are the best known (`wishes::top`, and told
+/// as there): `{songs: [{song}]}`. A song that is on an album and on a single is there once.
+pub fn most_played(server: &Server, id: &str) -> Result<Json, String> {
+    let mut albums: Vec<Album> = server.artist(id).map_err(in_words)?.1.into_iter().filter(|album| album.plays > 0).collect();
+    albums.sort_by_key(|album| std::cmp::Reverse(album.plays));
+    let (mut all, mut found): (Vec<Song>, Vec<Song>) = (Vec::new(), Vec::new());
+    for few in albums.chunks(ALBUMS_AT_ONCE) {
+        // Each play of a song is one of its album too: an album that was played less than the last of these has none that belongs here.
+        if found.get(MOST_PLAYED - 1).is_some_and(|last| last.plays >= few[0].plays) {
+            break;
+        }
+        let told = std::thread::scope(|scope| few.iter().map(|album| scope.spawn(|| server.album(&album.id))).collect::<Vec<_>>().into_iter().map(|one| one.join()).collect::<Vec<_>>());
+        for one in told {
+            all.extend(one.map_err(|_| "ATLAS stopped part way.".to_string())?.map_err(in_words)?.1);
+        }
+        found = all.iter().filter(|song| song.plays > 0 && is_by(song, id)).cloned().collect();
+        found.sort_by_key(|song| std::cmp::Reverse(song.plays));
+        let mut titles = HashSet::new();
+        found.retain(|song| titles.insert(song.title.to_lowercase()));
+    }
+    found.truncate(MOST_PLAYED);
+    Ok(json!({"songs": found.iter().map(|song| json!({"song": a_song(song)})).collect::<Vec<_>>()}))
+}
+
+/// True when a song is by this artist, as far as anybody says whose it is: an album of theirs can have songs by others.
+fn is_by(song: &Song, id: &str) -> bool {
+    song.artist_ids.iter().chain(&song.artist_id).any(|one| one == id) || (song.artist_ids.is_empty() && song.artist_id.is_none())
 }
 
 /// The kinds of release an artist's page is set out in, in the order they are shown, each with its
@@ -333,18 +409,21 @@ pub fn albums(server: &Server, order: &str, from: usize) -> Result<Json, String>
     Ok(json!({"albums": albums.iter().map(an_album).collect::<Vec<_>>(), "next": next}))
 }
 
+fn song_order(name: &str) -> Result<SongOrder, String> {
+    match name {
+        "title" => Ok(SongOrder::ByTitle),
+        "artist" => Ok(SongOrder::ByArtist),
+        "newest" => Ok(SongOrder::Newest),
+        "plays" => Ok(SongOrder::MostPlayed),
+        _ => Err("That is not an order songs can be listed in.".to_string()),
+    }
+}
+
 /// The next `SONGS_PAGE` songs of the library, leaving out the first `from`: `{songs: [song], next, total}`.
 /// `order` is "title", "artist", "newest" (added last, first) or "plays" (played most, first). `next` is as in
 /// `albums`. `total` is how many songs there are in all, or null.
 pub fn songs(server: &Server, order: &str, from: usize) -> Result<Json, String> {
-    let order = match order {
-        "title" => SongOrder::ByTitle,
-        "artist" => SongOrder::ByArtist,
-        "newest" => SongOrder::Newest,
-        "plays" => SongOrder::MostPlayed,
-        _ => return Err("That is not an order songs can be listed in.".to_string()),
-    };
-    let found = server.songs(order, SONGS_PAGE, from).map_err(in_words)?;
+    let found = server.songs(song_order(order)?, SONGS_PAGE, from).map_err(in_words)?;
     let next = (found.taken >= SONGS_PAGE).then(|| from + found.taken);
     Ok(json!({"songs": found.songs.iter().map(a_song).collect::<Vec<_>>(), "next": next, "total": found.total}))
 }
@@ -385,6 +464,39 @@ pub fn check_albums(have: &[String], load: impl Fn(usize) -> Result<Json, String
         None => load(0)?,
     };
     Ok(marked(first))
+}
+
+/// A whole list asked for again by a page that has some parts of it on show. `have` is the marks of those parts, in order from
+/// the first. Each is asked for again with what `load` asks, as More does. Hands back `{same: true}` when nothing on show has
+/// changed, and otherwise `{parts: [part]}`: as many as the page has, for as long as the list goes on, each `{same: true}` or
+/// `{mark, page}`. So the list on show stays as long as it was, and only what is another is drawn again.
+pub fn check_parts(have: &[String], load: impl Fn(usize) -> Result<Json, String>) -> Result<Json, String> {
+    let (mut parts, mut next) = (Vec::new(), Some(0));
+    for mark in have {
+        let Some(from) = next else { break };
+        let page = load(from)?;
+        next = page["next"].as_u64().and_then(|next| usize::try_from(next).ok());
+        parts.push(unless_had(Ok(page), Some(mark))?);
+    }
+    if parts.len() == have.len() && parts.iter().all(|part| *part == same()) {
+        return Ok(same());
+    }
+    Ok(json!({"parts": parts}))
+}
+
+/// Every song of the library in an order of `songs`, leaving out the first `from`, as far as a queue holds them.
+pub fn songs_after(server: &Server, order: &str, from: usize) -> Result<Vec<Json>, String> {
+    let order = song_order(order)?;
+    let (mut all, mut from) = (Vec::new(), from);
+    while all.len() < MOST {
+        let found = server.songs(order, SONGS_AT_ONCE, from).map_err(in_words)?;
+        all.extend(found.songs.iter().map(a_song));
+        from += found.taken;
+        if found.taken < SONGS_AT_ONCE {
+            break;
+        }
+    }
+    Ok(all)
 }
 
 /// One album and its songs: an album's fields, and `discs` (how many discs its songs are on) and

@@ -13,14 +13,14 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use atlas_shared::Home;
 use audio_probe::account::Vault;
 use audio_probe::browse::Json;
 use audio_probe::keys;
-use audio_probe::updates::{self, Channel, Feed, Spare, Trouble, Updates};
+use audio_probe::updates::{self, Bell, Channel, Feed, Spare, Trouble, Updates};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Emitter, Manager, Wry};
 
@@ -78,9 +78,7 @@ pub struct Watch {
     updates: Arc<Updates>,
     dir: PathBuf,
     key: Mutex<Option<String>>,
-    /// True when a look is wanted now, and what wakes the thread that looks.
-    wanted: Mutex<bool>,
-    wake: Condvar,
+    bell: Bell,
     /// True when the app is to open again once it has closed.
     again: AtomicBool,
 }
@@ -96,14 +94,7 @@ impl Watch {
 
     /// Has the thread look now, and not when its rest is over.
     pub fn look_now(&self) {
-        *self.wanted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
-        self.wake.notify_all();
-    }
-
-    fn rest(&self, time: Duration) {
-        let wanted = self.wanted.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut wanted = self.wake.wait_timeout_while(wanted, time, |wanted| !*wanted).map_or_else(|poisoned| poisoned.into_inner().0, |woken| woken.0);
-        *wanted = false;
+        self.bell.ring();
     }
 
     fn told(&self) -> Json {
@@ -148,7 +139,7 @@ pub fn serve(context: &mut tauri::Context<Wry>) -> Watch {
         }),
     ));
     context.set_assets(Box::new(Pages { built_in, updates: updates.clone() }));
-    Watch { updates, dir, key: Mutex::default(), wanted: Mutex::default(), wake: Condvar::new(), again: AtomicBool::new(false) }
+    Watch { updates, dir, key: Mutex::default(), bell: Bell::default(), again: AtomicBool::new(false) }
 }
 
 fn tell(app: &tauri::AppHandle) {
@@ -185,6 +176,8 @@ pub fn follow(app: &tauri::AppHandle) {
             Err(why) => eprintln!("update: the key for GitHub could not be read from the keychain: {why}"),
         }
         tell(&app);
+        // Whether the look was asked for with a press, which waits for an answer.
+        let mut asked = false;
         loop {
             let feed = watch.key().and_then(|key| Feed::new(GITHUB, REPOSITORY, &key));
             let looked = feed.map(|feed| watch.updates.look(&feed, &|| tell(&app)));
@@ -197,22 +190,19 @@ pub fn follow(app: &tauri::AppHandle) {
                 tell(&app);
                 if failed {
                     watch.updates.ask_anew();
-                    watch.rest(NEXT_TRY);
+                    asked = watch.bell.rest(NEXT_TRY, None);
                     continue;
                 }
             }
-            if matches!(looked, Some(Ok(true))) {
+            if asked || matches!(looked, Some(Ok(true))) {
                 tell(&app);
             }
             let on_show = app.get_webview_window("main").is_some_and(|window| window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false));
             let trouble = looked.and_then(Result::err);
             let time = updates::rest(on_show, trouble.as_ref());
-            if matches!(trouble, Some(Trouble::Busy(_))) {
-                // GitHub asked to be left alone, so a press or a new window does not cut this short.
-                std::thread::sleep(time);
-            } else {
-                watch.rest(time);
-            }
+            // GitHub asked to be left alone: a press or a new window does not cut this short.
+            let busy: &dyn Fn() = &|| tell(&app);
+            asked = watch.bell.rest(time, matches!(trouble, Some(Trouble::Busy(_))).then_some(busy));
         }
     });
 }

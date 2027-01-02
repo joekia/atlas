@@ -31,8 +31,9 @@ function farAt(device) {
   return Math.min((stands.at || 0) + (farGoes(stands) ? (performance.now() - since) / 1000 : 0), stands.song?.length || 0);
 }
 
-function farAgo(away) {
-  const minutes = Math.floor((away || 0) / 60000);
+// For how long a device has been gone. The list says it once, so the time since then counts too.
+function farAgo(device) {
+  const minutes = Math.floor(((device.away || 0) + performance.now() - far.told) / 60000);
   return minutes < 1 ? "Just now" : minutes < 60 ? `${minutes} min ago` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
 }
 
@@ -112,9 +113,9 @@ async function farSend(key, id = far.held, at = 0) {
 
 // What was done, until the list says so itself.
 function farSettle(id, done) {
-  const now = farOthers().map((one) => [one, farAt(one)]);
-  for (const [one, at] of now) one.at = at;
-  far.told = performance.now();
+  const now = farOthers().map((one) => [one, farAt(one)]), time = performance.now();
+  for (const [one, at] of now) Object.assign(one, { at, away: (one.away || 0) + time - far.told });
+  far.told = time;
   const one = farOthers().find((other) => other.device === id);
   if (one && one.song?.id === done.song?.id) Object.assign(one, { playing: done.playing, shuffle: done.shuffle, repeat: done.repeat });
 }
@@ -315,13 +316,14 @@ const ownTime = () => (current() ? `${clock(playingAt())} / ${clock(songLength()
 // The list can be a newer one by then, so the device is looked for anew.
 function farTime(id) {
   const device = farOthers().find((one) => one.device === id);
+  if (device && !device.here) return farAgo(device);
   return device?.song ? `${clock(farAt(device))} / ${clock(device.song.length || 0)}` : "";
 }
 
 function drawDevices() {
   if (document.readyState === "loading" || !devicesOnShow()) return;
   const held = farHeld(), own = current(), goes = playing.goes, others = farOthers().map(farShown);
-  const now = JSON.stringify([others.map((one) => ({ ...one, at: 0, age: 0, away: one.here ? 0 : farAgo(one.away) })), far.list?.on, far.held, far.brings, far.said, own && [own.id, own.title, own.artist, own.album, own.cover], goes, { ...soundTold, speaker: Boolean(soundTold.speaker) }]);
+  const now = JSON.stringify([others.map((one) => ({ ...one, at: 0, age: 0, away: 0 })), far.list?.on, far.held, far.brings, far.said, own && [own.id, own.title, own.artist, own.album, own.cover], goes, { ...soundTold, speaker: Boolean(soundTold.speaker) }]);
   if (now === devicesDrawn) return;
   [devicesDrawn, deviceTimes] = [now, []];
   const box = byId("devices"), at = box.contains(document.activeElement) ? document.activeElement.dataset.at : null, scrolled = box.scrollTop, parts = [];
@@ -344,7 +346,7 @@ function drawDevices() {
     const can = one.here && one.song;
     parts.push(deviceCard({
       sign: farKind(one).sign, called: farName(one), song: one.here && one.song ? { ...one.song, album_id: one.song.albumId } : null, goes: farGoes(one), away: !one.here,
-      end: one.here ? deviceTime(() => farTime(one.device)) : el("span", "ma-data", farAgo(one.away)), keys: farGives(one) ? deviceKeys(farHere(one), !farGoes(one)) : null,
+      end: deviceTime(() => farTime(one.device)), keys: farGives(one) ? deviceKeys(farHere(one), !farGoes(one)) : null,
       takes: can ? () => farControl(one.device) : null, help: `Control ${farName(one)} from here`, at: `take ${one.device}`,
     }));
   }

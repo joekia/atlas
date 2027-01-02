@@ -91,6 +91,10 @@ function chooseFile(endings) {
   });
 }
 
+// The pictures this page can read. A photo from an iPhone is often a HEIC, which it can't.
+const PICTURES = ".jpg,.jpeg,.png,.webp,.avif,.gif,.bmp";
+const notAPicture = (file) => (/\.hei[cf]$/i.test(file.name) ? "HEIC photos can't be read here. Save it as a JPG first, and choose that one." : "That picture can't be read. A PNG or a JPEG works.");
+
 const sendFile = (part, name, bytes) => tauri.core.invoke("pick_file", new Uint8Array(bytes), { headers: { part, name: encodeURIComponent(name) } });
 
 const addressOf = (file) => new Promise((done, failed) => {
@@ -110,7 +114,7 @@ async function pictureOf(file, logo) {
   const image = new Image();
   image.src = await addressOf(file);
   await image.decode().catch(() => {
-    throw "That picture can't be read. A PNG, a JPEG or an SVG works.";
+    throw notAPicture(file);
   });
   const most = logo ? LOGO_MOST : BACK_MOST, side = Math.max(image.naturalWidth, image.naturalHeight);
   if (!side) throw "That picture doesn't say how large it is. Try a PNG.";
@@ -251,7 +255,7 @@ const addLogo = adding(async () => {
 });
 
 const addBack = adding(async () => {
-  const file = await chooseFile(".jpg,.jpeg,.png,.webp,.heic");
+  const file = await chooseFile(PICTURES);
   const { bytes, w, h } = await pictureOf(file, false);
   const kept = await sendFile("picture", file.name, bytes);
   await repick({ back: "own", own_back: { f: kept.f, w, h } });

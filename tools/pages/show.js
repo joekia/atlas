@@ -61,7 +61,8 @@ function news(name, releases) {
 }
 
 // `releases` can be changed on the page that comes back, as `page.releases`: an update goes in at the next reload.
-async function open(browser, size, hash, strict, { releases = 0, before } = {}) {
+// `covers` is one picture for every cover.
+async function open(browser, size, hash, strict, { releases = 0, before, covers } = {}) {
   const page = await browser.newPage({ viewport: size });
   page.releases = releases;
   page.on("pageerror", (why) => wrong.push(`an error on the page: ${why.message}`));
@@ -69,7 +70,7 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/cover/")) {
-      return route.fulfill({ contentType: "image/svg+xml", body: cover(decodeURIComponent(url.pathname.split("/")[2])) });
+      return route.fulfill({ contentType: "image/svg+xml", body: covers || cover(decodeURIComponent(url.pathname.split("/")[2])) });
     }
     if (url.pathname.startsWith("/pick/")) {
       return look(route, "white");
@@ -92,7 +93,7 @@ async function open(browser, size, hash, strict, { releases = 0, before } = {}) 
     }
     // Nobody has the sleeve of every fifth album.
     if (url.pathname.startsWith("/sleeve/")) {
-      return /4$/.test(url.pathname.split("/")[2]) ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "image/svg+xml", body: cover(url.pathname) });
+      return /4$/.test(url.pathname.split("/")[2]) ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "image/svg+xml", body: covers || cover(url.pathname) });
     }
     // Covers an album has or could have (album.js). The eighth find has no picture.
     if (url.pathname.startsWith("/album-cover/")) {

@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Write, Read};
 use md5::Digest;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -406,6 +406,7 @@ pub struct FakeNavidrome {
     pub base: String,
     calls: Arc<Mutex<Vec<Call>>>,
     lines: Arc<AtomicUsize>,
+    gone: Arc<AtomicBool>,
 }
 
 impl FakeNavidrome {
@@ -413,13 +414,17 @@ impl FakeNavidrome {
         let listener = TcpListener::bind("127.0.0.1:0").expect("no free local port");
         let base = format!("http://{}", listener.local_addr().unwrap());
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let seen = calls.clone();
+        let gone = Arc::new(AtomicBool::new(false));
+        let (seen, ends) = (calls.clone(), gone.clone());
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                if ends.load(Ordering::SeqCst) {
+                    return;
+                }
                 let _ = serve(stream, &answer, &seen, false);
             }
         });
-        FakeNavidrome { base, calls, lines: Arc::default() }
+        FakeNavidrome { base, calls, lines: Arc::default(), gone }
     }
 
     /// One that answers many callers at the same time, and leaves each line open for the next call, as a real one does.
@@ -435,7 +440,17 @@ impl FakeNavidrome {
                 thread::spawn(move || while stream.try_clone().and_then(|stream| serve(stream, &*answer, &seen, true)).is_ok() {});
             }
         });
-        FakeNavidrome { base, calls, lines }
+        FakeNavidrome { base, calls, lines, gone: Arc::default() }
+    }
+
+    /// Nobody answers at its address from now on. Letting go of it is not enough: it answers on. Not for one with open lines.
+    pub fn goes_away(&self) {
+        self.gone.store(true, Ordering::SeqCst);
+        let address = self.base.trim_start_matches("http://");
+        let _ = TcpStream::connect(address);
+        while TcpStream::connect(address).is_ok() {
+            thread::yield_now();
+        }
     }
 
     /// How many lines were opened to one with open lines.

@@ -313,14 +313,27 @@ fn a_stalled_server_does_not_hold_the_player_at_sign_in() {
 }
 
 #[test]
-fn a_response_from_a_broken_gateway_still_offers_retry() {
+fn while_navidrome_starts_again_the_saved_account_opens_what_is_on_this_computer() {
     let file = settings();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let broken = FakeNavidrome::start(|_| Reply::page(502, "text/html", b"Bad Gateway"));
+    for status in [500, 502, 503, 504] {
+        let starting = FakeNavidrome::start(move |_| Reply::page(status, "text/html", b"Bad Gateway"));
+        std::fs::write(&file, format!(r#"{{"address":"{}","user":"joey"}}"#, starting.base)).unwrap();
+        let vault = Pretend::holding(&format!("joey@{}", starting.base), PASSWORD);
+        let Start::SignedIn(server, _) = account::start(&no_shell, &file, &vault, "Atlas") else { panic!("{status} did not open") };
+        assert!(!server.line().up, "{status}");
+    }
+}
+
+#[test]
+fn a_response_that_is_not_navidromes_still_offers_retry() {
+    let file = settings();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let broken = FakeNavidrome::start(|_| Reply::page(404, "text/html", b"Not Found"));
     std::fs::write(&file, format!(r#"{{"address":"{}","user":"joey"}}"#, broken.base)).unwrap();
     let vault = Pretend::holding(&format!("joey@{}", broken.base), PASSWORD);
     let ask = asked(account::start(&no_shell, &file, &vault, "Atlas"));
-    assert_eq!(ask, Ask { address: broken.base.clone(), user: USER.into(), why: Some("Navidrome's address answered with HTTP 502.".into()), can_retry: true });
+    assert_eq!(ask, Ask { address: broken.base.clone(), user: USER.into(), why: Some("Navidrome's address answered with HTTP 404.".into()), can_retry: true });
     assert_eq!(vault.all().len(), 1, "the password is kept for the next try");
 }
 

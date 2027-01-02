@@ -106,8 +106,7 @@ function swipeKeys(row, right) {
   const queued = row.matches(".queue-row"), song = queued ? queue.songs[songAt(row)] : row.several.song;
   if (!right) return lineUp ? [[song.loved ? "loved" : "love", song.loved ? "Take back" : "Love", () => swipeLoves(row, !song.loved)]] : [];
   if (!queued) return [["playNext", "Play next", () => swipeAdds(row, true)], ["playLast", "Add to queue", () => swipeAdds(row, false)]];
-  const first = (queue.at ?? -1) + 1;
-  return [...(songAt(row) > first ? [["playNext", "Play next", () => swipeMoves(row, first)]] : []), ["out", "Take out", () => swipeTakes(row)]];
+  return [...(songAt(row) > nextPlace() ? [["playNext", "Play next", () => swipeMoves(row)]] : []), ["out", "Take out", () => swipeTakes(row)]];
 }
 
 const songSwipe = {
@@ -217,7 +216,7 @@ async function swipeAdds(row, next) {
   const [song] = await severalSongs([row]), before = new Set(queue.serials);
   if (!song || !(await addToQueue([song], next))) return;
   // The note says it, where the hand is.
-  said("library-said", "", false);
+  saidHere("");
   const serial = queue.serials.find((one) => !before.has(one));
   swipeSays(next ? "playNext" : "playLast", song, next ? "plays next" : "is in the queue", () => {
     const at = queue.serials.indexOf(serial);
@@ -232,9 +231,9 @@ function placeBehind(at) {
   return () => queue.serials.indexOf(before.find((serial) => queue.serials.includes(serial))) + 1;
 }
 
-async function swipeMoves(row, first) {
+async function swipeMoves(row) {
   const at = songAt(row), song = queue.songs[at], serial = queue.serials[at], place = placeBehind(at);
-  if (!(await moveInQueue(row, first))) return;
+  if (!(await moveInQueue(row, nextPlace()))) return;
   swipeSays("playNext", song, "plays next", () => {
     const now = queue.serials.indexOf(serial), back = place() - 1;
     if (now > (queue.at ?? -1) && back > now) change(tauri.core.invoke("queue_move", { at: now, to: back }));
@@ -249,11 +248,13 @@ async function swipeTakes(row) {
 
 async function swipeLoves(row, on) {
   const [song] = row.matches(".queue-row") ? [queue.songs[songAt(row)]] : await severalSongs([row]);
-  if (!song || !(await loveSong(song, on))) return;
-  swipeSays(on ? "loved" : "love", song, on ? "is loved" : "is not loved any more", () => loveSong(song, !on));
+  if (!song) return;
+  // Of a song of the past it is only known now. One that had its heart already keeps it, and there is nothing to take back.
+  if (Boolean(song.loved) === on) return swipeSays("loved", song, "is loved already");
+  if (await loveOrSay(song, on)) swipeSays(on ? "loved" : "love", song, on ? "is loved" : "is not loved any more", () => loveOrSay(song, !on));
 }
 
-// Says for a while what was done, with an Undo (notices.js).
+// Says for a while what was done, with an Undo when there is one (notices.js).
 const swipeSays = (icon, song, words, undo) => stackSays({ icon, name: song.title || "No title", words, about: song.id, undo });
 
 // ---- What is a swipe

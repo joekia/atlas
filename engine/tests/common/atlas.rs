@@ -29,14 +29,15 @@ pub struct Desk {
 
 /// What Atlas's own `read_song` and `read_from` ask for (server/atlas_connect.py).
 fn wrong(now: &Json, fussy: bool) -> Option<String> {
-    let is_id = |id: &Json| id.as_str().is_some_and(|id| (1..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)));
+    let fits = |id: &Json, most: usize, signs: &[u8]| id.as_str().is_some_and(|id| (1..=most).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || signs.contains(&byte)));
+    let is_id = |id: &Json| fits(id, 64, b"_-");
     let song = &now["song"];
     if song.is_object() {
         if !is_id(&song["id"]) {
             return Some("song.id isn't an id.".into());
         }
-        for part in ["albumId", "cover"] {
-            if !song[part].is_null() && (fussy || !is_id(&song[part])) {
+        for (part, is_one) in [("albumId", is_id(&song["albumId"])), ("cover", fits(&song["cover"], 100, b"_-:"))] {
+            if !song[part].is_null() && (fussy || !is_one) {
                 return Some(format!("song.{part} isn't an id."));
             }
         }

@@ -91,7 +91,7 @@ impl Home {
         let settings = &parts.places.settings;
         if settings.join("downloads").exists() {
             self.of_downloads(server, |all| {
-                all.follow(&moved, album["name"].as_str().unwrap_or_default());
+                all.follow(&parts.desk, server, &parts.pages, &moved, album["name"].as_str().unwrap_or_default());
                 Ok(())
             })?;
         }

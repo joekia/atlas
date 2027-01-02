@@ -15,6 +15,9 @@
 .absent-how .ma-btn { flex: none; padding: 6px var(--space-3); }
 .absent-how .ma-icon { flex: none; width: 32px; height: 32px; }
 .absent-how .ma-icon:not(:hover, :focus-visible) { border-color: transparent; background: none; }
+/* An artist's best known song that is missing is shown whatever was chosen for playlists. Its bookmark is lit without a ground. */
+.artist-best .absent { display: grid; }
+.absent-how .want-key.is-on:not(:hover, :focus-visible) { color: var(--ink); }
 .absent .link { font-size: inherit; line-height: inherit; color: inherit; }
 /* How it stands, as on the Wishlist: a filled square in the Inbox, an empty one on its way, a red one when it did not come. */
 .absent:not([data-stands=""]) .absent-line::before { content: ""; display: inline-block; box-sizing: border-box; width: 8px; height: 8px; margin-right: 8px; border: 1px solid var(--ink); }

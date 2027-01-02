@@ -215,9 +215,9 @@ async function askUpdates() {
 // Called when every script has been read and the page is started.
 function startUpdates() {
   byId("update-check").addEventListener("click", () => {
-    said("update-said", "Asking GitHub.", false);
+    // Every press is answered with the news of how updates stand. What is coming in already is not asked for again.
+    if (updates?.state !== "fetching") said("update-said", "Asking GitHub.", false);
     tauri.core.invoke("update_check");
-    setTimeout(askUpdates, 1500);
   });
   byId("update-restart").addEventListener("click", () => tauri.core.invoke("update_restart"));
   byId("update-form").addEventListener("submit", async (event) => {

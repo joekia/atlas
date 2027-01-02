@@ -18,11 +18,12 @@ const WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const grouped = (count) => Number(count).toLocaleString("en");
 const manyOf = (count, one, many) => `${grouped(count)} ${count === 1 ? one : many}`;
 
-// From when on this computer's clock is how many minutes ahead of UTC, since before there was any scrobbling.
-const pastZone = { day: "", from: null };
+// From when on this computer's clock is how many minutes ahead of UTC, since before there was any scrobbling. Worked out once a
+// day, and again when the computer is in another zone.
+const pastZone = { when: "", from: null };
 function clockAhead() {
-  const today = new Date().toDateString();
-  if (pastZone.day === today) return pastZone.from;
+  const when = `${new Date().toDateString()} ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+  if (pastZone.when === when) return pastZone.from;
   const ahead = (time) => -new Date(time).getTimezoneOffset(), day = 86400000;
   const start = Date.UTC(2002, 0, 1), end = Date.now() + 400 * day, from = [[Math.floor(start / 1000), ahead(start)]];
   for (let time = start; time < end; time += day) {
@@ -35,7 +36,7 @@ function clockAhead() {
     }
     from.push([Math.floor(after / 1000), ahead(after)]);
   }
-  Object.assign(pastZone, { day: today, from });
+  Object.assign(pastZone, { when, from });
   return from;
 }
 
@@ -142,6 +143,7 @@ function pastYear(calendar, write, turnTo) {
   };
   // Where a line of days that is being drawn began, and where it is now.
   let began = -1, now = -1;
+  const ends = ["pointerup", "pointercancel"];
   const range = () => [Math.min(began, now), Math.max(began, now)];
   const draw = () => squares.forEach((square, one) => square.classList.toggle("is-drawn", began >= 0 && one >= range()[0] && one <= range()[1]));
   grid.addEventListener("pointerdown", (event) => {
@@ -149,6 +151,8 @@ function pastYear(calendar, write, turnTo) {
     began = now = at(event);
     // Otherwise the square that is pressed keeps the pointer on a touch screen.
     if (event.target.hasPointerCapture(event.pointerId)) event.target.releasePointerCapture(event.pointerId);
+    // It may end outside of the calendar. Only until then, so that a calendar that is left behind is let go.
+    for (const kind of ends) window.addEventListener(kind, done);
     draw();
   });
   grid.addEventListener("pointerover", (event) => {
@@ -161,7 +165,7 @@ function pastYear(calendar, write, turnTo) {
   });
   grid.addEventListener("pointerleave", () => began < 0 && (told.textContent = about));
   const done = (event) => {
-    if (began < 0) return;
+    for (const kind of ends) window.removeEventListener(kind, done);
     const [from, to] = range();
     began = -1;
     draw();
@@ -170,32 +174,50 @@ function pastYear(calendar, write, turnTo) {
     if (from === to && calendar.from === from && calendar.to === from + 1) write("");
     else write(from === to ? dayTyped(year, from) : `${dayTyped(year, from)} to ${dayTyped(year, to)}`);
   };
-  box.stop = new AbortController();
-  for (const kind of ["pointerup", "pointercancel"]) window.addEventListener(kind, done, { signal: box.stop.signal });
   box.append(head, grid);
   return box;
 }
 
 // ---- What was played most
 
-// Some things, so many at first, and a key that shows the rest.
-function someAtFirst(box, all, first, draw) {
-  const rest = all.slice(first), part = [box];
-  box.append(...all.slice(0, first).map(draw));
-  if (rest.length) {
-    const more = press("ma-btn past-more", () => {
-      box.append(...rest.map((one, at) => draw(one, first + at)));
-      more.remove();
-      markPlaying();
-    }, `More · ${rest.length}`);
-    part.push(more);
-  }
-  return part;
+// Puts these in a box, in this order. What stands there already is not taken out on the way, so no cover goes out for a moment.
+function lay(box, nodes) {
+  const stay = new Set(nodes);
+  for (const one of [...box.childNodes]) stay.has(one) || one.remove();
+  nodes.forEach((one, at) => box.childNodes[at] !== one && box.insertBefore(one, box.childNodes[at] || null));
 }
 
-function pastArtist(one, under) {
+// Some things in a box, so many at first, and a key that shows the rest. `draw` makes one, and `tell` writes on it what changes
+// as more is heard. Told anew, what is there already stays the one it is.
+function someAtFirst(box, first, draw, tell) {
+  const made = new Map(), more = press("ma-btn past-more", () => {
+    first = Infinity;
+    show();
+    markPlaying();
+  });
+  let all = [];
+  const show = () => {
+    const same = new Map();
+    lay(box, all.slice(0, first).map((one, at) => {
+      // Two that are not in the library can have the same names.
+      const names = JSON.stringify({ ...one, times: 0 }), nth = same.get(names) || 0, name = `${names} ${nth}`;
+      same.set(names, nth + 1);
+      if (!made.has(name)) made.set(name, draw(one));
+      tell(made.get(name), one, at);
+      return made.get(name);
+    }));
+    more.hidden = all.length <= first;
+    more.textContent = `More · ${all.length - first}`;
+  };
+  return { box, more, tell: (now) => {
+    all = now;
+    show();
+  } };
+}
+
+function pastArtist(one) {
   const card = artistCard({ id: one.id, name: one.name, sleeve: one.cover });
-  card.append(el("span", "ma-data", under || manyOf(one.times, "listen", "listens")));
+  card.append(el("span", "ma-data"));
   return card;
 }
 
@@ -209,7 +231,7 @@ function pastAlbum(one) {
     card.append(sleeveImage({ title: one.title }), el("span", "card-title", one.title), el("span", "small", one.artist));
     card.title = "Not in your library";
   }
-  card.append(el("span", "ma-data", manyOf(one.times, "listen", "listens")));
+  card.append(el("span", "ma-data"));
   return card;
 }
 
@@ -317,108 +339,156 @@ function pastKinds(families) {
   return box;
 }
 
-function mostPlayed(answer, name, place, write) {
-  const parts = [], { artists, albums, songs } = answer.top, of = (many, all) => (all > many ? `the first ${many} of ${grouped(all)}` : grouped(all));
-  const section = (head, ...inside) => {
+// What was played most. `tell` takes an answer, and the next one when more was heard.
+function mostPlayed(box, place, write) {
+  const of = (many, all) => (all > many ? `the first ${many} of ${grouped(all)}` : grouped(all));
+  const heard = (card, one) => void (card.lastChild.textContent = manyOf(one.times, "listen", "listens"));
+  const section = (some) => {
     const part = el("section", "past-part");
-    part.append(head, ...inside);
-    parts.push(part);
+    return { part, tell: (head, all) => {
+      some.tell(all);
+      lay(part, [head, some.box, some.more]);
+    } };
   };
-  section(kindHead("Artists", of(artists.length, answer.artists)), ...someAtFirst(el("div", "artist-cards"), artists, PAST_ARTISTS, (one) => pastArtist(one)));
-  if (albums.length) section(kindHead("Albums", ""), ...someAtFirst(el("div", "grid"), albums, PAST_ALBUMS, pastAlbum));
-
-  const here = songs.filter((song) => song.id), most = songs[0].times;
+  let songs = [], from = {};
   const playFrom = async (id) => {
-    const all = await pastSongs({ ids: here.map((song) => song.id) });
-    if (all.length) playSongs(all, Math.max(0, all.findIndex((song) => song.id === id)), { kind: "history", id: place.words, name: `Most played, ${name}` });
+    const all = await pastSongs({ ids: songs.filter((song) => song.id).map((song) => song.id) });
+    if (all.length) playSongs(all, Math.max(0, all.findIndex((song) => song.id === id)), from);
   };
-  const play = press("ma-icon", () => playFrom(here[0].id));
-  buttonIcon(play, "play", "Play these · the most played songs");
-  const list = el("div", "past-songs");
-  section(kindHead("Songs", of(songs.length, answer.songs), ...(here.length ? [play] : [])), ...someAtFirst(list, songs, PAST_SONGS, (song, at) => {
-    const row = pastRow(song, at + 1, grouped(song.times), () => playFrom(song.id));
-    row.style.setProperty("--much", (song.times / most).toFixed(4));
-    return row;
+  const artists = section(someAtFirst(el("div", "artist-cards"), PAST_ARTISTS, pastArtist, heard)), albums = section(someAtFirst(el("div", "grid"), PAST_ALBUMS, pastAlbum, heard));
+  const list = section(someAtFirst(el("div", "past-songs"), PAST_SONGS, (song) => pastRow(song, "", "", () => playFrom(song.id)), (row, song, at) => {
+    row.querySelector(".past-mark").textContent = at + 1;
+    row.querySelector(".past-much").textContent = grouped(song.times);
+    row.style.setProperty("--much", (song.times / songs[0].times).toFixed(4));
   }));
-  if (answer.new.count) section(kindHead("New to you", `${manyOf(answer.new.count, "artist", "artists")} heard for the first time`), ...someAtFirst(el("div", "artist-cards"), answer.new.some, PAST_NEW, (one) => pastArtist(one, `${manyOf(one.times, "listen", "listens")} since ${one.first}`)));
+  const fresh = section(someAtFirst(el("div", "artist-cards"), PAST_NEW, pastArtist, (card, one) => void (card.lastChild.textContent = `${manyOf(one.times, "listen", "listens")} since ${one.first}`)));
+  const play = press("ma-icon", () => playFrom(songs.find((song) => song.id).id)), charts = el("section", "past-charts");
+  buttonIcon(play, "play", "Play these · the most played songs");
 
-  const charts = el("section", "past-charts");
-  charts.append(
-    pastColumns("By the hour", answer.hours.map((many, hour) => ({ many, typed: `${hourName(hour).replace(" ", "").toLowerCase()}`, name: `${hourName(hour)} – ${hourName(hour + 1)}`, said: `from ${hourName(hour)} to ${hourName(hour + 1)}`, mark: hour % 6 ? "" : hourName(hour) })), (typed) => write(typed, "time")),
-    pastColumns("By the day", answer.week.map((many, day) => ({ many, typed: WEEK[day].toLowerCase(), name: `${WEEK[day]}s`, said: `on ${WEEK[day]}s`, mark: WEEK[day].slice(0, 3) })), (typed) => write(typed, "weekday")),
-    ...(answer.families.some((one) => one.listens) ? [pastKinds(answer.families)] : []),
-  );
-  return [...parts, charts];
+  return { tell: (answer) => {
+    const { top } = answer, name = pastName(place.words, answer).name.replace(/^All time$/, "all time");
+    songs = top.songs;
+    from = { kind: "history", id: place.words, name: `Most played, ${name}` };
+    artists.tell(kindHead("Artists", of(top.artists.length, answer.artists)), top.artists);
+    albums.tell(kindHead("Albums", ""), top.albums);
+    list.tell(kindHead("Songs", of(songs.length, answer.songs), ...(songs.some((song) => song.id) ? [play] : [])), songs);
+    fresh.tell(kindHead("New to you", `${manyOf(answer.new.count, "artist", "artists")} heard for the first time`), answer.new.some);
+    charts.replaceChildren(
+      pastColumns("By the hour", answer.hours.map((many, hour) => ({ many, typed: `${hourName(hour).replace(" ", "").toLowerCase()}`, name: `${hourName(hour)} – ${hourName(hour + 1)}`, said: `from ${hourName(hour)} to ${hourName(hour + 1)}`, mark: hour % 6 ? "" : hourName(hour) })), (typed) => write(typed, "time")),
+      pastColumns("By the day", answer.week.map((many, day) => ({ many, typed: WEEK[day].toLowerCase(), name: `${WEEK[day]}s`, said: `on ${WEEK[day]}s`, mark: WEEK[day].slice(0, 3) })), (typed) => write(typed, "weekday")),
+      ...(answer.families.some((one) => one.listens) ? [pastKinds(answer.families)] : []),
+    );
+    lay(box, [artists.part, ...(top.albums.length ? [albums.part] : []), list.part, ...(answer.new.count ? [fresh.part] : []), charts]);
+    askPhotos();
+  } };
 }
 
 // ---- Day by day
 
-// One session: when it was, a key that plays it again, and its songs in the order they were heard.
+// One session: when it was, a key that plays it again, and its songs in the order they were heard. `tell` takes it anew when
+// more was heard in it.
 function pastSession(one) {
-  const part = el("article", "past-session"), head = el("div", "past-when"), list = el("div", "past-list");
-  const some = one.found < one.listens, play = async (nth) => {
+  const part = el("article", "past-session"), head = el("div", "past-when"), words = el("div"), list = el("div", "past-list"), key = press("ma-icon", () => play(0));
+  const play = async (nth) => {
     const songs = await pastSongs({ at: one.at }), at = songs.findIndex((song) => song.nth >= nth);
     if (songs.length) playSongs(songs, Math.max(0, at), { kind: "history", id: one.date, name: one.name, cover: songs[Math.max(0, at)].cover });
   };
-  const words = el("div");
-  words.append(el("p", "past-time", one.time), el("p", "ma-data", some ? `${grouped(one.found)} of ${manyOf(one.listens, "song", "songs")}` : `${manyOf(one.listens, "song", "songs")}  //  ${longClock(one.seconds)}`));
-  head.append(words);
-  if (one.songs.some((song) => song.id)) {
-    const key = press("ma-icon", () => play(0));
-    buttonIcon(key, "play", `Play this session · ${one.name}`);
-    head.append(key);
-  }
-  const rows = one.songs.map((song, nth) => ({ song, nth })), found = some ? rows.filter(({ song }) => song.hit) : rows;
-  // Unfolded, the rows that are there stay the ones they are: a new one has its cover and its bookmark only after a moment.
+  buttonIcon(key, "play", `Play this session · ${one.name}`);
+  head.append(words, key);
+  // Unfolded or told anew, the rows that are there stay the ones they are: a new one has its cover and its bookmark only after
+  // a moment.
   const made = new Map();
   const row = ({ song, nth }) => {
     if (!made.has(nth)) {
       made.set(nth, pastRow(song, song.time, "", () => play(nth)));
-      made.get(nth).classList.toggle("is-around", some && !song.hit);
+      made.get(nth).classList.toggle("is-around", !song.hit);
     }
     return made.get(nth);
   };
-  // One or two more are as well shown as folded away.
-  const first = rows.length <= found.length + 2 && rows.length <= PAST_ROWS + 2 ? rows : found.length > PAST_ROWS + 2 ? found.slice(0, PAST_ROWS) : found;
-  list.append(...first.map(row));
-  if (first.length < rows.length) {
-    const all = press("ma-btn past-more", () => {
-      list.replaceChildren(...rows.map(row));
+  let whole = false;
+  const show = () => {
+    const some = one.found < one.listens;
+    words.replaceChildren(el("p", "past-time", one.time), el("p", "ma-data", some ? `${grouped(one.found)} of ${manyOf(one.listens, "song", "songs")}` : `${manyOf(one.listens, "song", "songs")}  //  ${longClock(one.seconds)}`));
+    key.hidden = !one.songs.some((song) => song.id);
+    const rows = one.songs.map((song, nth) => ({ song, nth })), found = some ? rows.filter(({ song }) => song.hit) : rows;
+    // One or two more are as well shown as folded away.
+    const first = whole || (rows.length <= found.length + 2 && rows.length <= PAST_ROWS + 2) ? rows : found.length > PAST_ROWS + 2 ? found.slice(0, PAST_ROWS) : found;
+    const all = first.length < rows.length ? [press("ma-btn past-more", () => {
+      whole = true;
+      show();
       markPlaying();
-    }, `All ${rows.length} songs`);
-    list.append(all);
-  }
+    }, `All ${rows.length} songs`)] : [];
+    lay(list, [...first.map(row), ...all]);
+  };
+  part.tell = (now) => {
+    for (const nth of [...made.keys()]) if (JSON.stringify(one.songs[nth]) !== JSON.stringify(now.songs[nth])) made.delete(nth);
+    one = now;
+    show();
+  };
+  show();
   part.append(head, list);
   return part;
 }
 
-// Every session, newest first, under its day. More are asked for as the end comes near.
-function dayByDay(answer, place) {
-  const box = el("div", "past-sessions");
-  let shown = 0, day = null;
-  const add = ({ count, some }) => {
-    for (const one of some) {
-      if (one.day !== day) box.append(el("h3", "past-day", one.day));
-      day = one.day;
-      box.append(pastSession(one));
-    }
-    shown += some.length;
-    if (shown >= count || !some.length) return;
-    const end = el("p", "small past-end", "More of it comes as you go down.");
-    box.append(end);
-    onceNear(end, async () => {
+// Every session, newest first, under its day. More are asked for as the end comes near. `tell` takes an answer, and the next one
+// when more was heard: the sessions that came with the scrolling stay under it.
+function dayByDay(box, place) {
+  const sessions = el("div", "past-sessions"), days = new Map(), typed = place.words;
+  let all = [], count = 0, end = null, missed = false;
+  const toDraw = (some) => {
+    const were = new Map(all.map((was) => [was.one.at, was]));
+    return some.map((one) => {
+      const was = were.get(one.at);
+      if (!was) return { one, part: pastSession(one) };
+      if (JSON.stringify(was.one) !== JSON.stringify(one)) was.part.tell(one);
+      return Object.assign(was, { one });
+    });
+  };
+  const show = () => {
+    if (all.length >= count) end = null;
+    else if (!end) goOn();
+    const nodes = all.flatMap(({ one, part }, at) => {
+      if (one.day === all[at - 1]?.one.day) return [part];
+      if (!days.has(one.day)) days.set(one.day, el("h3", "past-day", one.day));
+      return [days.get(one.day), part];
+    });
+    lay(sessions, end ? [...nodes, end] : nodes);
+  };
+  const goOn = () => {
+    const mine = (end = el("p", "small past-end", "More of it comes as you go down."));
+    missed = false;
+    onceNear(mine, async () => {
       try {
-        const more = await tauri.core.invoke("history_more", { ...pastAsk(place), from: shown });
-        end.remove();
-        add(more);
+        // By when the last one began, and not by how many there are: more may have come on top meanwhile.
+        const more = await tauri.core.invoke("history_more", { ...pastAsk(place), typed, before: all.at(-1).one.at });
+        if (mine !== end) return;
+        all.push(...toDraw(more.some));
+        count = more.some.length ? more.count : all.length;
+        end = null;
+        show();
         markPlaying();
       } catch (why) {
-        end.textContent = String(why);
+        if (mine !== end) return;
+        missed = true;
+        mine.replaceChildren(String(why), " ", press("ma-btn", anew, "Try again"));
       }
     });
   };
-  add(answer.sittings);
-  return [box];
+  // The part that did not come is asked for once more: from its key, and with the page (the line is back by then).
+  const anew = () => {
+    if (!missed) return;
+    end = null;
+    show();
+  };
+  box.replaceChildren(sessions);
+  return { tell: ({ sittings: { count: many, some } }) => {
+    // So much was heard meanwhile that there is a gap: it starts from its top again.
+    const meets = some.some((one) => all.some((was) => was.one.at === one.at));
+    all = [...toDraw(some), ...(meets ? all.filter((was) => was.one.at < some.at(-1).at) : [])];
+    if (!meets) end = null;
+    count = many;
+    show();
+  }, anew };
 }
 
 // ---- The page
@@ -431,7 +501,7 @@ function pastPage(place, first) {
   const page = el("div", "past"), head = el("div", "past-head"), spans = el("div", "past-spans"), side = el("form", "past-ask"), clear = press("ma-icon", () => empty());
   const field = textField("What to look for in your history: names, dates and times", { maxLength: 120, placeholder: "Radiohead last summer at night" });
   const read = el("div", "past-read"), band = el("section", "past-band"), inside = el("div", "past-in"), views = el("div", "past-views"), body = el("div", "past-body"), foot = el("p", "small past-foot");
-  let answer = first, asked = 0, waits = 0, light = null, lit = "", drawn = "";
+  let answer = first, asked = 0, waits = 0, light = null, lit = "", drawn = "", told = "", part = null;
   buttonIcon(clear, "out", "Clear");
   side.append(field, clear);
   side.addEventListener("submit", (event) => {
@@ -441,18 +511,25 @@ function pastPage(place, first) {
   head.append(spans, side);
   band.append(inside);
 
-  const ask = async () => {
+  const again = async () => {
     clearTimeout(waits);
-    const mine = (asked += 1);
+    // What was typed a moment ago counts, also when Enter is quicker than the wait for the next letter.
+    const words = field.value.trim();
+    if (words !== place.words) Object.assign(place, { words, year: null, byHand: true });
+    const mine = (asked += 1), on = today();
     try {
       const got = await tauri.core.invoke("history", { ...pastAsk(place), year: place.year || null });
       if (mine !== asked) return;
       answer = got;
+      Object.assign(place, { askedOn: on, stale: false });
       draw();
+      part?.anew?.();
+      return true;
     } catch (why) {
-      if (mine === asked) said("library-said", String(why), true);
+      if (mine === asked) throw why;
     }
   };
+  const ask = () => again().then((isNew) => isNew && said("library-said", "", false), (why) => said("library-said", String(why), true));
   // Puts a date, a day of the week or a time in place of the one there is. The same once more takes it out.
   const write = (stretch, kind = "date") => {
     const was = answer.read.some((one) => one.kind === kind && place.words.slice(one.from, one.to).toLowerCase() === stretch);
@@ -468,10 +545,7 @@ function pastPage(place, first) {
   };
   field.addEventListener("input", () => {
     clearTimeout(waits);
-    waits = setTimeout(() => {
-      Object.assign(place, { words: field.value.trim(), year: null, byHand: true });
-      ask();
-    }, PAST_TYPING);
+    waits = setTimeout(ask, PAST_TYPING);
   });
 
   const drawHead = () => {
@@ -502,7 +576,6 @@ function pastPage(place, first) {
   const drawBand = () => {
     const { name, days } = pastName(place.words, answer), title = el("h2", "past-name", name);
     title.style.setProperty("--letters", Math.max(8, name.length));
-    if (inside.lastChild && inside.lastChild.stop) inside.lastChild.stop.abort();
     inside.replaceChildren(title, el("p", "ma-data", days), pastNumbers(answer), pastYear(answer.calendar, (stretch) => write(stretch), (year) => {
       place.year = year;
       ask();
@@ -520,11 +593,10 @@ function pastPage(place, first) {
   };
 
   const drawBody = () => {
-    const one = answer.calendar.to - answer.calendar.from === 1, view = pastView || (one ? "days" : "most"), { name } = pastName(place.words, answer);
-    const what = JSON.stringify([answer.mark, place.words, view, new Date().toDateString()]);
+    const one = answer.calendar.to - answer.calendar.from === 1, view = pastView || (one ? "days" : "most"), now = JSON.stringify([view, answer.mark, place.words, today()]);
     // Another year of the calendar changes nothing here.
-    if (what === drawn) return;
-    drawn = what;
+    if (now === told) return;
+    told = now;
     views.hidden = !answer.listens;
     views.replaceChildren(...PAST_VIEWS.map(([kind, words]) => {
       const key = press("past-view", () => {
@@ -537,17 +609,23 @@ function pastPage(place, first) {
       lightKey(key, kind === view);
       return key;
     }));
+    // The same as before, with more in it: that is written into what is there. The names of the days go by today's.
+    const what = JSON.stringify([view, place.words, today(), Boolean(answer.listens)]), isSame = what === drawn;
+    drawn = what;
     if (!answer.listens) body.replaceChildren(el("p", "body", answer.all ? "You listened to nothing like that. Try fewer words, or a longer time." : "There is nothing yet. Atlas gets what you listen to from ListenBrainz."));
-    else body.replaceChildren(...(view === "days" ? dayByDay(answer, place) : mostPlayed(answer, name.replace(/^All time$/, "all time"), place, write)));
-    if (view === "most") askPhotos();
+    else {
+      if (!isSame) {
+        body.replaceChildren();
+        part = (view === "days" ? dayByDay : mostPlayed)(body, place, write);
+      }
+      part.tell(answer);
+    }
     markPlaying();
     markFiles();
-    comeIn(body, 240);
+    if (!isSame) comeIn(body, 240);
   };
 
   const draw = () => {
-    said("library-said", "", false);
-    place.marks = [pastMark(place, answer)];
     drawHead();
     drawBand();
     drawBody();
@@ -555,12 +633,10 @@ function pastPage(place, first) {
   };
   field.value = place.words;
   draw();
-  page.again = ask;
+  place.again = again;
   page.append(head, read, band, views, body, foot);
   return page;
 }
-
-const pastMark = (place, answer) => JSON.stringify([answer.mark, place.words, new Date().toDateString()]);
 
 // Has Atlas look for what was listened to since, and draws it when there is something. What is on show is there already,
 // so nobody waits for it. Whoever does all the same gets the last look: true when all there is is here.
@@ -570,15 +646,23 @@ function lookForListens() {
   return looking;
 }
 
+// A song went by, or the window is looked at again: what was heard since comes into the History that is on show.
+function pastGoesOn() {
+  if (document.readyState !== "loading" && !document.hidden && here?.kind === "history") lookForListens();
+}
+document.addEventListener("visibilitychange", pastGoesOn);
+
 async function askForListens() {
   lookedAt = performance.now();
   try {
     const { new: more, running, why } = await tauri.core.invoke("history_look");
     if (why) note(`history: Atlas could not look for new listens. ${why}`);
-    const page = byId("view").querySelector(".past");
-    if (more && page) page.again();
-    if (more) askYours();
-    if (more) thisDayAgain();
+    if (more) {
+      stales("history");
+      if (here?.kind === "history" && shown) here.again().catch((why) => note(`history: ${why}`));
+      askYours();
+      thisDayAgain();
+    }
     // Atlas is still at it: once more in a moment, a few times at most.
     looks = running ? looks + 1 : 0;
     if (running && looks < 5) {
@@ -596,8 +680,13 @@ async function askForListens() {
 
 async function historyPlace(place, have) {
   place.words ||= "";
-  const answer = await tauri.core.invoke("history", { ...pastAsk(place), year: place.year || null });
   setTimeout(lookForListens);
-  if (have && have[0] === pastMark(place, answer)) return null;
-  return { title: "History", nodes: [pastPage(place, answer)], empty: "", marks: [pastMark(place, answer)] };
+  // What is on show takes what is new, and stays the page it is.
+  if (have) {
+    await place.again();
+    return null;
+  }
+  const on = today(), answer = await tauri.core.invoke("history", { ...pastAsk(place), year: place.year || null });
+  place.askedOn = on;
+  return { title: "History", nodes: [pastPage(place, answer)], empty: "", marks: [] };
 }

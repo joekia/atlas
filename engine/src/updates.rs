@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use aws_lc_rs::{digest, signature};
@@ -281,6 +281,36 @@ pub fn rest(on_show: bool, trouble: Option<&Trouble>) -> Duration {
     })
 }
 
+/// What a press on "Check now" rings, while the thread that looks has its rest.
+#[derive(Default)]
+pub struct Bell {
+    rung: Mutex<bool>,
+    rings: Condvar,
+}
+
+impl Bell {
+    pub fn ring(&self) {
+        *self.rung.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+        self.rings.notify_all();
+    }
+
+    /// Rests this long, or until somebody rings: then it is true. GitHub may have asked to be left alone. Then the rest is not
+    /// cut short, and each ring is answered with `busy`, which says that.
+    pub fn rest(&self, time: Duration, busy: Option<&dyn Fn()>) -> bool {
+        let until = Instant::now() + time;
+        loop {
+            let rung = self.rung.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut rung = self.rings.wait_timeout_while(rung, until.saturating_duration_since(Instant::now()), |rung| !*rung).map_or_else(|poisoned| poisoned.into_inner().0, |woken| woken.0);
+            let was = std::mem::take(&mut *rung);
+            drop(rung);
+            match busy {
+                Some(answer) if was => answer(),
+                _ => return was,
+            }
+        }
+    }
+}
+
 /// One set of pages, whole and checked.
 #[derive(Clone)]
 struct Pages {
@@ -452,7 +482,8 @@ impl Updates {
         inner.fetching = false;
         inner.looked = Some(Instant::now());
         let before = std::mem::replace(&mut inner.trouble, found.as_ref().err().cloned());
-        if found.is_err() && inner.trouble != before {
+        // Trouble that is over is told too. A look that finds something new is told by whoever asked for it.
+        if inner.trouble != before {
             drop(inner);
             tell();
         }

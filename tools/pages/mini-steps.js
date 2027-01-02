@@ -58,12 +58,15 @@ module.exports = async ({ part, open, is, shot }) => {
     for (const [width, height] of [[1280, 720], [1100, 700], [961, 640], [900, 600]]) {
       await big.setViewportSize({ width, height });
       await big.waitForTimeout(150);
-      is(`with it the bar still fits in a window ${width} wide`, await big.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-pop").getBoundingClientRect().right <= innerWidth - 20 && byId("time-at").getBoundingClientRect().left >= byId("repeat").getBoundingClientRect().right && byId("wave").clientWidth > 90));
+      is(`with it the bar still fits in a window ${width} wide`, await big.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-pop").getBoundingClientRect().right <= innerWidth - 20 && byId("time-at").getBoundingClientRect().left >= byId("repeat").getBoundingClientRect().right && byId("wave").clientWidth > (document.documentElement.classList.contains("is-refresh") ? 60 : 90)));
       if (width === 900) await shot(big, "mini-key-narrow");
     }
     await big.setViewportSize(WIDE);
     await big.click("#toggle-pop");
-    is("the key asks for the window", await big.evaluate(() => window.FAKE_ASKED.some(([name]) => name === "mini_toggle")));
+    const toggled = (on) => on.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "mini_toggle").length);
+    is("the key asks for the window", (await toggled(big)) === 1);
+    await big.keyboard.press("Control+Shift+M");
+    is("Ctrl, Shift and M do the same", (await toggled(big)) === 2);
     await big.waitForTimeout(700);
     is("nobody is told anything while there is none", (await sent()) === 0);
     await going(big);
@@ -112,6 +115,8 @@ module.exports = async ({ part, open, is, shot }) => {
     await small.click("#mini-next");
     await small.click("#mini-previous");
     await small.click("#mini-love");
+    await small.keyboard.press("Control+Shift+M");
+    is("Ctrl, Shift and M close it from here", (await toggled(small)) === 1);
     await small.keyboard.press("Meta+ArrowRight");
     await small.waitForTimeout(100);
     is("next, previous and the heart are the player bar's", (await pressed()) === "next,previous,love,next");

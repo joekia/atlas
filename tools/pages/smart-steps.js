@@ -152,6 +152,23 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.locator(".smart-rule").nth(2).getByRole("button", { name: "Take this rule out" }).click();
   await key("Save the changes").click();
   is("saved, its page is there again with the new rules", await until(() => here.kind === "playlist" && document.querySelectorAll(".smart-part").length === 2) && await lastAsked("rules_save").then((it) => it.id.startsWith("pl-new") && it.was.made.rules.length === 3 && it.draft.rules.length === 2));
+  // Its rules can't be read just now. It is not a playlist without any then, and its page says so.
+  const readable = (are) => page.evaluate((are) => {
+    const { core } = window.__TAURI__;
+    core.real = core.real || core.invoke;
+    core.invoke = are ? core.real : async (name, ...given) => {
+      const got = await core.real(name, ...given);
+      if (name !== "playlist" || !got) return got;
+      const { rules, ...page } = got.page;
+      return { mark: "no rules", page: { ...page, fixed: true, rules_why: "Its rules could not be read just now. Navidrome's address answered with HTTP 502." } };
+    };
+    return refresh();
+  }, are);
+  await readable(false);
+  is("rules that could not be read are said", await until(() => !document.querySelector(".smart-told") && [...document.querySelectorAll("#view .about > .small")].map((one) => one.textContent).join("|") === "Navidrome fills this one by itself. Its songs can't be changed here.|Its rules could not be read just now. Navidrome's address answered with HTTP 502.") || (console.log(`     ${await page.locator("#view .about").innerText()}`), false));
+  await shot(page, "smart-unread");
+  await readable(true);
+  is("and once they can be they are there", await until(() => document.querySelectorAll(".smart-part").length === 2));
   await page.click("#back");
   is("and Back does not go through the editor", await until(() => here.kind === "playlists"));
 

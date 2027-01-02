@@ -34,7 +34,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     })));
     await pull(1, 4);
     is("pulling over songs picks them, and moves none", (await picked()) === "1,2,3,4" && await page.evaluate(() => !document.querySelector(".in-hand")));
-    is("the bar says how many and what can be done", (await bar()) === "4 songs | Play next | Add to queue | Add to a playlist | Take out of the playlist");
+    is("the bar says how many and what can be done", (await bar()) === "4 songs | Play next | Add to queue | Add to playlist | Take out of the playlist");
     await page.mouse.move(...(await spot(2)), { steps: 3 });
     is("back again it lets go of the last ones", (await picked()) === "1,2");
     await page.mouse.move(...(await spot(0)), { steps: 5 });
@@ -109,12 +109,15 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.mouse.up();
     await page.locator(".several-key", { hasText: "Take out of the playlist" }).click();
     await calm();
-    is("when it was changed meanwhile, that is said and they stay picked", (await page.locator("#library-said").innerText()).startsWith("The playlist was changed") && (await picked()) === "0,1");
+    const changed = await page.evaluate(() => byId("library-said").innerText || several.said?.words || "");
+    is(`when it was changed meanwhile, that is said and they stay picked (${changed}; ${await picked()})`, changed.startsWith("The playlist was changed") && (await picked()) === "0,1");
     await page.evaluate(() => (window.FAKE_CHANGED = false));
 
     // By the number, all that are picked go together.
     const grip = async (nth) => { const box = await row(nth).locator(".grip").boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
     // What is said over the list pushed it down, and WebKit scrolls after it once the hand moves.
+    // At the end of the page, so that the sixth row is not at the edge, where the page would scroll on.
+    await page.evaluate(() => (scroller().scrollTop = scroller().scrollHeight));
     await row(0).hover();
     await calm();
     const [x, y] = await grip(5);
@@ -133,19 +136,19 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const opens = async (nth, aside = 300) => { const at = await spot(nth, aside); await page.mouse.click(...at, { button: "right" }); return at; };
     const at = await opens(2);
     await page.waitForTimeout(250);
-    is("the other button opens a song's menu at the pointer", (await menu()) === "Play | Play next | Add to queue | Add to a playlist | Take out of the playlist | Go to the album | Go to the artist | Song radio | Pick several"
+    is(`the other button opens a song's menu at the pointer (${await menu()})`, (await menu()) === "Play | Play next | Add to queue | Add to playlist | Take out of the playlist | Love | Go to the album | Go to the artist | Song radio | Pick several"
       && await page.evaluate(([x, y]) => { const box = document.querySelector(".edit-menu").getBoundingClientRect(); return Math.abs(box.left - x) < 2 && box.top <= y + 1 && box.bottom >= y - 1 && box.bottom < byId("bar").getBoundingClientRect().top; }, at));
     await shot(page, "several-menu");
     await page.locator(".edit-row", { hasText: "Play next" }).click();
     await calm();
-    is("Play next puts it there", (await asked("queue_add")).pop().songs.length === 1 && (await page.locator("#library-said").innerText()).includes("to play next"));
+    is("Play next puts it there", (await asked("queue_add")).pop().songs.length === 1 && (await page.evaluate(() => `${byId("library-said").innerText} ${document.querySelector(".several-said").innerText}`)).includes("to play next"));
     await opens(2);
     await page.locator(".edit-row", { hasText: "Pick several" }).click();
     is("Pick several begins with it", (await picked()) === "2");
     await row(4).locator(".track-artist").click({ modifiers: ["Shift"] });
     is("Shift and a click pick all up to there", (await picked()) === "2,3,4");
     await opens(3);
-    is("on one that is picked the menu is for all of them", (await menu()) === "Play | Play next | Add to queue | Add to a playlist | Take out of the playlist | Let them go");
+    is("on one that is picked the menu is for all of them", (await menu()) === "Play | Play next | Add to queue | Add to playlist | Take out of the playlist | Let them go");
     await page.keyboard.press("Escape");
     is("Escape shuts the menu first, and they stay picked", (await page.locator(".edit-menu").isHidden()) && (await picked()) === "2,3,4");
     await opens(0);
@@ -158,12 +161,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       && (await bar()) === "3 songs added to the queue." && (await page.locator("#library-said").innerText()) === "");
     await pull(0, 1);
     await page.mouse.up();
-    await page.locator(".several-key", { hasText: "Add to a playlist" }).click();
+    await page.locator(".several-key", { hasText: "Add to playlist" }).click();
     await page.locator("#ask .name").first().waitFor();
     await page.keyboard.press("Escape");
     await calm();
     is("a box that is shut without an answer leaves them picked", (await picked()) === "0,1");
-    await page.locator(".several-key", { hasText: "Add to a playlist" }).click();
+    await page.locator(".several-key", { hasText: "Add to playlist" }).click();
     await page.locator("#ask .name").first().click();
     is("into another playlist", await until(() => !several.rows.size) && (await asked("playlist_add")).pop().songs.length === 2);
     await pull(0, 1);
@@ -189,7 +192,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.locator("#view .track").nth(1).scrollIntoViewIfNeeded();
     await pull(0, 2);
     await page.mouse.up();
-    is("there they can be picked, and taken out of nothing", (await bar()) === "3 songs | Play next | Add to queue | Add to a playlist");
+    is("there they can be picked, and taken out of nothing", (await bar()) === "3 songs | Play next | Add to queue | Add to playlist");
     // Near the foot of the page a pull scrolls it.
     await page.keyboard.press("Escape");
     const foot = await page.evaluate(() => byId("bar").getBoundingClientRect().top);

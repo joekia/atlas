@@ -478,6 +478,34 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.close();
   }
 
+  // Its own page, when the songs of a year can't be had.
+  if (part("thisday-some")) {
+  page = await open(WIDE);
+  await see((year) => {
+    const { core } = window.__TAURI__, real = core.invoke;
+    window.NO_YEAR = year;
+    core.invoke = (name, ...given) => (name === "this_day_songs" && Math.floor(given[0].day / 1000) === window.NO_YEAR ? Promise.reject("Navidrome can't be reached right now.") : real(name, ...given));
+    go({ kind: "thisday" });
+  }, YEAR - 1);
+  const many = () => see(() => [...document.querySelectorAll(".this-day-year-part")].map((one) => one.querySelectorAll(".track").length).join());
+  const says = (words) => until((words) => byId("library-said").textContent === words, words);
+  is("the other years are there, and the one that is not says why", await until(() => shown && here.kind === "thisday" && document.querySelectorAll("#view .track").length === 49) && (await many()) === "0,40,9,0" && await see(() => document.querySelector(".this-day-year-part .tracks").textContent === "Navidrome can't be reached right now."));
+  await shot(page, "thisday-some");
+  await page.locator("#view .about").getByRole("button", { name: "Play · On this day" }).click();
+  is("Play plays what came, and says how much of it that is", await says("49 of 89 songs were found.") && (await asked("queue_play")).at(-1).songs.length === 49);
+  await page.locator(".this-day-year-part").nth(2).locator(".track-title").nth(4).click();
+  await until(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length === 2);
+  is("a song that is pressed is the one that plays", (await asked("queue_play")).at(-1).at === 44);
+  await see(() => { window.NO_YEAR = 0; });
+  await page.locator("#view .about").getByRole("button", { name: "Play · On this day" }).click();
+  await until(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length === 3);
+  is("the next press asks for it again, and plays all of it", (await asked("queue_play")).at(-1).songs.length === 89 && await says("") && (await many()) === "40,40,9,0");
+  const songs = (await asked("this_day_songs")).length;
+  await page.locator("#view .about").getByRole("button", { name: "Play Next" }).click();
+  is("what is there is not asked for again", await says("89 songs added to the queue, to play next.") && (await asked("this_day_songs")).length === songs);
+  await page.close();
+  }
+
   if (part("thisday-midnight")) {
   const dates = () => see(() => [document.querySelector("#view .about > .ma-label").textContent, ...[...document.querySelectorAll("#view .this-day-row")].map((one) => one.getAttribute("aria-label"))].join(" | "));
   const LAST = "Thursday, December 31 | Dec 31, 2025 | Dec 31, 2024 | Dec 31, 2022 | Dec 31, 2019", NEW = "Friday, January 1 | Jan 1, 2026 | Jan 1, 2025 | Jan 1, 2023 | Jan 1, 2020";

@@ -157,7 +157,7 @@ function smartPage(place, head, light) {
     if (!made) return;
     for (const old of drawn()) old.place.stale = true;
     // To its page, unless somebody went elsewhere meanwhile.
-    if (here === place) leave({ kind: "playlist", id: made.id });
+    if (here === place) leave({ kind: "playlist", id: made.id, why: made.why });
   };
   const make = press("ma-btn is-on online-only", save), listen = signKeys([
     ["play", "Play", () => playSongs(songs, 0, from())], ["playNext", "Play Next", () => addToQueue(songs, true)], ["playLast", "Play Last", () => addToQueue(songs, false)],

@@ -105,8 +105,8 @@ new MutationObserver(stackSettles).observe(byId("bar-said"), { childList: true, 
 
 const signOf = (name, size = 14, more = "") => `<svg${more} width="${size}" height="${size}" viewBox="0 0 14 14" aria-hidden="true">${SIGNS[name]}</svg>`;
 
-// What was just done, in one line: words, a name and words, and one key, its way back as a rule. A second one about the same thing takes
-// the first one's place.
+// What was just done, in one line: words, a name and words, and one key when there is something to do, its way back as a rule. A second
+// one about the same thing takes the first one's place.
 function shortNote({ icon, before = "", name, words, about, key, act }) {
   const node = el("article", "note is-short"), lead = el("span", "note-lead"), line = el("p", "note-title"), keys = el("div", "note-keys");
   lead.innerHTML = signOf(icon, 14, icon === "loved" ? ' class="is-loved"' : "");
@@ -115,7 +115,7 @@ function shortNote({ icon, before = "", name, words, about, key, act }) {
     stackGoes(node);
     act();
   }, key));
-  node.append(lead, line, keys);
+  node.append(lead, line, ...(act ? [keys] : []));
   node.dataset.about = about;
   return node;
 }
@@ -293,6 +293,8 @@ async function lookForNotices() {
     // A note is told only once, so it is shown also when the list with it is an old one. Those that stood when the page before this
     // one was changed are still to be read.
     popNotices([...(kept && cameFrom?.notes || []), ...told.notes]);
+    // (an album is told of once Navidrome has it)
+    if (told.notes.some(({ kind }) => kind === "arrived")) mapGrows();
     if (turn === noticesTurn) noticesTold = told;
     else noticesSoon();
     drawHubKey();

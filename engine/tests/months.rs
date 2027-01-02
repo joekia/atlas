@@ -8,8 +8,11 @@ mod common;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use audio_probe::months;
+use audio_probe::offline::Snapshots;
 use audio_probe::playlists;
 use audio_probe::subsonic::Server;
 use common::*;
@@ -44,8 +47,14 @@ fn a_month_s_playlist_is_told_by_its_name() {
 
 /// A Navidrome with these playlists: id, name, when it was made. What is made goes in too.
 fn with(lists: &[(&str, &str, &str)]) -> (FakeNavidrome, Server) {
+    let navidrome = FakeNavidrome::start(keeping(lists));
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    (navidrome, server)
+}
+
+fn keeping(lists: &[(&str, &str, &str)]) -> impl Fn(&Call) -> Reply + Send + Sync + use<> {
     let kept = Arc::new(Mutex::new(lists.iter().map(|(id, name, made)| json!({"id": id, "name": name, "created": made, "songCount": 1})).collect::<Vec<_>>()));
-    let navidrome = FakeNavidrome::start(move |call| {
+    move |call| {
         let mut kept = kept.lock().unwrap();
         match (call.request_line.split(' ').next().unwrap(), call.path.as_str()) {
             ("GET", "/rest/getPlaylists") => Reply::ok(&format!(r#""playlists":{}"#, json!({"playlist": *kept}))),
@@ -59,9 +68,7 @@ fn with(lists: &[(&str, &str, &str)]) -> (FakeNavidrome, Server) {
             ("POST", path) if path.ends_with("/tracks") => Reply::json(r#"{"added":1}"#),
             _ => Reply::page(404, "text/plain", b""),
         }
-    });
-    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
-    (navidrome, server)
+    }
 }
 
 #[test]
@@ -70,7 +77,7 @@ fn the_playlists_say_which_month_they_are_for() {
     let shelf = playlists::shelf(&server).unwrap();
     let months: Vec<_> = shelf["lists"].as_array().unwrap().iter().map(|list| &list["month"]).collect();
     assert_eq!(months, [&Value::Null, &json!("2026-12"), &json!("2026-11"), &Value::Null], "of two for one month the older has it");
-    assert_eq!(playlists::one(&server, "c").unwrap()["month"], "2026-11");
+    assert_eq!(playlists::one(&server, &Snapshots::default(), "c").unwrap()["month"], "2026-11");
 }
 
 #[test]
@@ -100,6 +107,29 @@ fn a_new_month_is_called_as_the_one_before_it() {
     let calls = navidrome.calls();
     assert!(!calls.iter().any(|call| call.path == "/rest/createPlaylist"));
     assert!(calls.iter().any(|call| call.request_line.starts_with("POST") && call.path == "/api/playlist/1/tracks"));
+}
+
+/// "Make it" pressed twice, or two songs of "Played most this month" one right after the other, before Navidrome has answered.
+#[test]
+fn a_month_has_one_playlist_also_after_two_fast_presses() {
+    let answer = keeping(&[("1", "DECEMBER", "2026-12-11T00:00:00Z")]);
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| {
+        let reply = answer(call);
+        thread::sleep(Duration::from_millis(120));
+        reply
+    });
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    let make = |song: &str| months::make(&server, "2027-01", &[song.to_string()]).unwrap();
+    let made = thread::scope(|now| {
+        let first = now.spawn(|| make("a"));
+        thread::sleep(Duration::from_millis(50));
+        [make("b"), first.join().unwrap()]
+    });
+    assert_eq!(made, [json!({"id": "new", "name": "JANUARY"}), json!({"id": "new", "name": "JANUARY"})]);
+    let calls = navidrome.calls();
+    let many = |is: &dyn Fn(&Call) -> bool| calls.iter().filter(|call| is(call)).count();
+    assert_eq!(many(&|call| call.path == "/rest/createPlaylist"), 1);
+    assert_eq!(many(&|call| call.request_line.starts_with("POST") && call.path == "/api/playlist/new/tracks"), 2, "both songs are in it");
 }
 
 #[test]

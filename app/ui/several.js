@@ -3,7 +3,8 @@
 // iPhone and the iPad (swift/):
 //
 // - Pressed in a row and pulled over others, all from the first to the one under the pointer are picked. Ctrl and a click
-//   pick one more or let it go, Shift and a click all up to there, Ctrl+A the whole list, and Escape lets go of them.
+//   pick one more or let it go, Shift and a click all up to there, Ctrl+A the whole list, and Escape lets go of them. Where a
+//   page has several lists, each of these keeps to one of them.
 // - A finger holds a song to pick it, and taps or pulls over the others.
 // - While some are picked, a click on a row picks it or lets it go. It plays again once none is.
 // - In a playlist the number in front of a row still moves the song (playlists.js), and all that are picked with it.
@@ -31,6 +32,18 @@ const isSong = (row, song, about) => Object.assign((row.several ||= {}), { song 
 
 const severalRows = () => [...view.querySelectorAll(".track[data-song]")].filter((row) => row.several && row.checkVisibility());
 const severalPicked = () => severalRows().filter((row) => several.rows.has(row));
+// What the list of a row is in. The years of On this day play one after the other, and so do the albums of who made a song.
+const severalBox = (row) => (["thisday", "person"].includes(here.kind) ? view : row.parentElement);
+const severalList = (row) => severalRows().filter((other) => severalBox(other) === severalBox(row));
+
+// All of them can be taken out of the playlist they are in.
+const severalListed = (rows) => rows.length > 0 && rows.every((row) => row.several.list);
+
+// The list that Ctrl+A is for: where some are picked, or the one pointed at, or the longest.
+function severalMeant() {
+  const lists = [...Map.groupBy(severalRows(), severalBox).values()].sort((one, other) => other.length - one.length);
+  return lists.find((list) => list.some((row) => several.rows.has(row))) || lists.find(([row]) => severalBox(row).matches(":hover")) || lists[0];
+}
 
 // The songs of some rows, whole, each once: the same one can be in the past many times. In a playlist it may stand twice.
 async function severalSongs(rows) {
@@ -43,6 +56,7 @@ function severalPick(rows) {
   for (const row of several.rows) if (!rows.has(row)) severalMark(row, false);
   for (const row of rows) if (!several.rows.has(row)) severalMark(row, true);
   several.rows = rows;
+  if (rows.size) several.said = null;
   if (!rows.size) several.last = null;
   drawSeveral();
 }
@@ -65,7 +79,10 @@ function severalAgain() {
     return at < 0 ? [] : left.splice(at, 1);
   });
   several.last = found.find((row) => several.last && same(row, several.last)) || null;
+  const told = several.said;
   severalPick(new Set(found));
+  several.said = told;
+  drawSeveral();
 }
 
 // Another page comes, or something over this one.
@@ -94,17 +111,20 @@ function severalReach(pull) {
 
 function severalStep(pull) {
   if (several.pull !== pull) return;
-  const room = scroller(), { top, bottom } = room.getBoundingClientRect(), foot = Math.min(bottom, byId("bar").getBoundingClientRect().top), y = pull.at[1];
-  const by = y < top + SEVERAL_EDGE ? -1 : y > foot - SEVERAL_EDGE ? 1 : 0;
-  if (by) {
-    room.scrollTop += by * SEVERAL_SCROLLS;
-    severalReach(pull);
-  }
+  if (scrollsAtEdge(pull.at[1])) severalReach(pull);
   requestAnimationFrame(() => severalStep(pull));
 }
 
+// A pull that is this far down, near an end of the page, scrolls it on by a step. True when it is.
+function scrollsAtEdge(y) {
+  const room = scroller(), { top, bottom } = room.getBoundingClientRect(), foot = Math.min(bottom, byId("bar").getBoundingClientRect().top);
+  const by = y < top + SEVERAL_EDGE ? -1 : y > foot - SEVERAL_EDGE ? 1 : 0;
+  if (by) room.scrollTop += by * SEVERAL_SCROLLS;
+  return by !== 0;
+}
+
 function severalBegin(pull) {
-  const rows = severalRows();
+  const rows = severalList(pull.row);
   Object.assign(pull, { goes: true, rows, from: rows.indexOf(pull.row), to: -1, was: new Set(several.rows), on: !several.rows.has(pull.row) });
   several.last = pull.row;
   document.body.classList.add("is-picking");
@@ -166,7 +186,7 @@ severalView.addEventListener("click", (event) => {
   if (!row?.several || (key && !key.matches(".track-title, .grip")) || !(event.ctrlKey || event.metaKey || event.shiftKey || several.rows.size)) return;
   event.stopPropagation();
   event.preventDefault();
-  const rows = new Set(several.rows), all = severalRows(), from = event.shiftKey ? all.indexOf(several.last) : -1, to = all.indexOf(row);
+  const rows = new Set(several.rows), all = severalList(row), from = event.shiftKey ? all.indexOf(several.last) : -1, to = all.indexOf(row);
   if (from >= 0) all.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((one) => rows.add(one));
   else if (!rows.delete(row)) rows.add(row);
   if (from < 0) several.last = row;
@@ -179,8 +199,8 @@ addEventListener("keydown", (event) => {
   let does = null;
   if (event.key === "Escape" && several.pull?.goes) does = () => severalPull(null, true);
   else if (event.key === "Escape" && several.rows.size) does = severalLetGo;
-  else if (command && !event.shiftKey && event.key.toLowerCase() === "a" && severalRows().length) does = () => severalPick(new Set(severalRows()));
-  else if (event.key === "Delete" && !command && !event.repeat && lineUp && severalPicked()[0]?.several.list) does = () => severalOut(severalPicked());
+  else if (command && !event.shiftKey && event.key.toLowerCase() === "a" && severalRows().length) does = () => severalPick(new Set([...several.rows, ...severalMeant()]));
+  else if (event.key === "Delete" && !command && !event.repeat && lineUp && severalListed(severalPicked())) does = () => severalOut(severalPicked());
   if (!does) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -192,67 +212,70 @@ addEventListener("keydown", (event) => {
 // Each lets go of the songs once it is done. A box that was closed without an answer leaves them picked.
 async function severalDo(rows, act) {
   const songs = await severalSongs(rows);
-  if (!songs.length || !(await act(songs)) || rows.length < 2) return;
-  // It is said where the hand is, and not at the top of a page that may be scrolled far down.
-  const told = byId("library-said").textContent;
-  said("library-said", "", false);
-  severalSay(told);
+  if (songs.length && (await act(songs)) && rows.length > 1) saidAtFoot();
 }
 
 // Takes these songs out of the playlist they are in. The bar has an Undo then, and Ctrl+Z does the same (carry.js).
 async function severalOut(rows) {
   const { list } = rows[0].several, songs = rows.map((row) => ({ at: Number(row.dataset.at), song: row.dataset.song }));
-  if ((await changeAndShow("playlist_take", { id: list.id, songs })) === undefined) return;
-  carryKept(["playlist_back", { id: list.id, songs }], list.id);
-  severalSay(songs.length > 1 ? `${songs.length} songs taken out` : `"${rows[0].several.song.title || "No title"}" taken out`, carryBack);
+  const done = await changeAndShow("playlist_take", { id: list.id, songs });
+  if (done === undefined) return;
+  const move = carryKept(["playlist_back", { id: list.id, songs, left: done?.left }], list.id);
+  severalSay(songs.length > 1 ? `${songs.length} songs taken out` : `"${rows[0].several.song.title || "No title"}" taken out`, () => carryBack(move));
 }
 
 // What goes for one song as for many: sign, words, what it does, whether it needs a connection.
 const severalWays = (rows) => [
   ["playNext", "Play next", () => severalDo(rows, (songs) => addToQueue(songs, true))],
   ["playLast", "Add to queue", () => severalDo(rows, (songs) => addToQueue(songs, false))],
-  ["listAdd", "Add to a playlist", () => severalDo(rows, addToPlaylist), true],
-  ...(rows.every((row) => row.several.list) ? [["out", "Take out of the playlist", () => severalOut(rows), true]] : []),
+  ["listAdd", "Add to playlist", () => severalDo(rows, addToPlaylist), true],
+  ...(severalListed(rows) ? [["out", "Take out of the playlist", () => severalOut(rows), true]] : []),
 ];
 
-// Where one song leads: in the menu of its row, and in the queue's.
+// Loves a song, or takes that back, where no key of its own says why it can't be: the player says it.
+const loveOrSay = (song, on) => loveSong(song, on).catch((why) => saidForNow(String(why), REFUSED_STAYS, true));
+
+// Where one song leads: in the menu of its row, and in the queue's. Not to the page that is on show.
+const isOnShow = (kind, id) => pageIsFree() && here.kind === kind && here.id === id;
 const songLeads = (song, cover, whole = async () => song) => [
   ...(hasVideo(song) ? [["video", "Watch the video", async () => openWatch(await whole(), { from: cover })]] : []),
-  ...(song.album_id && !(here?.kind === "album" && here.id === song.album_id) ? [["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]] : []),
-  ...(song.artist_id ? [["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]] : []),
+  ...(song.album_id && !isOnShow("album", song.album_id) ? [["albums", "Go to the album", () => goTo({ kind: "album", id: song.album_id })]] : []),
+  ...(song.artist_id && !isOnShow("artist", song.artist_id) ? [["artists", "Go to the artist", () => goTo({ kind: "artist", id: song.artist_id })]] : []),
   ...(lineUp ? [["radio", "Song radio", async () => songRadio(await whole())]] : []),
 ];
 
 function severalMenu(row, at) {
-  const picked = several.rows.has(row) ? severalPicked() : [], rows = picked.length > 1 ? picked : [row], { song, play } = row.several, title = row.querySelector(".track-title");
+  const picked = several.rows.has(row) ? severalPicked() : [], rows = picked.length > 1 ? picked : [row], { song, play, past } = row.several, title = row.querySelector(".track-title") || row;
   const ways = severalWays(rows).filter(([, , , online]) => lineUp || !online);
   if (rows.length > 1) return openEdit(title, plural(rows.length, "song", "songs"), [["play", "Play", () => severalPlay(rows)], ...ways, ["less", "Let them go", severalLetGo]], at);
   const pick = picked.length ? ["less", "Let it go", severalLetGo] : ["more", "Pick several", () => {
     several.last = row;
     severalPick(new Set([...several.rows, row]));
   }];
-  // Beside the page a song has its menu and can't be picked.
-  openEdit(title, `"${song.title || "No title"}"`, [["play", "Play", play], ...ways, ...songLeads(song, row.querySelector(".cover"), async () => (await severalSongs([row]))[0]), ...(view.contains(row) ? [pick] : [])], at);
+  // Of a song of the past it is not known whether it is loved. Only in a list of songs can it be picked: not beside the page, and
+  // not in the band of Favorites.
+  const heart = lineUp && !past ? [[song.loved ? "loved" : "love", song.loved ? "Take the heart back" : "Love", () => loveOrSay(song, !song.loved)]] : [];
+  openEdit(title, `"${song.title || "No title"}"`, [["play", "Play", play], ...ways, ...heart, ...songLeads(song, row.querySelector(".cover"), async () => (await severalSongs([row]))[0]), ...(row.matches(".track") ? [pick] : [])], at);
 }
 
 // They play in the order they stand in, in the place of what was lined up.
 const severalPlay = (rows) => severalDo(rows, async (songs) => {
-  said("library-said", "", false);
+  saidHere("");
   return (await playSongs(songs, 0)) !== false;
 });
 
 document.addEventListener("contextmenu", (event) => {
-  const row = event.target.closest?.(".track, .absent, .yours-row");
+  const row = event.target.closest?.(".track, .absent, .yours-row, .fav-song");
   if (!row) return;
   event.preventDefault();
-  // A finger that holds a song picks it.
-  if (event.pointerType === "touch" || several.pull?.goes) return;
+  // A finger that holds a song picks it, where it can be picked.
+  if ((event.pointerType === "touch" && row.matches(".track")) || several.pull?.goes) return;
   // From the keyboard it comes without a place.
   const box = row.getBoundingClientRect(), at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: box.left + 48, y: box.bottom };
   if (row.several) return severalMenu(row, at);
-  // A song that is not here: what its own keys do, and no more.
+  // A song that is not here: what its own keys do, and no more. A key that says how things stand has its words for here in `inMenu`.
   const keys = [...row.querySelectorAll("button:enabled")].filter((key) => key.checkVisibility());
-  if (keys.length) openEdit(keys[0], "this song", keys.map((key) => [key.dataset.sign || (key.matches(".link") ? "tray" : "want"), (key.dataset.sign ? key.title : key.textContent).split(" · ")[0], () => key.click()]), at);
+  if (keys.length) openEdit(keys[0], "this song", keys.map((key) => [key.dataset.sign || (key.matches(".link") ? "tray" : "want"), key.inMenu || (key.dataset.sign ? key.title : key.textContent).split(" · ")[0], () => key.click()]), at);
 });
 
 // ---- The bar
@@ -269,12 +292,12 @@ function makeSeveralBar() {
 }
 
 function drawSeveral() {
-  const many = several.rows.size, words = many ? plural(many, "song", "songs") : several.said?.words || "";
+  const many = several.rows.size, words = several.said?.words || (many ? plural(many, "song", "songs") : "");
   if (!severalFoot && !words) return;
   if (!severalFoot) makeSeveralBar();
   severalFoot.hidden = !words;
   if (!words) return severalBar.replaceChildren();
-  const list = many > 0 && [...several.rows].every((row) => row.several.list), drawn = JSON.stringify([many > 0, list, Boolean(several.said?.undo)]);
+  const list = severalListed([...several.rows]), drawn = JSON.stringify([many > 0, list, Boolean(several.said?.undo)]);
   // Only the number changes while the hand still picks.
   if (severalBar.dataset.drawn !== drawn || !severalBar.children.length) {
     severalBar.dataset.drawn = drawn;
@@ -283,6 +306,7 @@ function drawSeveral() {
     severalBar.replaceChildren(said, ...(many ? severalKeys(list) : several.said.undo ? [press("ma-btn", () => several.said?.undo(), "Undo")] : []));
   }
   severalBar.firstElementChild.textContent = words;
+  severalBar.firstElementChild.classList.toggle("is-wrong", Boolean(several.said?.wrong));
 }
 
 function severalKeys(list) {
@@ -301,15 +325,16 @@ function severalKeys(list) {
   return [...keys, off];
 }
 
-// Says for a while what was done, with an Undo when there is one, and lets go of what was picked.
-function severalSay(words, undo) {
+// Says for a while what was done, with an Undo when there is one, and lets go of what was picked, unless it `keeps` them.
+function severalSay(words, undo, { wrong = false, keeps = false } = {}) {
   clearTimeout(several.says);
-  const said = { words, undo: undo && (() => {
+  const said = { words, wrong, undo: undo && (() => {
     severalOver();
     undo();
   }) };
   several.said = said;
-  severalLetGo();
+  if (keeps) drawSeveral();
+  else severalLetGo();
   const goes = () => {
     if (several.said !== said) return;
     if (severalBar.matches(":hover, :focus-within")) return (several.says = setTimeout(goes, 1000));
@@ -317,4 +342,24 @@ function severalSay(words, undo) {
     drawSeveral();
   };
   several.says = setTimeout(goes, undo ? SEVERAL_SAYS : SEVERAL_SAYS / 2);
+}
+
+// What came of something that was pressed on the page is said over it, or at its foot when the top is out of sight. Over Now
+// playing the player says it.
+function saidHere(words, wrong = false) {
+  if (words && nowIsOpen()) return saidForNow(words, wrong ? REFUSED_STAYS : SEVERAL_SAYS / 2, wrong);
+  // (on the map it has a place of its own, in sight)
+  const below = words && byId("settings").hidden && here?.kind !== "orbits" && view.getBoundingClientRect().top < scroller().getBoundingClientRect().top;
+  said("library-said", below ? "" : words, wrong);
+  if (below) return severalSay(words, null, { wrong, keeps: true });
+  if (words || several.said?.undo) return;
+  several.said = null;
+  drawSeveral();
+}
+
+// What was said last goes to the foot, where the hand is.
+function saidAtFoot(undo) {
+  const top = byId("library-said"), words = top.textContent || several.said?.words || "", wrong = top.textContent ? top.classList.contains("is-wrong") : Boolean(several.said?.wrong);
+  said("library-said", "", false);
+  severalSay(words, undo, { wrong });
 }

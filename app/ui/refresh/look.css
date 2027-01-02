@@ -25,8 +25,8 @@
   --panel-key: 32px;
   --panel-gap: var(--space-1);
   --launcher-gap: var(--space-3);
-  --wave-min: 104px;
-  --song-share: 27%;
+  --wave-min: clamp(64px, 40vw - 376px, 104px); /* 64 up to 1100 wide, 104 from 1200 on */
+  --song-share: 30%;
   --deck: clamp(96px, 12vh, 112px);
   --deck-gap: var(--space-2);
   --deck-pad: var(--space-3);
@@ -132,10 +132,10 @@
 }
 
 @media (max-width: 1100px) {
-  :root { --deck-space: var(--space-2); --panel-gap: 0px; --launcher-gap: var(--space-2); --song-share: 26%; }
+  :root { --deck-space: var(--space-2); --panel-gap: 0px; --launcher-gap: var(--space-2); }
 }
 @media (max-width: 960px) {
-  :root { --panel-key: 28px; --deck-space: var(--space-1); --song-share: 23%; }
+  :root { --panel-key: 28px; --deck-space: var(--space-1); }
 }
 
 /* Covers. In a list they are small, on a card and a page they are large. */
@@ -145,7 +145,7 @@
 .folder-covers .cover { border-radius: var(--round-xs); }
 
 /* What opens over the page, and what the bar says. */
-.menu, .edit-menu, .picks-fonts, .signal-detail, .bar-said, .carry-foot, .carry-offer, .in-hand { border-radius: var(--round-m); }
+.menu, .edit-menu, .picks, .picks-fonts, .signal-detail, .bar-said, .carry-foot, .carry-offer, .in-hand { border-radius: var(--round-m); }
 .ask { border-radius: var(--round-l); overflow: hidden; }
 
 /* The notes at the bottom left, and the list behind the bell (notices.js). */
@@ -252,8 +252,8 @@ body:has(.ask[open] .ask-update) #bar-update { opacity: 0; transition: none; }
 }
 
 /* Cards and boxes. */
-.device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .want-over, .wish-out, .log { border-radius: var(--round-m); }
-.frame, .fav-band, .past-band, .road-screen, .road-view { border-radius: var(--round-l); }
+.backup-due, .device-card, .device-over, .drop-now, .fix-card, .fix-copies, .month, .month-old, .queue-now, .smart-part, .tray-card, .tray-note, .vibe-part, .vibe-sign, .want-over, .wish-out, .log { border-radius: var(--round-m); }
+.frame, .fav-band, .past-band, .road-screen, .road-view, .watch-wait { border-radius: var(--round-l); }
 .month, .fav-band, .past-band, .road-screen, .queue-now, .device-card { overflow: hidden; }
 /* What lies in a round box, or behind one, ends where that box does. */
 .side > :is(.people-box, .yours-box, .devices-box) { overflow: clip; }
@@ -264,6 +264,8 @@ body:has(.ask[open] .ask-update) #bar-update { opacity: 0; transition: none; }
 /* A row with only a line under it: the fill is round, the line stays straight. As a border it would curl up at both ends. */
 :is(.track, .name, .want-row, .picks-own .queue-out) { border-image: linear-gradient(var(--line) 0 0) 0 0 1; }
 .track:is(.is-before, .is-after), .link { border-radius: 0; }
+/* On this day, the line is over the row. */
+.this-day-row { border-radius: var(--round-s); border-image: linear-gradient(var(--line) 0 0) 1 0; }
 /* Picked rows that follow one another are one piece, round at its ends only. */
 .tracks .track.is-picked { border-radius: 0; }
 .tracks :is(.track.is-picked:first-child, :not(.is-picked) + .track.is-picked) { border-top-left-radius: var(--round-m); border-top-right-radius: var(--round-m); }
@@ -271,12 +273,18 @@ body:has(.ask[open] .ask-update) #bar-update { opacity: 0; transition: none; }
 .track.is-picked::before { border-radius: var(--round-xs); }
 .several-bar { border-radius: var(--round-l); }
 .several-key { border-radius: var(--round-field); }
-.photo, .face, .chain-line > .artist-card { border-radius: var(--round-m); }
+.photo, .face, .clip, .clip-frame, .picks-cover, .chain-line > .artist-card { border-radius: var(--round-m); }
 .photo-letter { border-bottom-right-radius: var(--round-s); }
 
 /* Keys and chips. */
-.ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare { border-radius: var(--round-s); }
-:is(.top, .fix-song, .tray-came, .tray-keys, .watch) .ma-icon { border-radius: var(--round-s); }
+.ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare, .smart-pick, .now-watch, .watch-says, .letter, #library-said { border-radius: var(--round-s); }
+/* The keys on a video are not among these: on a picture they are circles. */
+:is(.top, .fix-song, .tray-came, .tray-keys) .ma-icon, .mini[data-sign] { border-radius: var(--round-s); }
+.seek-kind { border-radius: var(--round-key); }
+/* A list of names in a menu: the lit one is round, and stands a little in from the menu's edge. The names stay where they were. */
+.chain-name, .smart-menu .chain-name { border-radius: var(--round-key); }
+.chain-list, .smart-offers > .chain-list, .wish-pick > .wish-picks { padding-inline: var(--space-1); }
+:is(.chain-list, .wish-picks) > :is(.chain-name, .small, .ma-label) { padding-inline: var(--space-2); }
 .set-some .set-key { border-radius: var(--round-s); }
 
 /* Photos of artists, and what they stand in. */
@@ -373,6 +381,8 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   #bar:has(.device-place:not([hidden])):has(#watch-key:not([hidden])) { --wave-min: 64px; }
 }
 .bar-song { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto; }
+/* Where the room is short the waveform gives way first, then the album, and the artist last. */
+.bar-by { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); justify-items: start; }
 .bar-song:has(#watch-key:not([hidden])) { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto auto; }
 .bar :is(.cover, .cover-key) { border-radius: calc(var(--round-player) - var(--deck-pad)); }
 .bar .ma-icon.is-main { width: var(--play-key); height: var(--play-key); }
@@ -519,7 +529,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
 :is(.month, .fav-band, .pins, .tray) .ma-btn::before,
 :is(.month, .fav-band, .pins, .tray) .ma-btn::after,
 #now-follow::before, #now-follow::after { content: none; }
-:is(.fav-band, .fav-artist, .pin, .month, .tray-card, .fix-card, .wish-out) .box-light {
+:is(.fav-band, .fav-artist, .pin, .month, .tray-card, .tray-review-head, .fix-card, .wish-out) .box-light {
   border-radius: inherit;
 }
 
@@ -700,6 +710,7 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   border-radius: var(--collection-radius);
   padding: var(--collection-pad);
 }
+.tray-review-head { border-radius: var(--collection-radius); }
 .tray-card { grid-template-columns: var(--tray-art) minmax(0, 1fr); gap: var(--space-4); }
 .tray-card > .tray-keys { flex-wrap: wrap; }
 .tray-words { gap: var(--space-1); }

@@ -73,7 +73,7 @@ impl Server {
         query.extend(only);
         let mut response = self.native("GET", "/api/song", &query, None)?;
         let total = header(&response, "x-total-count").and_then(|value| value.parse().ok());
-        match native_json(&mut response)? {
+        match self.native_json(&mut response)? {
             Value::Array(rows) => Ok((rows, total)),
             _ => Err(SubsonicError::BadAnswer("no list of songs in it".into())),
         }
@@ -101,13 +101,17 @@ impl Server {
     }
 
     /// The token: the one that is kept, or a new one when there is none or the kept one is `stale`. Calls
-    /// that need one at the same time wait for one sign-in: Navidrome turns away callers who sign in often.
+    /// that need one at the same time wait for one sign-in, also when it fails: Navidrome turns away callers who sign in often.
     fn native_token(&self, stale: Option<&str>) -> Result<String, SubsonicError> {
-        let mut kept = self.token.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(token) = kept.as_deref().filter(|token| Some(*token) != stale) {
-            return Ok(token.to_string());
-        }
-        *kept = None;
+        let kept = || lock(&self.token).clone().filter(|token| Some(token.as_str()) != stale);
+        self.signs_in.once(kept, || {
+            let token = self.sign_in()?;
+            *lock(&self.token) = Some(token.clone());
+            Ok(token)
+        })
+    }
+
+    fn sign_in(&self) -> Result<String, SubsonicError> {
         let who = serde_json::json!({"username": self.user, "password": self.password}).to_string();
         let mut response = self.native_once("POST", &format!("{}/auth/login", self.base), Some(("application/json", who.as_bytes())), None)?;
         match response.status().as_u16() {
@@ -116,9 +120,7 @@ impl Server {
             401 | 429 => return Err(refused_sign_in()),
             status => return Err(SubsonicError::Http(status)),
         }
-        let token = text(&native_json(&mut response)?, "token").filter(|token| !token.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("no token in it".into()))?;
-        *kept = Some(token.clone());
-        Ok(token)
+        text(&self.native_json(&mut response)?, "token").filter(|token| !token.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("no token in it".into()))
     }
 
     /// One call, with whatever it answers. Only not reaching Navidrome is a failure here.
@@ -145,14 +147,14 @@ impl Server {
             }
         }
     }
+
+    fn native_json(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
+        serde_json::from_str(&self.read_text(response)?).map_err(|_| SubsonicError::BadAnswer("it isn't JSON. Is the address right?".into()))
+    }
 }
 
 fn refused_sign_in() -> SubsonicError {
     SubsonicError::Refused { code: 40, message: "the sign-in was refused".into() }
-}
-
-fn native_json(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
-    serde_json::from_str(&read_text(response)?).map_err(|_| SubsonicError::BadAnswer("it isn't JSON. Is the address right?".into()))
 }
 
 /// Text as it stands in an address: every mark that means something there is written out of the way.
@@ -234,7 +236,7 @@ pub struct Ruled {
 impl Server {
     /// The rules of a playlist, or None when it is an ordinary one.
     pub fn ruled(&self, id: &str) -> Result<Option<Ruled>, SubsonicError> {
-        let list = native_json(&mut self.native("GET", &format!("/api/playlist/{}", written_out(id)), &[], None)?)?;
+        let list = self.native_json(&mut self.native("GET", &format!("/api/playlist/{}", written_out(id)), &[], None)?)?;
         let from_file = list.get("sync").and_then(Value::as_bool).unwrap_or(false) && text(&list, "path").is_some_and(|path| !path.is_empty());
         Ok(list.get("rules").filter(|rules| rules.is_object()).map(|rules| Ruled { name: text(&list, "name").unwrap_or_default(), rules: rules.clone(), from_file }))
     }
@@ -245,7 +247,7 @@ impl Server {
 
     /// Makes a smart playlist, and hands back its id. Navidrome fills it when its songs are asked for.
     pub fn new_ruled(&self, name: &str, rules: &Value) -> Result<String, SubsonicError> {
-        let made = native_json(&mut self.send_json("POST", "/api/playlist", &serde_json::json!({"name": name, "rules": rules}))?)?;
+        let made = self.native_json(&mut self.send_json("POST", "/api/playlist", &serde_json::json!({"name": name, "rules": rules}))?)?;
         text(&made, "id").filter(|id| !id.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("it does not say which playlist it made".into()))
     }
 
@@ -282,7 +284,7 @@ impl Server {
     /// What is in a playlist: each song with its place, from 1. One whose file is gone is left out, and the
     /// places of the others stay what they are.
     pub fn playlist_songs(&self, id: &str) -> Result<Vec<(usize, Song)>, SubsonicError> {
-        let answer = native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
+        let answer = self.native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
         let rows = answer.as_array().ok_or_else(|| SubsonicError::BadAnswer("no list of songs in it".into()))?;
         Ok(rows
             .iter()
@@ -294,6 +296,19 @@ impl Server {
                 Some((place, song))
             })
             .collect())
+    }
+
+    /// The ids of the songs in a playlist by their places, those whose file is gone too.
+    pub fn playlist_ids(&self, id: &str) -> Result<Vec<String>, SubsonicError> {
+        let answer = self.native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
+        let mut rows: Vec<(usize, String)> = answer
+            .as_array()
+            .ok_or_else(|| SubsonicError::BadAnswer("no list of songs in it".into()))?
+            .iter()
+            .filter_map(|row| Some((text(row, "id")?.parse().ok()?, text(row, "mediaFileId").unwrap_or_default())))
+            .collect();
+        rows.sort_by_key(|(place, _)| *place);
+        Ok(rows.into_iter().map(|(_, song)| song).collect())
     }
 
     /// Adds songs at the end.

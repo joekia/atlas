@@ -225,10 +225,10 @@
     ] }],
     parts: [
       { name: "twice", title: "The same song twice", about: "One recording, in the library more than once.", count: 1, keys: [], rows: [{ key: "track:1-2", title: "Nanou2", words: "Mira Vale", keys: [fixKey("Keep both", "fine-one", { what: { key: "track:1-2" } })], lines: [
-        { words: "FLAC · 12 MB · number 22 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 41 }, "The FLAC of Nanou2 goes to the trash. It can be put back for two weeks.")] }, { words: "MP3 · 8 MB · number 32 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 42 }, "The MP3 of Nanou2 goes to the trash. It can be put back for two weeks.")] }] }] },
+        { words: "FLAC · 12 MB · number 22 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 41, others: [42] }, "The FLAC of Nanou2 goes to the trash. It can be put back for two weeks.")] }, { words: "MP3 · 8 MB · number 32 on Low Orbit", keys: [binKey("Throw this one out", "out", { id: 42, others: [41] }, "The MP3 of Nanou2 goes to the trash. It can be put back for two weeks.")] }] }] },
       { name: "stuck", title: "Downloads that got stuck", about: "They came, or a part of them did, and never went on to the Inbox.", count: 1, keys: [], rows: [{ key: "sKilo (Blue)", title: "Kilo (Blue)", words: "There is no music in it · since yesterday", lines: [], keys: [binKey("Throw it out", "out-stuck", { name: "Kilo (Blue)" }, "Kilo (Blue) goes to the trash.")] }] },
-      { name: "ghosts", title: "Still on Navidrome's list", about: "Their files are gone. Navidrome keeps them in its list, with their plays, until they are taken off.", count: 2, keys: [fixKey("Take them all off", "ghosts", { sure: { question: "2 songs go from Navidrome's list, and how often you played them goes too. No file is touched.", yes: "Take them off", warning: null } })],
-        rows: many(2, (n) => ({ key: `nd${n}`, title: `Ghost ${n + 1}`, words: "Oskar Lind · Slow Signal", lines: [], keys: [fixKey("Take it off", "ghost", { what: { id: `g${n}` } })] })) },
+      { name: "ghosts", title: "Still on Navidrome's list", about: "Their files are gone. Navidrome keeps them in its list, with their plays, until they are taken off.", count: 2, keys: [fixKey("Take them all off", "ghosts", { what: { ids: ["g0", "g1"] }, sure: { question: "2 songs go from Navidrome's list, and how often you played them goes too. No file is touched.", yes: "Take them off", warning: null } })],
+        rows: many(2, (n) => ({ key: `nd${n}`, title: `Ghost ${n + 1}`, words: "Oskar Lind · Slow Signal", lines: [], keys: [fixKey("Take it off", "ghost", { what: { id: `g${n}` }, sure: { question: `Ghost ${n + 1} goes from Navidrome's list, and how often you played it goes too. No file is touched.`, yes: "Take it off", warning: null } })] })) },
     ],
     out: [{ id: "l:1", title: "Oskar Lind - Slow Signal", words: "Taken out yesterday · 10 songs · 98 MB · 13 days left", doing: "", failed: "" }],
   };
@@ -410,11 +410,12 @@
   };
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
-    session: () => (location.hash === "#signed-out"
-      ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false }
+    session: () => (location.hash === "#signed-out" || window.FAKE_REFUSED
+      ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: window.FAKE_REFUSED ? "Navidrome no longer accepts the saved password. Type it again." : null, can_retry: false }
       : { signed_in: true, offline: location.hash.startsWith("#offline"), note: null }),
     albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
-    albums_again: () => ({ same: true }),
+    // A whole list as it was (lists-steps.js has one that changes).
+    list_again: ({ list, order, have }) => (have.every(Boolean) ? { same: true } : { parts: have.map((unused, at) => answers[list]({ order, from: at * (list === "songs" ? 100 : 60) })) }),
     library: ({ have }) => unlessHad({ albums: { count: 385, newest: many(14, album) }, artists: { count: 120, often: many(14, (n) => ({ id: `ar-${n}`, name: ARTISTS[n % 5], albums: 13 - n || 1 })) }, songs: { count: 4819, most: many(8, song) }, ...(window.FAKE_LIBRARY || {}) }, have),
     album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
     // A sleeve: a square of one colour on another, by its id, or as a step wants all of them (`FAKE_SLEEVE`).
@@ -708,7 +709,14 @@
     },
     album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
-    artist: ({ id }) => marked({ id, name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
+    // The songs an artist is best known for (`FAKE_TOP`, after `FAKE_TOP_WAIT` ms), and the ones played most here (`FAKE_MOST`): none,
+    // unless a step says otherwise. `FAKE_ARTIST` is what else is told of the artist.
+    artist_top: async () => {
+      if (window.FAKE_TOP_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_TOP_WAIT));
+      return window.FAKE_TOP ? { songs: window.FAKE_TOP({ many, song }) } : null;
+    },
+    artist_most: () => ({ songs: window.FAKE_MOST ? window.FAKE_MOST({ many, song }) : [] }),
+    artist: ({ id }) => marked({ id, name: "Tall Houses", ...window.FAKE_ARTIST, albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     // What is found in the lyrics (`FAKE_LINES`, how many songs): nothing, unless a step says so. `FAKE_LINES_WAIT` in ms.
     search_lines: async ({ words, all }) => {
@@ -733,6 +741,7 @@
     orbit_library: async ({ have, saved }) => {
       // "#map-saved": this computer has the map, from before the last songs were played, and Navidrome is slow: it answers
       // when a check says so (`FAKE_TELL`, with a word to make it fail). "#map-saved-new": and a hundred songs came since.
+      // `FAKE_CAME`: how many came in while ATLAS was open.
       const kept = location.hash.startsWith("#map-saved");
       if (saved && !kept) return null;
       if (kept && !saved) {
@@ -740,9 +749,10 @@
         if (why) throw why;
       }
       if (location.hash === "#offline") throw "No saved copy";
-      if (have === "m") return { same: true };
+      const came = window.FAKE_CAME || 0, mark = saved ? "saved" : `m${came || ""}`;
+      if (have === mark) return { same: true };
       if (location.hash === "#no-songs") return marked([]);
-      const size = location.hash === "#large-map" ? 12000 : saved && location.hash === "#map-saved-new" ? 4248 : 4348;
+      const size = location.hash === "#large-map" ? 12000 : saved && location.hash === "#map-saved-new" ? 4248 : 4348 + came;
       // Two albums in three have a main colour that ATLAS worked out from the cover. The songs of the others
       // have none, and wear their genre's.
       const colour = album => album % 3 ? "#" + [41, 97, 173].map(by => (56 + album * by % 190).toString(16).padStart(2, "0")).join("") : null;
@@ -752,7 +762,7 @@
         g: n % 4 ? [Math.sin(n * 23) * .6, Math.sin(n) * .25, Math.cos(n * 9) * .6] : null,
         colour: colour(Math.floor(n / 12)),
       }));
-      return { ...marked(songs), mark: saved ? "saved" : "m", ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
+      return { ...marked(songs), mark, ...(saved ? {} : { took: { songs: 1830, asks: 3, atlas: 40, kept: false } }) };
     },
     song_keys: () => Object.fromEntries(many(400, (n) => [`s-${n}`, ["F#m 11A", "C 8B", "Am 8A"][n % 3]])),
     // Navidrome is asked three times for it, so it takes a little longer than what is on this computer (`saved`).
@@ -828,7 +838,11 @@
       if (window.FAKE_SLOW_HISTORY) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_HISTORY(what)));
       return past(what);
     },
-    history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
+    history_more: ({ typed, before }) => {
+      if (window.FAKE_NO_MORE) throw window.FAKE_NO_MORE;
+      const from = (1798080000 - before) / 43200 + 1;
+      return { count: window.FAKE_HEARD?.sittings?.count || 20, some: many(Math.min(8, 20 - from), (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) };
+    },
     // `FAKE_SLOW_LOOK`: how long Atlas takes over it, `FAKE_LOOKS_ON`: that it is not done then. What it brings is what the
     // other answers say from there on: `FAKE_BROUGHT` is set as it ends.
     history_look: async () => {
@@ -902,9 +916,12 @@
       return null;
     },
     playlist: ({ id }) => ({ mark: JSON.stringify([inList(id), absentIn(id)]) + turn + pinned, page: { ...told(inList(id)), ...absentIn(id), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
-    playlist_make: ({ name, songs }) => {
-      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, changed: (day += 1), tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
-      return { id: lists[lists.length - 1].id, name };
+    playlist_make: ({ name, songs, folder }) => {
+      const id = `pl-new-${lists.length}`;
+      lists.push({ id, name, fixed: false, changed: (day += 1), tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
+      if (folder && window.FAKE_NO_ATLAS) return { id, name, why: "It is made, but it is not in the folder. Atlas can't be reached: it took too long to answer." };
+      if (folder) held[id] = folder;
+      return { id, name };
     },
     playlist_rename: ({ id, name }) => ((inList(id).name = name), null),
     playlist_delete: ({ id }) => ((lists = lists.filter((list) => list.id !== id)), null),
@@ -918,10 +935,10 @@
     },
     playlist_take: ({ id, songs }) => {
       const list = inList(id), out = songs.map(({ at, song }) => list.tracks.find((one) => one.at === at && one.id === song));
-      if (window.FAKE_CHANGED || out.includes(undefined)) throw "The playlist was changed from somewhere else meanwhile. Nothing was done. Refresh, then try again.";
+      if (window.FAKE_CHANGED || out.includes(undefined)) throw "The playlist was changed from somewhere else meanwhile. Nothing was done. Try again.";
       list.tracks = list.tracks.filter((one) => !out.includes(one));
       count(list);
-      return null;
+      return { left: list.tracks.length };
     },
     playlist_back: ({ id, songs }) => {
       const list = inList(id);
@@ -938,7 +955,8 @@
     },
     playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
-    line: () => ({ up: !window.FAKE_NO_LINE && !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
+    // `FAKE_REFUSED`: the password was changed somewhere else.
+    line: () => ({ up: !window.FAKE_NO_LINE && !location.hash.startsWith("#offline"), why: null, seconds: 10, ...(window.FAKE_REFUSED && { refused: true }) }),
     available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
     queue: () => answer(),
     player_press: ({ what, to }) => (presses[what](to), answer()),
@@ -1016,7 +1034,7 @@
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_alone: ({ on }) => ({ ...answers.sound_out(), alone: (window.FAKE_ALONE = on) }),
-    sound_out: () => withSpeakers({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    sound_out: () => withSpeakers({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: `The engine plays to the ${window.FAKE_OUT || "Scarlett Solo USB"}.`, wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
     queue_jump: ({ at }) => (goTo(at), answer()),
     queue_ended: () => (goTo(queue.at + 1), answer()),
     // The song from a place in it: the current one jumps there, another one is lined up and played.
@@ -1089,12 +1107,18 @@
       return answers.sound_out();
     },
     airplay_volume: () => null,
-    // The headphones whose sound can be corrected, and which are chosen for the one output there is.
+    // The headphones whose sound can be corrected, and which are chosen for the output it goes to: `FAKE_OUT`.
     headphones: () => {
       const on = window.FAKE_CORRECTED || null, can = [["airpods-max", "AirPods Max"], ["dt-770-pro-x", "DT 770 Pro X"]].map(([id, name]) => ({ id, name, fits: false }));
-      return { output: "Scarlett Solo", on, can, said: on ? `Scarlett Solo is corrected for the ${can.find((one) => one.id === on).name}. That is not bit-perfect.` : "Off. Choose the headphones that are plugged into Scarlett Solo." };
+      const output = window.FAKE_OUT || "Scarlett Solo";
+      return { output, on, can, said: on ? `${output} is corrected for the ${can.find((one) => one.id === on).name}. That is not bit-perfect.` : `Off. Choose the headphones that are plugged into ${output}.` };
     },
-    headphones_pick: ({ to }) => { window.FAKE_CORRECTED = to; return answers.headphones(); },
+    headphones_pick: ({ output, to }) => {
+      const now = answers.headphones().output;
+      if (output !== now) throw `The sound goes to ${now} now, so nothing was changed. Choose again.`;
+      window.FAKE_CORRECTED = to;
+      return answers.headphones();
+    },
     // The backup: `FAKE_BACKUP` is laid over one that has no folder yet. `FAKE_BACKUP_REFUSES` is why a press comes to nothing.
     backup: () => ({ folder: null, last: null, parts: [], runs: null, wrong: null, videos: false, remind: true, due: false, ...window.FAKE_BACKUP }),
     ...Object.fromEntries([

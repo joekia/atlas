@@ -129,8 +129,51 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
         json!({"id": "ar-balu", "name": "Balu Brigada", "loved": true, "albums": [
             {"id": "al-portal", "name": "Portal", "title": "Portal", "disambig": null, "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}},
             {"id": "al-ep", "name": "An EP With An Old Name", "title": "An EP With An Old Name", "disambig": null, "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null, "loved": false, "facts": {"plays": "0 plays", "songs": "4 songs"}},
-        ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}]})
+        ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}], "newest": 0, "genre": null})
     );
+}
+
+/// An artist with four albums that were played, one that was not, and songs on them.
+fn played_artist() -> FakeNavidrome {
+    let album = |id: &str, kind: &str, year: u32, plays: u64, genre: &str| format!(r#"{{"id":"{id}","name":"{id}","artistId":"ar-1","year":{year},"playCount":{plays},"songCount":2,"releaseTypes":["{kind}"],"genres":[{{"name":"{genre}"}},{{"name":"Pop"}}]}}"#);
+    FakeNavidrome::start(move |call| match (call.path.as_str(), call.param("id").unwrap_or_default()) {
+        ("/rest/getArtist", "ar-1") => Reply::ok(&format!(r#""artist":{{"id":"ar-1","name":"Mira Vale","album":[{}]}}"#, [
+            album("single", "Single", 2024, 9, "House"), album("old", "Album", 2001, 30, "Ambient"), album("new", "Album", 2024, 12, "Ambient"), album("never", "Album", 2025, 0, "House"), album("last", "EP", 2010, 1, "House"),
+        ].join(","))),
+        ("/rest/getArtist", "ar-2") => Reply::ok(r#""artist":{"id":"ar-2","name":"Nobody"}"#),
+        ("/rest/getAlbum", id) => {
+            let song = |id: &str, title: &str, by: &str, plays: u64| format!(r#"{{"id":"{id}","title":"{title}","artist":"x","artistId":"{by}","playCount":{plays}}}"#);
+            let songs = match id {
+                "single" => vec![song("s-1", "UNDERTOW", "ar-1", 9), song("s-2", "B-side", "ar-1", 0)],
+                "old" => vec![song("s-3", "Undertow", "ar-1", 14), song("s-4", "Half Light", "ar-1", 10), song("s-5", "A guest's", "ar-9", 6)],
+                "new" => vec![song("s-6", "Carousel", "ar-1", 12)],
+                _ => vec![song("s-7", "Opening", "ar-1", 1)],
+            };
+            Reply::ok(&format!(r#""album":{{"id":"{id}","name":"{id}","song":[{}]}}"#, songs.join(",")))
+        }
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+#[test]
+fn an_artist_has_a_newest_release_and_a_genre() {
+    let navidrome = played_artist();
+    let server = sign_in(&navidrome);
+    let artist = browse::artist(&server, "ar-1").unwrap();
+    // The newest need not have been played.
+    assert_eq!((&artist["albums"][artist["newest"].as_u64().unwrap() as usize]["id"], &artist["genre"]), (&json!("never"), &json!("House")));
+    let nobody = browse::artist(&server, "ar-2").unwrap();
+    assert_eq!((&nobody["newest"], &nobody["genre"]), (&Value::Null, &Value::Null));
+}
+
+#[test]
+fn an_artists_most_played_songs_come_once_each_and_none_of_a_guest() {
+    let navidrome = played_artist();
+    let server = sign_in(&navidrome);
+    let told = browse::most_played(&server, "ar-1").unwrap();
+    assert_eq!(told["songs"].as_array().unwrap().iter().map(|one| one["song"]["id"].as_str().unwrap()).collect::<Vec<_>>(), ["s-3", "s-6", "s-4", "s-7"]);
+    assert!(!navidrome.calls().iter().any(|call| call.param("id") == Some("never")), "an album nobody played is not asked for");
+    assert_eq!(browse::most_played(&server, "ar-2").unwrap(), json!({"songs": []}));
 }
 
 // ---- An artist's albums by kind of release
@@ -220,10 +263,10 @@ fn an_album_comes_with_its_songs_and_how_many_discs_they_are_on() {
     assert_eq!(
         page["tracks"],
         json!([
-            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}},
+            {"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "bytes": 25000000, "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}},
             // The one Navidrome says has a star.
-            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "track": 2, "disc": 1, "loved": true, "bpm": null, "genres": ["Indie"], "facts": {"genres": "Indie", "plays": "0 plays"}},
-            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "track": 1, "disc": 2, "loved": false, "bpm": null, "genres": [], "facts": {"plays": "0 plays"}},
+            {"id": "s-2", "title": "Find a Way", "artist": "Balu Brigada feat. Someone", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": null, "seconds": 200, "readout": "FLAC 24/44.1", "bytes": null, "track": 2, "disc": 1, "loved": true, "bpm": null, "genres": ["Indie"], "facts": {"genres": "Indie", "plays": "0 plays"}},
+            {"id": "s-3", "title": "A Bonus", "artist": "Balu Brigada", "album": null, "album_id": null, "artist_id": null, "cover": null, "seconds": 170, "readout": "MP3 44.1", "bytes": null, "track": 1, "disc": 2, "loved": false, "bpm": null, "genres": [], "facts": {"plays": "0 plays"}},
         ])
     );
     let mut rest = page.clone();
@@ -372,7 +415,7 @@ fn a_search_finds_artists_albums_and_songs() {
             "words": "balu",
             "artists": [{"id": "ar-balu", "name": "Balu Brigada", "albums": 2}],
             "albums": [{"id": "al-portal", "name": "Portal", "title": "Portal", "disambig": null, "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}}],
-            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}}],
+            "songs": [{"id": "s-1", "title": "Designer", "artist": "Balu Brigada", "album": "Portal", "album_id": "al-portal", "artist_id": "ar-balu", "cover": "mf-s-1_66f1", "seconds": 190, "readout": "FLAC 24/44.1", "bytes": 25000000, "track": 1, "disc": 1, "loved": false, "bpm": 120, "genres": ["Indie", "House"], "facts": {"bitrate": "981 kbps", "genres": "Indie, House", "plays": "3 plays", "size": "25.0 MB", "tempo": "120 BPM", "year": "2025"}}],
             "more": {"artists": false, "albums": false, "songs": false},
         })
     );
@@ -631,6 +674,41 @@ fn albums_on_show_are_left_alone_until_one_of_their_pages_has_changed() {
 }
 
 #[test]
+fn a_whole_list_comes_back_as_long_as_it_was() {
+    let (navidrome, shelf) = shelf(130);
+    let server = sign_in(&navidrome);
+    let again = |have: &[String]| browse::check_parts(have, |from| browse::albums(&server, "name", from));
+    let three = marks_of(&server, "name", 3);
+    let before = navidrome.calls().len();
+    assert_eq!(again(&three).unwrap(), json!({"same": true}));
+    assert_eq!(offsets_since(&navidrome, before), ["0", "60", "120"]);
+
+    // Another name in the first part: that one is handed over, and the others are as they were.
+    shelf.renamed.store(true, Ordering::SeqCst);
+    let told = again(&three).unwrap();
+    assert_eq!(told["parts"][0]["page"]["albums"][0]["name"].as_str(), Some("Album 0 (Deluxe)"));
+    assert_eq!((&told["parts"][1], &told["parts"][2], told["parts"].as_array().unwrap().len()), (&json!({"same": true}), &json!({"same": true}), 3));
+    shelf.renamed.store(false, Ordering::SeqCst);
+
+    // A page that wants all of it drawn again has marks that are none, as many as it has parts.
+    let told = again(&[String::new(), String::new()]).unwrap();
+    assert_eq!(told["parts"].as_array().unwrap().iter().map(|part| part["mark"].as_str().unwrap().to_string()).collect::<Vec<_>>(), three[..2]);
+    assert_eq!(told["parts"][1]["page"]["next"], 120);
+
+    // The list has become longer in its last part, or shorter by one.
+    shelf.count.store(131, Ordering::SeqCst);
+    assert_eq!(again(&three).unwrap()["parts"][2]["page"]["albums"].as_array().unwrap().len(), 11);
+    shelf.count.store(100, Ordering::SeqCst);
+    let told = again(&three).unwrap();
+    assert_eq!((told["parts"].as_array().unwrap().len(), &told["parts"][1]["page"]["next"]), (2, &Value::Null));
+    // More parts than `albums_again` checks are no reason to start anew.
+    shelf.count.store(PAGE * (MOST_CHECKED + 2), Ordering::SeqCst);
+    assert_eq!(again(&marks_of(&server, "name", MOST_CHECKED + 1)).unwrap(), json!({"same": true}));
+    shelf.broken_at.store(60, Ordering::SeqCst);
+    assert_eq!(again(&three).unwrap_err(), "Navidrome's address answered with HTTP 502.");
+}
+
+#[test]
 fn only_so_many_pages_of_albums_are_checked() {
     let (navidrome, _shelf) = shelf(PAGE * (MOST_CHECKED + 2));
     let server = sign_in(&navidrome);
@@ -732,7 +810,7 @@ fn every_song_comes_a_page_at_a_time_with_one_sign_in() {
     assert_eq!((first["songs"].as_array().unwrap().len(), &first["next"]), (99, &json!(100)));
     assert_eq!(
         first["songs"][1],
-        json!({"id": "s-1", "title": "Song 1", "artist": "Someone", "album": "An Album", "album_id": "al-1", "artist_id": "ar-1", "cover": "al-al-1", "seconds": 201, "readout": "FLAC 24/48", "track": 1, "disc": 1, "loved": true, "bpm": null, "genres": ["House"],
+        json!({"id": "s-1", "title": "Song 1", "artist": "Someone", "album": "An Album", "album_id": "al-1", "artist_id": "ar-1", "cover": "al-al-1", "seconds": 201, "readout": "FLAC 24/48", "bytes": 812500, "track": 1, "disc": 1, "loved": true, "bpm": null, "genres": ["House"],
                "facts": {"genres": "House", "bitrate": "1500 kbps", "plays": "2 plays", "size": "813 KB", "year": "2020"}})
     );
     let last = browse::songs(&server, "plays", 100).unwrap();
@@ -744,6 +822,16 @@ fn every_song_comes_a_page_at_a_time_with_one_sign_in() {
     // The password goes in what is sent, never in an address.
     assert!(calls.iter().all(|call| !call.request_line.contains(PASSWORD)));
     assert_eq!(browse::songs(&server, "random", 0).unwrap_err(), "That is not an order songs can be listed in.");
+}
+
+#[test]
+fn all_songs_that_follow_come_in_a_few_calls() {
+    let navidrome = all_songs(2_345, Arc::new(AtomicUsize::new(0)));
+    let server = sign_in(&navidrome);
+    let rest = browse::songs_after(&server, "artist", 200).unwrap();
+    assert_eq!((rest.len(), rest[0]["id"].as_str(), rest[2_144]["id"].as_str()), (2_145, Some("s-200"), Some("s-2344")));
+    assert_eq!(navidrome.calls().iter().filter(|call| call.path == "/api/song").map(|call| (call.param("_sort").unwrap(), call.param("_start").unwrap(), call.param("_end").unwrap())).collect::<Vec<_>>(), [("artist", "200", "1200"), ("artist", "1200", "2200"), ("artist", "2200", "3200")]);
+    assert_eq!(browse::songs_after(&server, "random", 0).unwrap_err(), "That is not an order songs can be listed in.");
 }
 
 #[test]

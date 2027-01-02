@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use md5::{Digest, Md5};
 use serde_json::Value;
 
+use crate::asking::Asking;
 use crate::days;
 use crate::repair;
-use crate::source::hex;
+use crate::source::{hex, lock};
 use crate::still::{self, Seen};
 
 mod marks;
@@ -271,6 +272,8 @@ pub struct Line {
     pub why: Option<String>,
     /// How long it has stood this way.
     pub lasted: Duration,
+    /// For how long Navidrome has refused every sign-in, while it does. The password may have been changed.
+    pub refused: Option<Duration>,
 }
 
 /// What the calls made so far have shown of the line.
@@ -283,6 +286,14 @@ struct Reach {
     heard: Option<Instant>,
     /// True while a check is on its way.
     checking: bool,
+    /// Since when it refuses the sign-in, and has not taken it once.
+    refused: Option<Instant>,
+}
+
+impl Reach {
+    fn told(&self) -> Line {
+        Line { up: self.up, why: self.why.clone(), lasted: self.since.elapsed(), refused: self.refused.map(|since| since.elapsed()) }
+    }
 }
 
 /// One Navidrome server and the account to use on it.
@@ -295,6 +306,7 @@ pub struct Server {
     agent: ureq::Agent,
     /// The token for Navidrome's own API, once one was needed (`native`).
     token: Mutex<Option<String>>,
+    signs_in: Asking<SubsonicError>,
     reach: Mutex<Reach>,
     marks: Arc<Marks>,
 }
@@ -324,8 +336,8 @@ impl Server {
             return Err(SubsonicError::Setup("the Navidrome user name and password can't be empty".into()));
         }
         let agent = agent(&base, Duration::from_secs(30));
-        let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false });
-        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), reach, marks: Arc::default() })
+        let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false, refused: None });
+        Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), signs_in: Asking::default(), reach, marks: Arc::default() })
     }
 
     /// Gives the name Navidrome lists this program under in its Players list. Atlas's Lyrics page shows that
@@ -378,8 +390,7 @@ impl Server {
     /// could not reach it, or that was answered "down" by what stands in front of it (HTTP 500 and up),
     /// shows it is not. Before any call it counts as up.
     pub fn line(&self) -> Line {
-        let reach = self.reach();
-        Line { up: reach.up, why: reach.why.clone(), lasted: reach.since.elapsed() }
+        self.reach().told()
     }
 
     /// How the line stands, asking Navidrome first when what is known is old news: older than `old_up`
@@ -390,12 +401,12 @@ impl Server {
             let mut reach = self.reach();
             let old = if reach.up { old_up } else { old_down };
             if reach.checking || reach.heard.is_some_and(|heard| heard.elapsed() < old) {
-                return Line { up: reach.up, why: reach.why.clone(), lasted: reach.since.elapsed() };
+                return reach.told();
             }
             reach.checking = true;
         }
         // The call itself notes what it shows.
-        let _ = self.call_within("ping", &[], None, Some(CHECK_WITHIN));
+        let _ = self.call_within("ping", &[], None, Some(CHECK_WITHIN)).and_then(|mut response| self.answer(&mut response));
         self.reach().checking = false;
         self.line()
     }
@@ -422,17 +433,18 @@ impl Server {
         Ok(Self::server_info(self.call_json("ping", &[])?))
     }
 
-    /// Only a previously accepted account can open local data without a reply. Keep the normal
-    /// timeouts for interactive sign-in and streaming. A refusal or a bad reply is still an error.
+    /// Only a previously accepted account can open local data without a reply, or while what stands in front of Navidrome
+    /// says it is down: it may be starting again. Keep the normal timeouts for interactive sign-in and streaming. A refusal
+    /// or a bad reply is still an error.
     pub(crate) fn saved_ping(&self) -> Result<Option<ServerInfo>, SubsonicError> {
         let within = Duration::from_secs(2);
         let result = self.request("ping", &[], None)?.config().timeout_global(Some(within)).build().call();
         let offline = result.as_ref().is_err_and(connection_lost);
         let response = self.response(result, None);
-        if offline {
+        if offline || matches!(response, Err(SubsonicError::Http(500..))) {
             return Ok(None);
         }
-        let answer = unwrap_answer(&read_text(&mut response?)?)?;
+        let answer = unwrap_answer(&self.read_text(&mut response?)?)?;
         Ok(Some(Self::server_info(answer)))
     }
 
@@ -663,7 +675,7 @@ impl Server {
     /// Starts streaming a song's file as it is on the server: `format=raw` asks for no transcoding.
     pub fn stream(&self, id: &str) -> Result<Stream, SubsonicError> {
         let mut response = self.file(id, None)?;
-        let content_type = not_a_refusal(&mut response, "it sent no audio")?;
+        let content_type = self.not_a_refusal(&mut response, "it sent no audio")?;
         let length = header(&response, "content-length").and_then(|value| value.parse().ok());
         Ok(Stream { reader: Box::new(response.into_body().into_reader()), content_type, length })
     }
@@ -682,7 +694,7 @@ impl Server {
 
     fn small_at(&self, rate: &str, id: &str, goes: impl Fn() -> bool) -> Result<(Vec<u8>, String), SubsonicError> {
         let mut response = self.call("stream", &[("id", id), ("format", "opus"), ("maxBitRate", rate)], None)?;
-        let kind = not_a_refusal(&mut response, "it sent no audio")?.unwrap_or_else(|| "audio/ogg".to_string());
+        let kind = self.not_a_refusal(&mut response, "it sent no audio")?.unwrap_or_else(|| "audio/ogg".to_string());
         let told: Option<usize> = header(&response, "content-length").and_then(|value| value.parse().ok());
         let mut arriving = response.into_body().into_reader();
         let (mut song, mut piece) = (Vec::new(), vec![0; 64 * 1024]);
@@ -710,7 +722,8 @@ impl Server {
         }
         // Ogg says itself when it is over. A song Navidrome hands over as it is says how long it is.
         let whole = if song.starts_with(b"OggS") { ogg_is_whole(&song) } else { !song.is_empty() && told == Some(song.len()) };
-        if whole { Ok((song, kind)) } else { Err(dropped("the song came without its end")) }
+        // That one song breaks off says nothing of the line.
+        if whole { Ok((song, kind)) } else { Err(SubsonicError::Unreachable("the song came without its end".into())) }
     }
 
     /// Fetches the bytes `from` to `to` of a song's file, both counted from 0 and both included. The file is
@@ -722,7 +735,7 @@ impl Server {
             return Err(SubsonicError::Setup("that is not a part of a song that can be asked for in one go".into()));
         }
         let mut response = self.file(id, Some((from, to)))?;
-        let content_type = not_a_refusal(&mut response, "it sent no audio")?;
+        let content_type = self.not_a_refusal(&mut response, "it sent no audio")?;
         let wanted = to - from + 1;
         let (total, expected) = if response.status().as_u16() == 206 {
             let said = header(&response, "content-range").and_then(|value| content_range(&value));
@@ -762,7 +775,7 @@ impl Server {
             params.push(("size", size));
         }
         let mut response = self.call("getCoverArt", &params, None)?;
-        let content_type = not_a_refusal(&mut response, "it sent no picture")?;
+        let content_type = self.not_a_refusal(&mut response, "it sent no picture")?;
         let unread = |_| SubsonicError::BadAnswer("the picture could not be read, or is far too big".into());
         let mut arriving = response.body_mut().with_config().limit(MAX_PICTURE_BYTES).reader();
         let (mut bytes, mut some) = (Vec::new(), [0u8; 16 * 1024]);
@@ -784,8 +797,44 @@ impl Server {
 
     fn call_json(&self, method: &str, params: &[(&str, &str)]) -> Result<Value, SubsonicError> {
         let mut response = self.call(method, params, None)?;
-        let body = read_text(&mut response)?;
-        unwrap_answer(&body)
+        self.answer(&mut response)
+    }
+
+    /// Reads what Navidrome answered, and notes whether it takes the sign-in.
+    fn answer(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
+        let answer = unwrap_answer(&self.read_text(response)?);
+        let refused = matches!(answer, Err(SubsonicError::Refused { code: 40, .. }));
+        let mut reach = self.reach();
+        reach.refused = if refused { reach.refused.or_else(|| Some(Instant::now())) } else { None };
+        answer
+    }
+
+    /// The text of an answer. The line can go away when half of it is here, and that says as much as not getting through.
+    fn read_text(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<String, SubsonicError> {
+        response.body_mut().with_config().limit(MAX_ANSWER_BYTES).read_to_string().map_err(|why| {
+            let is_short = matches!(&why, ureq::Error::Io(why) if why.kind() == std::io::ErrorKind::UnexpectedEof);
+            if !is_short && !connection_lost(&why) {
+                return SubsonicError::BadAnswer("it couldn't be read as text".into());
+            }
+            let dropped = SubsonicError::Unreachable("the connection dropped before all of the answer arrived".into());
+            self.heard(Some(&dropped));
+            dropped
+        })
+    }
+
+    /// A refused call for a file comes back as an API answer where the file should be. Gives the refusal, or else
+    /// the kind of file the answer says it holds.
+    fn not_a_refusal(&self, response: &mut ureq::http::Response<ureq::Body>, if_empty: &str) -> Result<Option<String>, SubsonicError> {
+        let content_type = header(response, "content-type");
+        let kind = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
+        if kind.starts_with("application/json") || kind.starts_with("text/xml") || kind.starts_with("application/xml") {
+            let body = self.read_text(response)?;
+            return match unwrap_answer(&body) {
+                Err(refused) => Err(refused),
+                Ok(_) => Err(SubsonicError::BadAnswer(if_empty.into())),
+            };
+        }
+        Ok(content_type)
     }
 
     /// Makes one call. With `part`, asks for those bytes of the answer only, first and last both included.
@@ -863,21 +912,6 @@ pub(crate) fn agent(base: &str, patience: Duration) -> ureq::Agent {
         .timeout_per_read(Some(patience))
         .build()
         .into()
-}
-
-/// A refused call for a file comes back as an API answer where the file should be. Gives the refusal, or else
-/// the kind of file the answer says it holds.
-fn not_a_refusal(response: &mut ureq::http::Response<ureq::Body>, if_empty: &str) -> Result<Option<String>, SubsonicError> {
-    let content_type = header(response, "content-type");
-    let kind = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
-    if kind.starts_with("application/json") || kind.starts_with("text/xml") || kind.starts_with("application/xml") {
-        let body = read_text(response)?;
-        return match unwrap_answer(&body) {
-            Err(refused) => Err(refused),
-            Ok(_) => Err(SubsonicError::BadAnswer(if_empty.into())),
-        };
-    }
-    Ok(content_type)
 }
 
 /// What Navidrome said where a song was expected: a refusal under the name of audio.
@@ -1006,15 +1040,6 @@ fn an_artist(artist: &Value) -> Option<Artist> {
 
 fn header(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
     response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string)
-}
-
-fn read_text(response: &mut ureq::http::Response<ureq::Body>) -> Result<String, SubsonicError> {
-    response
-        .body_mut()
-        .with_config()
-        .limit(MAX_ANSWER_BYTES)
-        .read_to_string()
-        .map_err(|_| SubsonicError::BadAnswer("it couldn't be read as text".into()))
 }
 
 /// Check the transport error before reducing it to words. In particular, an untrusted

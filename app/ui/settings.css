@@ -52,7 +52,8 @@
 label.set-row { cursor: pointer; }
 .set-name { margin: 0; font-size: 15px; line-height: 21px; color: var(--ink); }
 .set-what { margin: 1px 0 0; max-width: 60ch; }
-.set-row.is-off { opacity: .45; }
+/* What can't be set now is dim. The line under its name is not: it says why. */
+.set-row.is-off > .set-words + *, .set-row.is-off .set-name { opacity: .45; }
 .set-row > form { grid-column: 1 / -1; margin-top: var(--space-2); }
 .set-row mark { color: var(--ink-inverse); background: var(--ink); }
 /* What a setting is set with. */

@@ -367,17 +367,19 @@ pub fn top(server: &Server, credits: &Credits, name: &str, albums: &[String]) ->
         _ => return Err(Who::Atlas.refused(status, &all)),
     }
     let all: Vec<&Value> = all["songs"].as_array().ok_or("Atlas answered, but with no songs.")?.iter().take(TOP).collect();
-    let row = |one: &Value| match one["nd"].as_str().filter(|id| !id.is_empty()) {
+    let row = |one: &&Value| match one["nd"].as_str().filter(|id| !id.is_empty()) {
         // One that is gone from the library since is left out: Atlas knows it soon.
-        Some(id) => server.song(id).ok().map(|song| json!({"song": browse::a_song(&song)})),
-        None => one["title"].as_str().filter(|title| !title.is_empty()).map(|title| {
+        Some(id) => browse::song_if_there(server, id).map(|song| song.map(|song| json!({"song": song}))),
+        None => Ok(one["title"].as_str().filter(|title| !title.is_empty()).map(|title| {
             let mbid = one["mbid"].as_str().filter(|id| is_an_id(id));
             json!({"release": {"id": mbid, "title": title, "artist": one["artist"], "of": one["album"], "kind": "song", "wanted": one["wanted"].as_str()}})
-        }),
+        })),
     };
     let mut songs = Vec::new();
     for few in all.chunks(TOP_AT_ONCE) {
-        songs.extend(std::thread::scope(|scope| few.iter().map(|one| scope.spawn(|| row(one))).collect::<Vec<_>>().into_iter().filter_map(|told| told.join().ok().flatten()).collect::<Vec<_>>()));
+        for told in browse::at_once(few, row, browse::broke_off) {
+            songs.extend(told.map_err(browse::in_words)?);
+        }
     }
     Ok(json!({"songs": songs}))
 }

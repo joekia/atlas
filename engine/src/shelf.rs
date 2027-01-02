@@ -10,11 +10,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::asking::Asking;
 use crate::atlas;
 use crate::subsonic::Server;
 
 /// How long a list is believed before it is asked for again, when nothing else is said.
 const LIST_GOOD: Duration = Duration::from_secs(600);
+/// How long a list from before is believed when Atlas could not be asked: soon it may be there again.
+pub(crate) const SOON: Duration = Duration::from_secs(60);
 /// How long Atlas may take over an answer: the page is on show already.
 pub(crate) const WAIT: Duration = Duration::from_secs(8);
 
@@ -29,17 +32,56 @@ pub(crate) struct Shelf {
     names: Option<fn(&str) -> bool>,
     good: Duration,
     dir: OnceLock<PathBuf>,
-    /// The list, whose it is (the server's address), and when it came.
-    list: Mutex<Option<(String, Instant, Arc<Value>)>>,
+    list: Lists<Value>,
     /// The files on their way: whoever else wants one waits for it.
     coming: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 pub(crate) use crate::source::lock as held;
 
+/// A list of Atlas's: whose it is (the server's address), until when it is believed, and the list.
+pub(crate) struct Lists<T> {
+    here: Mutex<Option<(String, Instant, Arc<T>)>>,
+    asking: Asking,
+}
+
+impl<T> Default for Lists<T> {
+    fn default() -> Lists<T> {
+        Lists { here: Mutex::new(None), asking: Asking::default() }
+    }
+}
+
+impl<T> Lists<T> {
+    /// The list that is here while it is believed, or else the one `ask` brings, with how long that is good for. When it can't be
+    /// asked for, the one from before stays, or the one that was `kept` on the disk, and counts for a short while only.
+    pub(crate) fn of(&self, server: &Server, ask: impl FnOnce() -> Result<(T, Duration), String>, kept: impl FnOnce() -> Option<T>) -> Result<Arc<T>, String> {
+        let here = |is_good: fn(Instant) -> bool| held(&self.here).as_ref().filter(|(from, until, _)| from == server.address() && is_good(*until)).map(|(.., list)| list.clone());
+        self.asking.once(|| here(|until| Instant::now() < until), || {
+            let (list, good) = match ask() {
+                Ok((list, good)) => (Arc::new(list), good),
+                Err(why) => (here(|_| true).or_else(|| kept().map(Arc::new)).ok_or(why)?, SOON),
+            };
+            *held(&self.here) = Some((server.address().to_string(), Instant::now() + good, list.clone()));
+            Ok(list)
+        })
+    }
+
+    /// What is on the list is in doubt: it is believed for so long at the most.
+    pub(crate) fn ends(&self, soon: Duration) {
+        if let Some((_, until, _)) = held(&self.here).as_mut() {
+            *until = (*until).min(Instant::now() + soon);
+        }
+    }
+}
+
+/// What Atlas answers with there, unless it is known already that nothing gets through.
+pub(crate) fn ask(server: &Server, path: &str) -> Result<Value, String> {
+    if server.line().up { atlas::get_with_timeout(server, path, WAIT) } else { Err("Navidrome can't be reached.".to_string()) }
+}
+
 impl Shelf {
     pub(crate) fn new(asked: &'static str, kept: &'static str, endings: &'static [&'static str]) -> Shelf {
-        Shelf { asked, kept, endings, names: None, good: LIST_GOOD, dir: OnceLock::new(), list: Mutex::new(None), coming: Mutex::default() }
+        Shelf { asked, kept, endings, names: None, good: LIST_GOOD, dir: OnceLock::new(), list: Lists::default(), coming: Mutex::default() }
     }
 
     /// Believes its list for this long. One with nothing on it is asked for again as soon as ever.
@@ -98,36 +140,26 @@ impl Shelf {
     /// for which `named` (given the list and a file's name) says false are deleted.
     pub(crate) fn list(&self, server: &Server, named: impl Fn(&Value, &str) -> bool) -> Result<Arc<Value>, String> {
         let dir = self.dir()?;
-        if let Some((address, came, list)) = &*held(&self.list)
-            && address == server.address()
-            && came.elapsed() < if list["artists"].as_array().is_some_and(|all| !all.is_empty()) { self.good } else { LIST_GOOD }
-        {
-            return Ok(list.clone());
-        }
+        let asks = || -> Result<(Value, Duration), String> {
+            let list = ask(server, self.asked)?;
+            let all = list["artists"].as_array().ok_or("Atlas answered, but not with a list.")?;
+            let _ = put(&dir.join(self.kept), json!({"from": server.address(), "list": list}).to_string().as_bytes());
+            // An empty list says nothing: Atlas may only just have started.
+            if all.is_empty() {
+                return Ok((list, LIST_GOOD));
+            }
+            for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+                if file.file_name().to_str().is_some_and(|name| self.is_a_file(name) && !named(&list, name)) {
+                    let _ = fs::remove_file(file.path());
+                }
+            }
+            Ok((list, self.good))
+        };
         let kept = || -> Option<Value> {
             let kept: Value = serde_json::from_slice(&fs::read(dir.join(self.kept)).ok()?).ok()?;
             (kept["from"] == server.address()).then(|| kept["list"].clone())
         };
-        let asked = if server.line().up { atlas::get_with_timeout(server, self.asked, WAIT) } else { Err("Navidrome can't be reached.".to_string()) };
-        let list = match asked {
-            Ok(list) if list["artists"].is_array() => {
-                let _ = put(&dir.join(self.kept), json!({"from": server.address(), "list": list}).to_string().as_bytes());
-                // An empty list says nothing: Atlas may only just have started.
-                if list["artists"].as_array().is_some_and(|all| !all.is_empty()) {
-                    for file in fs::read_dir(dir).into_iter().flatten().flatten() {
-                        if file.file_name().to_str().is_some_and(|name| self.is_a_file(name) && !named(&list, name)) {
-                            let _ = fs::remove_file(file.path());
-                        }
-                    }
-                }
-                list
-            }
-            Ok(_) => return Err("Atlas answered, but not with a list.".to_string()),
-            Err(why) => kept().ok_or(why)?,
-        };
-        let list = Arc::new(list);
-        *held(&self.list) = Some((server.address().to_string(), Instant::now(), list.clone()));
-        Ok(list)
+        self.list.of(server, asks, kept)
     }
 }
 
@@ -150,9 +182,36 @@ pub(crate) fn letters(name: &str) -> String {
 }
 
 /// Writes a file under another name first, so that it is never half of it. Its folder is made if it is not there.
-pub(crate) fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     path.parent().map_or(Ok(()), fs::create_dir_all)?;
     let part = path.with_extension("part");
     fs::write(&part, bytes)?;
     fs::rename(&part, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Opened without a line an app has the list from before. That one is not believed as long as one that has just come.
+    #[test]
+    fn a_list_from_before_is_believed_for_a_short_while_only() {
+        let server = Server::new("http://127.0.0.1:1", "joey", "open-sesame-42").unwrap();
+        let (lists, no_line) = (Lists::<u8>::default(), || Err("no line".to_string()));
+        let good_for = || held(&lists.here).as_ref().map_or(0, |(_, until, _)| until.saturating_duration_since(Instant::now()).as_secs());
+        assert_eq!(lists.of(&server, no_line, || None).unwrap_err(), "no line", "there is none");
+        let kept = lists.of(&server, no_line, || Some(1)).unwrap();
+        assert!(*kept == 1 && good_for() <= SOON.as_secs());
+        // It is not asked for while it is believed, and after that it is.
+        assert_eq!(*lists.of(&server, || panic!("asked"), || None).unwrap(), 1);
+        let later = || held(&lists.here).as_mut().unwrap().1 = Instant::now();
+        later();
+        assert_eq!(*lists.of(&server, || Ok((2, LIST_GOOD)), || None).unwrap(), 2);
+        assert!(good_for() > SOON.as_secs());
+        // The one that came stays when the next can't be asked for. It is the same one: nothing has to be made of it again.
+        later();
+        let came = held(&lists.here).as_ref().unwrap().2.clone();
+        let still = lists.of(&server, no_line, || Some(1)).unwrap();
+        assert!(Arc::ptr_eq(&came, &still) && good_for() <= SOON.as_secs());
+    }
 }

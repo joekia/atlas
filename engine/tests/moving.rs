@@ -451,3 +451,18 @@ fn a_cover_that_stands_still_now_stands_still_before_atlas_knows_it() {
     assert_eq!(moving.albums(&server).unwrap(), json!([]));
     assert!(!moving.is_to_come("al-5"));
 }
+
+/// Every cover in sight asks whether it moves. While Atlas hangs they wait for one asking, and not one after the other.
+#[test]
+fn while_atlas_hangs_it_is_asked_once() {
+    let hangs = FakeNavidrome::start_with_open_lines(|_: &Call| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Reply::page(504, "text/html", b"Gateway Timeout")
+    });
+    let (server, moving) = (sign_in(&hangs), Folder::new().opened());
+    std::thread::scope(|all| {
+        let asks: Vec<_> = (0..4).map(|_| all.spawn(|| moving.albums(&server))).collect();
+        assert!(asks.into_iter().all(|ask| ask.join().unwrap() == Err("Atlas answered with HTTP 504.".to_string())));
+    });
+    assert_eq!(hangs.calls().len(), 1);
+}
