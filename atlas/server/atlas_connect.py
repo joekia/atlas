@@ -23,7 +23,7 @@ SONGS = 5000
 APP = 1024          # bytes: what a device says about its app
 KINDS = ("mac", "windows", "iphone", "ipad")
 REPEATS = ("off", "all", "one")
-COMMANDS = ("play", "pause", "next", "previous", "seek", "volume", "repeat", "shuffle", "jump", "load", "bring", "name")
+COMMANDS = ("play", "pause", "next", "previous", "seek", "volume", "repeat", "shuffle", "jump", "load", "add", "bring", "name")
 NEWEST_ONLY = ("seek", "volume")
 DEVICE = re.compile(r"[A-Za-z0-9-]{8,64}")
 SONG = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -152,6 +152,17 @@ def read_command(body):
         told["place"] = read_from(body.get("place"))
         if body.get("beside") is True:          # nothing is handed over: the one that sends it plays on
             told["beside"] = True
+    elif do == "add":
+        told["songs"] = song_ids(body.get("songs"))
+        if not told["songs"]:
+            raise Wrong("songs is empty.")
+        for what in ("next", "play"):
+            if not isinstance(body.get(what, False), bool):
+                raise Wrong("%s is neither true nor false." % what)
+            told[what] = body.get(what, False)
+        if told["play"] and not told["next"]:
+            raise Wrong("play goes with next only.")
+        told["at"] = number(body.get("at") or 0, 0, 1e6, "at")
     elif do == "name":
         told["name"] = words(body.get("name"), NAME, "name")
     return told

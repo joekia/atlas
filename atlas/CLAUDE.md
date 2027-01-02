@@ -507,6 +507,8 @@ the normal way from then on.
   makes one; the apps do. A new one counts only when it names the mark of the one it takes the place of, and the answer is always the mix
   that holds, so two devices at once end with one. Ids and a day go in, nothing else. A new one wakes Connect's open questions (`mix`).
   The same day Connect got `name` (a device is given a name from another one) and `beside` in `load` ("Play there": the sender plays on).
+  Then `add` (0.6.87: songs go into another device's queue, for who controls it. Joey, Jan 2: "once you are under a device you a
+  controlling the media of that device").
   The agreement with the apps is in `hub/BUILD-JAN-2.md`. `tests/test_daily_mix.py`, `tests/test_connect.py`.
 - **ATLAS Backup (0.6.82, backup1; Joey, Dec 28: "Backup all"):** `server/atlas_backup.py` says what there is and hands it out; the
   copying is the desktop app's (`engine/src/backup.rs` there), and the shapes are at the top of the file. No sign-in ever goes in:
