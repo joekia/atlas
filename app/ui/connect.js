@@ -8,8 +8,9 @@
 "use strict";
 
 // `list` as it was told last, and when. `held` is the id of the device that the bar controls, `brings` of the one whose music is
-// being brought here. `guesses` has how a device will stand once a press is done there: a press shows at once.
-const far = { list: null, told: 0, there: false, held: null, brings: null, said: "", hush: 0, guesses: new Map(), number: 0 };
+// being brought here. `guesses` has how a device will stand once a press is done there: a press shows at once. `naming` is the
+// device that is being given a name: {id, field, was, waits, wrong}.
+const far = { list: null, told: 0, there: false, held: null, brings: null, said: "", hush: 0, guesses: new Map(), number: 0, naming: null };
 
 const FAR_KINDS = {
   mac: { name: "Mac", on: "On the Mac", sign: "mac" }, windows: { name: "PC", on: "On the PC", sign: "pc" },
@@ -186,8 +187,120 @@ async function askFar() {
   }
 }
 
+// ---- A name of its own (Joey, Jan 2, 2027: "Both", to a name for a device and "Play there"). A device keeps its name itself. Another
+// one is told it, so that one has to be there, and new enough to take it.
+
+const canBeNamed = (id) => Boolean(far.list) && (id === far.list.me || farOthers().some((one) => one.device === id && one.here && one.takes?.includes("name")));
+
+// Draws the cards with `draws`. The one of this device gets its new height by and by, and the others under it move with it.
+function easesCard(id, draws) {
+  const card = () => [...byId("devices").querySelectorAll(".device-field, .device-pen")].find((one) => one.matches(".device-field") || one.dataset.at === `pen ${id}`)?.closest(".device-card");
+  const was = card(), from = was && getComputedStyle(was).height;
+  draws();
+  const now = card();
+  if (!was || !now || isCalm()) return;
+  const how = { duration: 200, easing: "cubic-bezier(.22, .8, .24, 1)" };
+  now.animate([{ height: from }, { height: getComputedStyle(now).height }], how);
+  for (const one of now.querySelectorAll(".device-help, .device-give")) one.animate([{ opacity: 0 }, { opacity: 1 }], how);
+}
+
+// The name becomes a field, where it stands.
+function nameDevice(id, was) {
+  if (far.naming?.waits) return;
+  const field = el("input", "device-field");
+  Object.assign(field, { type: "text", value: was, maxLength: 60, spellcheck: false, autocomplete: "off" });
+  field.setAttribute("aria-label", `The name of ${was}`);
+  field.dataset.at = "name";
+  const names = { id, field, was, waits: false, wrong: "" };
+  // Nothing is drawn anew under letters that are still being put together.
+  for (const what of ["compositionstart", "compositionend"]) field.addEventListener(what, () => setTimeout(() => {
+    if (far.naming?.field === field) far.naming.composes = what === "compositionstart";
+    drawDevices();
+  }));
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    // The pencil gets the keyboard back, and the same Enter would press it.
+    event.preventDefault();
+    giveName();
+  });
+  easesCard(id, () => {
+    far.naming = names;
+    drawDevices();
+  });
+  field.focus({ preventScroll: true });
+  field.select();
+}
+
+function leaveName() {
+  const { id } = far.naming;
+  easesCard(id, () => {
+    far.naming = null;
+    drawDevices();
+  });
+  focusDevice(`pen ${id}`);
+}
+
+// Empty, it gives the device the name back that it came with.
+async function giveName() {
+  const it = far.naming, { id, field } = it, name = oneLine(field.value);
+  if (it.waits) return;
+  if (name === it.was) return leaveName();
+  Object.assign(it, { waits: true, wrong: "" });
+  field.readOnly = true;
+  drawDevices();
+  try {
+    const list = await tauri.core.invoke("connect_name", { name, ...(id === far.list.me ? {} : { device: id }) });
+    note("devices: one has another name");
+    const held = byId("devices").contains(document.activeElement);
+    easesCard(id, () => {
+      far.naming = null;
+      tookFar(list);
+    });
+    if (held) focusDevice(`pen ${id}`);
+  } catch (why) {
+    // It went away meanwhile, or the panel did.
+    if (!devicesOnShow() || !canBeNamed(id)) {
+      far.naming = null;
+      return farSay(String(why));
+    }
+    Object.assign(it, { waits: false, wrong: String(why) });
+    field.readOnly = false;
+    drawDevices();
+    focusDevice("name");
+  }
+}
+
+// Before whatever else Esc is for.
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing || !far.naming || event.target !== far.naming.field) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (!far.naming.waits) leaveName();
+}, true);
+
+function penKey(id, called) {
+  const key = press("device-pen", () => nameDevice(id, called));
+  key.innerHTML = `<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">${SIGNS.edit}</svg>`;
+  key.title = `Rename · ${called}`;
+  key.setAttribute("aria-label", key.title);
+  key.dataset.at = `pen ${id}`;
+  return key;
+}
+
+// What stands under the field.
+function nameKeys({ waits, wrong }) {
+  const keys = el("div", "device-give"), save = press("ma-btn is-on", giveName, waits ? "One moment" : "Save"), leave = press("ma-btn", leaveName, "Cancel");
+  save.disabled = leave.disabled = waits;
+  [save.dataset.at, leave.dataset.at] = ["save name", "leave name"];
+  keys.append(save, leave);
+  const help = el("p", `small device-help${wrong ? " is-wrong" : ""}`, wrong || "Left empty, it has the name it came with.");
+  if (wrong) help.setAttribute("role", "alert");
+  return [help, keys];
+}
+
 // ---- The panel
 
+const focusDevice = (at) => [...byId("devices").querySelectorAll("[data-at]")].find((one) => one.dataset.at === at)?.focus({ preventScroll: true });
 const devicesOnShow = () => sideIsOpen() && inSide() === "devices";
 
 function drawFar() {
@@ -240,8 +353,9 @@ function farHere(device) {
 }
 
 // A device in the light of the cover of what it plays (Joey, Dec 29, 2026, of this card: "Show these by default instead of the
-// condensed covers"). With `takes` a press on it anywhere but on its keys does that.
-function deviceCard({ sign: name, called, song, goes, away, end, keys, takes, help, at }) {
+// condensed covers"). With `takes` a press on it anywhere but on its keys does that. `id` is there when it can be given a name, and
+// `own` is this PC's card.
+function deviceCard({ sign: name, id, own, called, song, goes, away, end, keys, takes, help, at }) {
   const card = el("div", "device-card"), top = el("div", "device-top"), what = el("div", "device-what"), words = el("div", "device-words"), title = el("p", "device-title");
   if (song?.cover) {
     const light = el("img", "device-light");
@@ -249,7 +363,9 @@ function deviceCard({ sign: name, called, song, goes, away, end, keys, takes, he
     light.src = mediaBase + coverAddress(song.cover);
     card.append(light);
   }
-  top.append(farSign(name), el("h3", "", called), end);
+  const naming = id && far.naming?.id === id ? far.naming : null, head = el("h3", "", called);
+  head.title = called;
+  top.append(farSign(name), ...(naming ? [naming.field] : [head, ...(id ? [penKey(id, called)] : []), ...(own ? [el("span", "device-own", "this PC")] : []), end]));
   if (goes) title.append(playsMark());
   title.append(el("span", "device-song", song ? song.title || "No title" : "Nothing is playing"));
   words.append(title);
@@ -258,10 +374,11 @@ function deviceCard({ sign: name, called, song, goes, away, end, keys, takes, he
     what.append(coverImage(song.cover, null, song.album_id));
   }
   what.append(words);
-  card.append(top);
+  card.append(top, ...(naming ? nameKeys(naming) : []));
   if (!away) card.append(what);
   card.classList.toggle("is-away", Boolean(away));
-  if (takes) {
+  // (beside the field a press is not for the bar)
+  if (takes && !naming) {
     const over = press("device-over", takes);
     over.title = help;
     over.setAttribute("aria-label", help);
@@ -321,17 +438,22 @@ function farTime(id) {
 }
 
 function drawDevices() {
-  if (document.readyState === "loading" || !devicesOnShow()) return;
+  if (document.readyState === "loading" || !devicesOnShow() || far.naming?.composes) return;
+  // It went away, or is not new enough any more. What was sent to it still has its answer to come.
+  if (far.naming && !far.naming.waits && !canBeNamed(far.naming.id)) far.naming = null;
   const held = farHeld(), own = current(), goes = playing.goes, others = farOthers().map(farShown);
-  const now = JSON.stringify([others.map((one) => ({ ...one, at: 0, age: 0, away: 0 })), far.list?.on, far.held, far.brings, far.said, own && [own.id, own.title, own.artist, own.album, own.cover], goes, { ...soundTold, speaker: Boolean(soundTold.speaker) }]);
+  const now = JSON.stringify([others.map((one) => ({ ...one, at: 0, age: 0, away: 0 })), far.list?.on, far.list?.name, far.held, far.brings, far.said, far.naming && [far.naming.id, far.naming.waits, far.naming.wrong], own && [own.id, own.title, own.artist, own.album, own.cover], goes, { ...soundTold, speaker: Boolean(soundTold.speaker) }]);
   if (now === devicesDrawn) return;
   [devicesDrawn, deviceTimes] = [now, []];
   const box = byId("devices"), at = box.contains(document.activeElement) ? document.activeElement.dataset.at : null, scrolled = box.scrollTop, parts = [];
+  const names = (id) => (canBeNamed(id) ? id : null), typed = far.naming && [far.naming.field.selectionStart, far.naming.field.selectionEnd];
+  // This PC. Before the list is there its name is not known.
+  const mine = { sign: "pc", id: names(far.list?.me), own: Boolean(far.list?.name), called: far.list?.name || "This PC", song: own, end: deviceTime(ownTime) };
   if (held) {
     const device = farShown(held);
-    parts.push(deviceCard({ sign: farKind(device).sign, called: farName(device), song: onBar().song, goes: farGoes(device), end: el("span", "ma-data", "you control it"), keys: heldKeys(device) }));
+    parts.push(deviceCard({ sign: farKind(device).sign, id: names(device.device), called: farName(device), song: onBar().song, goes: farGoes(device), end: el("span", "ma-data", "you control it"), keys: heldKeys(device) }));
   } else {
-    parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes, end: deviceTime(ownTime) }));
+    parts.push(deviceCard({ ...mine, goes }));
   }
   if (far.said) parts.push(el("p", "small device-said is-wrong", far.said));
   parts.push(el("p", "ma-label device-part", "Your ATLAS"));
@@ -339,13 +461,13 @@ function drawDevices() {
     const back = press("ma-btn device-key", farBack, "Back");
     back.title = "The keys on the bar work here again";
     back.dataset.at = "back";
-    parts.push(deviceCard({ sign: "pc", called: "This PC", song: own, goes: own && goes, end: deviceTime(ownTime), keys: deviceKeys(back, own && !goes) }));
+    parts.push(deviceCard({ ...mine, goes: own && goes, keys: deviceKeys(back, own && !goes) }));
   }
   for (const one of others) {
     if (held && one.device === held.device) continue;
     const can = one.here && one.song;
     parts.push(deviceCard({
-      sign: farKind(one).sign, called: farName(one), song: one.here && one.song ? { ...one.song, album_id: one.song.albumId } : null, goes: farGoes(one), away: !one.here,
+      sign: farKind(one).sign, id: names(one.device), called: farName(one), song: one.here && one.song ? { ...one.song, album_id: one.song.albumId } : null, goes: farGoes(one), away: !one.here,
       end: deviceTime(() => farTime(one.device)), keys: farGives(one) ? deviceKeys(farHere(one), !farGoes(one)) : null,
       takes: can ? () => farControl(one.device) : null, help: `Control ${farName(one)} from here`, at: `take ${one.device}`,
     }));
@@ -363,7 +485,8 @@ function drawDevices() {
   // Another card is on top now: that is the one to look at.
   box.scrollTop = devicesTop === far.held ? scrolled : 0;
   devicesTop = far.held;
-  if (at) [...box.querySelectorAll("[data-at]")].find((one) => one.dataset.at === at)?.focus({ preventScroll: true });
+  if (at) focusDevice(at);
+  if (at === "name" && far.naming) far.naming.field.setSelectionRange(...typed);
   drawDeviceTime();
 }
 
@@ -391,6 +514,7 @@ function drawDeviceTime() {
 // The panel came on show.
 function devicesCame() {
   devicesDrawn = "";
+  if (!far.naming?.waits) far.naming = null;
   drawDevices();
   askFar();
   openSound();
