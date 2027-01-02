@@ -19,11 +19,12 @@ use crate::subsonic::Server;
 const PATH: &str = "/api/repair";
 const GUEST: &str = "repair-";
 
-/// Every repair there is, or nothing when this Atlas knows of no repairs.
-pub(crate) fn all(server: &Server) -> Json {
+/// Every repair there is, null when this Atlas knows of no repairs, and nothing when it does not answer.
+pub(crate) fn all(server: &Server) -> Option<Json> {
     match Who::Atlas.asked(server, PATH, crate::fixes::PATIENCE) {
-        Ok((200, answer)) if answer["repairs"].is_array() => answer["repairs"].clone(),
-        _ => Json::Null,
+        Ok((200, answer)) => Some(answer["repairs"].as_array().cloned().into()),
+        Ok((404, _)) => Some(Json::Null),
+        _ => None,
     }
 }
 

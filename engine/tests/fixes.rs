@@ -321,6 +321,25 @@ fn doctor_is_not_asked_for_everything_each_time() {
     assert_eq!([&page["count"], &page["albums"], &page["copies"], &page["parts"]], [&json!(0), &json!([]), &json!([]), &json!([])]);
 }
 
+/// A song must not lose its repair, nor the page what was taken out, because one of the three does not answer once.
+#[test]
+fn what_does_not_answer_once_is_as_it_was_told_last() {
+    let (bins, repairs) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let is = FakeNavidrome::start(move |call: &Call| match call.path.as_str() {
+        "/doctor/api/state" => Reply::json(&state().to_string()),
+        "/doctor/api/bin" if bins.fetch_add(1, Ordering::SeqCst) == 0 => Reply::json(&trash().to_string()),
+        "/atlas/api/repair" if repairs.fetch_add(1, Ordering::SeqCst) == 0 => Reply::json(r#"{"repairs":[{"song":11,"state":"checking"}]}"#),
+        _ => Reply::page(502, "application/json", b"{}"),
+    });
+    let server = Server::new(&is.base, "joey-test", "zebra-7").unwrap();
+    let fixes = Fixes::default();
+    let page = || fixes::told(&fixes.ask(&server).unwrap(), NOW);
+    let (first, then) = (page(), page());
+    assert_eq!([&first, &then].map(|page| each(&page["out"], "title").len()), [3, 3]);
+    let repair = |page: &Value| page["albums"][0]["wrongs"][1]["songs"][0]["repair"]["state"].clone();
+    assert_eq!([repair(&first), repair(&then)], ["checking", "checking"]);
+}
+
 #[test]
 fn the_albums_are_read_again_once_they_are_too_old() {
     let (is, server) = nas(|_| state());

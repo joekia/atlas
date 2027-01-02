@@ -51,6 +51,8 @@ pub struct Fixes {
     found: Mutex<Option<Found>>,
     albums: Mutex<Option<(Instant, Json)>>,
     began: Mutex<Option<Instant>>,
+    /// The last good answer of each of the smaller ones (`Fixes::or_last`).
+    last: Mutex<BTreeMap<&'static str, Json>>,
 }
 
 /// What Doctor told, with when, and what it had done last by then.
@@ -68,16 +70,27 @@ impl Fixes {
     /// All there is for the page, for `told` to put in words.
     pub fn ask(&self, server: &Server) -> Result<Json, String> {
         let (inbox, bin, repairs) = thread::scope(|all| {
-            let bin = all.spawn(|| doctor(server, "/api/bin", PATIENCE).unwrap_or_default());
+            let bin = all.spawn(|| doctor(server, "/api/bin", PATIENCE).ok());
             let repairs = all.spawn(|| repair::all(server));
-            (doctor(server, "/api/inbox", PATIENCE).unwrap_or_default(), bin.join().unwrap_or_default(), repairs.join().unwrap_or_default())
+            (doctor(server, "/api/inbox", PATIENCE).ok(), bin.join().ok().flatten(), repairs.join().ok().flatten())
         });
+        let (inbox, bin, repairs) = (self.or_last("inbox", inbox), self.or_last("bin", bin), self.or_last("repairs", repairs));
         // Something it was at is done: then the library is another one.
         let after = Some(inbox["recent"].to_string());
         let began = held(&self.began).is_some_and(|at| at.elapsed() < BEGINS);
         let state = self.state(server, after, |found, after| found.asked.elapsed() < if began || found.state["run"]["running"] == true { RUNNING } else { FRESH } && (found.after.is_none() || found.after == *after))?;
         let albums = if state["albums"].as_object().is_some_and(|albums| !albums.is_empty()) { self.albums(server, ALBUMS) } else { json!([]) };
         Ok(json!({"state": state, "bin": bin["batches"], "inbox": inbox, "albums": albums, "began": began, "repairs": repairs}))
+    }
+
+    /// What one of them told, or what it told last when it does not answer: a song must not lose its repair for that, nor the
+    /// page what was taken out.
+    fn or_last(&self, name: &'static str, told: Option<Json>) -> Json {
+        let mut last = held(&self.last);
+        if let Some(told) = told {
+            last.insert(name, told);
+        }
+        last.get(name).cloned().unwrap_or_default()
     }
 
     /// How many albums need a fix, for where only the number is shown: `{count}`.
