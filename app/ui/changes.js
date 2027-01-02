@@ -28,11 +28,17 @@ const CHANGES = [
       "Settings, Orbits: the map over the whole window, without its frame and scales.",
       "Without a connection you can search your whole library, and every album and artist opens. What is on this computer comes first.",
       "An album's page has a pencil, beside the brush: its settings. Another cover from Apple Music or MusicBrainz, moving or still, seen on the page before you take it.",
-      "The same place changes an album's title and what tells it from others of the same name (\"Blue Album\"), or imports it again as another release. Hearts, plays, playlists and your cover stay, and each of these can be undone for 14 days."
+      "The same place changes an album's title and what tells it from others of the same name (\"Blue Album\"), or imports it again as another release. Hearts, plays, playlists and your cover stay, and each of these can be undone for 14 days.",
+      "The panel of a new version follows your music: the song that plays lights the update's number. Drag or press it to play with the bars.",
+      "Playlists can have small covers: the key beside All playlists changes them, in folders too.",
+      "In the Inbox, a song of a playlist can be imported alone: the plus in its row, or the right mouse button."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",
-      "In the new look, the panel of a new version is new, by Astra: a wave of dots with the strokes moving over it, and two large keys.",
+      "In the new look, the panel of a new version is new, by Astra, with two large keys.",
+      "The heart stands right after Play, on albums, playlists, artists and the Daily mix.",
+      "The Daily mix is the same on all your devices. Get a new one on one, and the others have it too.",
+      "Shut the queue beside the map, and the map goes evenly to its new place instead of jumping.",
       "The Daily mix and On this day are on Explore only. Playlists begins with your month.",
       "Next and any other song play at once, also while the song after this one does not come. After a break in the line the music goes on, and a song always plays to its end.",
       "Unplug your headset while the music is paused, and it stays paused. When an AirPlay speaker goes away the song waits, and the PC stays awake while it plays to one.",
