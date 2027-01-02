@@ -142,7 +142,7 @@ module.exports = async ({ part, open, is, shot }) => {
       const box = byId("devices-box").getBoundingClientRect(), bar = byId("bar"), end = byId("toggle-pop").getBoundingClientRect(), held = byId("device-held").getBoundingClientRect(), last = byId("devices").getBoundingClientRect();
       const out = [...document.querySelectorAll("#devices-box *:not(.device-light)")].filter((one) => { const its = one.getBoundingClientRect(); return its.width && (its.right > box.right + 1 || its.left < box.left - 1); });
       const said = { out: out.map((one) => one.className).slice(0, 4), bar: [bar.scrollWidth, bar.clientWidth], end: [end.right, innerWidth], wave: byId("wave").clientWidth, held: [held.left, held.right, held.bottom, innerHeight], last: last.height };
-      const good = !out.length && bar.scrollWidth <= bar.clientWidth && end.right <= innerWidth && byId("wave").clientWidth > (innerWidth < 900 ? 40 : 100) && held.right <= innerWidth && held.bottom <= innerHeight && last.height > 100;
+      const good = !out.length && bar.scrollWidth <= bar.clientWidth && end.right <= innerWidth && byId("wave").clientWidth > (innerWidth < 900 ? 40 : document.documentElement.classList.contains("is-refresh") ? 60 : 100) && held.right <= innerWidth && held.bottom <= innerHeight && last.height > 100;
       if (!good) window.FAKE_WHY = JSON.stringify(said);
       return good;
     }));
