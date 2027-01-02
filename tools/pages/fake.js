@@ -641,7 +641,14 @@
     },
     album_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
     artist_story: () => (window.FAKE_STORY ? window.FAKE_STORY() : null),
-    artist: ({ id }) => marked({ id, name: "Tall Houses", albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
+    // The songs an artist is best known for (`FAKE_TOP`, after `FAKE_TOP_WAIT` ms), and the ones played most here (`FAKE_MOST`): none,
+    // unless a step says otherwise. `FAKE_ARTIST` is what else is told of the artist.
+    artist_top: async () => {
+      if (window.FAKE_TOP_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_TOP_WAIT));
+      return window.FAKE_TOP ? { songs: window.FAKE_TOP({ many, song }) } : null;
+    },
+    artist_most: () => ({ songs: window.FAKE_MOST ? window.FAKE_MOST({ many, song }) : [] }),
+    artist: ({ id }) => marked({ id, name: "Tall Houses", ...window.FAKE_ARTIST, albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
     search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
     // What is found in the lyrics (`FAKE_LINES`, how many songs): nothing, unless a step says so. `FAKE_LINES_WAIT` in ms.
     search_lines: async ({ words, all }) => {

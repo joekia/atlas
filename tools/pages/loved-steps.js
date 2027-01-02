@@ -50,5 +50,79 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.locator(".release-actions .love-key").click();
   await page.waitForTimeout(200);
   is("and it takes it back", (await asked("love_mark")).pop().on === false);
+
+  // The artist's page.
+  const best = () => see(() => ({
+    head: document.querySelector(".artist-best-songs h3")?.textContent, rows: [...document.querySelectorAll(".artist-best-songs :is(.track, .absent)")].map((row) => `${row.querySelector(".track-number").textContent} ${row.querySelector(".track-title, .absent-title").textContent}${row.matches(".absent") ? "*" : ""}`),
+    newest: document.querySelector(".artist-newest .card-title")?.textContent, top: Math.round(document.querySelector(".artist-page > .artist-kind")?.getBoundingClientRect().top), part: document.querySelector(".artist-best")?.hidden,
+  }));
+  await to({ kind: "artist", id: "ar-1" });
+  await page.waitForTimeout(600);
+  const plain = await best();
+  is("an artist nobody knows more of has no best known songs", !plain.head && !plain.newest);
+  await see(() => {
+    window.FAKE_ARTIST = { newest: 4, genre: "House" };
+    window.FAKE_TOP = ({ many, song }) => many(20, (n) => (n === 1 || n === 7 ? { release: { id: `rec-${n}`, title: `Not here ${n}`, artist: "Tall Houses", of: "Low Orbit", kind: "song", wanted: null } } : { song: song(n) }));
+  });
+  await see(() => go({ kind: "explore" }));
+  await to({ kind: "artist", id: "ar-1" });
+  await until(() => document.querySelectorAll(".artist-best-songs :is(.track, .absent)").length === 5);
+  let now = await best();
+  is("an artist has the five best known songs, and the newest release beside them", now.head === "Top songs" && now.rows.length === 5 && now.rows[0] === "1 Opening" && now.rows[1] === "2 Not here 1*" && Boolean(now.newest));
+  is("and the genre stands with the facts", await until(() => document.querySelector(".artist-facts")?.textContent.startsWith("House")));
+  is("they are asked for with the artist's albums", JSON.stringify((await asked("artist_top")).pop()) === JSON.stringify({ id: "ar-1", name: "Tall Houses", albums: Array.from({ length: 8 }, (unused, n) => `al-${n}`) }));
+  await page.waitForTimeout(700);
+  await shot(page, "artist-best");
+  const mark = page.locator(".artist-best .absent .want-key").first();
+  await mark.click({ timeout: 1000 }).catch(() => {});
+  is("the bookmark puts one that is not here on the wishlist", await until(() => document.querySelector(".artist-best .absent .absent-line")?.textContent === "On your wishlist") && (await asked("want_add")).pop().what.source === "top-songs");
+  // How light its sign is, and the ground it stands on.
+  const sign = () => see(() => {
+    const { color, backgroundColor } = getComputedStyle(document.querySelector(".artist-best .absent .want-key")), light = (words) => { const [red, , , solid = 1] = words.match(/[\d.]+/g).map(Number); return red * solid; };
+    return light(color) - light(backgroundColor);
+  });
+  await page.waitForTimeout(400);
+  const pointed = await sign();
+  await page.mouse.move(5, 400);
+  await see(() => document.activeElement.blur());
+  await page.waitForTimeout(400);
+  is("its sign can be seen, pointed at and not", pointed < -120 && (await sign()) > 120);
+  await shot(page, "artist-best-wanted");
+  await page.locator(".artist-best .track .track-title").nth(1).click({ timeout: 1000 }).catch(() => {});
+  const line = (await asked("queue_play")).pop();
+  is("a press on one plays the ones that are here", line.at === 1 && line.songs.length === 4 && line.from.kind === "artist");
+  await page.locator(".artist-best .shelf-all").click({ timeout: 1000 }).catch(() => {});
+  now = await best();
+  is("More brings all twenty, and goes", now.rows.length === 20 && now.rows[19].startsWith("20 ") && !(await page.locator(".artist-best .shelf-all").isVisible()) && await see(() => Boolean(document.activeElement.closest(".artist-best"))));
+  await see(() => refresh(true));
+  is("drawn again there are still twenty", (await best()).rows.length === 20);
+  await see(() => { window.FAKE_TOP_WAIT = 1500; return go({ kind: "artist", id: "ar-1", order: "name" }); });
+  is("in another order they are there at once", await see(() => here.order === "name") && (await best()).rows.length === 5);
+  await see(() => delete window.FAKE_TOP_WAIT);
+  await page.setViewportSize({ width: 700, height: 800 });
+  await page.waitForTimeout(400);
+  await shot(page, "artist-best-narrow");
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // Nobody knows them: the ones that were played most here. And then they are known after all.
+  await see(() => {
+    window.FAKE_MOST = ({ many, song }) => many(7, (n) => ({ song: song(n + 30) }));
+    window.FAKE_TOP_WAIT = 2500;
+    return go({ kind: "explore" });
+  });
+  await to({ kind: "artist", id: "ar-2" });
+  const room = await best();
+  is("the ones that are played most stand there while the best known ones are on their way", await until(() => document.querySelector(".artist-best-songs h3")?.textContent === "Most played", null, 2000));
+  now = await best();
+  is("and the albums stay where they are", now.top === room.top && now.rows.length === 5);
+  is("then the best known ones take their place", await until(() => document.querySelector(".artist-best-songs h3")?.textContent === "Top songs") && (await best()).top === room.top);
+  if (now.top !== room.top) console.log(`     the albums were at ${room.top}, and are at ${now.top}`);
+  await see(() => { delete window.FAKE_TOP; delete window.FAKE_TOP_WAIT; return go({ kind: "explore" }); });
+  await to({ kind: "artist", id: "ar-3" });
+  is("where nobody says what they are, it is the ones played most", await until(() => document.querySelector(".artist-best-songs h3")?.textContent === "Most played"));
+  await see(() => { delete window.FAKE_MOST; delete window.FAKE_ARTIST; return go({ kind: "explore" }); });
+  await to({ kind: "artist", id: "ar-4" });
+  await page.waitForTimeout(500);
+  is("and with neither there is no room left open", await see(() => !document.querySelector(".artist-best")?.offsetHeight));
   await page.close();
 };

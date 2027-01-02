@@ -12,7 +12,7 @@
 //!
 //! Nothing here knows about Tauri: it is tested on the NAS against a pretend Navidrome.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use md5::{Digest, Md5};
@@ -225,10 +225,60 @@ pub fn artists(server: &Server) -> Result<Json, String> {
         .collect())
 }
 
-/// One artist and the artist's albums: `{id, name, loved, albums: [album], groups}`.
+/// One artist and the artist's albums: `{id, name, loved, albums: [album], groups, newest, genre}`. `newest` is the place in `albums`
+/// of the release of the last year, and `genre` the one that most of them have first. Each is null when nobody can say.
 pub fn artist(server: &Server, id: &str) -> Result<Json, String> {
     let (artist, albums) = server.artist(id).map_err(in_words)?;
-    Ok(json!({"id": artist.id, "name": artist.name, "loved": artist.starred, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups(&albums)}))
+    let groups = groups(&albums);
+    // Of several of one year it is the one that the page has first.
+    let years = groups.iter().filter_map(|set| set["newest"][0].as_u64()).map(|at| at as usize).filter(|at| albums[*at].year.is_some());
+    let newest = years.reduce(|one, other| if albums[other].year > albums[one].year { other } else { one });
+    Ok(json!({"id": artist.id, "name": artist.name, "loved": artist.starred, "albums": albums.iter().map(an_album).collect::<Vec<_>>(), "groups": groups, "newest": newest, "genre": genre(&albums)}))
+}
+
+/// The genre that most of these albums have first. Of two with as many, the one that comes first.
+fn genre(albums: &[Album]) -> Option<&str> {
+    let mut many: Vec<(&str, usize)> = Vec::new();
+    for genre in albums.iter().filter_map(|album| album.genres.first()).map(String::as_str) {
+        match many.iter_mut().find(|(name, _)| *name == genre) {
+            Some((_, count)) => *count += 1,
+            None => many.push((genre, 1)),
+        }
+    }
+    many.into_iter().reduce(|one, other| if other.1 > one.1 { other } else { one }).map(|(genre, _)| genre)
+}
+
+/// How many of an artist's songs are told that were played most (`most_played`), and how many albums are asked for at a time.
+const MOST_PLAYED: usize = 20;
+const ALBUMS_AT_ONCE: usize = 3;
+
+/// The songs of an artist that were played most here, for where nobody can say which are the best known (`wishes::top`, and told
+/// as there): `{songs: [{song}]}`. A song that is on an album and on a single is there once.
+pub fn most_played(server: &Server, id: &str) -> Result<Json, String> {
+    let mut albums: Vec<Album> = server.artist(id).map_err(in_words)?.1.into_iter().filter(|album| album.plays > 0).collect();
+    albums.sort_by_key(|album| std::cmp::Reverse(album.plays));
+    let (mut all, mut found): (Vec<Song>, Vec<Song>) = (Vec::new(), Vec::new());
+    for few in albums.chunks(ALBUMS_AT_ONCE) {
+        // Each play of a song is one of its album too: an album that was played less than the last of these has none that belongs here.
+        if found.get(MOST_PLAYED - 1).is_some_and(|last| last.plays >= few[0].plays) {
+            break;
+        }
+        let told = std::thread::scope(|scope| few.iter().map(|album| scope.spawn(|| server.album(&album.id))).collect::<Vec<_>>().into_iter().map(|one| one.join()).collect::<Vec<_>>());
+        for one in told {
+            all.extend(one.map_err(|_| "ATLAS stopped part way.".to_string())?.map_err(in_words)?.1);
+        }
+        found = all.iter().filter(|song| song.plays > 0 && is_by(song, id)).cloned().collect();
+        found.sort_by_key(|song| std::cmp::Reverse(song.plays));
+        let mut titles = HashSet::new();
+        found.retain(|song| titles.insert(song.title.to_lowercase()));
+    }
+    found.truncate(MOST_PLAYED);
+    Ok(json!({"songs": found.iter().map(|song| json!({"song": a_song(song)})).collect::<Vec<_>>()}))
+}
+
+/// True when a song is by this artist, as far as anybody says whose it is: an album of theirs can have songs by others.
+fn is_by(song: &Song, id: &str) -> bool {
+    song.artist_ids.iter().chain(&song.artist_id).any(|one| one == id) || (song.artist_ids.is_empty() && song.artist_id.is_none())
 }
 
 /// The kinds of release an artist's page is set out in, in the order they are shown, each with its

@@ -382,7 +382,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Songs", "Albums"],
   explore: ["Albums"], favorites: ["Albums"], loved: ["Songs"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];

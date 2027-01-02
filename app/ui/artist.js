@@ -354,6 +354,103 @@ async function wear(worn, look) {
   await Promise.all([dressStage(mine, worn.light), name()]);
 }
 
+// ---- The newest release, and the best known songs
+
+// How many songs there are until More is pressed, and how long the best known ones are waited for before the ones that are played
+// most stand there, in ms.
+const BEST_FIRST = 5, BEST_WAIT = 900;
+// What was told of the last forty artists, by their id: `{words, songs}`. It is there at once when the page is drawn again, in another
+// order or later on, and what is new comes behind it.
+const bestOf = new Map();
+
+// One that is not in the library: in grey, with the key that puts it on the wishlist.
+function missingSong(one, number) {
+  const row = el("div", "absent"), how = el("div", "absent-how"), line = el("span", "small absent-line"), key = wantKey(one, "top-songs");
+  const title = el("span", "absent-title", one.title || "No title"), draws = key.drawWanted;
+  title.title = title.textContent;
+  row.dataset.stands = "";
+  key.drawWanted = (wanted) => {
+    draws(wanted);
+    line.textContent = wanted ? "On your wishlist" : "Not in your library";
+  };
+  key.drawWanted(one.wanted);
+  how.append(line, key);
+  row.append(el("span", "ma-data track-number", number), el("span", "cover past-none"), title, el("span", "small absent-artist", one.of), how);
+  return row;
+}
+
+// A row that holds the place of a song that is on its way: as high as the others, and nobody sees or reaches it.
+function awaitedSong() {
+  const row = numberedSong({ title: "\u00a0", facts: { bitrate: "\u00a0" } }, "", "\u00a0", () => {});
+  delete row.dataset.song;
+  return row;
+}
+
+// Over the albums: the newest of them, and beside it the songs the artist is best known for. Atlas tells those, also the ones that are
+// not in the library. Where it can't, they are the ones that were played most here. `place.allBest` is set once More was pressed.
+function bestPart(artist, place) {
+  const part = el("section", "artist-best"), box = el("div", "artist-best-songs"), newest = artist.albums.length > 1 && artist.albums[artist.newest];
+  if (newest) {
+    const one = el("div", "artist-newest");
+    one.append(peopleHead("Newest"), albumCard(newest, false));
+    part.append(one);
+  }
+  part.append(box);
+  let best = bestOf.get(artist.id) || { words: "", songs: [] };
+  // How many songs can have been played here at the most.
+  const played = artist.albums.filter((album) => Number.parseInt(album.facts?.plays, 10) > 0).reduce((sum, album) => sum + (album.songs || 0), 0);
+  // With songs that are awaited (`awaits`) it has the room they will take, so that the albums stay where they are.
+  const put = (words, songs, awaits) => {
+    const head = peopleHead(words), rows = el("div", "tracks");
+    head.append(press("shelf-all", () => {
+      place.allBest = true;
+      draw();
+      rowsOf()[BEST_FIRST].querySelector("button").focus({ preventScroll: true });
+    }, "More"));
+    head.lastChild.hidden = !awaits && songs.length >= best.songs.length;
+    rows.append(...songs);
+    box.replaceChildren(head, rows);
+    box.inert = awaits;
+    part.hidden = false;
+  };
+  const rowsOf = () => box.querySelectorAll(".track, .absent");
+  const draw = () => {
+    const shown = place.allBest ? best.songs : best.songs.slice(0, BEST_FIRST), ours = shown.flatMap(({ song }) => song || []);
+    const from = { kind: "artist", id: artist.id, name: artist.name, cover: ours.length ? ours[0].cover : null };
+    put(best.words, shown.map(({ song, release }, at) => (song ? numberedSong(song, at + 1, song.album, () => playSongs(ours, ours.indexOf(song), from)) : missingSong(release, at + 1))), false);
+    markPlaying();
+  };
+  const tell = (words, told) => {
+    const songs = told?.songs || [];
+    if (!songs.length || JSON.stringify([words, songs]) === JSON.stringify([best.words, best.songs])) return songs.length > 0;
+    best = { words, songs };
+    bestOf.set(artist.id, best);
+    if (bestOf.size > 40) bestOf.delete(bestOf.keys().next().value);
+    draw();
+    return true;
+  };
+  const ask = async () => {
+    const asks = (name, given) => tauri.core.invoke(name, { id: artist.id, ...given }).catch((why) => note(`${name}, ${artist.name}: ${why}`));
+    let known = false;
+    const top = asks("artist_top", { name: artist.name || "", albums: artist.albums.map((album) => album.id) }).then((told) => (known = tell("Top songs", told)));
+    await Promise.race([top, new Promise((done) => setTimeout(done, BEST_WAIT))]);
+    if (!known && played && best.words !== "Top songs") {
+      const most = await asks("artist_most");
+      // The best known ones came first after all.
+      if (!known) tell("Most played", most);
+    }
+    await top;
+    // There are none.
+    if (!best.songs.length) box.replaceChildren();
+    part.hidden = !newest && !best.songs.length;
+  };
+  if (best.songs.length) draw();
+  else if (played) put("\u00a0", Array.from({ length: Math.min(BEST_FIRST, played) }, awaitedSong), true);
+  else part.hidden = !newest;
+  ask();
+  return part;
+}
+
 // ---- The page
 
 async function artistPlace(place, have) {
@@ -404,13 +501,15 @@ async function artistPlace(place, have) {
     hero.append(keys);
   }
 
-  const story = el("div", "story-place"), known = el("p", "ma-data artist-facts");
+  const story = el("div", "story-place"), known = el("p", "ma-data artist-facts", artist.genre);
+  if (artist.genre) hero.querySelector(".ma-data").after(known);
   const clips = el("div", "clips-place");
   page.append(hero, story);
   const read = Promise.all([clipsPlace(artist, clips, hero.querySelector(".artist-keys")), storyPlace(told, artist.name, story), told.then((all) => {
-    known.textContent = storyFacts(all);
+    known.textContent = [artist.genre, storyFacts(all)].filter(Boolean).join("  //  ");
     if (known.textContent) hero.querySelector(".ma-data").after(known);
   }, () => {})]);
+  page.append(bestPart(artist, place));
   groups.forEach((set, at) => {
     const head = el("div", "artist-kind");
     if (set.label) {

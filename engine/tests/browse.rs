@@ -129,8 +129,51 @@ fn an_artist_comes_with_the_albums_in_navidromes_order() {
         json!({"id": "ar-balu", "name": "Balu Brigada", "loved": true, "albums": [
             {"id": "al-portal", "name": "Portal", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": 2025, "songs": 12, "seconds": 2467, "cover": "al-al-portal_66f1", "loved": false, "facts": {"plays": "0 plays", "songs": "12 songs"}},
             {"id": "al-ep", "name": "An EP With An Old Name", "artist": "Balu Brigada", "artist_id": "ar-balu", "year": null, "songs": 4, "seconds": 0, "cover": null, "loved": false, "facts": {"plays": "0 plays", "songs": "4 songs"}},
-        ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}]})
+        ], "groups": [{"kind": null, "label": "", "at": [0, 1], "newest": [0, 1], "oldest": [0, 1], "name": [1, 0]}], "newest": 0, "genre": null})
     );
+}
+
+/// An artist with four albums that were played, one that was not, and songs on them.
+fn played_artist() -> FakeNavidrome {
+    let album = |id: &str, kind: &str, year: u32, plays: u64, genre: &str| format!(r#"{{"id":"{id}","name":"{id}","artistId":"ar-1","year":{year},"playCount":{plays},"songCount":2,"releaseTypes":["{kind}"],"genres":[{{"name":"{genre}"}},{{"name":"Pop"}}]}}"#);
+    FakeNavidrome::start(move |call| match (call.path.as_str(), call.param("id").unwrap_or_default()) {
+        ("/rest/getArtist", "ar-1") => Reply::ok(&format!(r#""artist":{{"id":"ar-1","name":"Mira Vale","album":[{}]}}"#, [
+            album("single", "Single", 2024, 9, "House"), album("old", "Album", 2001, 30, "Ambient"), album("new", "Album", 2024, 12, "Ambient"), album("never", "Album", 2025, 0, "House"), album("last", "EP", 2010, 1, "House"),
+        ].join(","))),
+        ("/rest/getArtist", "ar-2") => Reply::ok(r#""artist":{"id":"ar-2","name":"Nobody"}"#),
+        ("/rest/getAlbum", id) => {
+            let song = |id: &str, title: &str, by: &str, plays: u64| format!(r#"{{"id":"{id}","title":"{title}","artist":"x","artistId":"{by}","playCount":{plays}}}"#);
+            let songs = match id {
+                "single" => vec![song("s-1", "UNDERTOW", "ar-1", 9), song("s-2", "B-side", "ar-1", 0)],
+                "old" => vec![song("s-3", "Undertow", "ar-1", 14), song("s-4", "Half Light", "ar-1", 10), song("s-5", "A guest's", "ar-9", 6)],
+                "new" => vec![song("s-6", "Carousel", "ar-1", 12)],
+                _ => vec![song("s-7", "Opening", "ar-1", 1)],
+            };
+            Reply::ok(&format!(r#""album":{{"id":"{id}","name":"{id}","song":[{}]}}"#, songs.join(",")))
+        }
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+#[test]
+fn an_artist_has_a_newest_release_and_a_genre() {
+    let navidrome = played_artist();
+    let server = sign_in(&navidrome);
+    let artist = browse::artist(&server, "ar-1").unwrap();
+    // The newest need not have been played.
+    assert_eq!((&artist["albums"][artist["newest"].as_u64().unwrap() as usize]["id"], &artist["genre"]), (&json!("never"), &json!("House")));
+    let nobody = browse::artist(&server, "ar-2").unwrap();
+    assert_eq!((&nobody["newest"], &nobody["genre"]), (&Value::Null, &Value::Null));
+}
+
+#[test]
+fn an_artists_most_played_songs_come_once_each_and_none_of_a_guest() {
+    let navidrome = played_artist();
+    let server = sign_in(&navidrome);
+    let told = browse::most_played(&server, "ar-1").unwrap();
+    assert_eq!(told["songs"].as_array().unwrap().iter().map(|one| one["song"]["id"].as_str().unwrap()).collect::<Vec<_>>(), ["s-3", "s-6", "s-4", "s-7"]);
+    assert!(!navidrome.calls().iter().any(|call| call.param("id") == Some("never")), "an album nobody played is not asked for");
+    assert_eq!(browse::most_played(&server, "ar-2").unwrap(), json!({"songs": []}));
 }
 
 // ---- An artist's albums by kind of release
