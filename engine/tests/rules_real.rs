@@ -62,6 +62,8 @@ fn what_is_tried_is_what_navidrome_finds() {
         row("album", "contains", &["album 1"]),
         row("title", "contains", &["100%"]),
         row("title", "contains", &["w_m"]),
+        row("title", "contains", &["o_"]),
+        row("title", "contains", &["1%"]),
         row("title", "contains", &["'s"]),
         row("title", "contains", &["æ"]),
         row("title", "notcontains", &["night", "e"]),
@@ -138,6 +140,12 @@ fn what_is_tried_is_what_navidrome_finds() {
         json!({"all": [{"after": {"lastplayed": "2026"}}], "sort": "title"}),
         json!({"all": [{"before": {"lastplayed": "2026"}}], "sort": "title"}),
     ]);
+    // A date in every way Navidrome reads one, around the songs that were played 20 days ago.
+    let (year, month, day) = audio_probe::days::date(now() / 86_400 - 20);
+    let day = format!("{year:04}-{:02}-{day:02}", month + 1);
+    for when in [json!(day[..7]), json!(day), json!(format!("{day} 12:30:00")), json!(format!("{day}T12:30:00")), json!(format!("{day}T12:30:00Z")), json!(format!("{day}T12:30:00-05:00")), json!(format!("{day} 12:30:00+05:30")), json!(2026)] {
+        raws.extend(["after", "before"].map(|way| json!({"all": [{way: {"lastplayed": when}}], "sort": "title"})));
+    }
     let (mut told, mut wrong) = (0, Vec::new());
     for raw in &raws {
         let theirs = navidromes(&server, raw);

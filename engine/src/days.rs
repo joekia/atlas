@@ -26,6 +26,11 @@ pub fn date(day: i64) -> (i64, i64, i64) {
 /// The moment a time such as "2026-12-27T22:41:09.123Z" or "2026-12-27T17:41:09-05:00" stands for, in milliseconds since
 /// 1970. None for anything else, and for what was before.
 pub fn moment(words: &str) -> Option<u64> {
+    u64::try_from(instant(words)?).ok()
+}
+
+/// The same, and less than 0 for what was before 1970.
+pub fn instant(words: &str) -> Option<i64> {
     let number = |from: usize, to: usize| words.get(from..to).filter(|part| part.bytes().all(|byte| byte.is_ascii_digit()))?.parse::<i64>().ok();
     let marks: String = [4, 7, 10, 13, 16].iter().filter_map(|at| words.as_bytes().get(*at)).map(|byte| char::from(*byte)).collect();
     let (year, month, of_month) = (number(0, 4)?, number(5, 7)? - 1, number(8, 10)?);
@@ -44,7 +49,7 @@ pub fn moment(words: &str) -> Option<u64> {
         }
         _ => return None,
     };
-    u64::try_from((day(year, month, of_month) * 86_400 + time - ahead) * 1000 + thousandths).ok()
+    Some((day(year, month, of_month) * 86_400 + time - ahead) * 1000 + thousandths)
 }
 
 /// 0 is Sunday.
@@ -121,6 +126,11 @@ mod tests {
         for words in ["", "Z", "2025-12-12", "2025-13-12T00:40:00Z", "2025-12-12T00:40:00", "2025-12-12 00:40:00Z", "0001-01-01T00:00:00Z", "2025-12-12T00:40:00.é", "2025-12-1éT00:40:00Z"] {
             assert_eq!(moment(words), None, "{words}");
         }
+    }
+
+    #[test]
+    fn an_instant_may_be_before_1970() {
+        assert_eq!((instant("1969-12-31T23:59:59.5Z"), moment("1969-12-31T23:59:59.5Z")), (Some(-500), None));
     }
 
     #[test]
