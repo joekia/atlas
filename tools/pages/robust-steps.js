@@ -101,5 +101,33 @@ module.exports = async ({ part, open, is, shot }) => {
   if (part("robust-long")) {
     await start();
 
+    // ---- An update of the pages in the middle of something
+    const comes = () => see(() => {
+      window.FAKE_KEEP("update", { state: "pages", why: null });
+      window.FAKE_EMIT("update", { ...updates, state: "pages" });
+    });
+    const anew = async (act, long) => {
+      let came = false;
+      const hears = () => (came = true);
+      page.once("load", hears);
+      await act();
+      for (let waited = 0; !came && waited < long; waited += 100) await wait(100);
+      page.off("load", hears);
+      if (came) await stands();
+      return came;
+    };
+    await to({ kind: "playlist", id: "pl-1" });
+    await see(() => severalPick(new Set([...view.querySelectorAll(".track")].slice(1, 4))));
+    is("songs that are picked hold an update of the pages back", !(await anew(comes, 4000)) && await see(() => several.rows.size === 3));
+    is("until they are let go", await anew(() => see(() => severalLetGo()), 6000));
+    await to({ kind: "smart" });
+    await page.locator("#view button", { hasText: "Never played" }).first().click();
+    await page.locator("#view input").first().fill("Dusty ones");
+    await see(() => document.activeElement.blur());
+    await wait(500);
+    const rules = await see(() => here.draft.rules.length);
+    is("a smart playlist that is being made is there after an update", await anew(comes, 9000) && rules === 1 && await until(() => here.kind === "smart" && here.draft?.rules.length === 1 && view.querySelectorAll(".smart-pick").length > 0 && view.querySelector("input").value === "Dusty ones"));
+    await shot(page, "robust-smart");
+
   }
 };

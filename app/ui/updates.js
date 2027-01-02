@@ -54,7 +54,7 @@ for (const happening of ["pointerup", "pointercancel", "blur"]) {
 // show (news-screen.js): it is left there until it is closed.
 function isQuiet() {
   return byId("news").hidden && (document.hidden || (
-    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open && !hubIsOpen() && !(barOnShow() && notesOpen.some((one) => one.clock))
+    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open && !hubIsOpen() && !several.rows.size && !(barOnShow() && notesOpen.some((one) => one.clock))
   ));
 }
 
@@ -63,8 +63,9 @@ function soundIsOurs() {
   return playing.opening || (playing.by === "other" && playing.goes);
 }
 
-// What a place in the library needs to be gone to again: what it is, and for the map where it was looked at from.
-const bare = ({ kind, id, tab, order, words, off, camera }) => ({ kind, id, tab, order, words, off, camera });
+// What a place in the library needs to be gone to again: what it is, for the map where it was looked at from, and for a smart
+// playlist its rules as they are on the page (smart.js).
+const bare = ({ kind, id, tab, order, words, off, camera, draft, name, was, offered, folder }) => ({ kind, id, tab, order, words, off, camera, draft, name, was, offered, folder });
 
 function keepPlace() {
   const root = byId("page").classList;
