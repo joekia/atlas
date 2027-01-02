@@ -839,13 +839,11 @@ fn songs_of(server: &Arc<Server>, ids: &[&str]) -> Result<HashMap<String, Json>,
     wanted.sort_unstable();
     wanted.dedup();
     let mut songs = HashMap::new();
-    let mut wrong = None;
     if wanted.len() <= ONE_BY_ONE {
         for some in wanted.chunks(AT_ONCE) {
-            for came in browse::at_once(some, |id| browse::song(server, id), broke_off) {
-                match came {
-                    Ok(song) => drop(songs.insert(song["id"].as_str().unwrap_or_default().to_string(), song)),
-                    Err(why) => wrong = Some(why),
+            for came in browse::at_once(some, |id| browse::song_if_there(server, id), browse::broke_off) {
+                if let Some(song) = came.map_err(browse::in_words)? {
+                    songs.insert(song["id"].as_str().unwrap_or_default().to_string(), song);
                 }
             }
         }
@@ -854,8 +852,8 @@ fn songs_of(server: &Arc<Server>, ids: &[&str]) -> Result<HashMap<String, Json>,
         while songs.len() < wanted.len() {
             let pages: Vec<usize> = (0..AT_ONCE).map(|page| from + page * PAGE).collect();
             let mut is_last = false;
-            for came in browse::at_once(&pages, |from| server.songs(SongOrder::ByTitle, PAGE, *from).map_err(browse::in_words), broke_off) {
-                let page = came?;
+            for came in browse::at_once(&pages, |from| server.songs(SongOrder::ByTitle, PAGE, *from), browse::broke_off) {
+                let page = came.map_err(browse::in_words)?;
                 is_last |= page.taken < PAGE;
                 for song in page.songs.iter().filter(|song| wanted.binary_search(&song.id.as_str()).is_ok()) {
                     songs.insert(song.id.clone(), browse::a_song(song));
@@ -867,12 +865,5 @@ fn songs_of(server: &Arc<Server>, ids: &[&str]) -> Result<HashMap<String, Json>,
             from += AT_ONCE * PAGE;
         }
     }
-    match wrong {
-        Some(why) if songs.is_empty() => Err(why),
-        _ => Ok(songs),
-    }
-}
-
-fn broke_off<T>() -> Result<T, String> {
-    Err("Asking for a song broke off.".to_string())
+    Ok(songs)
 }
