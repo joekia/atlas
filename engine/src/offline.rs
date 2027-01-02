@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::album::Moved;
 use crate::browse::Json;
 use crate::kept::{Disk, key};
 use crate::subsonic::Server;
@@ -54,6 +55,10 @@ impl Snapshots {
     }
 
     pub(crate) fn put(&self, name: &str, kind: &str, bytes: &[u8]) {
+        self.put_at(&key(name), kind, bytes);
+    }
+
+    fn put_at(&self, key: &str, kind: &str, bytes: &[u8]) {
         // A cache failure must never hide a live response. Write outside the
         // index lock so a slow disk cannot block another cover from being read.
         let Some(index) = self.disk.get() else { return };
@@ -64,7 +69,31 @@ impl Snapshots {
         if let Ok(file) = Disk::write(&dir, number, kind, bytes)
             && let Ok(mut disk) = index.lock()
         {
-            let _ = disk.adopt(&key(name), &file);
+            let _ = disk.adopt(key, &file);
+        }
+    }
+
+    /// Lets go of what is kept under a name.
+    pub(crate) fn drop(&self, name: &str) {
+        if let Some(Ok(mut disk)) = self.disk.get().map(Mutex::lock) {
+            disk.remove(&key(name));
+        }
+    }
+
+    /// An album has another number now, or another cover: so it has in every page that is kept, and its own page, which was just
+    /// asked for, is kept under the new one.
+    pub fn follow(&self, server: &Server, moved: &Moved, album: &Json) {
+        let name = |id: &str| name_of(server, &format!("album/{id}"));
+        if moved.before != moved.id {
+            self.drop(&name(moved.before));
+        }
+        self.put(&name(moved.id), "application/json", album.to_string().as_bytes());
+        let Some(index) = self.disk.get() else { return };
+        for key in index.lock().map(|disk| disk.keys()).unwrap_or_default() {
+            let Some(stored) = index.lock().ok().and_then(|disk| disk.peek(&key).cloned()) else { continue };
+            if let Some(now) = stored.read(0, stored.total).ok().and_then(|text| moved.in_text(&text)) {
+                self.put_at(&key, &stored.content_type, &now);
+            }
         }
     }
 

@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::album::Moved;
 use crate::browse::{self, Json};
 use crate::kept::key;
 use crate::media::Desk;
@@ -150,6 +151,23 @@ impl Downloads {
         write(&book)?;
         leaves(&book, desk, server, gone.iter().flat_map(Want::songs));
         Ok(())
+    }
+
+    /// An album has another number now, or another cover: so it has in the list.
+    pub fn follow(&self, moved: &Moved, name: &str) {
+        let mut book = self.book();
+        let mut wants = json!(book.list.wants);
+        if !moved.follow(&mut wants) {
+            return;
+        }
+        let Ok(now) = serde_json::from_value(wants) else { return };
+        book.list.wants = now;
+        for want in book.list.wants.iter_mut().filter(|want| want.kind == Kind::Album && want.id == moved.id) {
+            want.name = name.to_string();
+        }
+        if let Err(why) = write(&book) {
+            eprintln!("{why}");
+        }
     }
 
     /// Whether songs may be fetched over the line there is now.

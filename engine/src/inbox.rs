@@ -153,6 +153,11 @@ impl Inbox {
         self.slow.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// The albums are others than they were: one has another number.
+    pub fn anew(&self) {
+        self.kept().slow = None;
+    }
+
     /// Has Doctor do something. `what` says what under `act`:
     ///
     /// - `import`: `key`, `picks` (`{number of the album in the folder: id of the release, "asis" or "skip"}`), `dup` ("replace",
@@ -242,7 +247,9 @@ pub(crate) fn have_doctor(server: &Server, token: &Mutex<Option<String>>, body: 
         // What it could not do, it says in its own words, sometimes with "Error:" in front, and sometimes as if all were well.
         let said = text(&answer["msg"]);
         let no = said.strip_prefix("Error: ").or_else(|| said.strip_prefix("Refused: "));
-        return if status == 200 && no.is_none() && !is_a_no(said) {
+        // A job begins with the name of the album, which may be anything: "Nothing Was the Same is being renamed."
+        let begun = answer["job"].is_object() || answer["looking"] == true;
+        return if status == 200 && (begun || no.is_none() && !is_a_no(said)) {
             Ok(answer)
         } else if said.is_empty() {
             Err(Who::Doctor.refused(status, &answer))

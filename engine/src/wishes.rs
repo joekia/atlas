@@ -106,7 +106,7 @@ impl Sleeves {
                 Some(turn) => format!("/plcovers/{id}.jpg?v={turn}"),
                 None => format!("/api/caa/{id}?s={size}"),
             };
-            match atlas::picture(server, &asked, MOST)? {
+            match atlas::picture(server, Who::Atlas, &asked, MOST)? {
                 Some(bytes) => shelf::put(path, &bytes).map_err(|why| format!("The cover could not be kept: {why}.")),
                 None => {
                     none = true;

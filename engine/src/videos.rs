@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::album::Moved;
 use crate::atlas::{self, Who};
 use crate::browse::{Json, a_song, at_once, broke_off, in_words};
 use crate::looks::{a_part, asked_for, no_such_part, piece, refused};
@@ -284,6 +285,19 @@ impl Videos {
             self.change(|known| known.about.extend(learnt));
         }
         Ok(())
+    }
+
+    /// An album has another number now, or another cover: so it has where its songs are kept beside their videos.
+    pub fn follow(&self, moved: &Moved) {
+        let mut known = held(&self.known);
+        if let Some((known, _)) = known.as_mut() {
+            for about in known.about.values_mut() {
+                moved.follow(about);
+            }
+            self.keep(known);
+        } else if let Some(dir) = self.dir.get() {
+            moved.in_file(&dir.join(LIST));
+        }
     }
 
     /// Changes what is known, and keeps it.
@@ -572,7 +586,7 @@ impl Videos {
         if !path.is_file() {
             let _mine = held(&self.still);
             if !path.is_file() {
-                let bytes = atlas::picture(server, &format!("/videos/{stem}.jpg"), MOST_STILL).ok()??;
+                let bytes = atlas::picture(server, Who::Atlas, &format!("/videos/{stem}.jpg"), MOST_STILL).ok()??;
                 shelf::put(&path, &bytes).ok()?;
             }
         }

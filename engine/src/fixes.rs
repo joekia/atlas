@@ -123,6 +123,11 @@ impl Fixes {
         all
     }
 
+    /// The albums are others than they were: one has another number.
+    pub fn anew(&self) {
+        *held(&self.albums) = None;
+    }
+
     /// Has something done. `what` is the one `told` gave with the key. Comes back with `{said, undo}`, where `undo` is another
     /// `what` that takes it back, when there is one.
     pub fn tell(&self, server: &Server, what: &Json) -> Result<Json, String> {

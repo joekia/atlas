@@ -128,6 +128,11 @@ impl Disk {
         (self.songs.len(), self.songs.values().map(size).sum())
     }
 
+    /// What is kept, each by the name it has here.
+    pub fn keys(&self) -> Vec<String> {
+        self.songs.keys().cloned().collect()
+    }
+
     /// True when a song is kept.
     pub fn has(&self, key: &str) -> bool {
         self.songs.contains_key(key)

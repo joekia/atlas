@@ -134,19 +134,19 @@ fn send(server: &Server, path: &str, what: &Value) -> Result<(u16, Value), Strin
     Who::Atlas.sent(server, path, what, Duration::from_secs(30))
 }
 
-/// A picture that Atlas may have to ask for elsewhere first, or nothing when there is none.
-pub(crate) fn picture(server: &Server, path: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
+/// A picture that one of them may have to ask for elsewhere first, or nothing when there is none.
+pub(crate) fn picture(server: &Server, who: Who, path: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
     let agent = subsonic::agent(server.address(), Duration::from_secs(40));
-    let mut response = agent.get(format!("{}/atlas{path}", server.address())).call().map_err(|why| format!("Atlas can't be reached: {}.", subsonic::plainly(why)))?;
+    let mut response = agent.get(format!("{}/{}{path}", server.address(), who.place())).call().map_err(|why| format!("{} can't be reached: {}.", who.name(), subsonic::plainly(why)))?;
     match response.status().as_u16() {
         200 => {}
         404 => return Ok(None),
-        status => return Err(refused(status, &Value::Null)),
+        status => return Err(who.refused(status, &Value::Null)),
     }
     if !response.headers().get("Content-Type").and_then(|kind| kind.to_str().ok()).is_some_and(|kind| kind.starts_with("image/")) {
-        return Err("Atlas sent something else than a picture.".to_string());
+        return Err(format!("{} sent something else than a picture.", who.name()));
     }
-    response.body_mut().with_config().limit(most).read_to_vec().map(Some).map_err(|_| "Atlas's answer could not be read.".to_string())
+    response.body_mut().with_config().limit(most).read_to_vec().map(Some).map_err(|_| format!("{}'s answer could not be read.", who.name()))
 }
 
 /// What became of asking for a file, by the mark (its ETag) of the one that is here.

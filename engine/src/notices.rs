@@ -1,5 +1,6 @@
 //! What came in and what is new, for the notes at the bottom left and the list behind the bell: albums that were imported, new releases
-//! of the library's artists, what waits in the Inbox, what Doctor suggests, and the updates of ATLAS (Joey, Dec 31, 2026).
+//! of the library's artists, what waits in the Inbox, what Doctor suggests, and the updates of ATLAS (Joey, Dec 31, 2026). And what was
+//! done to an album because somebody asked for it (`album`).
 //!
 //! The list is this device's own, in a file, for 30 days. What a source tells the first time it is heard is old: it is in the list,
 //! but nothing of it is new, and there is no note for it.
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::album::{self, Moved};
 use crate::atlas::Who;
 use crate::browse::Json;
 use crate::credits::Credits;
@@ -64,19 +66,27 @@ pub struct Heard {
     /// What `wishes::ask` came back with.
     pub wishes: Option<Json>,
     pub fixes: Option<u64>,
+    /// What was done to albums (`album::Albums::jobs`).
+    pub jobs: Option<Json>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Item {
     id: String,
-    /// "arrived", "release" or "updated".
+    /// "arrived", "release", "updated" or "album".
     kind: String,
     title: String,
     artist: String,
     facts: String,
     album: Option<String>,
+    /// The album's cover, when that is known better than by its number.
+    cover: Option<String>,
     sleeve: Option<String>,
+    /// What was done to an album, in the parts of a note: the sign, what stands before its name, the name, and what stands after it.
+    says: Option<[String; 4]>,
+    /// The job that Undo takes back.
+    undo: Option<String>,
     /// The place of a release on the wishlist, when it was heard of.
     wanted: Option<String>,
     /// The day a release came out, as days since January 1, 1970.
@@ -163,6 +173,9 @@ impl List {
             let old = self.known.insert("fixes/".to_string());
             self.fixes.is(count, count > self.fixes.count, old, now);
         }
+        if let Some(jobs) = &heard.jobs {
+            self.was_done(jobs, now);
+        }
         self.items.retain(|one| now.time - one.time < KEPT * DAY);
         left
     }
@@ -224,6 +237,39 @@ impl List {
         }
     }
 
+    /// A change to an album is told in a note where it was pressed. Everywhere else it is only in the list, and not as news: whoever
+    /// listens there pressed it somewhere else.
+    fn was_done(&mut self, jobs: &Json, now: Now) {
+        for job in jobs["done"].as_array().into_iter().flatten() {
+            let id = format!("album/{}", text(&job["job"]));
+            if job["state"] == "undone" {
+                self.items.retain(|one| one.id != id);
+            }
+            let (album, time) = (text(&job["album_id"]), whole(&job["when"]).min(now.time));
+            if !self.known.insert(id.clone()) || job["state"] == "undone" || album.is_empty() {
+                continue;
+            }
+            let (says, more) = album::in_parts(job);
+            let is_mine = job["mine"] == true;
+            self.items.push(Item {
+                id, kind: "album".into(), title: text(&job["title"]).into(), artist: text(&job["artist"]).into(), facts: more, album: Some(album.into()), cover: job["cover"].as_str().map(str::to_string),
+                undo: (job["undo"] == true && says[0] != "video").then(|| text(&job["job"]).to_string()), says: Some(says), time, seen: !is_mine, said: !is_mine || now.time - time > DAY, ..Item::default()
+            });
+        }
+    }
+
+    /// An album has another number now, or another cover.
+    pub fn follow(&mut self, moved: &Moved) {
+        for one in &mut self.items {
+            for part in [&mut one.album, &mut one.cover] {
+                let mut told = json!(part);
+                if moved.follow(&mut told) {
+                    *part = told.as_str().map(str::to_string);
+                }
+            }
+        }
+    }
+
     /// Another update runs than the last time. Whoever put it in knows of it.
     fn runs(&mut self, running: &Update, now: Now) {
         if self.running != 0 && self.running != running.number {
@@ -241,6 +287,9 @@ impl List {
     /// its cover. `notes` is what there was no note for yet, one of each kind: `{ids, kind, label, title, more, covers, album, sleeve,
     /// wants}`. What stands open of that kind (`asked.open`) is in it, so that it takes that note's place. `wants` is a release, for the
     /// wishlist.
+    ///
+    /// Of the kind "album", what was done to one, both have `cover`, the number of its cover. There is a note for each, with `says`,
+    /// `{sign, before, name, after}`, which is its line in its parts, and `undo`, the job `album_set_undo` takes back, or null.
     pub fn told(&mut self, asked: &Asked, now: Now) -> Json {
         if let Some(running) = &asked.running {
             self.runs(running, now);
@@ -248,7 +297,7 @@ impl List {
         let waits: Vec<Json> = asked.ready.iter().map(|ready| row(&[format!("update/{}", ready.number)], "update", "An update is available", &ready.words, "", ready.number > self.update_seen)).collect();
         self.items.sort_by_key(|one| Reverse(one.time));
         let mut rows: Vec<(i64, Json)> = Vec::new();
-        for kind in ["arrived", "release", "updated"] {
+        for kind in ["arrived", "release", "updated", "album"] {
             let mut run: Vec<&Item> = Vec::new();
             for one in self.items.iter().filter(|one| one.kind == kind) {
                 if run.last().is_some_and(|last| last.time - one.time > CLOSE || now.day_of(last.time) != now.day_of(one.time)) {
@@ -291,6 +340,13 @@ impl List {
                 notes.push(a_note(kind, &all, now));
             }
         }
+        for one in self.items.iter().filter(|one| one.kind == "album" && !one.said) {
+            let Some([sign, before, name, after]) = &one.says else { continue };
+            notes.push(json!({
+                "ids": [one.id], "kind": "album", "label": "Album", "title": line_of(one), "more": one.facts, "covers": [], "album": one.album, "cover": one.cover, "sleeve": null, "wants": null,
+                "undo": one.undo, "says": {"sign": sign, "before": before, "name": name, "after": after},
+            }));
+        }
         for one in &mut self.items {
             one.said = true;
         }
@@ -327,10 +383,11 @@ fn as_rows(run: &[&Item], now: Now) -> Vec<(i64, Json)> {
         let title = match one.kind.as_str() {
             "arrived" => format!("{} came in", one.title),
             "release" => format!("New from {}", one.artist),
+            "album" => line_of(one),
             _ => "ATLAS was updated".to_string(),
         };
         let mut row = row(std::slice::from_ref(&one.id), &one.kind, &title, &more_of(one, now), &when(one.time, now), !one.seen);
-        (row["album"], row["sleeve"]) = (one.album.clone().into(), one.sleeve.clone().into());
+        pictures(&mut row, one);
         (one.time, row)
     };
     if run.len() <= MANY {
@@ -338,12 +395,26 @@ fn as_rows(run: &[&Item], now: Now) -> Vec<(i64, Json)> {
     }
     let ids: Vec<String> = run.iter().map(|one| one.id.clone()).collect();
     let mut row = row(&ids, &run[0].kind, &how_many(&run[0].kind, run.len() as u64), &names(run), &when(run[0].time, now), run.iter().any(|one| !one.seen));
-    (row["album"], row["sleeve"]) = (run[0].album.clone().into(), run[0].sleeve.clone().into());
+    pictures(&mut row, run[0]);
     vec![(run[0].time, row)]
 }
 
 fn row(ids: &[String], kind: &str, title: &str, more: &str, when: &str, new: bool) -> Json {
     json!({"ids": ids, "kind": kind, "title": title, "more": more, "when": when, "new": new, "album": null, "sleeve": null})
+}
+
+/// Whose picture stands before a row.
+fn pictures(row: &mut Json, one: &Item) {
+    (row["album"], row["sleeve"]) = (one.album.clone().into(), one.sleeve.clone().into());
+    if one.cover.is_some() {
+        row["cover"] = one.cover.clone().into();
+    }
+}
+
+/// "Weezer has a new cover".
+fn line_of(one: &Item) -> String {
+    let parts = one.says.iter().flat_map(|says| says.iter().skip(1)).map(String::as_str);
+    parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 fn a_note(kind: &str, all: &[&Item], now: Now) -> Json {
@@ -364,6 +435,9 @@ fn a_note(kind: &str, all: &[&Item], now: Now) -> Json {
 
 /// "The Slow Rush · album · out today". The day is told for the day it is.
 fn more_of(one: &Item, now: Now) -> String {
+    if one.kind == "album" {
+        return in_a_line([Some(one.artist.clone()), Some(one.facts.clone())]);
+    }
     if one.kind != "release" {
         return one.facts.clone();
     }
@@ -382,6 +456,7 @@ fn names(all: &[&Item]) -> String {
 fn how_many(kind: &str, count: u64) -> String {
     match kind {
         "arrived" => format!("{} came in", plural(count, "album", "albums")),
+        "album" => plural(count, "change to an album", "changes to albums"),
         "release" => plural(count, "new release", "new releases"),
         "waiting" => plural(count, "album waits to be imported", "albums wait to be imported"),
         _ => plural(count, "fix is suggested", "fixes are suggested"),
@@ -444,7 +519,8 @@ impl Notices {
 
     /// Asks the sources that are due, and tells what `List::told` does, with `waiting`: how many albums wait in the Inbox, or null when
     /// Doctor did not say. What does not answer is left out: the list is there without a connection too.
-    pub fn ask(&self, server: &Server, inbox: &Inbox, credits: &Credits, fixes: &Fixes, asked: &Asked, now: Now) -> Json {
+    /// `jobs` is what was done to albums, when Doctor said.
+    pub fn ask(&self, server: &Server, inbox: &Inbox, credits: &Credits, fixes: &Fixes, jobs: Option<Json>, asked: &Asked, now: Now) -> Json {
         if asked.kept {
             let mut told = self.change(|list| list.told(asked, now));
             told["waiting"] = Json::Null;
@@ -452,7 +528,7 @@ impl Notices {
         }
         // Two pages that ask at once ask one after the other.
         let mut turn = held(&self.turn);
-        let heard = turn.hear(server, inbox, credits, fixes);
+        let heard = Heard { jobs, ..turn.hear(server, inbox, credits, fixes) };
         let left = self.change(|list| list.hear(&heard, now));
         // Without an answer about the imports, one that was held still is.
         if heard.past.is_some() {
@@ -462,6 +538,11 @@ impl Notices {
         let mut told = self.change(|list| list.told(asked, now));
         told["waiting"] = heard.inbox.map(|(inbox, bundles)| inbox::that_wait(&inbox, &bundles)).into();
         told
+    }
+
+    /// An album has another number now, or another cover.
+    pub fn follow(&self, moved: &Moved) {
+        self.change(|list| list.follow(moved));
     }
 
     /// `{act: "seen", ids}` or `{act: "clear"}`.

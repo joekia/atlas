@@ -58,7 +58,7 @@ use crate::ahead::Held;
 use crate::kept::{self, Disk, Stored};
 use crate::reader::{Follower, SongReader};
 use crate::repair;
-use crate::subsonic::{Part, Server, SubsonicError};
+use crate::subsonic::{Part, Server, SubsonicError, written_out};
 
 /// The most of a song that one answer holds: 1 MB.
 pub const PART: u64 = 1024 * 1024;
@@ -501,6 +501,21 @@ impl Desk {
     /// Cache rendered stills by server, user, cover id, revision and size.
     pub fn keep_covers(&self, dir: &Path) {
         self.covers.open(dir, 512);
+    }
+
+    /// An album has another cover now: what is kept of the old one goes. `covers` are the numbers it had.
+    pub fn let_go(&self, server: &Server, covers: &[String]) {
+        let whose = format!("{}\n{}\n", server.address(), server.user());
+        let paths = || covers.iter().flat_map(|cover| [cover.clone(), written_out(cover)]).flat_map(|cover| ["whole", "400", "1200"].map(|size| format!("/cover/{cover}/{size}")));
+        for path in paths() {
+            self.covers.drop(&format!("{whose}{path}"));
+        }
+        let mut kept = self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        for path in paths() {
+            if let Some((gone, _)) = kept.covers.remove(&format!("{whose}{path}")) {
+                kept.bytes -= gone.body.len();
+            }
+        }
     }
 
     fn offline_cover(&self, name: &str) -> Answer {
