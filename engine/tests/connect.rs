@@ -440,7 +440,7 @@ fn a_song_of_a_disc_is_seen_at_once() {
         let seen = mac.until(&pc, "the song after it", |device| device["song"]["id"] == id);
         assert!(began.elapsed() < Duration::from_millis(1500), "{id} took {:?}", began.elapsed());
         if at > 0 {
-            assert_eq!(seen["song"]["cover"], "al-5Q8gRLN050Vf2IZ0o6Hg1p");
+            assert_eq!(seen["song"]["cover"], "dc-5Q8gRLN050Vf2IZ0o6Hg1p:1", "the cover is its disc's");
         }
     }
     assert!(atlas.desk.lock().unwrap().refused.is_empty());

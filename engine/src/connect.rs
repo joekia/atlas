@@ -762,14 +762,10 @@ fn id_of(id: &Json) -> Json {
     id.as_str().filter(fits).into()
 }
 
-/// The cover of a song. A song of an album with more than one disc has one of its disc, "dc-<album>:2", and Atlas takes no colon:
-/// then it is the album's.
+/// The cover of a song, as Atlas takes one: with a colon too, for a disc of several has one of its own, "dc-<album>:2".
 fn cover_of(song: &Json) -> Json {
-    let its = id_of(&song["cover"]);
-    if its.is_string() || song["cover"].is_null() {
-        return its;
-    }
-    id_of(&song["album_id"]).as_str().map(|album| id_of(&format!("al-{album}").into())).unwrap_or_default()
+    let fits = |id: &&str| (1..=100).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_:-".contains(&byte));
+    song["cover"].as_str().filter(fits).into()
 }
 
 /// What Atlas has to know, without all that can be left out.
