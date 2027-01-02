@@ -34,10 +34,10 @@ function said(id, text, wrong) {
 
 // Says something on the bar that asks for nothing. It goes by itself.
 let noteGoes = 0;
-function saidForNow(words, stays = 3000) {
+function saidForNow(words, stays = 3000, wrong = false) {
   const bar = byId("bar-said"), there = () => bar.textContent === words;
   clearTimeout(noteGoes);
-  said("bar-said", words, false);
+  said("bar-said", words, wrong);
   noteGoes = setTimeout(async () => {
     if (there() && !isCalm()) await bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out" }).finished.catch(() => {});
     if (there()) said("bar-said", "", false);
@@ -340,14 +340,23 @@ function current() {
   return queue.at === null ? null : queue.songs[queue.at] || null;
 }
 
-// Waits for the Rust side's answer to a change of the queue, and shows it. A refusal is said in the queue's box. True
-// when the change was made.
+// Why the queue does not do what was asked. It is said in its box, and over the player while that is out of sight: shut, or with
+// the lyrics in its place.
+const REFUSED_STAYS = 8000;
+function queueRefuses(why, wrong = true) {
+  const line = byId("queue-said"), words = String(why);
+  said("queue-said", words, wrong);
+  const { top } = line.getBoundingClientRect();
+  if (!line.checkVisibility({ visibilityProperty: true }) || top < 0 || top > byId("bar").getBoundingClientRect().top) saidForNow(words, REFUSED_STAYS, wrong);
+}
+
+// Waits for the Rust side's answer to a change of the queue, and shows it, or why there is none. True when the change was made.
 async function change(asking) {
   let answer;
   try {
     answer = await asking;
   } catch (why) {
-    said("queue-said", String(why), true);
+    queueRefuses(why);
     return false;
   }
   took(answer);
@@ -489,7 +498,7 @@ async function openQueue() {
   try {
     answer = await tauri.core.invoke("queue");
   } catch (why) {
-    said("queue-said", String(why), true);
+    queueRefuses(why);
     return;
   }
   await scriptsRead();
@@ -534,7 +543,7 @@ async function setAutoplay(on, strength) {
   try {
     autoplay = await tauri.core.invoke("autoplay_set", { on, strength });
   } catch (why) {
-    said("queue-said", String(why), true);
+    queueRefuses(why);
     return;
   }
   drawAutoplay();

@@ -50,6 +50,8 @@ A mouse never swipes: pulled over songs it picks them. On Windows it is `app/ui/
 - Undo takes the song out of the queue again (not when it plays by then), puts a moved one or one taken out back in its place, and takes a heart
   back or gives it again. Its place is behind the nearest song before it that is still in the queue. One that was taken out comes back as the
   same entry (`queue_put_back`), so nothing else in the queue changes.
+- History does not know whether a song is loved, and always offers Love. One that was loved already stays so: the note says "is loved already" and
+  has no Undo.
 
 ## With less motion
 

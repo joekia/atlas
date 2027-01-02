@@ -56,7 +56,8 @@ function closeEdit(back) {
 document.addEventListener("pointerdown", (event) => {
   if (!editMenu.contains(event.target) && !(editFrom && editFrom.contains(event.target))) closeEdit();
 }, true);
-document.addEventListener("scroll", (event) => editMenu.contains(event.target) || closeEdit(), true);
+// It goes when what it hangs on is scrolled away from under it. The lyrics beside it go on by themselves, and it stays.
+document.addEventListener("scroll", (event) => (!editFrom?.isConnected || event.target.contains(editFrom)) && closeEdit(), true);
 window.addEventListener("resize", () => closeEdit());
 document.addEventListener("keydown", (event) => {
   if (editMenu.hidden) return;

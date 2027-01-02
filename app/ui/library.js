@@ -256,15 +256,17 @@ function albumCard(album, withArtist) {
   return card;
 }
 
-// Adds songs to the queue, right after the current one (`next`) or at the end, and says so. A refusal is
-// said in the queue's own box. True when they were added and that was said.
+// Adds songs to the queue, right after the current one (`next`) or at the end, and says so, and how many of them it was when the
+// others need a connection. A refusal is said by `change`. True when they were added and that was said.
 async function addToQueue(songs, next) {
+  const many = songs.length;
   if (!lineUp) {
     songs = await savedSongs(songs);
     if (!songs.length) return false;
   }
   if (await addSongs(songs, next)) {
-    said("library-said", `${plural(songs.length, "song", "songs")} added to the queue${next ? ", to play next" : ""}.`, false);
+    const some = songs.length < many;
+    said("library-said", `${some ? `${songs.length} of ` : ""}${plural(many, "song", "songs")} added to the queue${next ? ", to play next" : ""}.${some ? " The others need a connection." : ""}`, false);
     return true;
   }
   return false;

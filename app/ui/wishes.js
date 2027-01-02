@@ -80,6 +80,7 @@ function wantKey(one, source) {
   key.drawWanted = (wanted) => {
     one.wanted = wanted;
     buttonIcon(key, wanted ? "wanted" : "want", wanted ? `On your wishlist. Press to take it off · ${one.title}` : `Want it · ${one.title}`);
+    key.inMenu = wanted ? "Take it off your wishlist" : "";
     lightKey(key, wanted);
   };
   key.drawWanted(one.wanted);
