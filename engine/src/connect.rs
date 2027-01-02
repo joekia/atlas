@@ -52,6 +52,8 @@ const ANEW: Duration = Duration::from_secs(3);
 /// How long a press may take on the other device, and a queue that is handed over.
 const PRESS: Duration = Duration::from_secs(5);
 const QUEUE: Duration = Duration::from_secs(PATIENT + 5);
+/// How long a press waits for those before it to have gone out (`Connect::joins`).
+const TURN: Duration = Duration::from_secs(2);
 /// How long a song may take until it is heard once it is here, and how long until it is here. One that Navidrome makes small
 /// comes whole before it can begin, which takes a while on a slow line.
 const SOUND: Duration = Duration::from_secs(10);
@@ -157,6 +159,9 @@ struct Held {
     /// When a question was opened anew, or will be.
     anew: Option<Instant>,
     brought: Option<Brought>,
+    /// How many presses have joined the line for Atlas, and the number of the last one that has gone out.
+    joined: u64,
+    gone: u64,
 }
 
 /// A song that came here from a device that plays on until it is heard here.
@@ -190,7 +195,7 @@ impl<T: House> Connect<T> {
             boot: String::new(), rev: 0, after: 0, did: 0, refused: String::new(),
             devices: Vec::new(), heard: Instant::now(), on: false,
             said: None, app: Json::Null, songs: String::new(), told: 0, noted: String::new(), anew: None,
-                brought: None,
+            brought: None, joined: 0, gone: 0,
         };
         let run = new_salt().map_err(|why| why.to_string())?;
         Ok(Arc::new(Connect { playing, held: Mutex::new(held), changed: Condvar::new(), run, over: AtomicBool::new(false), turn: AtomicU64::new(0), sound: AtomicU64::new(SOUND.as_millis() as u64), arrives: AtomicU64::new(ARRIVES.as_millis() as u64) }))
@@ -581,13 +586,33 @@ impl<T: House> Connect<T> {
         Ok(self.list())
     }
 
+    /// A place in the line for Atlas. Presses that are sent on threads of their own (`send_as`) go out in the order in which they
+    /// joined it: Next and then Pause is another thing than Pause and then Next.
+    pub fn joins(&self) -> u64 {
+        let mut held = self.held();
+        held.joined += 1;
+        held.joined
+    }
+
     /// One press for one device: `{to, do, ...}`, as a command is written in docs/connect.md. Comes back once it was done.
     pub fn send(&self, what: &Json) -> Result<(), String> {
-        let server = self.server().ok_or("Nobody is signed in.")?;
+        self.send_as(self.joins(), what)
+    }
+
+    /// The same for a press that has joined the line already, at this place.
+    pub fn send_as(&self, place: u64, what: &Json) -> Result<(), String> {
         let mut what = what.clone();
         what["from"] = self.me().into();
         let to = what["to"].as_str().unwrap_or_default().to_string();
-        let number = atlas::tell(&server, "/api/connect/do", &what).map_err(plain)?["n"].as_u64().ok_or("Atlas passed nothing on.")?;
+        // One before it that hangs, or never came, holds it up for a moment only.
+        drop(self.changed.wait_timeout_while(self.held(), TURN, |held| held.gone + 1 < place));
+        let passed = self.passes(&what);
+        {
+            let mut held = self.held();
+            held.gone = held.gone.max(place);
+        }
+        self.changed.notify_all();
+        let number = passed?;
         let patience = if what["do"] == "load" { QUEUE } else { PRESS };
         let held = self.held();
         let (held, waited) = self.changed.wait_timeout_while(held, patience, |held| held.device(&to).is_some_and(|device| device["here"] == true && device["did"].as_u64().unwrap_or(0) < number)).unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -599,6 +624,12 @@ impl<T: House> Connect<T> {
             Some(why) => Err(why.to_string()),
             None => Ok(()),
         }
+    }
+
+    /// Atlas passes it on, and says by which number.
+    fn passes(&self, what: &Json) -> Result<u64, String> {
+        let server = self.server().ok_or("Nobody is signed in.")?;
+        atlas::tell(&server, "/api/connect/do", what).map_err(plain)?["n"].as_u64().ok_or_else(|| "Atlas passed nothing on.".to_string())
     }
 
     /// This device takes over from another. The other one is told to pause once sound comes out here, so when that does not
@@ -762,14 +793,10 @@ fn id_of(id: &Json) -> Json {
     id.as_str().filter(fits).into()
 }
 
-/// The cover of a song. A song of an album with more than one disc has one of its disc, "dc-<album>:2", and Atlas takes no colon:
-/// then it is the album's.
+/// The cover of a song, as Atlas takes one: with a colon too, for a disc of several has one of its own, "dc-<album>:2".
 fn cover_of(song: &Json) -> Json {
-    let its = id_of(&song["cover"]);
-    if its.is_string() || song["cover"].is_null() {
-        return its;
-    }
-    id_of(&song["album_id"]).as_str().map(|album| id_of(&format!("al-{album}").into())).unwrap_or_default()
+    let fits = |id: &&str| (1..=100).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_:-".contains(&byte));
+    song["cover"].as_str().filter(fits).into()
 }
 
 /// What Atlas has to know, without all that can be left out.

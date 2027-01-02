@@ -148,6 +148,31 @@ fn a_press_here_is_done_there() {
     assert!(pc.table.lines().contains("connect: another device, next"));
 }
 
+/// Each press goes out on a thread of its own, and they get there in the order in which they were made.
+#[test]
+fn quick_presses_are_done_in_their_order() {
+    let atlas = Atlas::new();
+    let (_server, mac, pc) = two(&atlas, &["s-1"], &["s-2", "s-3"]);
+    pc.stands_still();
+    let press = |what: &str| json!({"to": pc.me(), "do": what});
+    let (first, second) = (mac.connect.joins(), mac.connect.joins());
+    let (connect, play) = (mac.connect.clone(), press("play"));
+    let plays = thread::spawn(move || connect.send_as(second, &play));
+    thread::sleep(Duration::from_millis(300));
+    mac.connect.send_as(first, &press("pause")).unwrap();
+    plays.join().unwrap().unwrap();
+    assert!(pc.table.playing.goes(), "Play was pressed last");
+    // One that never goes out, or fails, doesn't hold up the others for good.
+    mac.connect.joins();
+    let began = Instant::now();
+    mac.connect.send(&press("pause")).unwrap();
+    assert!(!pc.table.playing.goes() && began.elapsed() < Duration::from_secs(4));
+    mac.connect.send(&json!({"to": "nobody", "do": "play"})).unwrap_err();
+    let began = Instant::now();
+    mac.connect.send(&press("play")).unwrap();
+    assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+}
+
 #[test]
 fn play_here_brings_the_music_here() {
     let atlas = Atlas::new();
@@ -440,7 +465,7 @@ fn a_song_of_a_disc_is_seen_at_once() {
         let seen = mac.until(&pc, "the song after it", |device| device["song"]["id"] == id);
         assert!(began.elapsed() < Duration::from_millis(1500), "{id} took {:?}", began.elapsed());
         if at > 0 {
-            assert_eq!(seen["song"]["cover"], "al-5Q8gRLN050Vf2IZ0o6Hg1p");
+            assert_eq!(seen["song"]["cover"], "dc-5Q8gRLN050Vf2IZ0o6Hg1p:1", "the cover is its disc's");
         }
     }
     assert!(atlas.desk.lock().unwrap().refused.is_empty());

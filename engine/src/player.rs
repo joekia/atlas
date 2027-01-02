@@ -531,6 +531,7 @@ impl Player {
                 Some(song) => self.declined(here, song, &mut todo),
                 None => self.engine = Engine::default(),
             },
+            Some("waits") => self.waits_for(answer["waits_for"].as_str().unwrap_or_default(), &mut todo),
             _ => self.engine.stands = Stands::Stopped,
         }
         todo
@@ -544,6 +545,17 @@ impl Player {
         self.says_other();
         self.give(song, from, true, here.now, todo);
         self.other.on = !held;
+    }
+
+    /// The speaker in another room can't be played to, or not any more. The song waits at its place, and Play starts it from there.
+    /// Nothing else plays it on: out of the computer, a room further and as loud as that is, nobody has asked for it.
+    fn waits_for(&mut self, speaker: &str, todo: &mut Vec<Do>) {
+        let from = self.engine.at;
+        self.note(format!("sound: {speaker} can't be played to. The song waits at {}", clock(from)));
+        self.engine = Engine::default();
+        self.empty(todo);
+        self.resume = from;
+        self.complains(&bar::speaker_gone(speaker));
     }
 
     /// One look at the engine, as its deck stands now (`Deck::told`), and at the clock.
@@ -583,9 +595,10 @@ impl Player {
                 self.note("sound: played to its end");
                 todo.push(Do::Ended);
             }
+            Stands::Failed if deck["waits_for"].is_string() && here.id() == self.engine.song => self.waits_for(deck["waits_for"].as_str().unwrap_or_default(), &mut todo),
             Stands::Failed if deck["device_lost"] == true && here.id() == self.engine.song => {
                 // The device went away. The song is not at fault: the other player plays it on from where it was. What was
-                // heard of it is counted already, and the rest is not counted again.
+                // heard of it is counted already, and the rest is not counted again. One that is paused stays paused.
                 let from = self.engine.at;
                 self.note(format!("sound: the device was lost at {}. The web player plays the song on", clock(from)));
                 self.engine = Engine::default();
@@ -593,6 +606,7 @@ impl Player {
                 self.other_is_told = true;
                 if let Some(song) = here.song() {
                     self.give(song, from, false, here.now, &mut todo);
+                    self.other.on = was != Stands::Paused;
                 }
             }
             Stands::Failed => self.complains(bar::BROKE_OFF),
@@ -640,7 +654,11 @@ impl Player {
         if deck["state"] == "declined" {
             self.declined(here, song, &mut todo);
         } else {
-            self.engine.stands = Stands::named(deck["state"].as_str().unwrap_or(""));
+            self.engine.stands = match Stands::named(deck["state"].as_str().unwrap_or("")) {
+                // Broken off already. What is to be done about it is seen at the next look.
+                Stands::Failed => Stands::Opening,
+                stands => stands,
+            };
             self.hear(deck);
             if self.engine.stands == Stands::Ended {
                 // It was that short.

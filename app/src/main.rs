@@ -33,6 +33,8 @@ use audio_probe::keys::Locker;
 use audio_probe::media;
 use audio_probe::mini;
 use audio_probe::picks;
+#[cfg(target_os = "windows")]
+use audio_probe::place::Place;
 use audio_probe::system;
 use tauri::{Manager, http};
 
@@ -159,6 +161,10 @@ fn answers(invoke: tauri::ipc::Invoke) {
     if what == "room_ask" {
         // Whether the window is in front is this side's to know.
         with["front"] = page.get_webview_window(page.label()).is_some_and(|window| row::front(&window) && !window.is_minimized().unwrap_or(false)).into();
+    }
+    if what == "connect_send" {
+        // Each goes out on a thread of its own, and the other device is to have them in the order in which they were pressed.
+        with["place"] = home.connect_joins().into();
     }
     if AT_ONCE.contains(&what.as_str()) {
         return resolver.respond(home.ask(&what, with).map_err(Into::into));
@@ -578,22 +584,109 @@ impl Mini {
     }
 }
 
-fn mini_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+/// The file in which it is kept how a window was left, for the next time the app runs.
+fn window_file(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
     let folder = app.path().app_config_dir().map_err(|why| format!("The app's settings folder could not be found: {why}."))?;
-    Ok(folder.join("mini.json"))
+    Ok(folder.join(name))
 }
 
-/// Keeps how it was left for the next time the app runs.
-fn keep_mini(app: &tauri::AppHandle) {
-    let left = *app.state::<Mini>().left();
-    let kept = mini_file(app).and_then(|file| {
+fn keep_window(app: &tauri::AppHandle, name: &str, words: &str) {
+    let kept = window_file(app, name).and_then(|file| {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
         }
-        std::fs::write(&file, left.keep()).map_err(|why| why.to_string())
+        std::fs::write(&file, words).map_err(|why| why.to_string())
     });
     if let Err(why) = kept {
-        eprintln!("Where the mini player stands could not be kept for next time: {why}");
+        eprintln!("Where a window stands could not be kept for next time, in {name}: {why}");
+    }
+}
+
+fn kept_window(app: &tauri::AppHandle, name: &str) -> Option<String> {
+    window_file(app, name).ok().and_then(|file| std::fs::read_to_string(file).ok())
+}
+
+const MINI_LEFT: &str = "mini.json";
+
+fn keep_mini(app: &tauri::AppHandle) {
+    let left = *app.state::<Mini>().left();
+    keep_window(app, MINI_LEFT, &left.keep());
+}
+
+/// The large window on Windows: how it stands, and how that was last kept (`audio_probe::place`).
+#[cfg(target_os = "windows")]
+#[derive(Default)]
+struct Large(Mutex<(Option<Place>, Option<Place>)>);
+
+#[cfg(target_os = "windows")]
+impl Large {
+    fn lock(&self) -> std::sync::MutexGuard<'_, (Option<Place>, Option<Place>)> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[cfg(target_os = "windows")]
+const LARGE_LEFT: &str = "window.json";
+
+/// Opens it where it was left. It is not on show yet.
+#[cfg(target_os = "windows")]
+fn open_large(app: &tauri::App) -> tauri::Result<()> {
+    let app = app.handle();
+    let Some(config) = app.config().app.windows.iter().find(|window| window.label == "main") else { return Ok(()) };
+    let place = kept_window(app, LARGE_LEFT).and_then(|words| Place::read(&words));
+    *app.state::<Large>().lock() = (place, place);
+    let screens: Vec<mini::Screen> = app.available_monitors().unwrap_or_default().iter().map(screen).collect();
+    let usual = app.primary_monitor().ok().flatten().map(|monitor| screen(&monitor)).and_then(|usual| screens.iter().position(|one| *one == usual));
+    let window = tauri::WebviewWindowBuilder::from_config(app, config)?.visible(false);
+    // Made in the corner of the screen it goes to, for that one's scale, and then put in its place in dots, as the mini player is.
+    let window = match place.and_then(|place| place.opens(&screens, usual)) {
+        Some((on, (x, y), (wide, high))) => {
+            let window = window.position(on.corner().0, on.corner().1).inner_size(wide, high).build()?;
+            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+            let _ = window.set_size(tauri::LogicalSize::new(wide, high));
+            window
+        }
+        None => window.build()?,
+    };
+    if place.is_some_and(|place| place.large) {
+        let _ = window.maximize();
+    }
+    Ok(())
+}
+
+/// It was moved, or is as large as it is now. Not while it is shrunk to the taskbar, has the whole screen or is out of sight: it
+/// comes back from that as it was.
+#[cfg(target_os = "windows")]
+fn large_stands(window: &tauri::Window) {
+    if !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(true) || window.is_fullscreen().unwrap_or(true) {
+        return;
+    }
+    let (fills, on) = (pc::fills(window), window.current_monitor().ok().flatten().map(|monitor| screen(&monitor)));
+    let (Ok(at), Ok(size), Ok(scale)) = (window.outer_position(), window.inner_size(), window.scale_factor()) else { return };
+    let large = window.app_handle().state::<Large>();
+    let now = &mut large.lock().0;
+    if !fills {
+        *now = Some(Place { at: at.to_logical::<f64>(1.0).into(), size: size.to_logical::<f64>(scale).into(), large: false });
+    } else if let (Some(place), Some(on)) = (now, on) {
+        place.fills(&on);
+    }
+}
+
+/// Keeps how it stands when that is news: at the end, and each time another window comes to the front or this one does. Windows
+/// may be shut down without asking.
+#[cfg(target_os = "windows")]
+fn keep_large(app: &tauri::AppHandle) {
+    let large = app.state::<Large>();
+    let now = {
+        let mut large = large.lock();
+        if large.0 == large.1 {
+            return;
+        }
+        large.1 = large.0;
+        large.0
+    };
+    if let Some(now) = now {
+        keep_window(app, LARGE_LEFT, &now.keep());
     }
 }
 
@@ -662,7 +755,8 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
         let config = app.config();
         // Tauri makes room for a frame around a window that is to have a shadow. Windows keeps that room out of sight on a
         // window whose size can be changed. On this one it would be white. The shadow comes with the round corners (pc.rs).
-        let mut window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay).shadow(false);
+        // The browser's own keys stay off, as on the large one: F5 would load the page anew.
+        let mut window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay).browser_accelerator_keys(false).shadow(false);
         if let Some(main) = config.app.windows.first() {
             if let Some(switches) = main.additional_browser_args.as_deref() {
                 window = window.additional_browser_args(switches);
@@ -870,6 +964,14 @@ fn windows_go(window: &tauri::Window, event: &tauri::WindowEvent) {
     if window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
         row::changed(app);
     }
+    #[cfg(target_os = "windows")]
+    if window.label() == "main" {
+        match event {
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => large_stands(window),
+            tauri::WindowEvent::Focused(_) => keep_large(app),
+            _ => {}
+        }
+    }
     match event {
         tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" && app.get_webview_window(MINI).is_some() => {
             api.prevent_close();
@@ -962,10 +1064,10 @@ fn main() {
     #[cfg(target_os = "windows")]
     let Some(calls) = pc::only_one(&context.config().identifier) else { return };
     // Windows' title bar stays away, and ATLAS's own row does what it did (row.rs). On the Mac tauri.conf.json says so: there
-    // the system's buttons stay.
+    // the system's buttons stay. And the window is made further down, where it was left (`open_large`).
     #[cfg(target_os = "windows")]
     for window in &mut context.config_mut().app.windows {
-        window.decorations = false;
+        (window.decorations, window.create) = (false, false);
     }
     let first = audio_probe::started::first(&context.config().identifier);
     let watch = update::serve(&mut context);
@@ -973,15 +1075,20 @@ fn main() {
         .manage(watch)
         .manage(Across::default())
         .manage(FirstRun(first))
-        .manage(Mini::default())
+        .manage(Mini::default());
+    #[cfg(target_os = "windows")]
+    let app = app.manage(Large::default());
+    let app = app
         .setup(|app| {
             // It is there before the page can ask for it: nothing is answered until this is through. It opens no device until a song
             // is played.
             let home = make_home(app);
             app.manage(home.clone());
-            if let Some(text) = mini_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok()) {
-                *app.state::<Mini>().left() = mini::Left::read(&text);
+            if let Some(words) = kept_window(app.handle(), MINI_LEFT) {
+                *app.state::<Mini>().left() = mini::Left::read(&words);
             }
+            #[cfg(target_os = "windows")]
+            open_large(app)?;
             if let Err(why) = start_connect(app, &home) {
                 eprintln!("The other devices can't be seen: {why}");
             }
@@ -998,6 +1105,11 @@ fn main() {
                 pc::icons(&window);
                 // The taskbar shows it, and there may be two: ATLAS and ATLAS Canary.
                 window.set_title(app.config().product_name.as_deref().unwrap_or("ATLAS"))?;
+                window.show()?;
+                let _ = window.set_focus();
+                let page: &tauri::Webview = window.as_ref();
+                let _ = page.set_focus();
+                large_stands(&page.window());
             }
             #[cfg(target_os = "macos")]
             hides_and_comes(app.handle());
@@ -1086,6 +1198,8 @@ fn main() {
             if app.get_webview_window(MINI).is_some() {
                 keep_mini(app);
             }
+            #[cfg(target_os = "windows")]
+            keep_large(app);
             update::close(app);
         }
     });

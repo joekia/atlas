@@ -454,6 +454,63 @@ fn a_device_that_goes_away_has_the_other_player_go_on_from_there_and_the_song_is
 }
 
 #[test]
+fn a_device_that_goes_away_in_a_pause_starts_nothing() {
+    let mut table = Table::playing(2);
+    table.look(&table.deck("playing", 41.0));
+    assert_eq!(table.asks(Player::press_play), [Do::Pause]);
+    table.look(&table.deck("paused", 42.0));
+    let mut lost = table.deck("failed", 42.0);
+    lost["device_lost"] = json!(true);
+    table.look(&lost);
+    assert_eq!((table.shown()["other"]["on"].clone(), table.shown()["at"].clone(), table.sign()), (json!(false), json!(42.0), "play".to_string()));
+}
+
+/// A speaker in another room (AirPlay). The song is not to come out of the computer instead.
+#[test]
+fn a_song_whose_speaker_goes_away_waits_at_its_place() {
+    const SAYS: &str = "Kitchen doesn't answer. Press Play to try again, or choose another output.";
+    let waits = |table: &Table, at: f64| {
+        let shown = table.shown();
+        assert_eq!((table.says().as_str(), &shown["says"]["stays"], table.sign().as_str()), (SAYS, &Json::Null, "play"));
+        assert_eq!((&shown["at"], &shown["other"], &shown["opening"], &shown["song"]["id"]), (&json!(at), &Json::Null, &json!(false), &json!("s-1")));
+    };
+    let mut table = Table::playing(2);
+    table.look(&table.deck("playing", 41.0));
+    let mut lost = table.deck("failed", 42.0);
+    (lost["device_lost"], lost["waits_for"]) = (json!(true), json!("Kitchen"));
+    assert_eq!(table.look(&lost), []);
+    waits(&table, 42.0);
+    // Play tries again from there, and it is still gone.
+    table.later(5000);
+    let todo = bare(table.asks(Player::press_play));
+    let asked = table.asked(&todo, "s-1", 42.0);
+    assert_eq!(table.says(), "");
+    assert_eq!(table.asks(|player, here| player.answered(here, asked, &json!({"then": "waits", "play": 2, "waits_for": "Kitchen", "said": ""}))), []);
+    waits(&table, 42.0);
+    assert!(table.lines().iter().any(|line| line == "sound: Kitchen can't be played to. The song waits at 0:42"), "{:?}", table.lines());
+}
+
+/// The engine went on by itself, and the speaker was gone by then.
+#[test]
+fn a_song_that_followed_and_broke_off_at_once_says_so() {
+    let mut table = Table::playing(2);
+    let mut next = json!({"state": "failed", "play": 2, "song": "s-2", "follows": 1, "at": 0.0, "length": null, "short": null, "exact": null, "mix": null, "device_lost": true, "waits_for": "Kitchen"});
+    assert_eq!(table.look(&next), [Do::Followed]);
+    let then = table.queue.followed();
+    table.asks(|player, here| player.followed(here, then, &next));
+    assert_eq!(table.look(&next), []);
+    assert_eq!((table.says(), table.sign(), table.shown()["song"]["id"].clone()), ("Kitchen doesn't answer. Press Play to try again, or choose another output.".to_string(), "play".to_string(), json!("s-2")));
+    // The song's own fault.
+    let mut table = Table::playing(2);
+    (next["device_lost"], next["waits_for"]) = (json!(false), Json::Null);
+    table.look(&next);
+    let then = table.queue.followed();
+    table.asks(|player, here| player.followed(here, then, &next));
+    table.look(&next);
+    assert_eq!(table.says(), "The engine stopped playing this song. Why is in Settings, under Log.");
+}
+
+#[test]
 fn a_song_that_breaks_off_says_so_and_play_starts_it_again() {
     let mut table = Table::playing(2);
     assert_eq!(table.look(&table.deck("failed", 42.0)), []);

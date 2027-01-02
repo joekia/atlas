@@ -1284,8 +1284,8 @@ setInterval(() => {
 // or the previous song, and with Up or Down it is louder or quieter. Shift with Right or Left moves 5 seconds.
 // Command (or Ctrl) with F, or a slash, goes to the search box, and Esc leaves it. Command (or Ctrl) with [,
 // or Alt with Left, goes back. Command (or Ctrl) with a comma opens the settings, and Esc closes them. F has the
-// whole screen show what plays (room.js). None of them fires while something is being typed, but the ones for
-// search and settings.
+// whole screen show what plays (room.js). Command (or Ctrl) and Shift with M opens and closes the mini player. None of
+// them fires while something is being typed, but the ones for search and settings.
 
 // True when keys pressed there are text being typed.
 function isTyping(target) {
@@ -1297,6 +1297,10 @@ function isTyping(target) {
   }
   return target.tagName === "INPUT" && target.type !== "range" && target.type !== "button" && target.type !== "checkbox";
 }
+
+// The web view's own menu is a browser's, with Back, Reload and Print. It stays away but where something is typed: there it
+// has copy and paste. Whatever has a menu of its own has opened that by now.
+document.addEventListener("contextmenu", (event) => isTyping(event.target) || event.preventDefault());
 
 document.addEventListener("keydown", (event) => {
   // Before anyone is signed in there is nothing to steer. A box that asks something has the keys to itself.
@@ -1336,9 +1340,12 @@ document.addEventListener("keydown", (event) => {
   // What the key does, or nothing. Keys held down repeat only where that helps: louder, quieter, on, back.
   let does = null;
   let repeats = false;
+  // Across the room shows what plays here, so its keys are this player's own, whichever one the bar stands for.
+  const away = farHeld() && !roomOn.wanted;
+  const jumpBy = (seconds) => (away ? jumpOnBar(timeOnBar().at + seconds) : jumpTo(playingAt() + seconds));
   if (!command && !event.altKey && !event.shiftKey) {
     if (event.code === "Space") {
-      does = () => pressBar("play");
+      does = () => (away ? pressBar("play") : pressPlay());
     } else if (key === "/") {
       does = () => {
         mapOnly(false);
@@ -1349,28 +1356,30 @@ document.addEventListener("keydown", (event) => {
     }
   } else if (command && !event.altKey && !event.shiftKey) {
     if (key === "ArrowRight") {
-      does = () => pressBar("next");
+      does = () => (away ? pressBar("next") : pressNext());
     } else if (key === "ArrowLeft") {
-      does = () => pressBar("previous");
+      does = () => (away ? pressBar("previous") : pressPrevious());
     } else if (key === "ArrowUp") {
-      does = () => farHeld() || notchVolume(1);
+      does = () => away || notchVolume(1);
       repeats = true;
     } else if (key === "ArrowDown") {
-      does = () => farHeld() || notchVolume(-1);
+      does = () => away || notchVolume(-1);
       repeats = true;
     } else if (key === "[") {
       does = () => turnPage(back);
     } else if (key === "]") {
       does = () => turnPage(forward);
     } else if (key.toLowerCase() === "l") {
-      does = () => farHeld() || pressLove();
+      does = () => away || pressLove();
     }
+  } else if (command && event.shiftKey && !event.altKey && key.toLowerCase() === "m") {
+    does = () => byId("toggle-pop").click();
   } else if (event.shiftKey && !command && !event.altKey) {
     if (key === "ArrowRight") {
-      does = () => jumpOnBar(timeOnBar().at + 5);
+      does = () => jumpBy(5);
       repeats = true;
     } else if (key === "ArrowLeft") {
-      does = () => jumpOnBar(timeOnBar().at - 5);
+      does = () => jumpBy(-5);
       repeats = true;
     }
   } else if (event.altKey && !command && !event.shiftKey && ["ArrowLeft", "ArrowRight"].includes(key)) {

@@ -1052,6 +1052,11 @@ pub trait Output {
     fn late(&self) -> Duration {
         Duration::ZERO
     }
+    /// For one that stands in another room: its name, as it is said. When it can't be had, or goes away, the song waits where it
+    /// was, and is played by nothing else meanwhile.
+    fn waits_for(&self) -> Option<String> {
+        None
+    }
     /// A reason why nothing played through this output is ever untouched, when there is one.
     fn never_exact(&self) -> Option<&'static str> {
         None

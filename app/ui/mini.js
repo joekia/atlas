@@ -184,7 +184,8 @@
   }
 
   for (const what of ["previous", "play", "next", "love"]) byId(`mini-${what}`).addEventListener("click", () => press(what));
-  byId("mini-close").addEventListener("click", () => core.invoke("mini_toggle").catch(() => {}));
+  const close = () => core.invoke("mini_toggle").catch(() => {});
+  byId("mini-close").addEventListener("click", close);
   byId("mini-back").addEventListener("click", () => core.invoke("mini_back").catch(() => {}));
   byId("mini-pin").addEventListener("click", () => {
     const now = !pinned;
@@ -219,6 +220,7 @@
   // The keys of the large window that make sense here. Space is play and pause, whichever key was pressed last.
   addEventListener("keydown", (pressed) => {
     const command = pressed.metaKey || pressed.ctrlKey;
+    if (command && pressed.shiftKey && !pressed.altKey && !pressed.repeat && pressed.key.toLowerCase() === "m") return close();
     const does = pressed.code === "Space" && !command ? "play" : command && pressed.key === "ArrowRight" ? "next" : command && pressed.key === "ArrowLeft" ? "previous" : "";
     if (!does || pressed.altKey || pressed.shiftKey) return;
     pressed.preventDefault();

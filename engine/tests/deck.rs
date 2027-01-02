@@ -320,7 +320,7 @@ const NO_GAPS: &str = "engine: played to its end. The device was never left wait
 fn a_song_reaches_the_device_sample_for_sample_and_the_record_says_how_it_went() {
     let rig = Rig::scarlett();
     let deck = rig.deck();
-    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "corrected": null, "volume": 100, "db": 0.0, "device_lost": false, "at": null, "length": null, "jumpable": false, "mix": null, "lines": [], "upto": 0}));
+    assert_eq!(deck.told(0), json!({"state": "idle", "play": 0, "song": "", "follows": null, "readout": null, "short": null, "exact": null, "corrected": null, "volume": 100, "db": 0.0, "device_lost": false, "waits_for": null, "at": null, "length": null, "jumpable": false, "mix": null, "lines": [], "upto": 0}));
 
     let (file, samples) = tone();
     assert_eq!(play(&deck, file), json!({"then": "engine", "play": 1, "said": READOUT, "bit_perfect": true, "paused": false}));
@@ -345,7 +345,7 @@ fn a_long_song_comes_through_whole_and_says_it_plays_while_it_does() {
     let length = 300_000.0 / 44_100.0;
     assert_eq!(
         deck.told(0),
-        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "corrected": null, "volume": 100, "db": 0.0, "device_lost": false, "at": 0.0, "length": length, "jumpable": true, "mix": null, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
+        json!({"state": "playing", "play": 1, "song": "song", "follows": null, "readout": READOUT, "short": "FLAC 16/44.1 \u{2192} Pretend Solo 44.1 kHz", "exact": true, "corrected": null, "volume": 100, "db": 0.0, "device_lost": false, "waits_for": null, "at": 0.0, "length": length, "jumpable": true, "mix": null, "lines": [format!("engine: {READOUT}"), RATES], "upto": 2})
     );
     rig.held.store(false, Ordering::SeqCst);
     until_state(&deck, 1, "ended");

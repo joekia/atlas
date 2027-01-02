@@ -10,6 +10,11 @@ use crate::decode::khz;
 pub const BY_OTHER: &str = "The web player plays this one. Why is in Settings, under Log.";
 /// Said when the sound device went away under the engine's song.
 pub const DEVICE_LOST: &str = "The sound device went away or was changed. The web player plays the song on.";
+/// Said when the speaker in another room that the song goes to can't be had, or went away.
+pub fn speaker_gone(name: &str) -> String {
+    format!("{name} doesn't answer. Press Play to try again, or choose another output.")
+}
+
 /// Said when the engine's song breaks off.
 pub const BROKE_OFF: &str = "The engine stopped playing this song. Why is in Settings, under Log.";
 /// Said of a song that is neither on this computer nor to be fetched.

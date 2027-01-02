@@ -31,7 +31,7 @@ use windows::Win32::UI::Shell::{
     SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink, THB_FLAGS, THB_ICON, THB_TOOLTIP, THBF_DISABLED, THBF_ENABLED, THBN_CLICKED, THUMBBUTTON, TaskbarList,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, CreateIcon, DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON,
+    ASFW_ANY, AllowSetForegroundWindow, CreateIcon, DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsZoomed, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON,
     SendMessageW, WM_COMMAND, WM_DPICHANGED, WM_SETICON, WM_SETTINGCHANGE,
 };
 use windows::core::{HSTRING, Interface, PCWSTR, factory, w};
@@ -160,6 +160,11 @@ pub fn round_corners(window: &tauri::WebviewWindow) {
             eprintln!("The mini player keeps its corners: {why}");
         }
     }
+}
+
+/// Whether the window fills its screen. Tauri knows it a moment later than the window is told that it was moved.
+pub fn fills(window: &tauri::Window) -> bool {
+    window.hwnd().is_ok_and(|own| unsafe { IsZoomed(own) }.as_bool())
 }
 
 /// The number ATLAS's icon has inside ATLAS.exe (tauri-build).

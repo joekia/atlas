@@ -280,7 +280,12 @@ impl Home {
                 self.connected()?.says(with.get("app")?);
                 Ok(Json::Null)
             }
-            "connect_send" => yes(self.connected()?.send(&with.get("what")?)),
+            // `place` is where it stands among the other presses (`Home::connect_joins`). Without it, it is the last to have come.
+            "connect_send" => {
+                let connect = self.connected()?;
+                let place = with.get::<Option<u64>>("place")?.unwrap_or_else(|| connect.joins());
+                yes(connect.send_as(place, &with.get("what")?))
+            }
             "connect_here" => yes(self.connected()?.here(&with.text("device")?)),
             "connect_there" => yes(self.connected()?.there(&with.text("device")?)),
             "connect_name" => self.connected()?.rename(&with.text("name")?),
