@@ -183,6 +183,9 @@ async function details({ part, open, is }) {
   await page.locator(".smart-offers .chain-name").first().hover();
   is("in a list of them too, and it does not touch the menu's edge", (await round(".smart-offers .chain-name")) >= 6 && await see(() => document.querySelector(".smart-offers .chain-name").getBoundingClientRect().left - document.querySelector(".smart-offers").getBoundingClientRect().left > 3));
   await allRound("a smart playlist", "smart");
+  await see(() => go({ kind: "album", id: "al-1" }));
+  await until(() => document.querySelector("#view .track .mini[data-sign]"));
+  is("the small keys of a song are as round as the others", (await round("#view .track .mini[data-sign]")) >= 6);
   await see(() => { window.FAKE_BACKUP = { due: true, folder: { name: "Samsung T7 (E:)", place: "E:\\ATLAS Backup", here: true } }; return backupDoes(); });
   await see(() => go({ kind: "inbox" }));
   is("the reminder of a backup is there", await until(() => document.querySelector(".backup-due")?.checkVisibility()));
