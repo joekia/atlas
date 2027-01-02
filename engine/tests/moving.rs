@@ -390,3 +390,18 @@ fn a_page_reads_nothing_but_moving_covers() {
         assert_eq!(moving.answer(&format!("/moving/{name}"), None).status, 404, "{name}");
     }
 }
+
+/// Every cover in sight asks whether it moves. While Atlas hangs they wait for one asking, and not one after the other.
+#[test]
+fn while_atlas_hangs_it_is_asked_once() {
+    let hangs = FakeNavidrome::start_with_open_lines(|_: &Call| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Reply::page(504, "text/html", b"Gateway Timeout")
+    });
+    let (server, moving) = (sign_in(&hangs), Folder::new().opened());
+    std::thread::scope(|all| {
+        let asks: Vec<_> = (0..4).map(|_| all.spawn(|| moving.albums(&server))).collect();
+        assert!(asks.into_iter().all(|ask| ask.join().unwrap() == Err("Atlas answered with HTTP 504.".to_string())));
+    });
+    assert_eq!(hangs.calls().len(), 1);
+}

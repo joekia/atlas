@@ -28,7 +28,7 @@ pub const NAMES: &[&str] = &[
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
     "moving_small", "notices", "notices_tell", "orbit_library", "person", "pick_font_drop", "pick_fonts", "player_lines", "player_other", "player_press", "player_shuffle", "player_switch", "playlist", "playlist_add", "playlist_back",
-    "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_places", "playlist_put", "playlist_remove", "playlist_rename", "playlist_take", "playlists", "queue", "queue_add", "queue_clear",
+    "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_pin", "playlist_places", "playlist_put", "playlist_rename", "playlist_take", "playlists", "queue", "queue_add",
     "queue_clear_rest", "queue_ended", "queue_hear", "queue_jump", "queue_mix", "queue_move", "queue_play", "queue_put_back", "queue_remove", "queue_sleep", "queue_undo_clear", "release_ignore", "releases_look",
     "room", "room_ask", "room_set", "rules_offer", "rules_open", "rules_save", "rules_try", "search", "search_lines", "session", "sign_in", "song", "song_keys", "song_past", "song_radio", "songs", "sound_alone",
     "soulseek_change", "soulseek_clear", "soulseek_folder", "soulseek_found", "soulseek_search", "soulseek_take", "sound_out", "sound_pick", "this_day", "this_day_songs", "vibe", "vibe_ready", "video_beside", "video_of", "video_songs",
@@ -69,7 +69,7 @@ pub const UPDATES: [&str; 3] = ["update", "update_check", "update_key"];
 /// told either: a version that is being built or tried leaves the library as it is.
 pub const WRITES: &[&str] = &[
     "fixes_tell", "folder_delete", "folder_make", "folder_move", "folder_rename", "history_look", "imports_back", "imports_bring", "imports_delete", "inbox_tell", "love", "love_mark", "love_song",
-    "month_make", "playlist_add", "playlist_back", "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_places", "playlist_put", "playlist_remove", "playlist_rename", "playlist_take", "release_ignore", "releases_look",
+    "month_make", "playlist_add", "playlist_back", "playlist_cover", "playlist_delete", "playlist_make", "playlist_move", "playlist_places", "playlist_put", "playlist_rename", "playlist_take", "release_ignore", "releases_look",
     "rules_save", "soulseek_change", "soulseek_clear", "soulseek_search", "soulseek_take", "video_wrong", "want_add", "want_again", "want_all", "want_hand_over", "want_none", "want_remove",
 ];
 
@@ -177,7 +177,6 @@ impl Home {
                 let (song, serial, at) = (with.get::<Json>("song")?, with.get("serial")?, with.get("at")?);
                 change(&|queue| queue.put_back(&song, serial, at))
             }
-            "queue_clear" => change(&|queue| Ok(queue.clear())),
             // The song counts as played to its end: its video was.
             "queue_ended" => change(&|queue| Ok(queue.ended())),
             "queue_hear" => self.playing.hear(&with.get("song")?, with.get("seconds")?),
@@ -564,8 +563,6 @@ impl Home {
                 Ok(done)
             }
             "playlist_add" => playlists::add(server, &with.text("id")?, &songs()?),
-            // One song, as the Mac's asks for it. With `playlist_take` it can be put back.
-            "playlist_remove" => playlists::take(server, &with.text("id")?, &[playlists::Placed { at: with.get("at")?, song: with.text("song")? }]),
             "playlist_take" => playlists::take(server, &with.text("id")?, &with.get::<Vec<playlists::Placed>>("songs")?),
             "playlist_back" => playlists::back(server, &with.text("id")?, &with.get::<Vec<playlists::Placed>>("songs")?),
             "playlist_places" => playlists::places(server, &with.text("id")?, with.get("songs")?),

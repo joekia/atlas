@@ -169,6 +169,17 @@ pub fn song(server: &Server, id: &str) -> Result<Json, String> {
     server.song(id).map(|song| a_song(&song)).map_err(in_words)
 }
 
+/// The same, or None when the library has the song no more. Any other failure says nothing about the song: it is asked for once
+/// more, and then it is a failure.
+pub(crate) fn song_if_there(server: &Server, id: &str) -> Result<Option<Json>, SubsonicError> {
+    let ask = || match server.song(id) {
+        Ok(song) => Ok(Some(a_song(&song))),
+        Err(SubsonicError::Refused { code: 70, .. }) => Ok(None),
+        Err(why) => Err(why),
+    };
+    ask().or_else(|_| ask())
+}
+
 /// How many albums are asked for at once (`songs_in`).
 const AT_ONCE: usize = 4;
 

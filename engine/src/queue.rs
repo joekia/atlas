@@ -755,22 +755,6 @@ impl Queue {
         up
     }
 
-    /// Empties the queue.
-    pub fn clear(&mut self) -> Then {
-        self.position = 0;
-        self.since = self.serial;
-        self.from = Json::Null;
-        self.sleep = None;
-        self.cleared = None;
-        self.songs.clear();
-        self.serials.clear();
-        if let Some(straight) = self.straight.as_mut() {
-            straight.clear();
-        }
-        self.at = None;
-        Then::Stop
-    }
-
     /// Sets what happens after the last song: "off", "all" or "one".
     pub fn repeat(&mut self, mode: &str) -> Result<Then, String> {
         self.repeat = Repeat::named(mode).ok_or("That is not a way to repeat.")?;

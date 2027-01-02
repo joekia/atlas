@@ -1,6 +1,6 @@
 //! What a version of ATLAS holds while it runs, and how the parts are joined. See `lib.rs`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -15,6 +15,7 @@ use audio_probe::loud::Loud;
 use audio_probe::media::{self, Answer, Desk};
 use audio_probe::offline::Snapshots;
 use audio_probe::queue::{Queue, SavedQueue, Then};
+use audio_probe::shelf::put;
 use audio_probe::subsonic::Server;
 use audio_probe::waveform::Waveforms;
 use audio_probe::{airplay, browse, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
@@ -550,15 +551,10 @@ impl Home {
 
     /// Writes a setting down for the next time. One that can't be still holds while the app runs.
     pub(crate) fn keep(&self, name: &str, text: &str) {
-        if let Err(why) = write(&self.parts.places.settings, name, text) {
+        if let Err(why) = put(&self.parts.places.settings.join(name), text.as_bytes()) {
             eprintln!("{name} could not be kept for next time: {why}");
         }
     }
-}
-
-fn write(folder: &Path, name: &str, text: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(folder)?;
-    std::fs::write(folder.join(name), text)
 }
 
 /// What to put on the sign-in screen.

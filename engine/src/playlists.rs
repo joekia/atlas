@@ -137,7 +137,11 @@ pub fn one(server: &Server, id: &str) -> Result<Json, String> {
             page["absent"] = absent;
         }
     }
-    if let Some(told) = list.readonly.then(|| rules::on_page(server, id, &lists)).flatten() {
+    let ruled = if list.readonly { rules::on_page(server, id, &lists) } else { Ok(None) };
+    if let Err(why) = &ruled {
+        page["rules_why"] = why.as_str().into();
+    }
+    if let Ok(Some(told)) = ruled {
         page["rules"] = told;
         // Navidrome filled it when its songs were asked for just now. What it said of the playlist is from before.
         let seconds: u64 = songs.iter().filter_map(|(_, song)| song.duration).sum();

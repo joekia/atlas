@@ -200,6 +200,29 @@ fn play_here_brings_the_music_here() {
     assert_eq!((told["songs"].as_array().unwrap().len(), &told["player"]["song"]["id"]), (3, &json!("s-3")));
 }
 
+/// A song that could not be asked for is not one that is gone: it is asked for once more, and the queue never comes with a hole.
+#[test]
+fn a_song_that_could_not_be_asked_for_is_not_left_out() {
+    let (atlas, library, asked) = (Atlas::new(), library(), AtomicUsize::new(0));
+    let (theirs, down) = (atlas.clone(), Arc::new(AtomicBool::new(false)));
+    let is_down = down.clone();
+    let server = FakeNavidrome::start_with_open_lines(move |call| match (call.path.as_str(), call.param("id")) {
+        ("/rest/getSong", Some("s-3")) if is_down.load(Ordering::SeqCst) || asked.fetch_add(1, Ordering::SeqCst) == 0 => Reply::page(502, "text/plain", b"busy"),
+        _ => theirs.answer(call).unwrap_or_else(|| library(call)),
+    });
+    let (mac, pc) = (one(&server, "MacBook", "mac", &["s-1"]), one(&server, "Gaming PC", "windows", &["s-2", "s-3", "s-4"]));
+    mac.stands_still();
+    let ids = |one: &One| one.table.playing.told()["songs"].as_array().unwrap().iter().map(|song| song["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    mac.until(&pc, "the song", |device| device["queue"]["of"] == 3);
+    mac.connect.here(&pc.me()).unwrap();
+    assert_eq!(ids(&mac), ["s-2", "s-3", "s-4"]);
+    // And when it can't be had at all nothing is taken over, and the words are about the line.
+    down.store(true, Ordering::SeqCst);
+    mac.table.playing.change(|queue| queue.play(&json!([{"id": "s-1", "title": "S-1"}]), 0)).unwrap();
+    let why = mac.connect.here(&pc.me()).unwrap_err();
+    assert_eq!((why.as_str(), ids(&mac)), ("Navidrome's address answered with HTTP 502.", vec!["s-1".to_string()]));
+}
+
 #[test]
 fn it_plays_on_there_when_it_cannot_be_played_here() {
     let atlas = Atlas::new();

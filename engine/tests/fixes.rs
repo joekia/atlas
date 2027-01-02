@@ -6,8 +6,10 @@
 
 mod common;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use audio_probe::fixes::{self, Fixes};
 use audio_probe::subsonic::Server;
@@ -362,4 +364,57 @@ fn a_song_is_found_by_its_place_and_its_title() {
     assert_eq!(hear(1, 9, "Salt").unwrap(), "s-3");
     assert_eq!(hear(2, 3, "Another title").unwrap(), "s-3");
     assert_eq!(hear(1, 7, "Nobody").unwrap_err(), "Navidrome does not have this song.");
+}
+
+/// A Doctor that takes its time to tell what it found, and says 502 while `down`.
+fn slow_doctor(down: Arc<AtomicBool>) -> (FakeNavidrome, Arc<Server>) {
+    let is = FakeNavidrome::start_with_open_lines(move |call: &Call| match call.path.as_str() {
+        "/doctor/api/state" => {
+            thread::sleep(Duration::from_millis(600));
+            if down.load(Ordering::SeqCst) { Reply::page(502, "application/json", br#"{"msg":"It is starting."}"#) } else { Reply::json(&state().to_string()) }
+        }
+        "/doctor/api/action" => Reply::json(r#"{"ok":true,"msg":"Done.","undo":null}"#),
+        "/rest/getAlbumList2" => {
+            thread::sleep(Duration::from_millis(600));
+            Reply::ok(r#""albumList2":{"album":[{"id":"al-1","name":"Glasswork"}]}"#)
+        }
+        _ => Reply::json("{}"),
+    });
+    let server = Arc::new(Server::new(&is.base, "joey-test", "zebra-7").unwrap());
+    (is, server)
+}
+
+#[test]
+fn a_press_does_not_wait_for_what_doctor_is_still_telling() {
+    let (is, server) = slow_doctor(Arc::default());
+    let asked = |path: &str| is.calls().iter().filter(|call| call.path == path).count();
+    let doctor = Fixes::default();
+    let count = || doctor.count(&server).unwrap();
+    let albums = || doctor.albums(&server, Duration::from_secs(300));
+    // From here on it has its token.
+    count();
+    doctor.tell(&server, &json!({"act": "fine", "aid": 4})).unwrap();
+    thread::scope(|all| {
+        let (told, listed) = (all.spawn(count), all.spawn(albums));
+        thread::sleep(Duration::from_millis(150));
+        let began = Instant::now();
+        doctor.tell(&server, &json!({"act": "off", "id": 4})).unwrap();
+        assert!(began.elapsed() < Duration::from_millis(300), "{:?}", began.elapsed());
+        assert_eq!((told.join().unwrap(), listed.join().unwrap().as_array().unwrap().len()), (json!({"count": 6}), 1));
+    });
+    assert_eq!((asked("/doctor/api/state"), asked("/rest/getAlbumList2")), (2, 1));
+    // That was from before the press: it is asked again. And then not any more.
+    (count(), count(), albums(), albums());
+    assert_eq!((asked("/doctor/api/state"), asked("/rest/getAlbumList2")), (3, 2));
+}
+
+#[test]
+fn whoever_asks_while_doctor_is_asked_has_the_same_answer() {
+    let (is, server) = slow_doctor(Arc::new(AtomicBool::new(true)));
+    let doctor = Fixes::default();
+    thread::scope(|all| {
+        let asks: Vec<_> = (0..4).map(|_| all.spawn(|| doctor.count(&server))).collect();
+        assert!(asks.into_iter().all(|ask| ask.join().unwrap() == Err("Library Doctor says: It is starting.".to_string())));
+    });
+    assert_eq!(is.calls().len(), 1);
 }
