@@ -6,14 +6,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use audio_probe::album::{self, Done, Moved};
-use audio_probe::subsonic::Server;
+use audio_probe::subsonic::{Server, SubsonicError};
 use audio_probe::{browse, moving};
 use serde_json::{Value as Json, json};
 
-use crate::home::{Home, lock};
+use crate::home::{Home, lock, now};
 
 /// How long a moving cover is waited for that Atlas has to make first.
 const MADE_WITHIN: Duration = Duration::from_secs(20 * 60);
+/// An album that Navidrome does not know this many seconds after a job is not in the library any more.
+const GONE_AFTER: i64 = 3600;
 
 impl Home {
     /// What Doctor is at with albums, and what it did (`album::Albums::jobs`). What is done is taken in here first.
@@ -65,7 +67,11 @@ impl Home {
         // It may have been given yet another number since.
         let (before, id) = (&done.before, self.album_now(done.id.clone()));
         let mut old = server.marks().covers(before);
-        let album = browse::album(server, &id)?;
+        let album = match browse::album(server, &id) {
+            // It left the library since. (Right after a job it may be on its way to yet another number.)
+            Err(_) if now().as_secs() as i64 - done.when > GONE_AFTER && matches!(server.album(&id), Err(SubsonicError::Refused { code: 70, .. })) => return Ok(()),
+            album => album?,
+        };
         let moves = if done.cover { Some(album::moves(server, &id)?) } else { None };
         let moved = Moved { server, before, id: &id, cover: album["cover"].as_str() };
         if *before != id {

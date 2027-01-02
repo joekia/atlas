@@ -53,7 +53,8 @@ impl Folder {
         }
         let mut found = Vec::new();
         all(&self.0, &mut found);
-        found.retain(|file| std::fs::read(file).unwrap().windows(bytes.len()).any(|part| part == bytes));
+        // (the app goes on writing meanwhile: one under its first name may have its own by now)
+        found.retain(|file| std::fs::read(file).is_ok_and(|all| all.windows(bytes.len()).any(|part| part == bytes)));
         found.iter().map(|file| file.strip_prefix(&self.0).unwrap().to_string_lossy().into_owned()).collect()
     }
 }
@@ -96,11 +97,13 @@ fn video(of: &str) -> Vec<u8> {
     [a_box(b"ftyp", b"isom"), a_box(b"moov", b"1234"), a_box(b"mdat", format!("the video {of}").as_bytes())].concat()
 }
 
-/// The NAS: Navidrome, Atlas and Doctor, before the album is imported again and gets another cover, and after both.
+/// The NAS: Navidrome, Atlas and Doctor, before the album is imported again and gets another cover (0), after both (1), and when it
+/// was thrown out some hours later (2).
 fn nas(after: Arc<AtomicUsize>) -> FakeNavidrome {
     let began = now();
     FakeNavidrome::start_with_open_lines(move |call| {
-        let is_after = after.load(Ordering::SeqCst) > 0;
+        let (is_after, is_gone) = (after.load(Ordering::SeqCst) > 0, after.load(Ordering::SeqCst) == 2);
+        let began = if is_gone { began - 7200 } else { began };
         let (id, mark) = if is_after { (AFTER, "2") } else { (BEFORE, "1") };
         let name = if is_after { "Weezer (Blue Album)" } else { "Weezer" };
         let song = |nth: u32| json!({"id": format!("s-{nth}"), "title": format!("Song {nth}"), "artist": "Weezer", "artistId": "ar-1", "album": name, "albumId": id, "coverArt": format!("dc-{id}:1"), "track": nth, "duration": 200, "suffix": "flac"});
@@ -114,7 +117,7 @@ fn nas(after: Arc<AtomicUsize>) -> FakeNavidrome {
         let job = |job: &str, kind: &str, before: &str| json!({"job": job, "kind": kind, "title": "Weezer", "artist": "Weezer", "state": "done", "words": format!("Weezer did {job}"), "album_id": AFTER, "before": before, "when": began, "undo": true, "until": began + 86_400, "undoes": null, "moving": kind == "cover"});
         match call.path.as_str() {
             "/rest/ping" => Reply::ok(""),
-            "/rest/getAlbum" if call.param("id") == Some(id) => ok("album", with_songs()),
+            "/rest/getAlbum" if call.param("id") == Some(id) && !is_gone => ok("album", with_songs()),
             "/rest/getArtist" => ok("artist", json!({"id": "ar-1", "name": "Weezer", "albumCount": 1, "album": [album]})),
             "/rest/getAlbumList2" => ok("albumList2", json!({"album": [album]})),
             "/rest/getStarred2" => ok("starred2", json!({"album": [album], "song": [song(1)]})),
@@ -223,6 +226,20 @@ fn an_album_that_was_changed_on_another_device_is_found_by_the_number_it_had() {
     assert_eq!(home.ask("album", json!({"id": BEFORE})).unwrap()["page"]["id"], AFTER);
     assert!(news.lock().unwrap().iter().any(|(name, _)| name == "album"));
     assert!(home.ask("album", json!({"id": "nobody's"})).is_err());
+}
+
+#[test]
+fn an_album_that_left_the_library_is_not_asked_for_again_and_again() {
+    let folder = Folder::new();
+    let nas = nas(Arc::new(AtomicUsize::new(2)));
+    let (home, news) = home(&folder);
+    signs_in(&home, &nas);
+    let asked = || nas.calls().iter().filter(|call| call.path == "/rest/getAlbum").count();
+    home.ask("album_set_jobs", json!({})).unwrap();
+    let once = asked();
+    home.ask("album_set_jobs", json!({})).unwrap();
+    assert!(once > 0 && asked() == once);
+    assert!(!news.lock().unwrap().iter().any(|(name, _)| name == "album"));
 }
 
 #[test]
