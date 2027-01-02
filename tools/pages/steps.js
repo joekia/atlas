@@ -607,21 +607,39 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     if (wire) await Promise.all([...last.map((x) => tells("mouseMoved", x, shift)), tells("mouseReleased", last.at(-1), shift)]);
     await Promise.all([...(wire ? [] : last).map((x) => page.mouse.move(x, 400)), page.mouse.up()]);
   };
+  // The page writes down what the map does from the moment the hand lets go. Asked for after that, a slow machine misses its
+  // beginning, and a glide can be over before the first question.
+  await sky.evaluate(m => {
+    window.WENT = new Promise(done => window.addEventListener("pointerup", done, { once: true })).then(async () => {
+      const seen = [];
+      while (m.frame.active && seen.length < 240) { seen.push(m.frame.cam.x); await new Promise(requestAnimationFrame); }
+      return { least: Math.min(...seen), last: m.frame.cam.x, frames: seen.length };
+    });
+  });
   await letGo(true, 520, 500);
   await page.keyboard.up("Shift");
-  const thrown = await sky.evaluate(async m => {
-    const seen = [];
-    while (m.frame.active && seen.length < 240) { seen.push(m.frame.cam.x); await new Promise(requestAnimationFrame); }
-    return { least: Math.min(...seen), last: m.frame.cam.x, frames: seen.length };
-  });
+  const thrown = await page.evaluate(() => window.WENT);
   is("let go, it goes on a little and eases to a stop", from - 200 - thrown.last > 15 && thrown.last - thrown.least < 2 && thrown.frames > 15);
   const turned = () => sky.evaluate(m => m.state.rotation);
   await page.mouse.move(700, 400);
   await page.mouse.down();
   for (let x = 700; x <= 780; x += 10) { await page.mouse.move(x, 400); await page.waitForTimeout(16); }
+  // Five pictures later the map's own clock is stopped, until the hand is there: a glide takes about a second, and on a slow
+  // machine the hand can take longer to come.
+  await sky.evaluate(m => {
+    window.WENT = new Promise(done => window.addEventListener("pointerup", done, { once: true })).then(() => new Promise(done => {
+      const f = m.frame, own = m.tick, began = f.eye.rotation;
+      let pictures = 0;
+      window.GO_ON = () => { m.tick = own; if (m.next) own(); };
+      m.tick = () => {
+        if (f.gliding && pictures < 5) { pictures += 1; own(); return; }
+        done({ pictures, gone: f.eye.rotation - began, left: m.state.rotation - f.eye.rotation });
+      };
+    }));
+  });
   await letGo(false, 790, 800);
   is("a turn goes on as well", (await turned()) > .62);
-  await page.waitForTimeout(60);
+  const caught = await page.evaluate(() => window.WENT);
   // Beside the name of the selected song: that lies over the map, goes along with it, and is a key of its own.
   // And beside every song, left of the map's frame: a press on a song waits to hold that song.
   const bareSpot = await sky.evaluate(m => {
@@ -629,10 +647,11 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return [30, 800, 500, 300].map(x => ({ x, y: 400 })).find(({ x, y }) => (x < name.left - 60 || x > name.right + 60) && document.elementFromPoint(x, y) === m.canvas);
   });
   await page.mouse.move(bareSpot.x, bareSpot.y);
-  is("it is still going when the hand comes", await sky.evaluate(m => m.frame.gliding));
+  is("it is still going when the hand comes", caught.pictures === 5 && caught.gone > .01 && caught.left > .01 && await sky.evaluate(m => m.frame.gliding));
   await page.mouse.down();
   // (the hand has the map. It drags it only once it moves: a press alone takes nothing up.)
   is("and a hand on the map stops it", await sky.evaluate(m => !m.frame.gliding && m.frame.hand.down && !m.frame.dragging));
+  await page.evaluate(() => window.GO_ON());
   await page.waitForTimeout(120);
   await page.mouse.up();
   is("held still and let go, it stays", await sky.evaluate(m => !m.frame.gliding));
