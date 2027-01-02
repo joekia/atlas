@@ -45,6 +45,8 @@ const CHANGES = [
       "An album that lands in your library is on the map at once.",
       "Backup sees its drive as soon as it is plugged in, and the PC stays awake until it is done.",
       "Opened while Navidrome starts again, ATLAS shows what is saved.",
+      "ATLAS no longer takes more and more memory when it is open for weeks. When Windows drops the page, it comes back while the music plays on.",
+      "Now playing and the Settings stay open when you typed something into Search right before. A smart playlist you are making is still there after an update.",
       "In the new look the player bar has more room for the song, its artist and its album, and the last square boxes are round."
     ]
   },

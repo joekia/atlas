@@ -44,6 +44,8 @@ function openNow() {
     closeNow();
     return;
   }
+  // A search that still waits would close it again.
+  clearTimeout(typing);
   closeSettings();
   nowScrolledTo = scroller().scrollTop;
   nowFor = current();
