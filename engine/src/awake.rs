@@ -1,5 +1,5 @@
-//! What the computer says of who is at it, and what keeps its screen on. For the picture that comes when ATLAS is
-//! left alone (`room.rs`).
+//! What the computer says of who is at it, and what keeps its screen on, or the computer itself awake. For the picture that
+//! comes when ATLAS is left alone (`room.rs`), and for the music that goes to a speaker in the house (`airplay.rs`).
 //!
 //! The Mac and Windows are asked through their own libraries, which every one of them has: so this needs no crate, and
 //! `tools/nas-check-targets.sh` checks it for both. On anything else nothing is known and nothing is kept on.
@@ -18,6 +18,12 @@ pub fn still() -> Option<Duration> {
 /// Whether the computer is on the mains. One that does not say is.
 pub fn plugged() -> bool {
     system::plugged()
+}
+
+/// Windows is not to go to sleep by itself from now on, or may again. The screen may go off all the same. It holds for the thread
+/// that says it, and ends with that. Only Windows plays to a speaker in this way (`airplay.rs`), so the others are not asked.
+pub fn at_work(on: bool) {
+    system::at_work(on);
 }
 
 /// Keeps the screen on for as long as it is asked to, again and again.
@@ -105,6 +111,8 @@ mod system {
         taken.then_some(id)
     }
 
+    pub fn at_work(_on: bool) {}
+
     pub fn holder() -> impl FnMut(bool) {
         let mut held = None;
         move |on| {
@@ -156,7 +164,8 @@ mod system {
     /// ES_CONTINUOUS, ES_SYSTEM_REQUIRED and ES_DISPLAY_REQUIRED. By Microsoft's word this keeps the screen on, and does not
     /// hold off a screen saver.
     const FROM_NOW: u32 = 0x8000_0000;
-    const SCREEN: u32 = 0x1 | 0x2;
+    const WORK: u32 = 0x1;
+    const SCREEN: u32 = WORK | 0x2;
 
     pub fn still() -> Option<f64> {
         let mut last = LastInput { size: 8, at: 0 };
@@ -167,6 +176,12 @@ mod system {
     pub fn plugged() -> bool {
         let mut power = Power::default();
         unsafe { GetSystemPowerStatus(&raw mut power) == 0 || power.mains != 0 }
+    }
+
+    pub fn at_work(on: bool) {
+        if unsafe { SetThreadExecutionState(if on { FROM_NOW | WORK } else { FROM_NOW }) } == 0 {
+            eprintln!("Windows would not stay awake.");
+        }
     }
 
     pub fn holder() -> impl FnMut(bool) {
@@ -187,6 +202,8 @@ mod system {
     pub fn plugged() -> bool {
         true
     }
+
+    pub fn at_work(_on: bool) {}
 
     pub fn holder() -> impl FnMut(bool) {
         |_| ()

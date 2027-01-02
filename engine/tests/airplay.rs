@@ -262,6 +262,27 @@ fn after_a_jump_nothing_of_the_old_place_is_heard() {
     assert!(music(&heard)[before..].iter().all(|sample| *sample == -5));
 }
 
+/// A PC that slept, or a network that stood still. What was due meanwhile would come too late to be heard.
+#[test]
+fn after_a_long_stop_the_music_goes_on_where_it_was() {
+    let (to, heard) = speaker();
+    let air = had(&to);
+    let mut out = air.open("Kitchen (AirPlay)").unwrap();
+    let feed = Feed::new(RATE, 2);
+    out.start(&PLAN, feed.clone()).unwrap();
+    let all = counted(0, 5 * 2 * RATE as usize);
+    let pushes = { let (feed, all) = (feed.clone(), all.clone()); thread::spawn(move || feed.push(&all).and_then(|()| feed.finish())) };
+    assert!(until(|| music(&heard).len() > 40_000));
+    heard.late.store(4_000, Ordering::SeqCst);
+    assert!(until(|| heard.told.lock().unwrap().iter().any(|(method, _)| method == "FLUSH")), "it began anew");
+    let sent = music(&heard).len();
+    assert!(sent < 3 * 2 * RATE as usize, "{sent} samples: nothing was sent that nobody can hear");
+    pushes.join().unwrap().unwrap();
+    assert!(until(|| music(&heard).len() >= all.len()));
+    let wanted: Vec<i16> = all.iter().map(|sample| (sample >> 16) as i16).collect();
+    assert_eq!(music(&heard), wanted);
+}
+
 /// It would come out of the computer itself otherwise, with everybody asleep or out.
 #[test]
 fn a_song_waits_when_its_speaker_goes_away() {

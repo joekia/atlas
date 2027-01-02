@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::awake;
 use crate::play::{Feed, Listed, Offer, Output, Plan, Wire};
 use crate::source::lock;
 
@@ -42,6 +43,8 @@ const RESTS: Duration = Duration::from_secs(20);
 const KEPT: usize = 640;
 /// How long a speaker is given to answer.
 const PATIENCE: Duration = Duration::from_secs(6);
+/// What is sent this many frames later than it was due comes too late to be heard, or nearly.
+const TOO_LATE: u64 = LATE as u64 * 3 / 4;
 /// How loud a speaker is when ATLAS plays to it the first time, out of 100. A room should not be frightened.
 pub const FIRST_VOLUME: u32 = 35;
 
@@ -739,6 +742,7 @@ struct Sender {
 impl Sender {
     fn run(mut self) {
         let why = self.sends();
+        awake::at_work(false);
         self.line.close();
         if let (Err(why), Some(feed)) = (why, lock(&self.line.feed).take()) {
             feed.fail(format!("the speaker went away ({why})"));
@@ -748,6 +752,7 @@ impl Sender {
 
     fn sends(&mut self) -> Result<(), String> {
         let (mut plays, mut emptied): (Option<Arc<Feed>>, u32) = (None, 0);
+        let mut holds = false;
         let (mut idle, mut alive, mut answers) = (Instant::now(), Instant::now(), true);
         while self.line.is_open() {
             let feed = lock(&self.line.feed).clone();
@@ -795,6 +800,11 @@ impl Sender {
                 }
                 None => {}
             }
+            // Windows stays awake by itself for a sound card that plays, and takes this for nothing.
+            if self.runs.is_some() != holds {
+                holds = !holds;
+                awake::at_work(holds);
+            }
             // A word now and then, or some speakers hang up. One that doesn't know the first question gets the other.
             if alive.elapsed() > Duration::from_secs(if answers { 2 } else { 15 }) {
                 alive = Instant::now();
@@ -823,8 +833,13 @@ impl Sender {
             self.send(&block, true)?;
         }
         while let Some(runs) = &self.runs {
-            if (runs.at.elapsed().as_secs_f64() * f64::from(RATE)) as u64 <= runs.sent {
+            let due = (runs.at.elapsed().as_secs_f64() * f64::from(RATE)) as u64;
+            if due <= runs.sent {
                 break;
+            }
+            // The computer slept, or the network stood still. The speaker has played what it had, and it goes on from there.
+            if due - runs.sent > TOO_LATE {
+                return self.hush();
             }
             if runs.told.is_none_or(|told| told.elapsed() >= Duration::from_secs(1)) {
                 self.tell(false)?;
