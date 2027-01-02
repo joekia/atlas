@@ -402,14 +402,14 @@ impl<T: House> Playing<T> {
         }
     }
 
-    /// A press by its name, for a page: "play" (Play and Pause), "go" and "stand" for one of the two, "next", "previous",
-    /// "repeat", and with a number "jump" to a place, "step" so many seconds on, and "volume" in percent. None of them waits
+    /// A press by its name, for a page: "play" (Play and Pause), "go" and "stand" or "pause" for one of the two, "next",
+    /// "previous", "repeat", and with a number "jump" to a place, "step" so many seconds on, and "volume" in percent. None of them waits
     /// for anything. Shuffle and the heart do, and have calls of their own.
     pub fn key(self: &Arc<Self>, what: &str, to: Option<f64>) -> Result<Json, String> {
         match (what, to) {
             ("play", _) => self.press(Press::Toggle),
             ("go", _) => self.press(Press::Play),
-            ("stand", _) => self.press(Press::Pause),
+            ("stand" | "pause", _) => self.press(Press::Pause),
             ("next", _) => self.press(Press::Next),
             ("previous", _) => self.press(Press::Previous),
             ("repeat", _) => self.repeat_on(),

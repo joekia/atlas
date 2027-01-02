@@ -200,6 +200,9 @@ fn the_keys_change_the_queue_and_how_loud_it_is() {
     assert_eq!(table.playing.key("jump", Some(1.0)).unwrap()["player"]["at"], 1.0);
     assert_eq!(table.playing.key("step", Some(0.5)).unwrap()["player"]["at"], 1.5);
     assert_eq!(table.playing.key("stand", None).unwrap()["player"]["goes"], false);
+    // The iPhone and the iPad say "pause", and a second one doesn't start it again.
+    assert_eq!(table.playing.key("go", None).unwrap()["player"]["goes"], true);
+    assert_eq!([(); 2].map(|()| table.playing.key("pause", None).unwrap()["player"]["goes"].clone()), [false, false]);
     assert_eq!(table.playing.key("previous", None).unwrap()["at"], 0);
     assert!(table.playing.key("jump", None).is_err() && table.playing.key("dance", None).is_err());
     // A change that is no good is refused, and nothing else happens.
