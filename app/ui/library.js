@@ -727,9 +727,9 @@ const places = {
     if (songs.length) {
       about.append(signKeys([
         ["play", "Play", () => playSongs(songs, 0, from)],
+        loveKey("album", album),
         ["playNext", "Play Next", () => addToQueue(songs, true)],
         ["playLast", "Play Last", () => addToQueue(songs, false)],
-        loveKey("album", album),
         ["listAdd", "Add to playlist", () => addToPlaylist(songs), "online"],
         el("i", "keys-line online-only"),
         albumSetKey(page),

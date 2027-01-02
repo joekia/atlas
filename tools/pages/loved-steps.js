@@ -38,9 +38,28 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.click(".fav-name");
   is("its name leads there too", await until(() => here.kind === "loved" && shown));
 
+  // The heart comes right after Play (Joey, Jan 2, 2027): as the page reads, from left to right, and by the Tab key.
+  const inOrder = async (row) => {
+    const read = await see((row) => [...document.querySelectorAll(`${row} button`)].map((key) => key.dataset.sign).join(), row);
+    const seen = await see((row) => [...document.querySelectorAll(`${row} button`)].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((key) => key.dataset.sign).join(), row);
+    const byTab = [];
+    await page.locator(`${row} button`).first().focus();
+    for (const unused of read.split(",")) {
+      byTab.push(await see(() => document.activeElement.dataset.sign));
+      await page.keyboard.press("Tab");
+    }
+    return seen === read && byTab.join() === read ? read : `read ${read}, seen ${seen}, by Tab ${byTab}`;
+  };
   // One album on two pages that are kept for Back.
   await to({ kind: "album", id: "al-1" });
+  const ofAlbum = await inOrder(".release-actions");
+  is("an album's keys are Play, the heart, Play next, Add to queue, Add to playlist and its settings", ofAlbum === "play,love,playNext,playLast,listAdd,edit");
+  await shot(page, "album-keys");
   await to({ kind: "artist", id: "ar-1" });
+  const ofArtist = await inOrder(".artist-keys");
+  is("an artist's are Play, the heart, Shuffle, Add to queue and the look", ofArtist === "play,love,shuffle,playLast,look");
+  if (!/^play,love,playNext/.test(ofAlbum) || !/^play,love,shuffle/.test(ofArtist)) console.log(`     the album: ${ofAlbum}. The artist: ${ofArtist}`);
+  await shot(page, "artist-keys");
   await to({ kind: "album", id: "al-1" });
   await page.locator(".release-actions .love-key").click();
   await until(() => /^Loved/.test(document.querySelector(".release-actions .love-key").getAttribute("aria-label")));

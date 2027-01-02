@@ -2145,8 +2145,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "search");
   await page.locator("#view .card").first().click();
   await page.waitForTimeout(300);
-  is("album transport offers Play, Play Next and Play Last in order", await page.locator(".release-actions button").evaluateAll(keys =>
-    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Play Next/Play Last/Loved. Press to take it back/Add to playlist/Album settings"));
+  is("album transport offers Play, the heart, Play Next and Play Last in order", await page.locator(".release-actions button").evaluateAll(keys =>
+    keys.map(key => key.getAttribute("aria-label")).join("/") === "Play/Loved. Press to take it back/Play Next/Play Last/Add to playlist/Album settings"));
   await shot(page, "album");
   // One song's own keys: they show when the row is pointed at or reached with the keyboard.
   const third = page.locator("#view .track").nth(2);

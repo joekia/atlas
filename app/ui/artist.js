@@ -497,7 +497,8 @@ async function artistPlace(place, have) {
         keys.querySelectorAll("button").forEach((key) => (key.disabled = false));
       }
     };
-    keys.append(...playKeys(artist.name, from, withSongs), loveKey("artist", artist), picksKey(worn));
+    const [play, ...others] = playKeys(artist.name, from, withSongs);
+    keys.append(play, loveKey("artist", artist), ...others, picksKey(worn));
     hero.append(keys);
   }
 
