@@ -831,7 +831,7 @@ fn parts(state: &State, runs: Option<&Doing>) -> Vec<Json> {
 }
 
 /// The drive a folder is on.
-mod drive {
+pub(crate) mod drive {
     use std::path::Path;
 
     #[cfg(unix)]

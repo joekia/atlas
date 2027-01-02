@@ -628,7 +628,8 @@ impl Server {
         }
         // Ogg says itself when it is over. A song Navidrome hands over as it is says how long it is.
         let whole = if song.starts_with(b"OggS") { ogg_is_whole(&song) } else { !song.is_empty() && told == Some(song.len()) };
-        if whole { Ok((song, kind)) } else { Err(dropped("the song came without its end")) }
+        // That one song breaks off says nothing of the line.
+        if whole { Ok((song, kind)) } else { Err(SubsonicError::Unreachable("the song came without its end".into())) }
     }
 
     /// Fetches the bytes `from` to `to` of a song's file, both counted from 0 and both included. The file is

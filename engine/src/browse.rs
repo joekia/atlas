@@ -143,6 +143,8 @@ pub(crate) fn a_song(song: &Song) -> Json {
         "cover": song.cover_art,
         "seconds": song.duration,
         "readout": song.readout(),
+        // How long its file is. By this a download knows that the file is another one now.
+        "bytes": song.size,
         "track": song.track,
         "disc": song.disc,
         "loved": song.starred,

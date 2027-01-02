@@ -296,6 +296,111 @@ fn covers_and_songs_come_by_their_paths() {
     assert_eq!((part.status, &part.body[..]), (206, &b"fLaC"[..]));
 }
 
+/// An album of two songs, which Navidrome makes small.
+fn navidrome_with_an_album() -> FakeNavidrome {
+    let small = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/tone.opus")).unwrap();
+    FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/ping" => Reply::ok(""),
+        "/rest/stream" if call.param("format") == Some("opus") => Reply::audio("audio/ogg", small.clone()),
+        "/rest/getAlbum" => Reply::ok(r#""album":{"id":"al-1","name":"Souvlaki","coverArt":"al-1_66f1","songCount":2,"song":[{"id":"s-1","title":"Alison","size":1000},{"id":"s-2","title":"Machine Gun","size":1000}]}"#),
+        "/rest/getCoverArt" => Reply::page(200, "image/jpeg", &noise(3_000, 7)),
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+/// Opens ATLAS anew with no connection and with its cache folder gone, as iOS may empty it. All of the album is there.
+fn finds_the_download(folder: &Folder, chain: &Chain) {
+    let _ = std::fs::remove_dir_all(folder.0.join("cache"));
+    let (home, _news) = home(&folder.0, chain);
+    let who = home.ask("session", json!({})).unwrap();
+    assert_eq!((&who["signed_in"], &who["offline"]), (&json!(true), &json!(true)));
+    let album = home.ask("album", json!({"id": "al-1"})).unwrap();
+    assert_eq!(album["page"]["tracks"][1]["title"], "Machine Gun", "{album}");
+    for size in ["400", "whole"] {
+        let cover = home.media(&format!("/cover/al-1_66f1/{size}"), None);
+        assert_eq!((cover.status, cover.body.len()), (200, 3_000), "{size}");
+    }
+    assert_eq!(home.ask("available", json!({"ids": ["s-1", "s-2", "s-3"]})).unwrap(), json!(["s-1", "s-2"]));
+    let told = home.ask("downloads", json!({})).unwrap();
+    assert_eq!((&told["albums"], &told["waits"]), (&json!(["al-1"]), &json!(0)));
+}
+
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(folder).into_iter().flatten().map(|file| file.unwrap().path()).filter(|file| file.extension().is_some_and(|kind| kind == "song")).collect()
+}
+
+/// Where the list of what was downloaded is written down.
+fn list_in(folder: &Folder) -> PathBuf {
+    let mut files = std::fs::read_dir(folder.0.join("settings/downloads")).unwrap().map(|file| file.unwrap().path());
+    files.find(|file| file.extension().is_some_and(|kind| kind == "json")).unwrap()
+}
+
+/// Downloads the album, and gives the folder its songs lie in.
+fn downloads_the_album(folder: &Folder, chain: &Chain, navidrome: &FakeNavidrome) -> PathBuf {
+    let (home, _news) = home(&folder.0, chain);
+    signs_in(&home, navidrome);
+    home.ask("download_way", json!({"way": "small", "fetches": true})).unwrap();
+    home.ask("download_add", json!({"kind": "album", "id": "al-1", "name": "Souvlaki"})).unwrap();
+    until("the album", || home.ask("downloads", json!({})).unwrap()["albums"] == json!(["al-1"]));
+    until("the list", || ["s-1", "s-2"].iter().all(|id| std::fs::read_to_string(list_in(folder)).unwrap().contains(&format!("\"{id}\":1000"))));
+    folder.0.join("settings/downloads/songs")
+}
+
+#[test]
+fn a_download_is_whole_without_a_connection_and_with_the_cache_folder_gone() {
+    let (folder, chain, navidrome) = (Folder::new(), Chain::default(), navidrome_with_an_album());
+    downloads_the_album(&folder, &chain, &navidrome);
+    drop(navidrome);
+    finds_the_download(&folder, &chain);
+}
+
+/// The version before this kept the pages and covers of a download in the cache folder, and wrote no lengths down.
+#[test]
+fn a_download_of_the_version_before_gets_its_page_and_covers_too() {
+    let (folder, chain, navidrome) = (Folder::new(), Chain::default(), navidrome_with_an_album());
+    let songs = downloads_the_album(&folder, &chain, &navidrome);
+    let (pages, covers) = (songs.join("pages"), songs.join("covers"));
+    assert_eq!((files_in(&songs).len(), files_in(&pages).len(), files_in(&covers).len()), (2, 1, 2));
+    let list = list_in(&folder);
+    let old = || {
+        let mut told: Json = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+        assert!(told.as_object_mut().unwrap().remove("made").is_some());
+        std::fs::write(&list, told.to_string()).unwrap();
+    };
+
+    // The cache folder was emptied already: they are fetched again, and no song is.
+    old();
+    for folder in [&pages, &covers, &folder.0.join("cache")] {
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    let streams = || navidrome.calls().iter().filter(|call| call.path == "/rest/stream").count();
+    let before = streams();
+    {
+        let (home, _news) = home(&folder.0, &chain);
+        home.ask("session", json!({})).unwrap();
+        home.ask("download_way", json!({"way": "small", "fetches": true})).unwrap();
+        until("its page and covers", || (files_in(&pages).len(), files_in(&covers).len()) == (1, 2));
+    }
+    assert_eq!(streams(), before);
+
+    // They are in the cache folder still: they are taken over, without a connection too.
+    old();
+    for (from, to) in [(&pages, "cache/pages-v1"), (&covers, "cache/covers")] {
+        let to = folder.0.join(to);
+        std::fs::create_dir_all(&to).unwrap();
+        for file in files_in(from) {
+            std::fs::rename(&file, to.join(file.file_name().unwrap())).unwrap();
+        }
+    }
+    drop(navidrome);
+    {
+        let (home, _news) = home(&folder.0, &chain);
+        home.ask("session", json!({})).unwrap();
+        assert_eq!((files_in(&pages).len(), files_in(&covers).len()), (1, 2));
+    }
+    finds_the_download(&folder, &chain);
+}
+
 #[test]
 fn fonts_and_pictures_that_were_added_come_by_their_paths_too() {
     let folder = Folder::new();

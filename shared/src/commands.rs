@@ -104,7 +104,13 @@ impl Home {
         if !NAMES.contains(&what) && !UPDATES.contains(&what) {
             return Err(format!("Nothing here is called \"{what}\"."));
         }
-        self.of_the_player(what, &With(with))
+        let with = With(with);
+        let answer = self.of_the_player(what, &with);
+        // What is downloaded of a playlist goes by what is in it.
+        if answer.is_ok() && (what.starts_with("playlist_") || what == "rules_save") && let Ok(id) = with.text("id") {
+            self.downloads.changed(&id);
+        }
+        answer
     }
 
     /// The queue and the player's keys.
@@ -364,12 +370,11 @@ impl Home {
     }
 
     /// Does something with the downloads, sees to it that what is wanted is fetched, and says how they stand. The list is
-    /// opened with the first of these, so a version that never asks has none.
+    /// opened with the first of these, and from then on at the sign-in, so a version that never asks has none.
     fn of_downloads(&self, server: &Arc<Server>, what: impl FnOnce(&downloads::Downloads) -> Result<(), String>) -> Result<Json, String> {
-        self.downloads.open(&self.parts.places.settings.join("downloads"), &self.parts.desk, server);
+        self.open_downloads(server);
         what(&self.downloads)?;
-        let signed = self.parts.clone();
-        self.downloads.go(self.parts.desk.clone(), self.parts.pages.clone(), move || signed.server().ok());
+        self.fetch_downloads();
         Ok(self.downloads.told(&self.parts.desk, server))
     }
 
@@ -422,8 +427,8 @@ impl Home {
             // Why a picture did not load: what an address is answered with, in a line.
             "look" => Ok(media::describe(&media::answer(server, &with.text("path")?, None)).into()),
             "downloads" => self.of_downloads(server, |_| Ok(())),
-            "download_add" => self.of_downloads(server, |all| all.add(server, pages, with.get("kind")?, &with.text("id")?, &with.text("name")?)),
-            "download_remove" => self.of_downloads(server, |all| all.remove(desk, server, with.get("kind")?, &with.text("id")?)),
+            "download_add" => self.of_downloads(server, |all| all.add(desk, server, pages, with.get("kind")?, &with.text("id")?, &with.text("name")?)),
+            "download_remove" => self.of_downloads(server, |all| all.remove(desk, server, pages, with.get("kind")?, &with.text("id")?)),
             // Whether songs come as they are ("raw") or made small ("small"), and whether downloads may be fetched now.
             "download_way" => self.of_downloads(server, |all| {
                 desk.come_small(Some(server), with.text("way")? == "small");
