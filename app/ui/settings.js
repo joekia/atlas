@@ -66,6 +66,8 @@ const theSettings = () => [
   { name: "Orbits", rows: [
     { id: "map-opening", name: "The opening", what: "ATLAS in letters, before the map.", words: "intro sequence animation start launch orbits map splash logo",
       now: () => mapOpening.when, among: MAP_OPENS, set: (when) => setMapOpening(when) },
+    { id: "map-whole", name: "Over the whole window", what: "Without the frame and its scales.", words: "orbits map rings genres full screen border edge years",
+      on: () => mapWhole, set: (on) => setMapWhole(on) },
   ] },
   { name: "Lists", rows: [
     { id: "song-shows", name: "Songs show", what: "Under the name of each song, wherever songs are listed.", words: "columns display details genres bpm key sample rate bitrate plays loved size year",

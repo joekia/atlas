@@ -33,6 +33,10 @@ const minZoom=.45, maxZoom=12;
 const SPRING=9, SOFT=.86, KICK=.4, LEAN=.3, GIVE=.05, REACH=2*SOFT/SPRING;
 // A press on a song that stays put for this many seconds holds the song. One that moves sooner turns the map.
 const HOLD=.2;
+/* In page dots: how far beside a song a press still finds it, how far a press may slip and still be a click, and how far from
+   the first of two quick clicks the second one is still about the same song. A finger is less exact than a mouse. (How far a
+   mouse reaches is the look's: `pick`.) `rest`, in seconds: a finger that let go sooner than that only tapped slowly. */
+const MOUSE={slip:4,near:6}, FINGER={reach:16,slip:10,near:24,rest:.35};
 function homeTilt(mode,ordered=false,portrait=false) {
   return mode==='genres' ? (portrait ? .95 : .5) : Math.asin(ordered ? .68 : .4);
 }
@@ -955,7 +959,8 @@ function scrollReader() {
    A press alone moves nothing and takes nothing up: the map is dragged (frame.dragging) once the pointer
    has moved further than a click allows. A press on a song that stays put for HOLD seconds holds the song
    (see `advance`): let go where it is, that is a click too; moved and let go over the player bar, it is
-   `dropSong`. Where the pointer is and how fast it goes is kept for the look (frame.hand). A press or a key
+   `dropSong`. A finger has no right button: a song that it rests on and lets go where it is, is only selected.
+   Where the pointer is and how fast it goes is kept for the look (frame.hand). A press or a key
    during the opening runs the opening out, and does nothing else. */
 function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, hideRest, dropSong) {
   const hand=frame.hand;
@@ -972,11 +977,13 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const [a,b]=pointers.values();
     return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
   };
+  const isFinger=event=>event.pointerType==='touch';
+  const exact=event=>isFinger(event)?FINGER:MOUSE;
   const hit=event=>{
     const {x,y}=relative(event);
-    return pickSong(frame,x,y,event.pointerType==='touch'?16:frame.look.pick);
+    return pickSong(frame,x,y,isFinger(event)?FINGER.reach:frame.look.pick);
   };
-  let drag=false,panning=false,lastMove=0,aimed=-1,heldBack=false;
+  let drag=false,panning=false,lastMove=0,pressedAt=0,aimed=-1,heldBack=false;
   // Where and when a song was last clicked.
   let picked={x:-99,y:-99,at:-1e9};
   // The press that holds the first click's song back (see pointerdown) is no second click after all: the song
@@ -992,6 +999,11 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     }
     hand.x=pos.x; hand.y=pos.y; hand.in=true; hand.still=0;
     hand.loose=false; hand.rest=0;
+  }
+  // A finger points at nothing, so nothing of the pointer's goes by it (`hand.in`). Where it is counts for the song that it holds.
+  function follow(event,pos) {
+    if (!isFinger(event)) track(pos,event.timeStamp);
+    else if (pointers.size<2) { hand.x=pos.x; hand.y=pos.y; }
   }
   function leave() {
     hand.in=false;
@@ -1016,10 +1028,11 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     if (frame.skipIntro()) { redraw(); return; }
     canvas.setPointerCapture(event.pointerId);
     const pos=relative(event);
-    if (event.pointerType!=='touch') track(pos,event.timeStamp);
+    follow(event,pos);
     hand.down=true;
     hand.held=-1; hand.pulled=false; hand.maybe=-1; hand.wait=0;
     hand.since=performance.now()/1000;
+    pressedAt=event.timeStamp;
     aimed=pointers.size===0 ? hit(event) : -1;
     panning=event.shiftKey || event.button!==0;
     // A press that moves at once turns the camera, as it always did. With less motion asked for no song is
@@ -1030,7 +1043,7 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     // and `end`). A second finger beside the first is no click: two fingers zoom.
     freeSong();
     const waits=frame.pending?.() ?? -1;
-    heldBack=waits>=0 && pointers.size===0 && !panning && !event.ctrlKey && (aimed===waits || Math.hypot(pos.x-picked.x,pos.y-picked.y)<6);
+    heldBack=waits>=0 && pointers.size===0 && !panning && !event.ctrlKey && (aimed===waits || Math.hypot(pos.x-picked.x,pos.y-picked.y)<exact(event).near);
     if (heldBack) frame.holdBack?.(true);
     frame.grab();
     pointers.set(event.pointerId,pos);
@@ -1041,14 +1054,14 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     const prev=pointers.get(event.pointerId);
     const pos=relative(event);
     if (!prev) {
-      if (pointers.size || event.pointerType==='touch') return;
+      if (pointers.size || isFinger(event)) return;
       track(pos,event.timeStamp);
       redraw();
       return;
     }
-    if (event.pointerType!=='touch') track(pos,event.timeStamp);
+    follow(event,pos);
     const dx=pos.x-prev.x,dy=pos.y-prev.y;
-    if (!drag && Math.hypot(dx,dy)<4) return;
+    if (!drag && Math.hypot(dx,dy)<exact(event).slip) return;
     drag=true;
     // (a finger on a screen is not followed as a pointer is, but while it drags the map it is a hand that moves)
     hand.still=0;
@@ -1075,27 +1088,28 @@ function bindMap(canvas, frame, selectSong, pressSong, resetMap, play, redraw, h
     if (pointers.size===0) { frame.dragging=false; hand.down=false; }
     hand.maybe=-1; hand.wait=0;
     const up=event.type==='pointerup', {x,y}=relative(event);
+    // The second of two quick clicks is about the song of the first. The map has begun to turn to that
+    // song by then, so another one, or none, may lie under the pointer now. (frame.pending: the song a
+    // click still waits on, or -1.)
+    const waits=frame.pending?.() ?? -1, second=waits>=0 && Math.hypot(x-picked.x,y-picked.y)<exact(event).near;
+    // (by the times of the touch itself: a page that draws slowly hears of both late)
+    const rested=isFinger(event) && !second && event.timeStamp-pressedAt>=FINGER.rest*1000;
     let clicked=false;
     const click=i=>{
       clicked=true;
       picked={x,y,at:event.timeStamp};
-      (panning || event.ctrlKey ? selectSong : pressSong)(i);
+      (panning || rested || event.ctrlKey ? selectSong : pressSong)(i);
     };
     if (hand.held>=0) {
       const i=hand.held, pulled=hand.pulled;
       hand.held=-1; hand.pulled=false;
-      if (up && !pulled) click(i);
+      if (up && !pulled) click(isFinger(event) && second ? waits : i);
       // Carried and let go: over the player bar it joins the queue, anywhere else it goes home.
       else if (up && y>frame.H-(frame.room?.deck||0)) dropSong(i);
     } else if (up && drag) {
       if (pointers.size===0) frame.letGo(event.timeStamp);
     } else if (up) {
-      let i=aimed;
-      // The second of two quick clicks is about the song of the first. The map has begun to turn to that
-      // song by then, so another one, or none, may lie under the pointer now. (frame.pending: the song a
-      // click still waits on, or -1.)
-      const waits=frame.pending?.() ?? -1;
-      if (waits>=0 && Math.hypot(x-picked.x,y-picked.y)<6) i=waits;
+      const i=second ? waits : aimed;
       if (i>=0) click(i);
     }
     // The press that held the first click's song back was no click after all: the song plays.

@@ -267,6 +267,8 @@ async function lookForNotices() {
     // A note is told only once, so it is shown also when the list with it is an old one. Those that stood when the page before this
     // one was changed are still to be read.
     popNotices([...(kept && cameFrom?.notes || []), ...told.notes]);
+    // (an album is told of once Navidrome has it)
+    if (told.notes.some(({ kind }) => kind === "arrived")) mapGrows();
     if (turn === noticesTurn) noticesTold = told;
     else noticesSoon();
     drawHubKey();
