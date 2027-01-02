@@ -5403,4 +5403,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./knob-steps.js")({ part, open, is, shot });
   await require("./several-steps.js")({ part, open, whole, is, shot });
   await require("./dial-steps.js")({ part, open, is, shot });
+  await require("./finger-steps.js")({ part, open, is, shot });
 };
