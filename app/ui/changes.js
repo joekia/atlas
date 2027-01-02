@@ -23,11 +23,28 @@ const CHANGES = [
       "The bell at the top right has what came in the last 30 days: albums, new releases, what waits to be imported, fixes and updates. Settings, Notifications chooses which of them pop up.",
       "Forward, beside Back in the new look. Alt with the right arrow, or Ctrl+], does it in both looks.",
       "Right-click the song on the player bar for its menu, the same as in the queue: Add to playlist, Go to the album or the artist, Song radio, Take out of the queue.",
-      "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never."
+      "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never.",
+      "An artist's page has their best known songs, their newest release and the genre. Favorites has a list of every song you love.",
+      "Settings, Orbits: the map over the whole window, without its frame and scales."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",
-      "In the new look, the panel of a new version is new, by Astra: a wave of dots with the strokes moving over it, and two large keys."
+      "In the new look, the panel of a new version is new, by Astra: a wave of dots with the strokes moving over it, and two large keys.",
+      "The Daily mix and On this day are on Explore only. Playlists begins with your month.",
+      "Next and any other song play at once, also while the song after this one does not come. After a break in the line the music goes on, and a song always plays to its end.",
+      "Unplug your headset while the music is paused, and it stays paused. When an AirPlay speaker goes away the song waits, and the PC stays awake while it plays to one.",
+      "ATLAS opens where you left it, on the same screen and as large as it was, also after an update. F5 and the browser's other keys no longer load it anew.",
+      "Two quick presses on the x in a playlist take out one song, not two. Every move of a song, a playlist or a folder has an Undo in sight, and a song held at the edge scrolls the page.",
+      "Songs that are missing from a playlist stay in it while Atlas is slow. Playlists and Favorites show what you changed on another device when you come back to them.",
+      "Why something can't be played, added or changed is said where you see it. A setting that is off says why.",
+      "Covers, covers that move and lyrics that did not come at first come by themselves a moment later. A cover that is not square is cut to its middle.",
+      "Long lists go on by themselves as you scroll, and All albums, All songs and All artists stay as you left them.",
+      "History grows while music plays, and reads \"this morning\", \"last december\" and \"10 to 2am\". A song that changes players part way counts as one play.",
+      "Inbox: a folder with something new in it is no longer called nothing new, and what an import left says why. Fixes: a press is done at once, and what could not be done stays to be read.",
+      "An album that lands in your library is on the map at once.",
+      "Backup sees its drive as soon as it is plugged in, and the PC stays awake until it is done.",
+      "Opened while Navidrome starts again, ATLAS shows what is saved.",
+      "In the new look the player bar has more room for the song, its artist and its album, and the last square boxes are round."
     ]
   },
   {
