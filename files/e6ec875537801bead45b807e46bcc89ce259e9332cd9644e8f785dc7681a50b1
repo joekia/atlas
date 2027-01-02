@@ -1,0 +1,84 @@
+/* The devices (connect.js): each in a card, the one you hear or control on top, and where the sound of this PC goes in rows. */
+.devices-box { gap: 12px; }
+.devices-box > .queue-name { line-height: 32px; }
+.devices { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 0 16px 28px; }
+.devices p, .device-top h3 { margin: 0; }
+.device-card { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #ffffff2e; color: #fff; }
+.device-card + .device-card { margin-top: var(--space-2); }
+.device-card.is-away { border-color: var(--line); color: var(--ink-muted); }
+.device-card.is-away .ma-data { color: inherit; }
+/* All of the card is pressed with it, but for its own keys, which lie over it. */
+.device-over { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.device-card:has(.device-over:hover) { border-color: #ffffff7a; }
+.device-card:has(.device-over:hover) .device-song { text-decoration: underline; text-underline-offset: 3px; }
+.device-over:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
+.device-light { position: absolute; z-index: -1; left: 50%; top: 50%; width: 160%; translate: -50% -50%; filter: blur(22px) saturate(1.7) brightness(.36); }
+.device-top { display: flex; align-items: center; gap: 9px; height: 20px; }
+.device-top h3 { flex: 0 1 auto; min-width: 0; font: 700 20px/20px var(--font-display); letter-spacing: .01em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-card :is(.ma-data, .small) { color: #ffffffd1; }
+.device-top > .ma-data { flex: none; margin-left: auto; white-space: nowrap; }
+.device-sign { flex: none; display: flex; }
+/* The name of a device, and the pencil that changes it where it stands. It lies over what the whole card is pressed with. */
+.device-pen { position: relative; z-index: 1; flex: none; box-sizing: border-box; width: 24px; height: 24px; margin: 0 -3px; padding: 0; display: grid; place-items: center; color: #ffffff99; background: none; border: 1px solid transparent; border-radius: var(--round-s, 0); cursor: pointer; }
+.device-pen:is(:hover, :focus-visible) { color: #fff; border-color: #ffffff7a; outline: 0; }
+.device-pen::after { content: ""; position: absolute; inset: -6px -3px; }
+.device-own { flex: none; font: 500 10px/14px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: #ffffffb0; }
+.device-field { flex: 1; min-width: 0; box-sizing: border-box; height: 30px; margin: -5px 0; padding: 0 8px; font: 700 20px/20px var(--font-display); letter-spacing: .01em; text-transform: uppercase; color: #fff; background: #050505a6; border: 1px solid var(--ink); border-radius: var(--round-key, 0); outline: 0; }
+.device-field:read-only { color: #ffffff99; border-color: #ffffff7a; }
+.device-card .is-wrong { color: var(--signal); }
+.device-give { display: flex; gap: 8px; }
+.device-give .ma-btn { padding: 6px 10px; }
+.device-give .ma-btn:not(.is-on) { background: #05050540; }
+.device-what { display: flex; align-items: center; gap: 12px; }
+.device-what > .cover { width: 44px; flex: none; }
+.device-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.device-title, .device-line { display: flex; align-items: center; gap: 7px; }
+.device-title { font: 600 14px/20px var(--font-sans); }
+.device-words > .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-name, :is(.device-title, .device-line) > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Music plays there now. */
+.plays-mark { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 10px; }
+.plays-mark i { width: 2px; height: 5px; background: var(--signal); }
+.plays-mark i:nth-child(2) { height: 10px; }
+.plays-mark i:nth-child(3) { height: 7px; }
+.device-keys { position: relative; display: flex; align-items: center; gap: 4px; }
+.device-keys .ma-icon { width: 32px; height: 32px; }
+.device-keys .ma-icon:not(.is-main) { border-color: transparent; color: #fff; }
+.device-key { flex: none; margin-left: auto; padding: 6px var(--space-3); }
+.device-card .device-key { background: #05050540; }
+.device-loud { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 9px 0; }
+.device-loud .slide { flex: 0 1 180px; }
+.device-part { padding: 20px 0 9px; color: var(--ink-faint); }
+.device-row { display: flex; align-items: center; gap: 11px; border-top: 1px solid var(--line); }
+.device-take { font: inherit; flex: 1; min-width: 0; min-height: 38px; box-sizing: content-box; display: flex; align-items: center; gap: 11px; padding: 10px 0; border: 0; background: none; color: var(--ink-muted); text-align: left; }
+.device-row:not(:has(.device-line)) .device-take { min-height: 19px; }
+.device-name { font: 500 14px/19px var(--font-sans); color: var(--ink); }
+.device-line { color: var(--ink-muted); }
+button.device-take { cursor: pointer; }
+button.device-take:hover { color: var(--ink); }
+button.device-take:hover .device-name { text-decoration: underline; text-underline-offset: 3px; }
+button.device-take:focus-visible { outline: 1px solid var(--ink); outline-offset: -1px; }
+.device-used { flex: none; color: var(--ink); }
+.device-none { padding: 10px 0; color: var(--ink-muted); }
+.device-said { padding-top: 10px; }
+/* "Play there" (there.js): the devices in a menu, each with what it plays now, and the key of an album or a list. */
+.edit-menu:has(> .to-row) { min-width: 216px; max-width: 320px; }
+.to-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; box-sizing: border-box; padding: 6px 12px; text-align: left; color: #f0f1f3; background: none; border: 0; border-radius: var(--round-key, 0); cursor: pointer; }
+.to-row:is(:hover, :focus-visible) { background: #ffffff14; outline: 0; }
+.to-row .device-sign { color: var(--ink-muted); }
+.to-row:is(:hover, :focus-visible) .device-sign { color: var(--ink); }
+.to-row:disabled { opacity: .4; cursor: default; }
+.to-words { min-width: 0; }
+.to-words > * { display: block; white-space: nowrap; }
+.to-name { font: 14px/19px var(--font-sans); overflow: hidden; text-overflow: ellipsis; }
+.to-words > .to-line { display: flex; align-items: center; gap: 4px; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.to-song { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.to-rest { flex: none; }
+.to-line > .plays-mark { margin-right: 3px; }
+.there-place { display: contents; }
+.there-key[aria-expanded=true] { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+/* Its key on the bar, with the name of the device that is controlled under it, as wide as three keys. How loud that one is
+   stays with it. */
+.device-place { position: relative; display: flex; }
+#device-held { position: absolute; top: calc(100% + 2px); left: -100%; width: 300%; font: 10px/12px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.bar-loud.is-elsewhere { opacity: .35; pointer-events: none; }

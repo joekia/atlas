@@ -1,0 +1,154 @@
+/* An album's own settings (album.js), what the album's page wears while a cover is looked at, and importing it again
+   (reimport.js). The panel is the brush's (picks.css), as tall as the queue it stands over. */
+.release-actions .keys-line { flex: none; width: 1px; height: 22px; margin: 0 6px; background: var(--line-strong); }
+.release-actions .keys-line + .ma-icon { margin-left: 0; }
+.release-actions .ma-icon[data-sign=edit][aria-expanded=true] { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+
+/* What tells albums of the same name apart: under the title, and beside the name on a card. */
+.disambig { font: 500 12px/16px var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: #c9c7c1; }
+.about > .disambig { margin: 0; overflow-wrap: anywhere; }
+.card-title:has(> .disambig) { display: flex; align-items: baseline; }
+.card-title > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.card-title > .disambig { flex-shrink: 2; margin-left: 8px; font-size: 10.5px; line-height: inherit; letter-spacing: .1em; }
+
+.album-set { bottom: calc(var(--deck) + 15px); max-height: none; gap: var(--space-4); overflow: hidden; border-radius: var(--round-l, 0); --ink-faint: #85837d; }
+.album-set .picks-said { margin: 0; }
+.album-set > .set-body { flex: 1; min-height: 0; margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4); overflow-y: auto; overscroll-behavior: none; display: flex; flex-direction: column; gap: var(--space-4); }
+.set-body > * { flex: none; }
+.set-body[data-at=cover] { margin-top: -8px; }
+.set-head { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.set-head .picks-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-head .picks-title small { margin-left: 10px; font: 12px/16px var(--font-mono); text-transform: none; color: var(--ink-faint); }
+.set-head .ma-icon { flex: none; width: 30px; height: 30px; border-radius: var(--round-key, 0); }
+.set-head .ma-icon[data-sign=back] { border-color: var(--line); }
+.set-head .ma-icon[data-sign=out] { color: #a5a9b1; }
+.set-head .ma-icon:hover { border-color: var(--line-strong); color: var(--ink); }
+
+.set-part { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
+.set-part + .set-part { padding-top: 14px; border-top: 1px solid var(--line); }
+.set-part > h3 { display: flex; justify-content: space-between; margin: 0; color: var(--ink-muted); }
+.set-part > h3 > span { color: var(--ink-faint); }
+.set-say { margin: 0; font: 12.5px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
+.set-say b { font-weight: 600; color: var(--ink); }
+.set-say.is-plain { color: var(--ink); }
+.set-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.set-keys .ma-btn { white-space: nowrap; }
+.set-keys .ma-btn.is-on { border-color: var(--ink); }
+.set-keys .ma-btn.is-on:is(::before, ::after) { color: #6b6a66; }
+.set-keys .ma-btn:disabled { border-color: var(--line); }
+.set-keys .ma-btn:disabled:hover { background: none; }
+/* The NAS is at it. */
+.set-works { display: flex; align-items: center; gap: 10px; margin: 0; font: 12.5px/18px var(--font-sans); color: var(--ink); }
+.set-works::before, .set-find-facts.is-made::before { content: ""; flex: none; box-sizing: border-box; width: 11px; height: 11px; border: 1.5px solid var(--ink); border-right-color: transparent; border-radius: 50%; }
+.set-find-facts.is-made::before { width: 9px; height: 9px; }
+
+/* What the album has: the moving one and the still one. */
+.set-now { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.set-now figure { margin: 0; min-width: 0; }
+.set-now figure:only-child { grid-column: 1 / -1; }
+.set-picture { position: relative; display: block; }
+.set-now .set-picture { width: 112px; }
+.set-picture .cover { outline: 1px solid #ffffff1f; outline-offset: -1px; }
+.set-moves { position: absolute; left: 5px; bottom: 5px; height: 18px; box-sizing: border-box; padding: 0 6px 0 5px; display: flex; align-items: center; gap: 5px; font: 500 9px/18px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); background: #050505d9; border-radius: var(--round-xs, 0); }
+.set-moves svg { width: 8px; height: 8px; }
+.set-now figcaption { margin-top: 6px; }
+.set-now figcaption > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-now figcaption b { font: 600 11.5px/15px var(--font-sans); color: var(--ink); }
+.set-now figcaption .ma-data { font-size: 10px; line-height: 14px; color: var(--ink-faint); }
+
+.set-field { display: flex; flex-direction: column; gap: 5px; }
+.set-field > span { font: 500 10px/14px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
+.set-field .field { flex: none; width: 100%; min-width: 0; box-sizing: border-box; height: 36px; padding: 0 10px; font: 14px/20px var(--font-sans); background: #050505; border-color: var(--line); }
+.set-field .field:focus { outline: 0; border-color: var(--ink); }
+.set-match b { display: block; font: 600 14px/19px var(--font-sans); overflow-wrap: anywhere; }
+.set-match .ma-data { display: block; font-size: 11px; color: var(--ink-muted); }
+
+/* The covers that were found, one under the other: often there is only one. */
+.set-looked { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; font: 11px/16px var(--font-mono); color: var(--ink-faint); white-space: nowrap; }
+.set-looked span { overflow: hidden; text-overflow: ellipsis; }
+.set-looked .link { flex: none; font: inherit; color: var(--ink); }
+.set-finds { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.set-find { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 8px; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.set-find:is(:hover:enabled, .is-on) { background: #1a1a1a; }
+.set-find.is-on { box-shadow: inset 3px 0 0 var(--ink); }
+.set-find:disabled { cursor: default; }
+.set-find:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
+.set-find .set-moves { left: 3px; bottom: 3px; height: 15px; padding: 0 5px 0 4px; gap: 4px; font-size: 8px; line-height: 15px; }
+.set-find-words > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-find-words b { display: flex; align-items: center; gap: 8px; font: 600 13.5px/18px var(--font-sans); color: var(--ink); }
+.set-find-words b > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.set-find-words .small { line-height: 17px; }
+.set-find-facts { display: flex; align-items: center; gap: 7px; font: 10.5px/16px var(--font-mono); color: var(--ink-faint); }
+.set-find.is-on .set-find-facts { color: var(--ink); }
+.set-chip { flex: none; padding: 1px 5px; font: 500 9px/13px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-inverse); background: var(--ink); border-radius: var(--round-xs, 0); }
+.set-find.is-wait { cursor: default; }
+.set-find.is-wait .set-picture { aspect-ratio: 1; background: linear-gradient(100deg, #141414 30%, #1d1d1d 50%, #141414 70%); outline: 1px solid #ffffff1f; outline-offset: -1px; border-radius: var(--radius-cover); }
+.set-find.is-wait i { display: block; width: 50%; height: 9px; margin: 6px 0; background: #1a1a1a; }
+.set-find.is-wait i + i { width: 70%; }
+.set-foot { display: flex; flex-direction: column; gap: 7px; padding-top: 12px; border-top: 1px solid var(--line); }
+.set-foot .set-say { font-size: 12px; line-height: 17px; }
+/* One that moves: taken moving, or only its still cover. */
+.set-two { align-self: flex-start; display: flex; border: 1px solid var(--line-strong); border-radius: var(--round-s, 0); overflow: hidden; }
+.set-two button { padding: 5px 14px; font: 12.5px/18px var(--font-sans); color: var(--ink-muted); background: none; border: 0; cursor: pointer; }
+.set-two button.is-on { color: var(--ink-inverse); background: var(--ink); }
+.set-two button:focus-visible { outline: 1px solid var(--ink); outline-offset: -3px; }
+.set-two button.is-on:focus-visible { outline-color: var(--ink-inverse); }
+
+/* On the album's page, over its own cover and the one that moves. */
+.set-look { position: absolute; z-index: 1; inset: 0; }
+.set-look .cover { height: 100%; }
+.set-tag { position: absolute; left: 8px; top: 8px; padding: 3px 7px; font: 500 10px/14px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-inverse); background: var(--ink); border-radius: var(--round-xs, 0); }
+.set-look .set-moves { left: 8px; bottom: 8px; }
+
+/* ---- Importing it again */
+.again { gap: 30px; }
+.again .tray-review-head { grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 26px; padding: 16px; }
+.again .tray-words { gap: 0; }
+.again .tray-name { margin: 8px 0 2px; font-size: 52px; line-height: 1; }
+.again .tray-artist { font-size: 16px; line-height: 22px; }
+.again .tray-words > .ma-data { margin-top: 8px; color: #d0cfca; overflow-wrap: anywhere; }
+.again .tray-words > .ma-data + .ma-data { margin-top: 4px; }
+.again .artist-kind { align-items: baseline; }
+.again .tray-which { align-items: center; }
+/* (at the right, also where the new look draws a line behind the heading) */
+.again .past-ask { order: 1; }
+.again .artist-kind h3 { font-size: 26px; }
+.again .set-works { margin: 2px 0 14px; }
+.again .tray-options { border-top: 0; border-radius: var(--round-m, 0); overflow: hidden; }
+.again .tray-option { background: #0c0c0c; }
+.again .tray-option:nth-child(even) { background: #101010; }
+.again .tray-option:is(:hover:enabled, .is-on) { background: #1a1a1a; }
+.again .tray-option:last-child { border-bottom: 0; }
+.again .tray-option:focus-visible { outline-offset: -2px; }
+.again .tray-option:disabled { cursor: default; }
+.again .tray-option:disabled > :not(.tray-notes) { opacity: .42; }
+.again .tray-note { white-space: normal; }
+.again .tray-note.is-now { color: var(--ink-inverse); background: var(--ink); border-color: var(--ink); }
+.again-what { scroll-margin-bottom: 16px; }
+.again-changes { border-top: 1px solid var(--line); }
+.again-change { display: grid; grid-template-columns: 150px minmax(0, 1fr) 22px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 38px; box-sizing: border-box; padding: 8px 12px; border-bottom: 1px solid var(--line); font: 13.5px/19px var(--font-sans); }
+.again-change > * { min-width: 0; overflow-wrap: anywhere; }
+.again-change .ma-label { font-size: 10.5px; }
+.again-was { color: var(--ink-muted); text-decoration: line-through; text-decoration-color: #ffffff50; }
+.again-was.is-none { color: var(--ink-faint); text-decoration: none; }
+.again-to { color: var(--ink-faint); }
+.again-is { font-weight: 600; }
+.again-kept { margin: 18px 0 0; padding: 0 12px; }
+.again-stays { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 8px 0 0; padding: 0 12px; list-style: none; font: 13px/19px var(--font-sans); color: var(--ink-muted); }
+.again-stays li::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border: 1px solid var(--ink-muted); vertical-align: 1px; }
+.again .set-keys { gap: 10px; margin-top: 20px; padding: 0 12px; }
+.again .set-keys .small { margin-left: 8px; }
+.again-work { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px; border: 1px solid #ffffff30; border-radius: var(--round-l, 0); background: #0c0c0c; }
+.again-work .set-works { margin: 0; }
+.again .again-work .set-keys { margin: 0; padding: 0; }
+.again-work .set-say { max-width: 620px; font-size: 13.5px; line-height: 20px; }
+@container (max-width: 620px) {
+  .again .tray-which { flex-wrap: wrap; }
+  .again .tray-which .past-ask { flex: 1 1 100%; }
+  .again-change { grid-template-columns: 110px minmax(0, 1fr) 16px minmax(0, 1fr); }
+  .again .tray-notes { display: flex; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-works::before, .set-find-facts.is-made::before { animation: set-turns 1s linear infinite; }
+}
+@keyframes set-turns { to { transform: rotate(1turn); } }

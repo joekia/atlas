@@ -1,0 +1,35 @@
+/* Several songs at once (several.js). A row that is picked is lit, with a check where its number is, or on its cover. */
+.track.is-picked { position: relative; background: #ffffff1f; }
+.track.is-picked::before { content: ""; position: absolute; z-index: 1; left: 12px; top: 50%; width: 20px; height: 20px; translate: 0 -50%; pointer-events: none;
+  background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.4l3.4 3.4L15 6.6' fill='none' stroke='%23050505' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E"); }
+.track.has-cover:not(.has-number).is-picked::before { left: 18px; }
+.track.past-row.is-picked::before { left: 15px; }
+.track.is-picked > :is(.track-number, .past-mark) { opacity: 0; }
+.track.has-cover:not(.has-number).is-picked > .cover { filter: brightness(.45); }
+
+/* While the hand still picks, nothing under it lights up or is pressed. */
+.is-picking :is(.several-bar, .track .mini) { pointer-events: none; }
+.is-picking .track:not(.is-loved, :focus-within) .mini { opacity: 0; }
+.is-picking, .is-picking * { cursor: default !important; }
+
+/* What can be done with them, at the foot of the page wherever it is scrolled to, and above the notes over the player (notices.js). */
+.several { container-type: inline-size; position: sticky; z-index: 6; bottom: calc(12px + var(--notes-high, 0px)); margin-top: auto; pointer-events: none; }
+.several-bar { pointer-events: auto; box-sizing: border-box; width: fit-content; max-width: 100%; margin: 0 auto; display: flex; align-items: center; gap: 2px; padding: 6px; background: var(--surface-1); border: 1px solid var(--line-strong); }
+.several-said { margin: 0; padding: 0 16px 0 12px; font-size: 14px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.several-key { display: flex; align-items: center; gap: 10px; flex: none; height: 40px; padding: 0 12px; font: 14px/1 var(--font-sans); color: var(--ink); white-space: nowrap; background: none; border: 0; cursor: pointer; }
+.several-key svg { flex: none; }
+.several-key:hover { background: #ffffff14; }
+.several-key:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
+.several-off { color: var(--ink-muted); }
+.several-off:hover { color: var(--ink); }
+@container (max-width: 680px) {
+  .several-key span { display: none; }
+}
+/* With "Play there" and "Take out of the playlist" it is the longest. */
+@container (max-width: 860px) {
+  .several-bar:has(.several-devices):has(.several-out) .several-key span { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .several-bar { animation: several-in 160ms ease-out; }
+}
+@keyframes several-in { from { opacity: 0; translate: 0 8px; } }
