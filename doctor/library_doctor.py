@@ -503,7 +503,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.26.0"
+DOCTOR_VERSION = "2.28.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1556,7 +1556,7 @@ def beets_run(aid, cmd, apply=False):
 
 
 def album_rename(aid, title=None, disambig=None):
-    """Atlas's Rename (2.13), since 2.27 the same job as in the apps (doctor_album.py): the new name into the files, and the
+    """Atlas's Rename (2.13), since 2.28 the same job as in the apps (doctor_album.py): the new name into the files, and the
     folder only once Navidrome has read it. (message, {"title", "disambig"} as beets has them then, or None)."""
     return albumset.rename(aid, title, disambig)
 

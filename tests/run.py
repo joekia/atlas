@@ -34,6 +34,8 @@
    (tests/test_way.py; tests/way_sound.py has the numbers, from there too), and how lyrics in another script sound
    (tests/test_readings.py), finding a song by a line of its words (tests/test_words.py), and
    repairing one song (tests/test_repair_api.py; tests/navidrome/repair.sh does the swap with a real Navidrome),
+   an album's settings (tests/test_album.py; tests/beets/album_names.sh, album_cover.sh and album_stop.sh with real beets and files,
+   tests/navidrome/album.sh with a real Navidrome),
    ATLAS Connect (tests/test_connect.py), what the desktop app's backup gets and never gets (tests/test_backup.py),
    English under foreign lyrics (tests/test_english_lyrics.py), and an artist's best known songs
    (tests/test_topsongs.py).
@@ -164,6 +166,7 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("From here to there: what may be asked, and the API before there are songs", "test_way.py"),
                     ("How lyrics in another script sound", "test_readings.py"),
                     ("Finding a song by a line of its words, with Navidrome's ids", "test_words.py"),
+                    ("An album's settings: which album, whether Navidrome has read it, who is asked outside", "test_album.py"),
                     ("Repairing one song: the search, the one file, how it stands (fake slskd)", "test_repair_api.py"),
                     ("ATLAS Connect: which device plays what, and commands between them", "test_connect.py"),
                     ("ATLAS Backup: what is handed out, and that no sign-in ever is", "test_backup.py"),

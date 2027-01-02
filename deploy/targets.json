@@ -146,6 +146,16 @@
       "container": "doctor"
     },
     {
+      "src": "doctor/doctor_album.py",
+      "dest": "scripts/doctor_album.py",
+      "container": "doctor"
+    },
+    {
+      "src": "doctor/album_beets.py",
+      "dest": "scripts/album_beets.py",
+      "container": "doctor"
+    },
+    {
       "src": "doctor/doctor_plays.py",
       "dest": "scripts/doctor_plays.py",
       "container": "doctor"

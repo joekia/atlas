@@ -118,6 +118,9 @@ check("MusicBrainz is told who to contact", got and all(MAIL in ua for ua in got
 got = told(ns["caa_fetch"], MBID, MBID, 500)
 check("only Doctor's name goes to the Cover Art Archive", len(got) == 2 and all(ua == "LibraryDoctor/0 (plain)" for ua in got), got)
 check("nothing else in Doctor asks for the name with the address in it", len(re.findall(r"mb_ua\(\)", open(doctor, encoding="utf-8").read())) == 2)
+for name in ("doctor_album.py", "album_beets.py"):      # an album's settings: what Apple and the archive get is in tests/test_album.py
+    code = open(os.path.join(ROOT, "doctor", name), encoding="utf-8").read()
+    check("%s doesn't know the address, and asks nobody by itself" % name, not re.search(r"mb_ua|contact|User-Agent|urlopen|requests|https?://", code.replace("beets' own", "")), re.findall(r".*(?:mb_ua|contact|User-Agent|urlopen|requests|https?://).*", code))
 
 urllib.request.urlopen = real
 shutil.rmtree(TMP, ignore_errors=True)

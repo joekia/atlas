@@ -471,6 +471,15 @@ the normal way from then on.
   `repair`), and Restore there is the same as Undo. `ends` in `api/state` says whether a short song breaks off or dies away.
   How alike two files sound (`same`) was measured on this library; measure again before changing `SAME` or `OTHER`.
   `tests/test_repair_api.py`. docs/history/repair1-NOTES.md.
+- **An album's settings (Doctor 2.28.0, albumset1; Joey, Jan 1, 2027: another cover, another name, importing it again under another release,
+  from the apps):** `doctor/doctor_album.py` (addresses `api/album/...`, jobs `album_set_...`) and its beets half `doctor/album_beets.py`. Atlas's
+  Rename is one of those jobs. **The order is the point:** tags first, in the same file (a new file would be new in Navidrome), then Navidrome
+  reads them, and only then the folder moves. Path and tags changed at once lose hearts, plays, playlist places and the date added. Navidrome
+  has read a file when a song's `updatedAt` is no older than the file (`as_read`); if it doesn't say so in time, the folder stays. The album gets
+  another number in Navidrome, and keeps its own heart and stars. An import again never goes through beets' import or `mbsync`: those
+  fetch covers, words, tempo and genres again or write over what Joey typed; only fields that differ are written. Navidrome 0.66 puts a
+  mark of the picture in a cover's number and makes it some seconds after its scan, so a cover's job waits for that (`cover_mark`). Every step is
+  written down before it is done and can be done twice. Run `tests/navidrome/album.sh` and `tests/beets/album_*.sh` (from nas-check) after any change there.
 - **English under foreign lyrics (0.6.71, english1; Joey, Dec 26: "Yes, install it", about the translator):** `server/atlas_english.py`,
   `GET`/`POST api/english`. Which songs are foreign goes by their words (`sort_out`), and only the languages that were tried
   and passed get any (`LANGUAGES`; `docs/english-lyrics-trial.md` has the counts, try another one the same way first). The translator

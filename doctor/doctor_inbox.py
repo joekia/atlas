@@ -42,7 +42,7 @@ import unicodedata
 
 from doctor_intake import BY_LOOK, spelled      # beside this file
 
-INBOX_VERSION = "2.20.0"
+INBOX_VERSION = "2.21.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))

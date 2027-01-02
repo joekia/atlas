@@ -47,6 +47,7 @@ for _ in range(3):
     ld.subsonic("scrobble", id=song["Charlie"], submission="true")
 ld.subsonic("scrobble", id=song["Solo"], submission="true")
 ld.subsonic("star", albumId=number(low)); ld.subsonic("setRating", id=number(low), rating="5")
+ld.subsonic("star", albumId=number(album("Solo")))                       # an album without MusicBrainz's numbers: Navidrome knows it by its name
 mix = ld.nd_api("POST", "/api/playlist", body={"name": "Mix"})["id"]
 order = [song[t] for t in ("Alpha", "Bravo", "Delta", "Bravo", "Charlie", "Solo", "Same1")]
 ld.nd_api("POST", "/api/playlist/%s/tracks" % mix, body={"ids": order})
@@ -76,7 +77,7 @@ def picture(a):
 
 
 marks = []
-was, one, took = held(), whole(low), {}
+was, one, alone, took = held(), whole(low), whole(album("Solo")), {}
 check("before: hearts, stars, plays and a playlist with a song twice", was[0][song["Alpha"]][0] and was[0][song["Bravo"]][1] == 4 and was[0][song["Charlie"]][2] == 3 and was[1] == order and one["heart"] and one["stars"] == 5, (was, one))
 check("an album by Navidrome's number, and one that isn't there", ask("api/album/" + number(low))[1]["aid"] == low.id and ask("api/album/nobody")[1]["why"] == "gone")
 
@@ -94,7 +95,7 @@ def same(what, j, title):
     check("%s: every song is the song it was, with its heart, stars, plays, place in the playlist and date" % what, j["state"] == "done" and now == was, (j, wrong(was[0], now[0]), now[1], order))
     check("  nothing is missing, and the job leads to the album", ld.nd_missing() == [] and j["album_id"] == number(a) and ask("api/album/" + j["album_id"])[1]["folder"] == folder(a), (j, ld.nd_missing()))
     w = whole(a)
-    check("  the album keeps its heart, stars, plays and date", w == one or title == "Duet", (w, one))
+    check("  the album keeps its heart, stars, plays and date", w == (alone if title == "Duet" else one), (w, one, alone))
 
 
 before = everything(low)
@@ -120,7 +121,10 @@ solo = album("Solo")
 j4 = job("name", press("album_set_name", id=number(solo), title="Duet"))
 same("an album without MusicBrainz's numbers, another name", j4, "Duet")
 j = job("name", press("album_set_undo", job=j4["job"]))
-check("  and its Undo", j["state"] == "done" and held() == was and ld.nd_missing() == [], (j, held(), was))
+check("  and its Undo", j["state"] == "done" and held() == was and ld.nd_missing() == [] and whole(album("Solo")) == alone and alone["heart"] and alone["plays"] == 1, (j, held(), was, whole(album("Solo")), alone))
+ld.album_english(album("Solo").id, "Alone")
+ld.nd_scan()
+check("  and an English name on it, which Navidrome knows it by as well", held() == was and whole(album("Solo")) == alone, (held(), was, whole(album("Solo")), alone))
 t = time.time()
 msg, after = ld.album_rename(next(a.id for a in ld.LIB.albums() if a.album == "Same" and a.year == 2001), None, "blue album")
 took["web"] = [time.time() - t]
