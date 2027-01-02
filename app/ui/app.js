@@ -1178,7 +1178,7 @@ for (const id of ["volume", "watch-volume"]) byId(id).addEventListener("input", 
 //
 // The Rust side knows whether Navidrome can be reached: every call it makes shows it, and it checks by
 // itself when nothing has been asked for a while. The page asks it every two seconds, and shows "No
-// connection" in the top line for as long as the line is down, with why in small print under the queue.
+// connection" under the search for as long as the line is down, with why in small print under the queue.
 // Songs that are already here play on meanwhile.
 
 // How the line stood when last asked, how long it had been down then, and whether an answer is awaited.
@@ -1189,9 +1189,9 @@ let lineAsked = false;
 function drawLine(line) {
   byId("no-line").hidden = line.up;
   byId("no-line-for").textContent = line.up ? "" : `for ${clock(line.seconds)}`;
-  said("no-line-why", line.up ? "" : `Navidrome can't be reached. ${line.why || ""} Songs marked ↓ are available offline. Search and edits return when connected.`, true);
+  said("no-line-why", line.up ? "" : `Navidrome can't be reached. ${line.why || ""} Songs marked ↓ are available offline. Edits return when connected.`, true);
   document.body.classList.toggle("offline", !line.up);
-  byId("search").disabled = byId("search-go").disabled = !line.up;
+  byId("search").placeholder = line.up ? "Search" : "Search what is here";
   if (line.up !== lineUp) {
     lineUp = line.up;
     markFiles();

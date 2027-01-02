@@ -17,8 +17,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   page = await open(WIDE, "#offline");
   is("offline startup leaves sign-in and shows the connection notice", await shown(page, "no-line") && !(await shown(page, "sign-in")) && !(await shown(page, "starting")));
   is("the saved queue is ready without starting playback", (await page.locator("#title").innerText()) === "Undertow" && (await page.locator("#play").getAttribute("aria-label")) === "Play");
-  is("online requests wait for a connection", await page.locator("#search").isDisabled() &&
-    await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => ["song_keys", "search"].includes(name))));
+  is("online requests wait for a connection", await page.evaluate(() => !window.FAKE_ASKED.some(([name]) => name === "song_keys")));
   // The marks come with a picture of the page, and here the map's first one takes seconds.
   await page.locator("#queue-box .on-disk").first().waitFor({ timeout: 9000 }).catch(() => {});
   is("the saved position, cover and audio availability are shown offline",
@@ -45,16 +44,58 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.evaluate(() => { location.hash = "#connected"; });
   await page.waitForFunction(() => document.getElementById("no-line").hidden, null, { timeout: 10000 });
   await page.waitForFunction(() => window.FAKE_ASKED.filter(([name]) => name === "album").length === 2, null, { timeout: 5000 });
-  is("reconnection opens the library without restarting the queue", !(await shown(page, "no-line")) && await page.locator("#search").isEnabled() &&
+  is("reconnection opens the library without restarting the queue", !(await shown(page, "no-line")) && (await page.locator("#search").getAttribute("placeholder")) === "Search" &&
     await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue").length === 1));
   await page.close();
 
-  page = await open(WIDE, "#offline");
+  // As it is on Windows, where the keys of the window take room in the row too.
+  page = await open(WIDE, "#offline", false, { before: () => { window.FAKE_PC = { large: false, whole: false, front: true }; } });
   await page.getByRole("button", { name: "Play · Daily mix" }).click();
   is("offline mix playback includes complete files beyond the visible queue", await page.evaluate(() => {
     const request = window.FAKE_ASKED.find(([name]) => name === "queue_play");
     return request && request[1].songs.map(song => song.id).join(",") === "s-3,s-24";
   }));
+  // The search goes on with what is here.
+  const room = () => page.evaluate(() => {
+    const [line, field, top] = ["no-line", "search-form", "top"].map((id) => byId(id).getBoundingClientRect());
+    return line.top >= field.bottom && line.bottom <= top.bottom && Math.abs(line.right - field.right) < 1 && line.left >= document.querySelector(".top nav").getBoundingClientRect().right;
+  });
+  is("the search says that it looks through what is here, and that there is no connection stands under it", (await page.locator("#search").getAttribute("placeholder")) === "Search what is here" &&
+    /^no connection\s+for \d:\d\d$/i.test((await page.locator("#no-line").innerText()).trim()) && await room());
+  const fits = () => page.evaluate(() => {
+    const field = byId("search"), look = getComputedStyle(field), pen = document.createElement("canvas").getContext("2d");
+    pen.font = `${getComputedStyle(field, "::placeholder").fontSize} ${look.fontFamily}`;
+    return pen.measureText(field.placeholder).width <= field.getBoundingClientRect().width - ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((sum, side) => sum + parseFloat(look[side]), 0);
+  });
+  const widths = [];
+  for (const width of [1080, 1240, 1280, 1536, 1680, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    if (!(await fits())) widths.push(width);
+  }
+  is(`its words have room in it (too wide at: ${widths.join()})`, !widths.length);
+  await shot(page, "offline-search-words");
+  await page.setViewportSize(WIDE);
+  await page.fill("#search", "under");
+  await page.locator("#view .track.on-disk").first().waitFor({ timeout: 5000 });
+  is("a search without a connection finds songs, and the ones that are not here are paler", (await page.locator("#view .track").count()) === 8 && (await page.locator("#view .track.on-disk").count()) === 2 &&
+    await page.evaluate(() => {
+      const shade = (which) => getComputedStyle(document.querySelector(`#view .${which} .track-title`)).color;
+      return shade("needs-download") !== shade("on-disk") && !document.querySelector("#view .ma-btn.online-only").checkVisibility();
+    }));
+  await shot(page, "offline-search");
+  const played = () => page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").length);
+  const before = await played();
+  await page.locator("#view .needs-download .track-title").first().click();
+  is("one that is not here says so", (await page.locator("#library-said").innerText()) === "This song needs a connection." && (await played()) === before);
+  await page.locator("#view .on-disk .track-title").first().click();
+  await now300(page);
+  is("one that is here plays", (await played()) === before + 1);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await now300(page);
+  is("both have room in the smallest window", await room());
+  await page.fill("#search", "");
+  await page.evaluate(() => document.activeElement.blur());
+  await shot(page, "offline-search-small");
   await page.evaluate(() => { location.hash = "#signed-out"; });
   await page.locator("#sign-in").waitFor({ timeout: 10000 });
   is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));

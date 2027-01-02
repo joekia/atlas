@@ -59,13 +59,16 @@
 .top .search .field { font: 14px var(--font-sans); height: 34px; box-sizing: border-box; color: var(--ink);
   background: transparent; border-color: transparent; border-bottom-color: #ffffff23; }
 .top .search .field:focus { border-color: var(--ink-muted); outline: 0; }
-.top .no-line { grid-column: 3 / 5; grid-row: 1; align-items: end; }
-.top .no-line:not([hidden]) ~ .search { display: none; }
-.top:has(.no-line:not([hidden])) { grid-template-columns: auto 1fr auto auto auto auto auto; }
-.top:has(.no-line:not([hidden])) nav { justify-self: center; transform: none; }
-.top:has(.no-line:not([hidden])) #go-history { grid-column: 5; }
-.top:has(.no-line:not([hidden])) #go-notices { grid-column: 6; }
-.top:has(.no-line:not([hidden])) #go-settings { grid-column: 7; }
+/* Under the search, which looks through what is on this computer then. */
+.top .no-line, .top .search { grid-area: 1 / 3; }
+.top .no-line { justify-self: end; translate: 0 25px; }
+.top .no-line > * { font-size: 10px; line-height: 12px; }
+/* What it says of itself then is longer, and a short field has room for it in smaller letters. */
+.top .search { container: search / inline-size; }
+.top .search .field:placeholder-shown { padding-right: 0; text-overflow: ellipsis; }
+@container search (max-width: 190px) {
+  .offline .top .search .field::placeholder { font-size: 11.5px; }
+}
 /* With less room the sign stands over the name. */
 @media (max-width: 2100px) {
   .top nav.shows-both { gap: clamp(26px, 3vw, 54px); }
@@ -82,7 +85,6 @@
   .top .search { width: 150px; }
   .top .search .field { padding-inline: 7px; }
   .top nav .is-on::before { left: -8px; }
-  .top .no-line { font-size: 10px; }
 }
 
 /* Use the entire window for the camera so its centre stays under the

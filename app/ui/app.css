@@ -58,8 +58,8 @@ body { -webkit-font-smoothing: antialiased; cursor: default; user-select: none; 
 }
 @keyframes asking { from { transform: translateX(-100%); } to { transform: translateX(455%); } }
 .wordmark { font-family: var(--font-display); font-size: 34px; letter-spacing: .045em; line-height: 1; font-weight: 700; text-transform: uppercase; margin: 0; }
-/* Shown while Navidrome can't be reached: the words, and under them for how long. */
-.no-line { flex: none; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+/* Shown while Navidrome can't be reached: the words, and for how long. */
+.no-line { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .top .search { flex: 1; min-width: 0; }
 .top .search .field { min-width: 0; }
 /* The Mac's scroll bar lies over what scrolls. It has the gap beside the library to itself (--bar-room), so that it is never
