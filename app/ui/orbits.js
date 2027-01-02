@@ -20,6 +20,21 @@ function setMapOpening(when) {
   keepChoice("map-opening", when);
   drawSettings();
 }
+/* The map over the whole window, without the frame and its scales (Settings). Joey, Dec 27, 2026: "Orbits and genres fill the whole
+   screen (iOS; an option like it elsewhere)". What is another then on the map is the look's (`whole` in orbit-look.js), and what is
+   another on the page is in orbits.css (`map-whole`). */
+let mapWhole = false;
+function wearWhole(on) {
+  mapWhole = on;
+  byId("page").classList.toggle("map-whole", on);
+  document.querySelector("atlas-orbits")?.measure();
+}
+function setMapWhole(on) {
+  wearWhole(on);
+  keepChoice("map-whole", on ? "on" : "off");
+  drawSettings();
+}
+wearWhole(keptChoice("map-whole") === "on");
 // Asked as soon as the page is read, so that the answer is there before anything is on show. Chosen anew, it holds from the next start.
 const mapOpens = mapOpening.when === "first" ? tauri.core.invoke("first_run").catch(() => true) : mapOpening.when === "every";
 // What the map has written into the record about how fast it drew (`clocked`): how many lines, and when the last one.
@@ -446,6 +461,7 @@ class LibraryOrbits extends HTMLElement {
     this.frame.size(...[innerWidth, height].map(length => Math.round(length * ratio)));
     const box = this.heading, shown = node => node.offsetParent !== null;
     const bare = byId("page").classList.contains("map-only"), deck = bare ? 0 : byId("bar").offsetHeight;
+    this.frame.look.whole = mapWhole;
     this.frame.setRoom({
       bare, deck,
       keep: shown(box) ? [box.offsetLeft, box.offsetTop, box.offsetLeft + box.offsetWidth, box.offsetTop + box.offsetHeight] : null,
