@@ -1,0 +1,64 @@
+/* The songs of a playlist, or of an album's release, that are not in the library yet (absent.js): greyed, each in its place between the
+   others. */
+.absent { position: relative; display: grid; grid-template-columns: 28px 40px minmax(0, 2fr) minmax(0, 1fr) 369px; align-items: center; gap: var(--space-3); min-height: 56px; box-sizing: border-box; padding: 5px var(--space-2); border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.hides-absent :is(.absent, .absent-rest, .absent-head) { display: none; }
+.library:not(.shows-song-rate) .absent { grid-template-columns: 28px 40px minmax(0, 2fr) minmax(0, 1fr) 273px; }
+@container songs (max-width: 780px) {
+  .absent, .library:not(.shows-song-rate) .absent { grid-template-columns: 28px 40px minmax(0, 1fr) fit-content(55%); column-gap: var(--space-2); align-content: center; }
+  .absent > * { grid-row: 1 / 3; }
+  .absent > .absent-title { grid-row: 1; }
+  .absent > .absent-artist { grid-area: 2 / 3; }
+}
+.absent-title, .absent-artist, .absent-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.absent-title, .absent .absent-artist { color: var(--ink); opacity: .5; }
+.absent-how { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
+.absent-line { flex: 1; min-width: 0; }
+.absent-how .ma-btn { flex: none; padding: 6px var(--space-3); }
+.absent .ma-icon { flex: none; width: 32px; height: 32px; }
+.absent .ma-icon:not(:hover, :focus-visible) { border-color: transparent; background: none; }
+/* An artist's best known song that is missing is shown whatever was chosen for playlists. Its bookmark is lit without a ground. */
+.artist-best .absent { display: grid; }
+.absent-how .want-key.is-on:not(:hover, :focus-visible) { color: var(--ink); }
+.absent .link { font-size: inherit; line-height: inherit; color: inherit; }
+/* How it stands, as on the Wishlist: a filled square in the Inbox, an empty one on its way, a red one when it did not come. */
+.absent:is(:not([data-stands=""]), .is-wanted) .absent-line::before { content: ""; display: inline-block; box-sizing: border-box; width: 8px; height: 8px; margin-right: 8px; border: 1px solid var(--ink); }
+.absent[data-stands="here"] .absent-line::before { background: var(--ink); }
+.absent[data-stands="wrong"] .absent-line::before { background: var(--signal); border-color: var(--signal); }
+.absent:is([data-stands="here"], [data-stands="moving"]) .absent-line { color: var(--ink); }
+.absent-far { position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--ink); transform: scaleX(var(--far, 0)); transform-origin: left; }
+.absent-told { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.absent-told .small { margin: 0; }
+.whole-told[data-stands="wrong"] .absent-line { color: var(--ink); }
+
+/* On an album's page. A missing song has the album's columns, and a bookmark behind its length, always in sight: the songs leave it that room
+   too. How it stands begins under one line, 110 px before the lengths. */
+.album-songs { overflow-anchor: none; }
+.library .album-songs .absent { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 360px) 48px 34px; gap: 4px; min-height: 46px; padding: 4px 8px; }
+.album-songs .absent > * { grid-row: 1; }
+.album-songs .absent :is(.track-number, .absent-time) { color: var(--ink); opacity: .5; }
+.album-songs .absent-name { display: flex; flex-direction: column; min-width: 0; padding-left: 10px; }
+.album-songs .absent-how { justify-content: flex-start; }
+.album-songs .absent-time { text-align: right; }
+.album-songs .absent .ma-icon:disabled { color: var(--ink); opacity: .5; }
+.absent-rest { padding: var(--space-3) var(--space-2) var(--space-3) 42px; border-bottom: 1px solid var(--line); }
+@container songs (width > 780px) {
+  .library:not(.hides-absent) .album-songs.has-absent .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto) auto auto auto auto auto auto 48px 34px; }
+}
+@container songs (max-width: 780px) {
+  .library .album-songs .absent { grid-template-columns: 28px minmax(0, 1fr) 48px 34px; gap: 0 var(--space-2); align-content: center; }
+  .album-songs .absent > :is(.track-number, .absent-time, .absent-time + *) { grid-row: 1 / 3; }
+  .album-songs .absent > .absent-name { padding-left: 0; }
+  .album-songs .absent > .absent-how { grid-area: 2 / 2; min-height: 0; }
+  .album-songs .absent > .absent-name:has(+ .absent-how:empty) { grid-area: 1 / 2 / 3; }
+  .album-songs .absent > .absent-time { grid-column: 3; }
+  .album-songs .absent > .absent-time + * { grid-column: 4; }
+  .library:not(.hides-absent) .album-songs.has-absent .track > .track-time { right: 50px; }
+}
+.whole-told:empty, .whole-none:empty { display: none; }
+.whole-told { margin: calc(var(--space-6) / -2) 0 0; }
+.whole-none { margin: var(--space-4) 0 0; }
+.whole-told .absent-line { flex: none; max-width: 100%; white-space: normal; }
+.whole-key { display: inline-flex; align-items: center; }
+.whole-key::before, .whole-key::after { white-space: pre; }
+.whole-sign { display: inline-flex; margin-right: 8px; }
+:is(.absent, .absent-told, .absent-rest, .absent-head).is-sliding { overflow: hidden; box-sizing: border-box; }

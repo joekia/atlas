@@ -161,10 +161,10 @@ async function does(key, act) {
   key.disabled = false;
 }
 
-// Play, Shuffle and Play Last for the songs of `name`. `pressed` turns what a key does with
+// Play, Shuffle and Play Last for the songs of `name`, and Play there. `pressed` turns what a key does with
 // songs into what its press does.
 function playKeys(name, from, pressed) {
-  return [
+  return [...[
     ["play", "Play", (all) => playSongs(all, 0, from)],
     ["shuffle", "Shuffle", async (all) => {
       if ((await playSongs(all, Math.floor(Math.random() * all.length), from)) !== false) setShuffle(true);
@@ -174,7 +174,7 @@ function playKeys(name, from, pressed) {
     const key = press(`ma-icon${icon === "play" ? " is-main" : ""}`, pressed(act));
     buttonIcon(key, icon, `${label} · ${name}`);
     return key;
-  });
+  }), thereKey({ name, given: (plays) => pressed((all) => plays(all, from))() })];
 }
 
 // Puts the keyboard on something it does not stop at by itself, so that the next Tab goes on from there.
@@ -253,14 +253,17 @@ function plural(count, one, many) {
 function albumCard(album, withArtist) {
   const card = press("card", () => go({ kind: "album", id: album.id }));
   card.dataset.album = album.id;
-  const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · ");
+  const under = [withArtist ? album.artist : "", album.year].filter(Boolean).join(" · "), title = el("span", "card-title", album.title || album.name || "No name");
+  if (album.disambig) title.replaceChildren(el("span", "", title.textContent), " ", el("span", "disambig", album.disambig));
   card.classList.toggle("is-loved", Boolean(album.loved));
   card.append(
     coverImage(album.cover, 0, album.id),
-    el("span", "card-title", album.name || "No name"),
+    title,
     el("span", "small", under),
     factsLine("album", album.facts, [["genres", "genres"], ["songs", "songs"], ["plays", "plays"]]),
   );
+  // How many of its songs are what was looked for, when not all are (formats.js).
+  if (album.some) card.children[2].after(el("span", "small", album.some));
   return card;
 }
 
@@ -392,7 +395,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Songs", "Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs", "Absent"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs", "Absent"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Songs", "Albums"],
   explore: ["Albums"], favorites: ["Albums"], loved: ["Songs"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -451,7 +454,7 @@ function fillShowsMenu(kinds) {
   for (const [kind, all] of SHOWS.filter(([name]) => kinds.includes(name))) {
     column(kind, all.map(([name, words]) => switchRow(words, shows.has(name), (on) => setShow(name, on))));
   }
-  if (kinds.includes("Absent") && view.querySelector(".absent")) column("Playlists", [absentSwitch()]);
+  if (kinds.includes("Absent") && view.querySelector(".absent")) column({ album: "Albums", thisday: "Years" }[pageSeen().kind] || "Playlists", [absentSwitch()]);
   if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, setPhotos)]);
   if (kinds.includes("Playlists")) column("Playlists", [switchRow("AudioMuse playlists", audiomuseShown, setAudiomuse), switchRow("Your months", monthsShown, setMonths)]);
 }
@@ -636,7 +639,12 @@ function listOf(place, look) {
   const list = {
     draw,
     // The first `many` parts were asked for again. What has come behind them since stays, unless the list ends before it now.
-    again: (told, many) => draw([...told.map((part, at) => (part.same ? parts[at] : part)), ...(told.length === many ? parts.slice(many) : [])]),
+    // (WebKit goes to the top when all the rows are others: how far down it is, is read before that, and put back)
+    again: (told, many) => {
+      const top = scroller().scrollTop;
+      draw([...told.map((part, at) => (part.same ? parts[at] : part)), ...(told.length === many ? parts.slice(many) : [])]);
+      if (here === place && shown) scroller().scrollTop = top;
+    },
     things: () => parts.flatMap(({ things }) => things),
     next,
     told: () => ({ title: look.title(parts[0].page), nodes: [orders, box, more], empty: box.children.length ? "" : look.empty, marks: marks() }),
@@ -680,6 +688,8 @@ const places = {
   // This one is in smart.js.
   smart: (place, have) => smartPlace(place, have),
 
+  // This one is in reimport.js.
+  reimport: (place, have) => reimportPlace(place, have),
   // This one is in artist.js.
   artist: (place, have) => artistPlace(place, have),
 
@@ -703,11 +713,13 @@ const places = {
     told.catch(() => {});
     const got = await tauri.core.invoke("album", { id: place.id, have: have ? have[0] : null });
     if (got.same) {
+      place.whole?.ask();
       return null;
     }
     const album = got.page;
     const about = el("div", "about");
-    about.append(el("h2", "display-m", album.name || "No name"));
+    about.append(el("h2", "display-m", album.title || album.name || "No name"));
+    if (album.disambig) about.append(el("p", "disambig", album.disambig));
     if (album.artist) {
       if (album.artist_id) {
         about.append(press("link", () => go({ kind: "artist", id: album.artist_id }), album.artist));
@@ -715,39 +727,45 @@ const places = {
         about.append(el("p", "body", album.artist));
       }
     }
-    const facts = [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""];
-    about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
+    const facts = el("p", "ma-data", [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""].filter(Boolean).join("  //  "));
+    about.append(facts);
     const songs = songsOf(album);
     const from = { kind: "album", id: album.id, name: album.name, cover: album.cover };
+    const head = el("div", "album-head release"), page = { place, album, head };
     if (songs.length) {
       about.append(signKeys([
         ["play", "Play", () => playSongs(songs, 0, from)],
+        loveKey("album", album),
         ["playNext", "Play Next", () => addToQueue(songs, true)],
         ["playLast", "Play Last", () => addToQueue(songs, false)],
-        loveKey("album", album),
         ["listAdd", "Add to playlist", () => addToPlaylist(songs), "online"],
-      ]));
+        el("i", "keys-line online-only"),
+        albumSetKey(page),
+      ], { name: album.title || album.name || "No name", given: (plays) => plays(songs, from) }));
     }
-    const head = el("div", "album-head release");
     const sleeve = el("div", "release-cover");
     sleeve.append(largeCover(album.cover));
     head.append(sleeve, about);
 
     const rows = el("div", "tracks album-songs");
     let disc;
-    songs.forEach((song, at) => {
+    for (const song of songs) {
       if (album.discs > 1 && song.disc !== disc) {
         disc = song.disc;
         rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
       }
       // Pressing a song lines the whole album up and starts at that song.
-      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at, from)));
-    });
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, songs.indexOf(song), from)));
+    }
+    // The songs of its release that are not here come in behind it (absent.js).
+    place.whole = null;
+    const under = el("div", "absent-told whole-told"), none = el("div", "absent-told whole-none"), whole = songs.length ? wholeAlbum({ place, album, facts, rows, songs, under, none }) : null;
     const story = el("div", "story-place");
-    await storyPlace(told, `the album ${album.name}`, story);
-    const light = sleeveLight(place.id, head);
+    await Promise.all([storyPlace(told, `the album ${album.name}`, story), have && whole?.soon()]);
+    const light = (page.light = sleeveLight(place.id, head));
     lightFrom(light, lightCovers([album]));
-    return { title: "Album", nodes: [light, head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
+    albumSetOn(page);
+    return { title: "Album", nodes: [light, head, under, story, rows, none], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
 
   async search(place, have) {
@@ -783,6 +801,8 @@ const places = {
       }
       nodes.push(foundLabel("Songs", found.songs.length, found.more.songs), rows);
     }
+    // The songs and the albums that are what the words say of files (formats.js).
+    if (found.form) nodes.push(...formPart(found.words, found.form));
     // Under a long list the way to the lyrics is on top.
     if (nodes.length) nodes.unshift(lines.jump);
     const empty = nodes.length || lines.box.querySelector(".track") ? "" : found.words ? `Nothing found for "${found.words}".` : "Type something to search for.";
@@ -802,7 +822,7 @@ function samePlace(one, other) {
 }
 
 // What is said while it is asked for.
-const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", review: "Opening the folder.", import: "Asking Atlas." }[place.kind] || "Asking Navidrome.");
+const waitingFor = (place) => (!lineUp ? "Opening saved copy." : { orbits: "Loading your library…", history: "Getting what you listened to…", inbox: "Asking Atlas.", soulseek: "Asking Soulseek.", reimport: "Asking the NAS.", review: "Opening the folder.", import: "Asking Atlas." }[place.kind] || "Asking Navidrome.");
 
 // Goes somewhere. With `keep`, what is on show now is kept for Back. Going to what is on show already (a
 // press on its tab, or on the order the albums are in) goes to its top and asks whether anything has changed.
@@ -992,7 +1012,10 @@ function returnTo(from, to) {
 // Back brings them and when ATLAS comes to the front, unless that was done just now. When nothing is new, nothing is drawn.
 const LIVING = ["playlists", "playlist", "favorites"], JUST_NOW = 15 * 1000;
 function looksAgain() {
-  if (!pageIsFree() || !lineUp || !LIVING.includes(here.kind) || document.querySelector(".in-hand")) return;
+  if (!pageIsFree() || !lineUp || document.querySelector(".in-hand")) return;
+  // Of an album, which songs it lacks.
+  if (here.whole) here.whole.ask();
+  if (!LIVING.includes(here.kind)) return;
   if (here.absentMoves || performance.now() - here.answered > JUST_NOW) refreshUnasked();
 }
 // Nobody pressed for it, so nobody is told when it fails. The record has why.
@@ -1038,7 +1061,6 @@ function search(again) {
   clearTimeout(typing);
   const pageOn = byId("settings").hidden;
   closeSettings();
-  if (!lineUp) return;
   const words = searchBox.value.trim();
   const searching = Boolean(here) && here.kind === "search";
   if (!words || (searching && here.words === words && !again)) {
@@ -1181,13 +1203,14 @@ if (refreshOn) byId("back").after(forwardKey);
 function drawBack() {
   letsGo();
   keepPicks();
+  keepAlbumSet();
   closeEdit();
   severalOver();
   // The settings and the Now playing view stand in the library's place: Back leaves them.
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   forwardKey.disabled = ahead.length === 0 || settings;
-  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", loved: "favorites", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", reimport: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", loved: "favorites", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   drawSeen();
   for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
     const active = button.id === "go-" + part;
@@ -1205,6 +1228,7 @@ function drawSeen() {
   const root = byId("page");
   root.classList.toggle("on-map", map);
   byId("shows").hidden = !(seen && LISTS_ON[seen.kind]) || hasImports(seen);
+  byId("to-album").hidden = seen?.kind !== "reimport";
   openShows(false);
   followMoving();
   if (!map) root.classList.remove("map-only");
