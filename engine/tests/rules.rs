@@ -121,7 +121,9 @@ fn what_is_not_finished_or_wrong_is_said() {
     assert_eq!(sent("year", "intherange", &["1990"]).unwrap_err(), "Rule 1 isn't finished. Fill it in or take it out.");
     assert_eq!(sent("year", "is", &["nineties"]).unwrap_err(), "Rule 1: That isn't a number it can go by.");
     assert_eq!(sent("duration", "gt", &["3:75"]).unwrap_err(), "Rule 1: Write the length in minutes, like 3 or 3:30.");
-    assert_eq!(sent("dateadded", "after", &["June"]).unwrap_err(), "Rule 1: Write the day like 2025-06-24, or only 2025-06 or 2025.");
+    for day in ["June", "2025-02-31"] {
+        assert_eq!(sent("dateadded", "after", &[day]).unwrap_err(), "Rule 1: Write the day like 2025-06-24, or only 2025-06 or 2025.");
+    }
     assert_eq!(sent("lastplayed", "inthelast", &["0", "days"]).unwrap_err(), "Rule 1: Make that 1 or more.");
     assert_eq!(sent("rating", "is", &["5"]).unwrap_err(), "Rule 1: There is no such rule.");
     let mut wrong = draft(&[row("loved", "yes", &[])]);
@@ -223,6 +225,22 @@ fn rules_are_tried_on_the_library() {
     assert_eq!(titles(&[row("artistloved", "yes", &[]), row("playcount", "is", &["0"])]), "Charlie");
     assert_eq!(titles(&[row("playlist", "notinplaylist", &["pl-9"]), row("loved", "no", &[])]), "Bravo delta");
     assert_eq!(titles(&[row("bitdepth", "isnot", &["16"])]), "Charlie", "a file that has no depth isn't told apart by it");
+    // Rules made elsewhere may have a date in other ways. Navidrome takes each for the moment it stands for: a year is its first.
+    let dated = |way: &str, field: &str, when: Value| titles(&[json!({"kept": {way: {field: when}}})]);
+    for year in ["2026", "2026-01", "2026-01-01", "2026-01-01 00:00:00", "2026-01-01T00:00:00", "2026-01-01T00:00:00Z", "2025-12-31T19:00:00-05:00", "2025-12-31 19:00:00-05:00"] {
+        assert_eq!((dated("after", "lastplayed", json!(year)), dated("before", "lastplayed", json!(year))), ("Alpha".to_string(), "Bravo".to_string()), "{year}: one that was never played is neither");
+    }
+    for (when, after) in [("2026-12-20", "Alpha Bravo delta"), ("2026-12-20T09:59:59Z", "Alpha Bravo delta"), ("2026-12-20T05:00:00-05:00", ""), ("2026-12-20 12:00:00+05:00", "Alpha Bravo delta"), ("2026-12-21", ""), ("1960", "Alpha Bravo Charlie delta")] {
+        assert_eq!(dated("after", "dateadded", json!(when)), after, "{when}");
+    }
+    // A number that is not written as a text is less than any date there.
+    assert_eq!((dated("gt", "lastplayed", json!(2026)), dated("lt", "lastplayed", json!(2026))), ("Alpha Bravo".to_string(), String::new()));
+    // What is asked of a text is meant letter by letter.
+    assert_eq!((titles(&[row("title", "contains", &["l_h"])]), titles(&[row("title", "startswith", &["%"])]), titles(&[row("title", "endswith", &["TA"])])), (String::new(), String::new(), "delta".to_string()));
+    for when in ["June", "2026-13", "2026-02-31", ""] {
+        let told = rules::tried(&server, &shelf, &draft(&[json!({"kept": {"after": {"lastplayed": when}}})]), NOW).unwrap();
+        assert_eq!((&told["count"], told["why"].as_str().unwrap().is_empty()), (&Value::Null, false), "{when}: Navidrome has no such date");
+    }
     // Rows that are not finished don't count, and are named.
     let told = rules::tried(&server, &shelf, &draft(&[row("genre", "is", &[]), row("loved", "yes", &[]), row("year", "is", &["x"])]), NOW).unwrap();
     assert_eq!((&told["count"], &told["seconds"], &told["open"], &told["wrong"][0]["at"]), (&json!(1), &json!(200), &json!([0]), &json!(2)));

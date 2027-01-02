@@ -1,5 +1,6 @@
 //! The engine's own list of the whole library, for when there is no connection: every song, album and artist. The pages are
-//! made from it then (`pages`), and a search is answered from it (`finding`).
+//! made from it then (`pages`), and a search is answered from it (`finding`). What a search says of files, "24/96", is found in it
+//! with a connection too (`formats`).
 //!
 //! - It is one file in a folder that stays, beside the settings: what the system empties may be gone when it is needed most.
 //! - It is read anew behind everything else, when Navidrome says that the library has changed (`Server::library_sign`), and
@@ -26,9 +27,11 @@ use crate::subsonic::{Album, Filed, Letter, Server, Someone, Song};
 use crate::when::plain;
 
 mod finding;
+mod formats;
 mod pages;
 mod sung;
 
+pub use formats::{Beside, asks_for, not_yet};
 pub(crate) use pages::About;
 pub use pages::Known;
 

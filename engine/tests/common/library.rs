@@ -64,6 +64,20 @@ impl Library {
         self
     }
 
+    /// Has a song be another file: "flac 24 96000 2900". A depth of 0 is none, as with an MP3.
+    pub fn file(&mut self, id: &str, file: &str) -> &mut Library {
+        let song = self.songs.iter_mut().find(|song| song["id"] == id).unwrap();
+        let [suffix, depth, rate, bits] = file.split(' ').collect::<Vec<_>>()[..] else { panic!("{file}") };
+        song["suffix"] = suffix.into();
+        for (what, number) in [("bitDepth", depth), ("samplingRate", rate), ("bitRate", bits)] {
+            song[what] = number.parse::<u32>().unwrap().into();
+        }
+        if depth == "0" {
+            song.as_object_mut().unwrap().remove("bitDepth");
+        }
+        self
+    }
+
     /// A few records with what is hard to find: accents, marks, Japanese, and who wrote it.
     pub fn small() -> Library {
         const UTADA: Who = ("p-utada", "宇多田ヒカル", "Utada, Hikaru");
@@ -152,6 +166,10 @@ impl Library {
             "/rest/search3" => {
                 let words = call.param("query").unwrap_or_default().to_lowercase();
                 Reply::ok(&format!(r#""searchResult3":{}"#, json!({"song": self.songs.iter().filter(|song| song["title"].as_str().unwrap().to_lowercase().contains(&words)).collect::<Vec<_>>()})))
+            }
+            "/rest/getStarred2" => {
+                let loved = |all: &[Json]| all.iter().filter(|one| one["starred"].is_string()).cloned().collect::<Vec<_>>();
+                Reply::ok(&format!(r#""starred2":{}"#, json!({"song": loved(&self.songs), "album": loved(&self.albums)})))
             }
             "/rest/getAlbum" => match self.albums.iter().find(|album| album["id"] == id) {
                 Some(album) => {

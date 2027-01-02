@@ -30,6 +30,8 @@
   const maker = (n) => ({ id: `p-${n}`, name: ["Kit Moran", "Jo Brandt", "Sam Oduya", "Ana Lenz-Hartmann", "Wren"][n % 5], photo: n % 2 ? null : `ph00000000000000${n}0.webp`, songs: 126 - n * 25 });
   const many = (count, make) => Array.from({ length: count }, (unused, n) => make(n));
   const marked = (page) => ({ mark: "m", page });
+  // And where it counts that the same is not handed over twice.
+  const toldOnce = (page, have) => (have === JSON.stringify(page) ? { same: true } : { mark: JSON.stringify(page), page: JSON.parse(JSON.stringify(page)) });
   // An album's own settings (album.js), as engine/src/album.rs tells them. A step changes any part of the answers in `FAKE_SET`, and
   // ends the job that is at work with `FAKE_SET.ends`.
   const nowhere = { says: "", found: "", looking: false, looked: null, until: null, why: null, finds: [] };
@@ -418,7 +420,16 @@
     // A whole list as it was (lists-steps.js has one that changes).
     list_again: ({ list, order, have }) => (have.every(Boolean) ? { same: true } : { parts: have.map((unused, at) => answers[list]({ order, from: at * (list === "songs" ? 100 : 60) })) }),
     library: ({ have }) => unlessHad({ albums: { count: 385, newest: many(14, album) }, artists: { count: 120, often: many(14, (n) => ({ id: `ar-${n}`, name: ARTISTS[n % 5], albums: 13 - n || 1 })) }, songs: { count: 4819, most: many(8, song) }, ...(window.FAKE_LIBRARY || {}) }, have),
-    album: ({ id }) => marked({ ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) }),
+    // `FAKE_ALBUM` is what else is told of an album, and `FAKE_RELEASE` which songs of its release are not here (`absent::on_album`).
+    album: ({ id, have }) => {
+      const page = { ...album(Number(id.slice(3))), discs: 1, tracks: many(10, song) };
+      return window.FAKE_ALBUM ? toldOnce({ ...page, ...window.FAKE_ALBUM(id, song) }, have) : marked(page);
+    },
+    album_songs: async ({ id, songs, have }) => {
+      if (window.FAKE_RELEASE_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_RELEASE_WAIT));
+      const nobody = { state: "unsure", count: null, line: "", stands: "", all: null, off: null, retry: null, missing: 0, discs: 1, more: null, again_in: null, anew: false, rows: [] };
+      return toldOnce({ ...nobody, ...(window.FAKE_RELEASE ? window.FAKE_RELEASE(id, songs) : {}) }, have);
+    },
     // A sleeve: a square of one colour on another, by its id, or as a step wants all of them (`FAKE_SLEEVE`).
     cover_bytes: async ({ path }) => {
       const id = decodeURIComponent(path.split("/")[2]);
@@ -718,7 +729,22 @@
     },
     artist_most: () => ({ songs: window.FAKE_MOST ? window.FAKE_MOST({ many, song }) : [] }),
     artist: ({ id }) => marked({ id, name: "Tall Houses", ...window.FAKE_ARTIST, albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
-    search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
+    // With `FAKE_FORM`, `{songs, albums, names}`, the words say something of files too: so many songs and albums are so. Without `names`
+    // nothing has the words in its name.
+    search: ({ words, more }) => {
+      const of = window.FAKE_FORM, says = "24 bit, 96 kHz", others = words.replace("24/96", "").trim();
+      const part = (list, from, most) => {
+        const all = of[list], make = list === "songs" ? (n) => ({ ...song(n + from), readout: "FLAC 24/96" }) : (n) => ({ ...album(n + from), some: (n + from) % 4 === 1 ? "3 of 10 songs" : null });
+        return { [list]: many(Math.min(most, all - from), make), next: from + most < all ? from + most : null, total: all };
+      };
+      if (more) return marked(part(more.list, more.from || 0, more.all ? of[more.list] : more.list === "songs" ? 100 : 60));
+      const none = of && !of.names, page = { words, artists: none ? [] : [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: none ? [] : many(4, album), songs: none ? [] : many(8, song), more: { artists: false, albums: false, songs: false } };
+      if (of) {
+        const line = of.songs ? `${says}: ${of.songs} songs, ${of.albums} albums` : `${says}: ${of.waits ? "your library is still being read. Try again in a minute." : "no songs"}`;
+        page.form = { says, words: others, name: [others, says].filter(Boolean).join(" · "), line, artists: others && of.songs ? [{ id: "ar-2", name: "Mira Vale", albums: 2 }] : [], albums: part("albums", 0, 24), songs: part("songs", 0, 50) };
+      }
+      return marked(page);
+    },
     // What is found in the lyrics (`FAKE_LINES`, how many songs): nothing, unless a step says so. `FAKE_LINES_WAIT` in ms.
     search_lines: async ({ words, all }) => {
       if (window.FAKE_LINES_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_LINES_WAIT));

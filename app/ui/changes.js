@@ -34,13 +34,18 @@ const CHANGES = [
       "In the Inbox, a song of a playlist can be imported alone: the plus in its row, or the right mouse button.",
       "On this day also shows the songs that are not in your library, in grey, each with a bookmark that puts it on your wishlist.",
       "Give each of your devices a name: the pencil beside it in Devices.",
-      "Play there: a song, several, an album, a playlist or the Daily mix plays on another of your devices. What plays here plays on."
+      "Play there: a song, several, an album, a playlist or the Daily mix plays on another of your devices. What plays here plays on.",
+      "An album's page shows every song of its release. The ones you do not have stand greyed in their place, each with a bookmark, and one key puts the whole album on your wishlist.",
+      "Search understands 24/96, 24 bit, 96 kHz, 320 kbps, FLAC and hi-res, alone or with a name."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",
       "In the new look, the panel of a new version is new, by Astra, with two large keys.",
       "The heart stands right after Play, on the page of an album and of an artist.",
       "The Daily mix is the same on all your devices. Get a new one on one, and the others have it too.",
+      "When the connection drops just as you change a playlist, ATLAS looks whether it was done, and you still get your Undo. A playlist shown from its saved copy says so.",
+      "Undoing a move that stopped half way puts the right song back, also when it is in the playlist twice.",
+      "Smart playlists with a date show the right number of songs while you edit them.",
       "Shut the queue beside the map, and the map goes evenly to its new place instead of jumping.",
       "The Daily mix and On this day are on Explore only. Playlists begins with your month.",
       "Next and any other song play at once, also while the song after this one does not come. After a break in the line the music goes on, and a song always plays to its end.",

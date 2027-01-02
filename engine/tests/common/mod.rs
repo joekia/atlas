@@ -358,6 +358,11 @@ impl Reply {
         reply
     }
 
+    /// None at all: the line closes, and whoever asked can't know whether it was done.
+    pub fn lost() -> Reply {
+        Reply::page(0, "", b"")
+    }
+
     pub fn redirect(status: u16, location: String) -> Reply {
         Reply { status, content_type: "text/plain", body: Vec::new(), location: Some(location), announced_length: None, content_range: None, more: Vec::new() }
     }
@@ -499,6 +504,9 @@ fn serve(stream: TcpStream, answer: &impl Fn(&Call) -> Reply, seen: &Mutex<Vec<C
     };
     seen.lock().unwrap().push(call.clone());
     let reply = answer(&call);
+    if reply.status == 0 {
+        return stream.shutdown(std::net::Shutdown::Both);
+    }
     let mut stream = stream;
     let location = reply.location.map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
     let location = match reply.content_range {

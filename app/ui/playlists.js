@@ -650,6 +650,9 @@ async function playlistPlace(place, have) {
     return null;
   }
   const list = got.page;
+  // It is the copy that was kept. The Rust side knew before this one that there is no connection, which is said at once: once it is
+  // back the page is asked for again (checkLine).
+  if (list.offline && lineUp) drawLine({ up: false, seconds: 0 });
   const songs = list.tracks;
   const absent = list.absent ? list.absent.songs : [];
   place.absentMoves = Boolean(list.absent_why) || absent.some((one) => one.stands === "moving" || (one.line && !one.stands && one.wanted));
