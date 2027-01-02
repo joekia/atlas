@@ -60,6 +60,42 @@ module.exports = async ({ part, open, is, shot }) => {
     is("a switch that is turned off and on again leaves the page as it says", (await see(() => byId("where").textContent)) === all);
     await see(() => (window.SLOW = {}));
 
+    // ---- Two fast presses in a playlist
+    await to({ kind: "playlist", id: "pl-1" });
+    await see(() => (window.LATE.playlist_take = 250));
+    const whole = (await songs()).split(",");
+    await page.locator('#view .track [title="Take out of the playlist"]').nth(2).dblclick({ delay: 20 });
+    await until((many) => view.querySelectorAll(".track").length === many - 1, whole.length);
+    await wait(500);
+    is("an x that is pressed twice takes its song out once, and no red line comes", (await asked("playlist_take")).length === 1 && (await songs()) === whole.filter((unused, at) => at !== 2).join() && await see(() => !document.querySelector(".is-wrong:not(:empty, [hidden])")?.checkVisibility()));
+    await to({ kind: "playlist", id: "pl-2" });
+    await see(() => Object.assign(window.LATE, { playlist_places: 250 }));
+    const order = (await songs()).split(",");
+    await page.locator("#view .grip").nth(0).focus();
+    await page.keyboard.press("ArrowDown");
+    await wait(60);
+    await page.keyboard.press("ArrowDown");
+    await wait(1200);
+    is("the arrow pressed twice moves a song by two", (await songs()) === [order[1], order[2], order[0], ...order.slice(3)].join());
+    is("and the keyboard is still on it", await see((song) => document.activeElement.matches(".grip") && document.activeElement.closest(".track").dataset.song === song, order[0]));
+    await see(() => (window.LATE = { month_make: 250 }));
+    await to({ kind: "playlists" });
+    await page.locator("#view .month .ma-btn", { hasText: "Make it" }).dblclick({ delay: 20 });
+    await wait(900);
+    is("Make it, pressed twice, makes the month's playlist once", (await asked("month_make")).length === 1 && await see(() => Boolean(view.querySelector('.month [data-sign="play"]'))));
+    await see(() => Object.assign(window, { LATE: {}, SLOW: { playlists: 400 } }));
+    await until(() => view.querySelectorAll(".month-more .month-song").length > 6);
+    const [added, where] = await see(() => {
+      const strip = view.querySelector(".month-more .month-strip"), some = [...strip.children].slice(3, 5);
+      strip.scrollLeft = 150;
+      some[0].querySelector(".mini").click();
+      setTimeout(() => some[1].querySelector(".mini").click(), 250);
+      // (the new look has it stop at a cover)
+      return [some.map((one) => one.dataset.song), strip.scrollLeft];
+    });
+    is("two songs that are added to the month one right after the other are both in it, and the row stays where it was", await until((added) => added.every((song) => view.querySelector(`.month-in > .month-strip [data-song="${song}"]`)), added, 3000) && await until((where) => view.querySelector(".month-more .month-strip").scrollLeft === where, where, 1000));
+    await see(() => (window.SLOW = {}));
+
   }
 
   if (part("robust-long")) {
