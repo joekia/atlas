@@ -2739,3 +2739,83 @@ fn a_song_that_there_is_no_time_left_to_mix_is_said_to_come_as_it_is() {
     assert_eq!((deck.told(0)["song"].as_str(), deck.told(0)["mix"]["next"].as_str(), deck.told(0)["mix"]["on"].as_bool()), (Some("a"), Some("b"), Some(false)));
     on.store(false, Ordering::SeqCst);
 }
+
+// ---- The next song does not arrive, or can't be read on
+
+/// A song whose bytes stop coming at `at`, as they do when the line is away: who reads on waits until `stop` is set.
+struct Hangs {
+    file: Cursor<Vec<u8>>,
+    at: u64,
+    stop: Arc<AtomicBool>,
+    waits: Arc<AtomicBool>,
+}
+
+impl Read for Hangs {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.file.position() < self.at {
+            return self.file.read(out);
+        }
+        self.waits.store(true, Ordering::SeqCst);
+        while !self.stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        Err(std::io::Error::other("the song was stopped"))
+    }
+}
+
+impl Seek for Hangs {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+/// A long song plays, and the one after it stops arriving at `at`: the playing thread waits for it. The device has most of the
+/// first one by then, and takes no more for now.
+fn waits_for_the_next(at: u64) -> (Rig, Arc<Deck>, Vec<i32>) {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(500_000);
+    let deck = Arc::new(rig.deck());
+    let waits = Arc::new(AtomicBool::new(false));
+    let theirs = waits.clone();
+    deck.follow_with(Box::new(move |now| {
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader = Hangs { file: Cursor::new(long().0), at, stop: stop.clone(), waits: theirs.clone() };
+        (now == "song").then(|| Follower { name: "b".to_string(), reader: Box::new(reader), stop, joined: false })
+    }));
+    let (file, whole) = long();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    until("the next song to be waited for", || waits.load(Ordering::SeqCst) && rig.held.load(Ordering::SeqCst));
+    (rig, deck, whole)
+}
+
+/// Next, or a song that is on the device, pressed while the line is away. The next song is being opened then, or read on in.
+#[test]
+fn another_song_plays_at_once_while_the_next_one_does_not_arrive() {
+    for at in [0, 100_000] {
+        let (rig, deck, _) = waits_for_the_next(at);
+        let theirs = deck.clone();
+        let other = thread::spawn(move || theirs.play("c", Box::new(Cursor::new(tone().0)), Arc::default()));
+        rig.held.store(false, Ordering::SeqCst);
+        until("the other song to be answered for", || other.is_finished());
+        assert_eq!(other.join().unwrap()["then"], "engine");
+        until_state(&deck, 2, "ended");
+        assert_eq!(rig.opened()[1].heard, tone().1);
+    }
+}
+
+#[test]
+fn a_stop_and_a_jump_hold_while_the_next_song_does_not_arrive() {
+    for at in [0, 100_000] {
+        let (_rig, deck, _) = waits_for_the_next(at);
+        deck.stop();
+        until_state(&deck, 1, "stopped");
+        // A jump is one in the song that plays, and that goes on from there to its end. (This device takes 512 samples at a time, and
+        // leaves what is less than that until there is more.)
+        let (rig, deck, whole) = waits_for_the_next(at);
+        let (handed, rest) = (rig.handed(), &whole[88_200..whole.len() - 512]);
+        deck.jump(1.0);
+        rig.held.store(false, Ordering::SeqCst);
+        until("the song to go on from there to its end", || rig.handed() >= handed + rest.len());
+        assert!(rig.opened()[0].heard[handed..handed + rest.len()] == *rest, "it does not go on from there");
+    }
+}
