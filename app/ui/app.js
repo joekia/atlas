@@ -306,7 +306,8 @@ function markFiles() {
         row.classList.toggle("on-disk", local);
         row.classList.toggle("needs-download", !local);
         const button = row.querySelector(".track-title, .queue-song");
-        button.title = local ? "Available offline" : "Requires a connection";
+        // (a song of the month has a key with words of its own, months.js)
+        if (button) button.title = local ? "Available offline" : "Requires a connection";
       }
     } catch (why) {
       note(`Could not check saved songs. ${why}`);

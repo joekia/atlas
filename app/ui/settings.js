@@ -366,6 +366,8 @@ async function openSettings(tab = "Settings") {
   // A page that was loaded anew goes back to them at once, before the last scripts have been read.
   await scriptsRead();
   if (byId("top").hidden || !byId("settings").hidden) return;
+  // A search that still waits would close them again.
+  clearTimeout(typing);
   closeNow();
   scrolledTo = scroller().scrollTop;
   byId("library").hidden = true;

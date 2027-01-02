@@ -118,8 +118,12 @@ function monthBand(list, songs) {
     buttonIcon(play, "play", `Play · ${name}`);
     keys.append(play, editKey("ma-icon", name, () => listEdits(list)));
   } else {
+    let asks = false;
     const make = async () => {
+      if (asks) return;
+      asks = true;
       if ((await changeList("month_make", { month, songs: [] })) !== undefined) await refresh(true);
+      asks = false;
     };
     cover = press("month-cover is-new online-only", make);
     cover.innerHTML = `<svg viewBox="0 0 14 14" aria-hidden="true">${SIGNS.more}</svg>`;
@@ -137,11 +141,13 @@ function monthBand(list, songs) {
   band.append(cover, inside);
   if (!list || !list.fixed) band.append(monthMore(list, songs));
   boxLight(band, list ? [...new Set([...songs.map((song) => song.cover), list.cover].filter(Boolean))].slice(0, BAND_COVERS) : [], list && list.turn);
-  // Once it is on the page: the song that was just added comes in, where it can be seen.
+  // Once it is on the page: the song that was just added comes in, where it can be seen. A band that was overtaken by a newer
+  // one never gets there.
   if (monthAdded.song) {
-    const { song, scroll } = monthAdded;
-    monthAdded.song = "";
     requestAnimationFrame(() => {
+      const { song, scroll } = monthAdded;
+      if (!song || !band.isConnected) return;
+      monthAdded.song = "";
       const added = [...strip.children].find((chip) => chip.dataset.song === song), others = band.querySelector(".month-more .month-strip");
       if (others) others.scrollLeft = scroll;
       if (!added) return;

@@ -794,7 +794,10 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
         hold(&window, left.pinned);
     })?;
     #[cfg(target_os = "windows")]
-    pc::round_corners(&window);
+    {
+        pc::round_corners(&window);
+        pc::stands_up(&window);
+    }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     drop(window);
     tell_mini(app, true);
@@ -1104,6 +1107,7 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 pc::follow(&window);
                 pc::icons(&window);
+                pc::stands_up(&window);
                 // The taskbar shows it, and there may be two: ATLAS and ATLAS Canary.
                 window.set_title(app.config().product_name.as_deref().unwrap_or("ATLAS"))?;
                 window.show()?;

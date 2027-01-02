@@ -246,8 +246,20 @@ async function chooseCover(id) {
 
 // ---- Moving songs
 
+// What changes the songs of a playlist goes by their places on the page. Until it shows what came of the last change they are
+// old ones: another press is let go until then, and an arrow waits for it (makeGrip). None while nothing is asked.
+let inTurn = null;
+async function takeTurn(act) {
+  if (inTurn) return;
+  try {
+    await (inTurn = act());
+  } finally {
+    inTurn = null;
+  }
+}
+
 // These songs go to other places: `ways` are `{at, song, to}`. Then the playlist is asked for again, and drawn as it is now.
-async function moveSongs(list, ways, title) {
+const moveSongs = (list, ways, title) => takeTurn(async () => {
   if ((await changeList("playlist_places", { id: list.id, songs: ways })) === undefined) {
     return;
   }
@@ -258,7 +270,7 @@ async function moveSongs(list, ways, title) {
   if (grip) {
     grip.focus({ preventScroll: true });
   }
-}
+});
 
 // What becomes of these rows in front of the one that is `to` among the `others`, or at the end: `ways` for moveSongs. Navidrome
 // counts songs whose file is away too, which are not among the rows.
@@ -283,13 +295,15 @@ function makeGrip(row, list, songs, at) {
     const other = { ArrowUp: songs[at - 1], ArrowDown: songs[at + 1] }[event.key];
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
-      if (other && !event.repeat) {
+      // The song is on its way still: it goes on from where it comes to stand, if the keyboard is on it then.
+      if (inTurn && !event.repeat) inTurn.then(() => document.activeElement.matches(".grip") && document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, cancelable: true })));
+      else if (other && !event.repeat) {
         moveSongs(list, [{ at: song.at, song: song.id, to: other.at }], song.title);
       }
     }
   });
   grip.addEventListener("pointerdown", (event) => {
-    if (!lineUp) return;
+    if (!lineUp || inTurn) return;
     if (event.button !== 0) {
       return;
     }

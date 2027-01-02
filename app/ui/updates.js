@@ -43,6 +43,8 @@ for (const happening of ["pointerdown", "pointermove", "keydown", "wheel", "inpu
   window.addEventListener(happening, (event) => {
     // A pointer that only moves over the page is not doing anything.
     if (event.type !== "pointermove" || event.buttons) touchedAt = performance.now();
+    // Nor is a button held down: it was let go where the page did not hear of it.
+    else pressed = false;
     if (event.type === "pointerdown") pressed = true;
   }, { capture: true, passive: true });
 }
@@ -54,7 +56,7 @@ for (const happening of ["pointerup", "pointercancel", "blur"]) {
 // show (news-screen.js): it is left there until it is closed.
 function isQuiet() {
   return byId("news").hidden && (document.hidden || (
-    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open && !hubIsOpen() && !(barOnShow() && notesOpen.some((one) => one.clock))
+    !pressed && performance.now() - touchedAt > 1500 && !isTyping(document.activeElement) && !byId("ask").open && !hubIsOpen() && !several.rows.size && !(barOnShow() && notesOpen.some((one) => one.clock))
   ));
 }
 
@@ -63,8 +65,9 @@ function soundIsOurs() {
   return playing.opening || (playing.by === "other" && playing.goes);
 }
 
-// What a place in the library needs to be gone to again: what it is, and for the map where it was looked at from.
-const bare = ({ kind, id, tab, order, words, off, camera }) => ({ kind, id, tab, order, words, off, camera });
+// What a place in the library needs to be gone to again: what it is, for the map where it was looked at from, and for a smart
+// playlist its rules as they are on the page (smart.js).
+const bare = ({ kind, id, tab, order, words, off, camera, draft, name, was, offered, folder }) => ({ kind, id, tab, order, words, off, camera, draft, name, was, offered, folder });
 
 function keepPlace() {
   const root = byId("page").classList;
@@ -219,7 +222,7 @@ function startUpdates() {
     if (updates?.state !== "fetching") said("update-said", "Asking GitHub.", false);
     tauri.core.invoke("update_check");
   });
-  byId("update-restart").addEventListener("click", () => tauri.core.invoke("update_restart"));
+  byId("update-restart").addEventListener("click", () => tauri.core.invoke("update_restart").catch((why) => said("update-said", String(why), true)));
   byId("update-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const key = byId("update-key").value;

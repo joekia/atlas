@@ -3,10 +3,12 @@
 //! own at the right end of the row, where Windows has them.
 //!
 //! This file holds the rule: where the Mac's buttons stand, what a double click on the row does there, and where on the
-//! screen a key of the page's is. The windows are the app's (`app/src/row.rs`), and the row is the page's
-//! (`app/ui/window-row.js`).
+//! screen a key of the page's is. And when a page that died is loaded again (`app/src/pc.rs`). The windows are the app's
+//! (`app/src/row.rs`), and the row is the page's (`app/ui/window-row.js`).
 //!
 //! Everything is in the units a page has: a point on the Mac, however many dots of the screen that is.
+
+use std::time::Duration;
 
 /// The height of the top row: a share of the window's height, and never less or more than this. The page has the same numbers
 /// (`--header` in app/ui/orbits.css), and tools/check-pages.py compares them.
@@ -52,6 +54,12 @@ pub fn twice(kept: Option<&str>) -> Twice {
         // "Maximize", and "Fill" on newer ones: a window that was enlarged goes back the same way.
         _ => Twice::Enlarge,
     }
+}
+
+/// How long until a page whose browser died is loaded again. `since` is how long ago that was done last: at once the first time,
+/// and then once a minute at most, for one that dies every time.
+pub fn again_in(since: Option<Duration>) -> Duration {
+    since.map_or(Duration::ZERO, |since| Duration::from_secs(60).saturating_sub(since))
 }
 
 /// Where a key of the page's stands in the window, in whole dots of the screen: left, top, width and height. The page's own

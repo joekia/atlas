@@ -51,6 +51,9 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_Debug", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem",
 ] }
 
+# Windows' browser, in the version Tauri is built on, so nothing new is fetched: to hear that a page died (src/pc.rs).
+webview2-com = "0.39"
+
 # Symphonia is built the release way always, as in engine/Cargo.toml, which says why: its sums are meant to
 # wrap around, and a debug build turns each wrap into a crash. Cargo reads profiles only from the Cargo.toml
 # of what is being built, so the engine's own list does nothing for the app. tools/nas-check-app.sh checks
