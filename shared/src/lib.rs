@@ -12,6 +12,7 @@
 
 mod commands;
 mod connect;
+mod downloads;
 mod home;
 mod silent;
 pub mod update;
