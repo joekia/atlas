@@ -1111,9 +1111,11 @@ pub fn open(server: &Server, id: Option<&str>) -> Result<Json, String> {
     Ok(json!({"id": id, "name": list.name, "draft": draft, "was": list.rules, "offered": offered}))
 }
 
-/// The rules of a playlist in words, for its page, or None when it has none.
-pub fn on_page(server: &Server, id: &str, lists: &[Playlist]) -> Option<Json> {
-    server.ruled(id).ok().flatten().map(|list| told(&list.rules, &names_of(lists)))
+/// The rules of a playlist in words, for its page, or None when it has none. Why they could not be read goes on the page too, as
+/// `rules_why`: without it a smart playlist would look like one that has none.
+pub fn on_page(server: &Server, id: &str, lists: &[Playlist]) -> Result<Option<Json>, String> {
+    let list = server.ruled(id).map_err(|why| format!("Its rules could not be read just now. {}", in_words(why)))?;
+    Ok(list.map(|list| told(&list.rules, &names_of(lists))))
 }
 
 /// Saves a smart playlist, or makes one when there is no id: `{id, name}`. Navidrome is asked for its songs right away,

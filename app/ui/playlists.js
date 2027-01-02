@@ -634,6 +634,7 @@ async function playlistPlace(place, have) {
     about.append(smartTold(list));
   } else if (list.fixed) {
     about.append(el("p", "small", "Navidrome fills this one by itself. Its songs can't be changed here."));
+    if (list.rules_why) about.append(el("p", "small is-wrong", list.rules_why));
   }
   const head = el("div", "album-head");
   head.append(editCover(largeCover(list.cover, list.turn), name, edits), about);
