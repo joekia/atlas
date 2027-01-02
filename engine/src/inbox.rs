@@ -575,7 +575,8 @@ fn put_together(one: &Value) -> u64 {
 }
 
 /// What Doctor is doing with a folder, and what it could not do. Each is empty when there is no such thing. An import that
-/// is over has its folder still there when Doctor would not do it, which it calls done and gives its reason.
+/// is over has its folder still there when Doctor would not do it, which it calls done and gives its reason, or when a part
+/// of it was left (`what_stayed`).
 fn a_job(job: &Value) -> (String, String) {
     let what = match job["op"].as_str() {
         Some("import") => "Importing",
@@ -587,7 +588,10 @@ fn a_job(job: &Value) -> (String, String) {
         Some("queued") => (format!("{what} next"), String::new()),
         Some("running") => (what.to_string(), String::new()),
         Some("failed") => (String::new(), text(&job["msg"]).trim_start_matches("Error: ").to_string()),
-        Some("done") if job["op"] == "import" && !["Imported", "Added"].iter().any(|start| text(&job["msg"]).starts_with(start)) => (String::new(), text(&job["msg"]).to_string()),
+        Some("done") if job["op"] == "import" => {
+            let said = text(&job["msg"]);
+            (String::new(), if ["Imported", "Added"].iter().any(|start| said.starts_with(start)) { what_stayed(said) } else { said.to_string() })
+        }
         _ => (String::new(), String::new()),
     }
 }
@@ -600,6 +604,14 @@ struct Wanted<'a> {
 }
 
 fn on_their_way(wants: &Value) -> Vec<Wanted<'_>> {
+/// What an import that went well left in its folder, out of Doctor's words for it: "Added 3 songs to …: it now has 12. 1 stayed
+/// in the Inbox, because it isn’t on the release you have: “Nanou2”.", or "Imported … (1 album(s) in the folder skipped)."
+fn what_stayed(said: &str) -> String {
+    let songs = said.find(" stayed in the Inbox, because ").map(|at| said[said[..at].rfind(' ').map_or(0, |space| space + 1)..].to_string());
+    let albums = said.split_once(" album(s) in the folder skipped)").and_then(|(before, _)| before.rsplit_once('(')?.1.parse::<u64>().ok());
+    songs.or_else(|| albums.map(|many| format!("{} in this folder {} still here.", plural(many, "album", "albums"), if many == 1 { "was skipped, and is" } else { "were skipped, and are" }))).unwrap_or_default()
+}
+
     let comes = |one: &&Value| one["have"].is_null() && one["hold"] != true && matches!(one["dl"]["state"].as_str(), Some("queued" | "downloading" | "checking"));
     let wanted = |want| Wanted { want, title: spaced(text(&want["title"])), artist: spaced(text(&want["artist"])) };
     wants.as_array().into_iter().flatten().filter(comes).map(wanted).filter(|one| !one.title.trim().is_empty() && !one.artist.trim().is_empty()).collect()

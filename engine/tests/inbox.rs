@@ -243,7 +243,7 @@ fn what_waits_in_the_inbox() {
         "key": "new", "title": "Album 2", "artist": "Mira Vale", "into": null, "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · 3 downloads in one · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "", "bundle": null,
     }));
     // An import that Doctor calls done and yet did not do says why.
-    assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", ""]);
+    assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", "1 album in this folder was skipped, and is still here."]);
     assert_eq!([&waiting[1]["doing"], &waiting[5]["failed"], &waiting[5]["title"], &waiting[5]["percent"]], [&json!("Importing"), &json!("beets stopped."), &json!("Album 7 and 1 more"), &json!(71)]);
     // Without a match, the folder's own name is all there is.
     assert_eq!([&waiting[6]["title"], &waiting[6]["artist"], &waiting[6]["percent"], &waiting[6]["facts"]], [&json!("Folder what"), &Value::Null, &Value::Null, &json!("12 songs · 412 MB · 2 hours ago")]);
@@ -254,6 +254,18 @@ fn what_waits_in_the_inbox() {
 }
 
 #[test]
+#[test]
+fn what_an_import_left_in_the_inbox_is_said_on_its_folder() {
+    let left = |said: &str| {
+        let page = json!({"inbox": {"items": [folder("x", "look", NOW.time, json!({"best": [best(1, 98, json!({}))], "job": {"op": "import", "state": "done", "msg": said}}))]}});
+        inbox::told(&page, NOW)["waiting"][0]["failed"].as_str().unwrap().to_string()
+    };
+    assert_eq!(left("Added 3 songs to Palace – So Long Forever: it now has 12 of 12 songs. 1 stayed in the Inbox, because it isn’t on the release you have: “Live”."), "1 stayed in the Inbox, because it isn’t on the release you have: “Live”.");
+    assert_eq!(left("Imported Mira Vale – Glasswork (2 album(s) in the folder skipped). The copy you had is in the trash."), "2 albums in this folder were skipped, and are still here.");
+    // With nothing left there is nothing to say, also of an album with such a name.
+    assert_eq!([left("Imported Mira Vale – Glasswork."), left("Imported Mira Vale – Glasswork (Deluxe). Kept the animated cover from the copy you had.")], ["", ""]);
+}
+
 fn a_download_is_told_of_before_doctor_has_checked_it() {
     let coming = |name: &str, state: &str, ago: i64| json!({"name": name, "files": 1, "size": 55_000_000, "since": (NOW.time - ago) as f64 + 0.5, "state": state, "due": if state == "settling" { json!(NOW.time + 60) } else { Value::Null }});
     let page = |items: Value, coming: Value| inbox::told(&json!({"soulseek": soulseek(), "searches": [], "inbox": {"trashDays": 14.0, "items": items, "coming": coming}}), NOW);
