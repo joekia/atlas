@@ -986,8 +986,11 @@ const OrbitLook = (() => {
         let by = Math.round(clamp(up ? Y - 14 - S : Y + 14, y0 + 6, y1 - S - 6));
         if (keep && bx < keep[2] + 5 && bx + S > keep[0] - 5 && by < keep[3] + 5 && by + S > keep[1] - 5) by = Math.round(Math.max(y0 + 6, keep[1] - S - 6));
         const cover = this.picture(f, f.tracks[i].song.cover);
-        if (cover) c.drawImage(cover, bx, by, S, S);
-        else { c.fillStyle = "rgb(24,24,26)"; c.fillRect(bx, by, S, S); }
+        if (cover) {
+          // Not every cover is square: what is over at the sides is left out, as everywhere else.
+          const wide = cover.naturalWidth, tall = cover.naturalHeight, side = Math.min(wide, tall);
+          c.drawImage(cover, (wide - side) / 2, (tall - side) / 2, side, side, bx, by, S, S);
+        } else { c.fillStyle = "rgb(24,24,26)"; c.fillRect(bx, by, S, S); }
         c.fillStyle = ink(.9);
         this.bar(f, c, bx - 1, by - 1, S + 2, 1); this.bar(f, c, bx - 1, by + S, S + 2, 1); this.bar(f, c, bx - 1, by - 1, 1, S + 2); this.bar(f, c, bx + S, by - 1, 1, S + 2);
         this.corners(f, c, X, Y, 7, 3);
