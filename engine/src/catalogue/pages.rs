@@ -31,6 +31,24 @@ pub(super) struct Here {
     pub songs: Vec<bool>,
 }
 
+/// What a download of everything needs to know of a song, and tells of one.
+#[derive(Serialize)]
+pub(crate) struct About {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub album_id: Option<String>,
+    /// Whose page the album stands on.
+    #[serde(skip)]
+    pub album_by: Option<String>,
+    /// The album's.
+    pub cover: Option<String>,
+    pub track: Option<u32>,
+    /// How many songs the album has.
+    pub of: Option<u32>,
+}
+
 /// How long what can be played now is believed to be what it was.
 const HERE_GOOD: Duration = Duration::from_secs(10);
 
@@ -146,6 +164,50 @@ impl Known {
             plays: song.plays.into(),
             year: known(song.year),
         }
+    }
+
+    // ---- For a download of all of it
+
+    /// A song by its number.
+    pub(crate) fn about(&self, id: &str) -> Option<About> {
+        self.list.songs.iter().position(|song| *song.id == *id).map(|at| self.about_at(at))
+    }
+
+    fn about_at(&self, at: usize) -> About {
+        let (song, track) = (self.song_at(at), &self.list.songs[at]);
+        let album = track.album.and_then(|at| self.list.albums.get(at as usize));
+        About {
+            id: song.id,
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            album_id: song.album_id,
+            album_by: album.and_then(|album| self.id_of(&album.by)),
+            cover: song.cover_art,
+            track: song.track,
+            of: album.map(|album| album.songs),
+        }
+    }
+
+    /// Every song.
+    pub(crate) fn everything(&self) -> Vec<About> {
+        (0..self.count()).map(|at| self.about_at(at)).collect()
+    }
+
+    /// How many albums there are.
+    pub(crate) fn albums_count(&self) -> usize {
+        self.list.albums.len()
+    }
+
+    /// The albums of which every song `is_here`.
+    pub(crate) fn whole(&self, is_here: impl Fn(&str) -> bool) -> Vec<&str> {
+        let mut whole = vec![None; self.list.albums.len()];
+        for song in &self.list.songs {
+            if let Some(album) = song.album.and_then(|at| whole.get_mut(at as usize)) {
+                *album = Some(*album != Some(false) && is_here(&song.id));
+            }
+        }
+        self.list.albums.iter().zip(whole).filter(|(_, whole)| *whole == Some(true)).map(|(album, _)| &*album.id).collect()
     }
 
     // ---- The pages

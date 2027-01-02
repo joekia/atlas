@@ -8,14 +8,17 @@
 //! fLaC...
 //! ```
 //!
+//! A song that came as a file of its own is moved here as it is, and no byte of it is read or written (`take`): `<name>.<bytes>.file`.
+//! How long it has to be stands in its name.
+//!
 //! - A file's name is made from who is signed in, where, and the song's id, so nothing of those can be read
 //!   off it: 32 hex digits and `.song`.
 //! - A file is written under another name first and given its own name when all of it is there. A file
-//!   whose length is not what its first line says is not a kept song: it is deleted when the folder is read.
+//!   whose length is not what its first line or its name says is not a kept song: it is deleted when the folder is read.
 //! - The folder holds so many bytes at the most. When a new song does not fit, the ones asked for longest
 //!   ago go first. That order outlives the app: it is read from each file's date, which is set whenever a
 //!   song is asked for that was not the one asked for last.
-//! - Only files this wrote are ever touched: `*.song` and `*.part`. Anything else in the folder is left.
+//! - Only files this wrote are ever touched: `*.song`, `*.file` and `*.part`. Anything else in the folder is left.
 //!
 //! Nothing here asks Navidrome anything, and a failure to read or write is never a failure to play: the
 //! caller fetches the song instead.
@@ -99,9 +102,15 @@ impl Disk {
                 let _ = fs::remove_file(&path);
                 continue;
             }
-            let Some(key) = name.strip_suffix(".song").filter(|key| is_a_key(key)) else { continue };
-            match read_first_line(&path) {
-                Some((stored, date)) if !is_a_refusal(&stored) => found.push((date, key.to_string(), stored)),
+            let (key, read) = if let Some(key) = name.strip_suffix(".song").filter(|key| is_a_key(key)) {
+                (key, read_first_line(&path).filter(|(stored, _)| !is_a_refusal(stored)))
+            } else if let Some((key, total)) = name.strip_suffix(".file").and_then(|name| name.split_once('.')).filter(|(key, _)| is_a_key(key)) {
+                (key, as_it_came(&path).filter(|(stored, _)| stored.total.to_string() == total))
+            } else {
+                continue;
+            };
+            match read {
+                Some((stored, date)) => found.push((date, key.to_string(), stored)),
                 _ => {
                     let _ = fs::remove_file(&path);
                 }
@@ -112,10 +121,18 @@ impl Disk {
         for (_, key, mut stored) in found {
             disk.clock += 1;
             stored.asked = disk.clock;
-            disk.songs.insert(key, stored);
+            disk.put(key, stored);
         }
         disk.make_room();
         disk
+    }
+
+    /// A song has one file: the one it had before goes.
+    fn put(&mut self, key: String, stored: Stored) {
+        let path = stored.path.clone();
+        if let Some(old) = self.songs.insert(key, stored).filter(|old| old.path != path) {
+            let _ = fs::remove_file(old.path);
+        }
     }
 
     /// The folder.
@@ -209,10 +226,22 @@ impl Disk {
         self.clock += 1;
         stored.path = path;
         stored.asked = self.clock;
-        self.songs.insert(key.to_string(), stored);
+        self.put(key.to_string(), stored);
         // The new one was asked for last, so it is never the one that goes.
         self.make_room();
         Ok(true)
+    }
+
+    /// Keeps a file as it is, by moving it here from a place on the same disk. However long it is, that takes no time.
+    pub fn take(&mut self, key: &str, file: &Path) -> io::Result<()> {
+        let (mut stored, _) = as_it_came(file).filter(|_| is_a_key(key)).ok_or(io::ErrorKind::InvalidData)?;
+        stored.path = self.dir.join(format!("{key}.{}.file", stored.total));
+        fs::rename(file, &stored.path)?;
+        self.clock += 1;
+        stored.asked = self.clock;
+        self.put(key.to_string(), stored);
+        self.make_room();
+        Ok(())
     }
 
     /// Deletes one kept song.
@@ -252,6 +281,25 @@ fn first_line(total: u64, content_type: &str) -> String {
 /// What Navidrome said when it could not make a song, kept as if it were the song (until Jan 1, 2027).
 fn is_a_refusal(stored: &Stored) -> bool {
     stored.total < 1_000 && stored.read(0, stored.total).is_ok_and(|bytes| bytes.starts_with(br#"{"subsonic-response""#))
+}
+
+/// A song's file as it came, when it begins like one: what stands in front of a server answers with a page of words, whatever it
+/// was asked for.
+fn as_it_came(path: &Path) -> Option<(Stored, SystemTime)> {
+    let mut file = File::open(path).ok()?;
+    let (about, mut start) = (file.metadata().ok()?, [0; 12]);
+    file.read_exact(&mut start).ok()?;
+    let content_type = match &start {
+        [b'O', b'g', b'g', b'S', ..] => "audio/ogg",
+        [b'f', b'L', b'a', b'C', ..] => "audio/flac",
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => "audio/mp4",
+        // An MP3 begins with its tags, or with the eleven bits of a frame.
+        [b'I', b'D', b'3', ..] => "audio/mpeg",
+        [0xFF, next, ..] if *next >= 0xE0 => "audio/mpeg",
+        _ => return None,
+    };
+    let stored = Stored { total: about.len(), content_type: content_type.to_string(), path: path.to_path_buf(), start: 0, asked: 0 };
+    Some((stored, about.modified().unwrap_or(SystemTime::UNIX_EPOCH)))
 }
 
 /// Reads a kept song's first line and checks the file is as long as the line says. None when it is not a

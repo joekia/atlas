@@ -89,10 +89,9 @@ impl Home {
         // The list of the downloads is read with the first question about them. A version that has none gets none.
         let settings = &parts.places.settings;
         if settings.join("downloads").exists() {
-            self.of_downloads(server, |all| {
-                all.follow(&parts.desk, server, &parts.pages, &moved, album["name"].as_str().unwrap_or_default());
-                Ok(())
-            })?;
+            self.open_downloads(server);
+            self.downloads.follow(&parts.desk, server, &parts.pages, &moved, album["name"].as_str().unwrap_or_default());
+            self.fetch_downloads();
         }
         self.catalogue.look_soon();
         self.picks.follow(&moved);

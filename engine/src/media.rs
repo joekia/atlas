@@ -50,7 +50,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::account::sentence;
@@ -277,7 +277,11 @@ pub struct Desk {
     patience: Patience,
     /// Told whenever something about a song on the shelf changes: a part came, it failed, it was put away.
     came: Condvar,
+    /// The cover of the album a song is on, for a song with a cover of its own, by their numbers (`covers_by`).
+    sleeve_of: OnceLock<SleeveOf>,
 }
+
+type SleeveOf = Box<dyn Fn(&Server, &str) -> Option<String> + Send + Sync>;
 
 /// Why a song was not downloaded.
 #[derive(Debug)]
@@ -329,7 +333,7 @@ struct Shelf {
     /// The kept songs that are known to be what Navidrome has now: fetched, or compared, since the app
     /// was opened.
     checked: HashSet<String>,
-    /// The songs the listener wants kept on this device, made small. Nothing of these goes to make room.
+    /// The songs the listener wants kept on this device, made small or as they are. Nothing of these goes to make room.
     downloads: Option<Disk>,
     /// Whether songs come made small (`Server::small`). None until somebody chose: then a song is always the file as it is,
     /// and nothing below counts.
@@ -469,6 +473,7 @@ impl Desk {
             song_room: SONGS_KEPT,
             patience: Patience { wait: WAIT, retry_first: RETRY_FIRST, retry_longest: RETRY_LONGEST },
             came: Condvar::new(),
+            sleeve_of: OnceLock::new(),
         }
     }
 
@@ -527,12 +532,24 @@ impl Desk {
         }
     }
 
+    /// Has somebody say which album a song is on. Navidrome gives each song a cover of its own ("mf-…"), and what is kept with
+    /// a download is the album's: without a line it stands in for the song's.
+    pub fn covers_by(&self, sleeve_of: impl Fn(&Server, &str) -> Option<String> + Send + Sync + 'static) {
+        let _ = self.sleeve_of.set(Box::new(sleeve_of));
+    }
+
     /// A cover without a line. One that is here in another size, or as it was before it changed, is better than none.
     fn offline_cover(&self, server: &Server, path: &str) -> Answer {
         let whose = |path: &str| cover_name(server, path);
-        let bare: Vec<&str> = path.split('/').take(3).collect();
-        let others = COVERS_KEPT.map(|size| whose(&format!("{}/{size}", bare.join("/"))));
-        let Some((kind, body)) = std::iter::once(whose(path)).chain(others).find_map(|name| self.covers.get(&name)) else {
+        let id = path.split('/').nth(2).unwrap_or_default();
+        let others = |id: &str| COVERS_KEPT.map(|size| whose(&cover_path(id, size)));
+        let own = || std::iter::once(whose(path)).chain(others(id)).find_map(|name| self.covers.get(&name));
+        let albums = || {
+            let song = plain(id).filter(|id| id.starts_with("mf-"))?;
+            let cover = self.sleeve_of.get()?(server, song[3..].rsplit_once('_').map_or(&song[3..], |(song, _)| song))?;
+            others(&written_out(&cover)).iter().find_map(|name| self.covers.get(name))
+        };
+        let Some((kind, body)) = own().or_else(albums) else {
             return refuse(404, "This cover has not been saved on this computer.");
         };
         Answer {
@@ -791,15 +808,44 @@ impl Desk {
         self.say(format!("downloads: {count}, {:.1} MB", bytes as f64 / 1_000_000.0));
     }
 
-    /// How much room the downloads take, in bytes.
+    /// How much room the downloads take with their covers, in bytes.
     pub fn downloads_take(&self) -> u64 {
-        self.shelf().downloads.as_ref().map_or(0, |disk| disk.used().1)
+        self.shelf().downloads.as_ref().map_or(0, |disk| disk.used().1) + self.covers.good_takes()
     }
 
     /// Whether a song is downloaded.
     pub fn downloaded(&self, server: &Server, id: &str) -> bool {
-        let key = kept::key(&format!("{}{SMALL}", song_name(server, id)));
-        self.shelf().downloads.as_ref().is_some_and(|disk| disk.has(&key))
+        self.download_of(server, id).is_some()
+    }
+
+    /// Whether a song that is downloaded is made small, and how long its file is. None when it is not downloaded.
+    pub(crate) fn download_of(&self, server: &Server, id: &str) -> Option<(bool, u64)> {
+        let whole = song_name(server, id);
+        let keys = [(false, kept::key(&whole)), (true, kept::key(&format!("{whole}{SMALL}")))];
+        let shelf = self.shelf();
+        keys.iter().find_map(|(is_small, key)| Some((*is_small, shelf.downloads.as_ref()?.total(key)?)))
+    }
+
+    /// Where the downloads lie.
+    pub(crate) fn downloads_dir(&self) -> Option<std::path::PathBuf> {
+        Some(self.shelf().downloads.as_ref()?.dir().to_path_buf())
+    }
+
+    /// Has a song's file that is here already among the downloads, by moving it there. What was here of the song goes, unless it
+    /// plays: nobody reads one half of the one file and one of the other.
+    pub(crate) fn take_download(&self, server: &Server, id: &str, is_small: bool, file: &Path) -> std::io::Result<()> {
+        let whole = song_name(server, id);
+        let small = format!("{whole}{SMALL}");
+        let (name, other) = if is_small { (small, whole) } else { (whole, small) };
+        let is_on = self.is_on(server, id);
+        let mut shelf = self.shelf();
+        let downloads = shelf.downloads.as_mut().ok_or(std::io::ErrorKind::NotFound)?;
+        downloads.take(&kept::key(&name), file)?;
+        downloads.remove(&kept::key(&other));
+        if let Some(disk) = shelf.disk.as_mut().filter(|_| !is_on) {
+            disk.remove(&kept::key(&name));
+        }
+        Ok(())
     }
 
     /// True while the song that plays, or the one after it, is still being fetched: a download waits for that.
@@ -816,8 +862,7 @@ impl Desk {
 
     /// How much room there is where the downloads are kept, in bytes, when the system says.
     pub(crate) fn room_for_downloads(&self) -> Option<u64> {
-        let dir = self.shelf().downloads.as_ref()?.dir().to_path_buf();
-        crate::backup::drive::free(&dir)
+        crate::backup::drive::free(&self.downloads_dir()?)
     }
 
     /// The covers of what is downloaded are kept beside its songs, by their paths: "/cover/al-1/400".
@@ -827,6 +872,11 @@ impl Desk {
 
     pub(crate) fn covers_let_go(&self, server: &Server, paths: &[String]) {
         self.covers.let_go(paths.iter().map(|path| cover_name(server, path)));
+    }
+
+    /// The same, and nothing is kept of them.
+    pub(crate) fn covers_forget(&self, server: &Server, paths: &[String]) {
+        self.covers.forget(paths.iter().map(|path| cover_name(server, path)));
     }
 
     pub(crate) fn cover_stays(&self, server: &Server, path: &str) -> bool {
@@ -869,9 +919,10 @@ impl Desk {
 
     /// Takes a download off this device.
     pub fn undownload(&self, server: &Server, id: &str) {
-        let key = kept::key(&format!("{}{SMALL}", song_name(server, id)));
+        let whole = song_name(server, id);
         if let Some(disk) = self.shelf().downloads.as_mut() {
-            disk.remove(&key);
+            disk.remove(&kept::key(&format!("{whole}{SMALL}")));
+            disk.remove(&kept::key(&whole));
         }
     }
 
@@ -1234,6 +1285,11 @@ impl Desk {
             }
         }
     }
+}
+
+/// Where a cover is asked for. `id` is written out.
+pub(crate) fn cover_path(id: &str, size: &str) -> String {
+    format!("/cover/{id}/{size}")
 }
 
 /// The name a cover is kept under: it belongs to whoever is signed in, on that server.
