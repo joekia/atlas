@@ -755,7 +755,8 @@ fn open_mini(app: &tauri::AppHandle) -> tauri::Result<()> {
         let config = app.config();
         // Tauri makes room for a frame around a window that is to have a shadow. Windows keeps that room out of sight on a
         // window whose size can be changed. On this one it would be white. The shadow comes with the round corners (pc.rs).
-        let mut window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay).shadow(false);
+        // The browser's own keys stay off, as on the large one: F5 would load the page anew.
+        let mut window = window.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay).browser_accelerator_keys(false).shadow(false);
         if let Some(main) = config.app.windows.first() {
             if let Some(switches) = main.additional_browser_args.as_deref() {
                 window = window.additional_browser_args(switches);

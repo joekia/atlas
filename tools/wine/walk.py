@@ -102,6 +102,11 @@ is_("F11 takes the whole screen", page.wait("innerHeight === 1000") and call("wi
 key("F11")
 is_("and gives it back", page.wait(f"innerHeight === {opened[1]}") and not call("window_keys")["whole"], size())
 
+page.js("window.STAYS = true")
+hand("key", "F5")
+time.sleep(2)
+is_("F5 does not load the page anew", page.js("window.STAYS === true"))
+
 # ---- Playing, through exclusive mode
 page.write("#search", "Long Way Round")
 page.click("#search-go")

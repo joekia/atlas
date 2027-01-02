@@ -1627,6 +1627,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     }
     await page.click("#love", { button: "right" });
     is("but not on the heart", await page.evaluate(() => document.querySelector(".edit-menu").hidden));
+    // Whether the browser would bring its own, with Back, Reload and Print.
+    const browsers = (on) => page.evaluate((on) => document.querySelector(on).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), on);
+    is("the browser's own menu comes nowhere but in a field to type in", !(await browsers("#love")) && !(await browsers("#view")) && !(await browsers("#volume")) && (await browsers("#search")));
+    is("and there cut, copy and paste are left alone", await page.evaluate(() => [..."xcva"].every((key) => byId("search").dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true })))));
     await row(2).hover();
     await row(2).getByRole("button", { name: /out of the queue$/ }).click();
     await page.waitForTimeout(400);

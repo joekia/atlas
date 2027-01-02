@@ -1287,6 +1287,10 @@ function isTyping(target) {
   return target.tagName === "INPUT" && target.type !== "range" && target.type !== "button" && target.type !== "checkbox";
 }
 
+// The web view's own menu is a browser's, with Back, Reload and Print. It stays away but where something is typed: there it
+// has copy and paste. Whatever has a menu of its own has opened that by now.
+document.addEventListener("contextmenu", (event) => isTyping(event.target) || event.preventDefault());
+
 document.addEventListener("keydown", (event) => {
   // Before anyone is signed in there is nothing to steer. A box that asks something has the keys to itself.
   if (byId("bar").hidden || byId("ask").open) {
