@@ -170,6 +170,20 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.mouse.up();
     await page.close();
 
+    // ---- A word without an end
+    await start({ width: 900, height: 600 });
+    await see(() => {
+      const own = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (name, ...given) => {
+        const got = await own(name, ...given);
+        if (name === "explore" && got?.page) got.page.mix[0].artist = "Averyveryverylongwordwithoutanyspaceinitatall".repeat(4);
+        return got;
+      };
+    });
+    await to({ kind: "explore" });
+    is("a word that is wider than the page breaks under the Daily mix", await until(() => [...view.querySelectorAll(".about .small")].some((line) => line.textContent.includes("Averyvery")), null, 3000) && await see(() => [...view.querySelectorAll(".about .small")].every((line) => line.getBoundingClientRect().right <= view.getBoundingClientRect().right + 1)));
+    await shot(page, "robust-word");
+    await page.close();
   }
 
   if (part("robust-long")) {
