@@ -88,10 +88,12 @@ module.exports = async ({ part, open, is, shot }) => {
     await other(row);
     is("not without a connection", !/Love|heart/.test(await menu()) && (await menu()).startsWith("Play | Play next"));
     await page.keyboard.press("Escape");
+    // (at the top, or at the foot when the top is out of sight: saidHere)
+    const isSaid = (words) => until((words) => [byId("library-said"), document.querySelector(".several-said")].some((one) => one?.textContent === words), words);
     await see(() => void addToQueue([1, 2, 3, 4].map((n) => ({ id: `s-${n}`, title: `Song ${n}` })), false));
-    is("how many of them were added is said, and why not all", await until(() => byId("library-said").textContent === "2 of 4 songs added to the queue. The others need a connection."));
+    is("how many of them were added is said, and why not all", await isSaid("2 of 4 songs added to the queue. The others need a connection."));
     await see(() => void addToQueue([1, 3].map((n) => ({ id: `s-${n}`, title: `Song ${n}` })), true));
-    is("all of them are all of them", await until(() => byId("library-said").textContent === "2 songs added to the queue, to play next."));
+    is("all of them are all of them", await isSaid("2 songs added to the queue, to play next."));
     await see(() => (window.FAKE_NO_LINE = false));
     await until(() => lineUp && shown);
 
