@@ -5303,6 +5303,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("nothing restarts by itself", (await asks("update_restart")) === 0);
   await tellUpdate({ state: "trouble", why: "GitHub refused the key.", newest: null });
   is("a failure is said", /refused the key/.test(await page.locator("#update-said").innerText()));
+  await page.click("#update-check");
+  is("a press to look again says so, for as long as it takes", (await page.locator("#update-said").innerText()) === "Asking GitHub." && (await asks("update_check")) === 1);
+  await tellUpdate({ state: "current", newest: NEWEST });
+  is("and then what came of it", /Up to date/.test(await page.locator("#update-said").innerText()));
   await page.keyboard.press("Escape");
 
   // New stylesheets go under what is on show.
