@@ -342,7 +342,7 @@ impl Backup {
         }
         let all = self.clone();
         std::thread::spawn(move || {
-            let ended = all.run(&desk, &server, checks);
+            let ended = crate::awake::keep_going(|| all.run(&desk, &server, checks));
             let mut state = all.state();
             match ended {
                 Ok(last) => {
