@@ -130,7 +130,8 @@ impl Server {
         let unmade = |_| SubsonicError::Setup("that call to Navidrome could not be put together".into());
         let made = match body {
             Some((kind, bytes)) => self.agent.run(request.header("Content-Type", kind).body(bytes.to_vec()).map_err(unmade)?),
-            None => self.agent.run(request.body(()).map_err(unmade)?),
+            // Its lists are long, so they come packed (`read_text`).
+            None => self.agent.run(request.header("Accept-Encoding", "gzip").body(()).map_err(unmade)?),
         };
         match made {
             Ok(response) => {
@@ -151,7 +152,7 @@ fn refused_sign_in() -> SubsonicError {
     SubsonicError::Refused { code: 40, message: "the sign-in was refused".into() }
 }
 
-fn native_json(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
+pub(super) fn native_json(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
     serde_json::from_str(&read_text(response)?).map_err(|_| SubsonicError::BadAnswer("it isn't JSON. Is the address right?".into()))
 }
 

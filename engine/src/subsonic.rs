@@ -17,7 +17,9 @@ use crate::repair;
 use crate::source::hex;
 use crate::still::{self, Seen};
 
+mod all;
 mod native;
+pub use all::{Filed, Someone};
 pub(crate) use native::written_out;
 pub use native::{Playlist, Ruled, SongOrder, Songs};
 
@@ -444,13 +446,7 @@ impl Server {
 
     /// Every artist who has an album, filed by letter the way Navidrome files them.
     pub fn artists(&self) -> Result<Vec<Letter>, SubsonicError> {
-        let answer = self.call_json("getArtists", &[])?;
-        let artists = answer.get("artists").ok_or_else(|| SubsonicError::BadAnswer("no artists in it".into()))?;
-        Ok(list(artists, "index")
-            .iter()
-            .map(|letter| Letter { name: text(letter, "name").unwrap_or_default(), artists: list(letter, "artist").iter().filter_map(an_artist).collect() })
-            .filter(|letter| !letter.artists.is_empty())
-            .collect())
+        letters(&self.call_json("getArtists", &[])?)
     }
 
     /// One artist, and the artist's albums in the order Navidrome gives them.
@@ -955,6 +951,15 @@ fn ids(what: &Value, key: &str) -> Vec<String> {
     if all.is_empty() { text(what, "artistId").into_iter().collect() } else { all }
 }
 
+fn letters(answer: &Value) -> Result<Vec<Letter>, SubsonicError> {
+    let artists = answer.get("artists").ok_or_else(|| SubsonicError::BadAnswer("no artists in it".into()))?;
+    Ok(list(artists, "index")
+        .iter()
+        .map(|letter| Letter { name: text(letter, "name").unwrap_or_default(), artists: list(letter, "artist").iter().filter_map(an_artist).collect() })
+        .filter(|letter| !letter.artists.is_empty())
+        .collect())
+}
+
 fn an_artist(artist: &Value) -> Option<Artist> {
     Some(Artist {
         id: text(artist, "id")?,
@@ -990,6 +995,12 @@ fn header(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<Str
 }
 
 fn read_text(response: &mut ureq::http::Response<ureq::Body>) -> Result<String, SubsonicError> {
+    if header(response, "content-encoding").is_some_and(|how| how == "gzip") {
+        // A little may unpack to very much, so what comes out is counted too.
+        let (mut text, packed) = (String::new(), response.body_mut().with_config().limit(MAX_ANSWER_BYTES).reader());
+        let read = flate2::read::GzDecoder::new(packed).take(MAX_ANSWER_BYTES).read_to_string(&mut text);
+        return read.map(|_| text).map_err(|_| SubsonicError::BadAnswer("it couldn't be unpacked".into()));
+    }
     response
         .body_mut()
         .with_config()

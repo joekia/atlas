@@ -76,6 +76,12 @@ impl Snapshots {
         self.get(&name).and_then(|(_, bytes)| serde_json::from_slice(&bytes).ok())
     }
 
+    /// What is kept of a page, for the app's own use: it counts as no ask, and the order in which pages go stays as it is.
+    pub(crate) fn kept(&self, server: &Server, page: &str) -> Option<Json> {
+        let file = self.disk.get()?.lock().ok()?.peek(&key(&name_of(server, page)))?.clone();
+        serde_json::from_slice(&file.read(0, file.total).ok()?).ok()
+    }
+
     /// The same for a page that is opened for the first time since the start: `{mark, page}`, so that it stands there at
     /// once and Navidrome is asked behind it. `shown` makes of what was saved what the page is told, or none when that is
     /// of no use any more, such as the mix of another day. Null when there is nothing: then the page has to wait.
