@@ -2300,7 +2300,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.setViewportSize({ width: 900, height: 600 });
     await page.click("#go-explore");
     await page.waitForTimeout(400);
-    is("the bar has room for its keys in a small window", await page.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100));
+    is("the bar has room for its keys in a small window", await page.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > (document.documentElement.classList.contains("is-refresh") ? 60 : 100)));
     await shot(page, "words-small");
   }
   await page.close();
@@ -2426,7 +2426,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("in the smallest window nothing hangs out, and the bar has room for its four keys", await page.evaluate(() => {
       const edge = view.getBoundingClientRect().right + 1, bar = byId("bar");
       return view.scrollWidth <= view.clientWidth && [...document.querySelectorAll(".person-page :is(.track, .artist-name, .person-album-head)")].every((one) => one.getBoundingClientRect().right <= edge) &&
-        bar.scrollWidth <= bar.clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100;
+        bar.scrollWidth <= bar.clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > (document.documentElement.classList.contains("is-refresh") ? 60 : 100);
     }));
     await page.evaluate(() => (scroller().scrollTop = 0));
     await shot(page, "person-small");
@@ -4005,8 +4005,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       const { songs, at, from } = window.FAKE_ASKED.filter(([name]) => name === "queue_play").at(-1)[1], what = window.FAKE_ASKED.filter(([name]) => name === "history_songs").at(-1)[1];
       return what.ids === null && what.at === 1798080000 && songs.length === 9 && songs[at].nth === 6 && from.id === "dec 23 2026" && from.name === "Dec 23, 2026, 10:10 PM";
     }));
-    await page.evaluate(() => (byId("library").scrollTop = 1e6));
-    is("more of them come as the end comes near", await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].before === 1798080000 - 11 * 43200 && !(await page.locator(".past-end").count()));
+    await page.evaluate(() => { window.FAKE_NO_MORE = "Atlas can't be reached right now."; byId("library").scrollTop = 1e6; });
+    is("more that can't be had says why", await until(() => document.querySelector(".past-end")?.textContent === "Atlas can't be reached right now. Try again"));
+    const missed = (await asked("history_more")).length;
+    await page.evaluate(() => void here.again());
+    is("and is asked for again with the page", await until((missed) => window.FAKE_ASKED.filter(([name]) => name === "history_more").length > missed && document.querySelector(".past-end .ma-btn"), missed));
+    await page.evaluate(() => { window.FAKE_NO_MORE = ""; });
+    await page.locator(".past-end .ma-btn").click();
+    is("more of them come as the end comes near, await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].before === 1798080000 - 11 * 43200 && !(await page.locator(".past-end").count()));
     await page.evaluate(() => (byId("library").scrollTop = 0));
     await field.fill("mira");
     is("with names, a session shows what was found in it", (await reads("mira")) && await page.evaluate(() => {

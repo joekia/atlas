@@ -5,6 +5,7 @@
 
 use std::time::{Duration, Instant};
 
+use audio_probe::queue::{Queue, Then};
 use audio_probe::system::{COVER_AGAIN, COVER_ASKS, Cover, GRACE, HEARS_LATE, Heard, ONE_PRESS, Press, Shown, Tell, Watch, shown};
 use serde_json::{Value, json};
 
@@ -227,5 +228,21 @@ fn a_pause_is_a_pause_when_windows_knows_that_there_is_one() {
     // The other keys are as they are, however fast.
     for press in [Press::Next, Press::Next, Press::Previous, Press::Toggle, Press::Jump(3.0)] {
         assert_eq!(heard.meant(press, false, now + 9 * HEARS_LATE + ONE_PRESS / 9), Some(press));
+    }
+}
+
+#[test]
+fn two_songs_of_a_long_queue_say_all_that_the_controls_show() {
+    let songs: Vec<Value> = (0..5000).map(|n| json!({"id": format!("s-{n}"), "title": format!("Song {n}"), "artist": "Slowdive", "album": "Souvlaki", "cover": "al-1", "seconds": 200.0 + n as f64})).collect();
+    let mut queue = Queue::default();
+    assert_eq!(shown(&queue.for_controls(), &deck("playing", "s-0")), None, "nothing is lined up");
+    for (at, repeat) in [(0, "off"), (2500, "off"), (4998, "off"), (4999, "off"), (4999, "all"), (4999, "one")] {
+        queue.play(&json!(songs), at).unwrap();
+        queue.set_repeat(repeat).unwrap();
+        let (near, song) = (queue.for_controls(), deck("playing", &format!("s-{at}")));
+        assert_eq!(near["songs"].as_array().unwrap().len(), if at == 4999 { 1 } else { 2 });
+        let told = shown(&near, &song);
+        assert!(told.is_some());
+        assert_eq!(told, shown(&queue.told(Then::Stay), &song), "{at}, {repeat}");
     }
 }

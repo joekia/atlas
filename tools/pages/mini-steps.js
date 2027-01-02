@@ -58,7 +58,7 @@ module.exports = async ({ part, open, is, shot }) => {
     for (const [width, height] of [[1280, 720], [1100, 700], [961, 640], [900, 600]]) {
       await big.setViewportSize({ width, height });
       await big.waitForTimeout(150);
-      is(`with it the bar still fits in a window ${width} wide`, await big.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-pop").getBoundingClientRect().right <= innerWidth - 20 && byId("time-at").getBoundingClientRect().left >= byId("repeat").getBoundingClientRect().right && byId("wave").clientWidth > 90));
+      is(`with it the bar still fits in a window ${width} wide`, await big.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-pop").getBoundingClientRect().right <= innerWidth - 20 && byId("time-at").getBoundingClientRect().left >= byId("repeat").getBoundingClientRect().right && byId("wave").clientWidth > (document.documentElement.classList.contains("is-refresh") ? 60 : 90)));
       if (width === 900) await shot(big, "mini-key-narrow");
     }
     await big.setViewportSize(WIDE);

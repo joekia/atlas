@@ -164,13 +164,14 @@ module.exports = async ({ part, open, is, shot }) => {
     const many = view.querySelectorAll(".track").length, from = performance.now();
     await refresh(true);
     const same = performance.now();
-    window.LIST.named["s-2600"] = "Another name";
+    window.LIST.named["s-1600"] = "Another name";
     await refresh(true);
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     return { many, same: Math.round(same - from), one: Math.round(performance.now() - same) };
   });
   console.log(`     ${JSON.stringify(whole)}`);
   is("all 5,211 songs can be on show", whole.many === 5211);
+  is("and only the first parts of them are asked for again", (await asked("list_again")).at(-1).have.length === 20);
   await place(2600);
   await page.waitForTimeout(300);
   await shot(page, "lists-songs");

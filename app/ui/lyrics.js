@@ -165,8 +165,12 @@ async function switchUnder(name) {
   if (what.on) for (const one of under) comeIn(one, 420);
 }
 
+// Lyrics that could not be asked for are asked for again after this long, in ms, and after twice as long each time. After so many
+// times it is given up, until they are looked at anew.
+const WORDS_AGAIN = 5000, WORDS_ASKS = 6;
+
 // Asks the Rust side for a song's lyrics, once, and draws them if that song is still the one on show.
-async function askWords(song) {
+async function askWords(song, missed = 0) {
   let told;
   try {
     told = await tauri.core.invoke("lyrics", { id: song.id });
@@ -187,8 +191,8 @@ async function askWords(song) {
     setTimeout(() => {
       if (wordsOf.get(song.id) !== told) return;
       wordsOf.delete(song.id);
-      if (lineUp && wordsOnShow() && nowFor?.id === song.id) askWords(song);
-    }, 5000);
+      if (lineUp && missed < WORDS_ASKS && wordsOnShow() && nowFor?.id === song.id) askWords(song, missed + 1);
+    }, WORDS_AGAIN << missed);
   }
   if (wordsOnShow() && nowFor && nowFor.id === song.id) {
     drawNow();

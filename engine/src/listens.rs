@@ -12,7 +12,8 @@
 //!
 //! The web view's player is counted by the page, which calls `started` and `heard`. The engine's songs are
 //! counted here: `follow` takes what the engine says was heard (`deck::Played`) and makes the same two
-//! calls. The seconds come from the samples the device took.
+//! calls. The seconds come from the samples the device took. A song that goes over to the other player part way is one play:
+//! what each of the two had of it is added up.
 //!
 //! A listen that Navidrome can't be told of is tried again while its song plays. Where there is a file for them
 //! (`keep_in`), it is written down instead, and told once there is a connection (`send_kept`). An answer can get lost
@@ -255,6 +256,19 @@ impl Listens {
     }
 }
 
+/// The play that is going on, as the players tell of it.
+struct Going {
+    /// Its number here.
+    number: u64,
+    song: String,
+    length: Option<f64>,
+    /// Each player's part of it: the number it has there, and the seconds heard. The last word on one part can come after the
+    /// next has started.
+    parts: Vec<(u64, f64)>,
+    /// True once it is on its way to the other player.
+    goes_on: bool,
+}
+
 /// Tells Navidrome of the songs the engine plays. What the engine says was heard is sent to the sender
 /// this gives back, and a thread of its own tells Navidrome, so that the engine never waits for the
 /// network. `server` gives the server that is signed in to, or nothing when nobody is. `now_ms` is the
@@ -268,8 +282,7 @@ pub fn follow(
 ) -> Sender<Played> {
     let (sender, inbox) = mpsc::channel::<Played>();
     std::thread::spawn(move || {
-        // The engine's play that is going on: its number there, its number here, and the song's length.
-        let mut current: Option<(u64, u64, Option<f64>)> = None;
+        let mut current: Option<Going> = None;
         for played in inbox {
             let Some(server) = server() else {
                 // Nobody is signed in: there is no one to tell.
@@ -277,9 +290,19 @@ pub fn follow(
                 continue;
             };
             match played {
+                Played::GoesOn => {
+                    if let Some(going) = &mut current {
+                        going.goes_on = true;
+                    }
+                }
                 Played::Started { play, song, length } => {
+                    if let Some(going) = current.as_mut().filter(|going| going.goes_on && going.song == song) {
+                        (going.goes_on, going.length) = (false, going.length.or(length));
+                        going.parts.push((play, 0.0));
+                        continue;
+                    }
                     let (number, told) = listens.started(&server, &song, now_ms());
-                    current = Some((play, number, length));
+                    current = Some(Going { number, song, length, parts: vec![(play, 0.0)], goes_on: false });
                     match told {
                         Ok(()) => say("listen: Navidrome was told this is playing"),
                         Err(why) => say(&format!("listen: Navidrome could not be told this is playing. {why}")),
@@ -287,8 +310,11 @@ pub fn follow(
                 }
                 Played::Heard { play, seconds } => {
                     // What is heard of a play that is over counts for nothing.
-                    let Some((_, number, length)) = current.filter(|(theirs, _, _)| *theirs == play) else { continue };
-                    match listens.heard(&server, number, seconds, length.unwrap_or(f64::NAN)) {
+                    let Some(going) = &mut current else { continue };
+                    let Some(part) = going.parts.iter_mut().find(|(theirs, _)| *theirs == play) else { continue };
+                    part.1 = seconds;
+                    let heard = going.parts.iter().map(|(_, seconds)| seconds).sum();
+                    match listens.heard(&server, going.number, heard, going.length.unwrap_or(f64::NAN)) {
                         Ok(true) => say("listen: counted. Navidrome was told this song was listened to"),
                         Ok(false) => {}
                         Err(why) => say(&format!("listen: Navidrome could not be told of this listen. It is tried again. {why}")),

@@ -48,6 +48,8 @@ pub enum Do {
     /// The other player has a song now, or has been heard this long with it: Navidrome is told, as for the engine's.
     Started { play: u64, id: String, length: Option<f64> },
     Heard { play: u64, seconds: f64 },
+    /// The same song starts in the other of the two players next, from where it was, and that is no new play.
+    GoesOn,
     /// The other player could not play this song. The desk is asked why, and its answer goes to `looked_at`.
     LookAt { number: u64, id: String },
 }
@@ -161,8 +163,7 @@ struct Other {
     failed: bool,
     /// Why it can't.
     why: String,
-    /// How much of this play was heard, how much of that was told, and when it was last looked at. None while it is not
-    /// counted: the engine counts what it began.
+    /// How much of this play was heard, how much of that was told, and when it was last looked at. None without a song.
     ears: Option<Ears>,
 }
 
@@ -205,8 +206,6 @@ struct Line {
 pub struct Player {
     /// Whether songs go to the engine.
     by_engine: bool,
-    /// Whether the other player is as loud as the engine at the same place of the dial.
-    other_by_cube: bool,
     engine: Engine,
     other: Other,
     /// Counts what the engine is asked for, so that an answer for a song left behind is known.
@@ -217,6 +216,8 @@ pub struct Player {
     last: Option<Instant>,
     /// Where the current song is to start: the place it was left at, or a jump made before it is in a player.
     resume: f64,
+    /// True when it was heard up to there in the other of the two players: where it starts next, that is the same play still.
+    goes_on: bool,
     percent: u32,
     line: Line,
     /// True once it was said that the other player plays, until the engine has played one.
@@ -233,13 +234,13 @@ impl Default for Player {
     fn default() -> Player {
         Player {
             by_engine: true,
-            other_by_cube: false,
             engine: Engine::default(),
             other: Other::default(),
             asked: 0,
             waits: None,
             last: None,
             resume: 0.0,
+            goes_on: false,
             percent: 100,
             line: Line::default(),
             other_is_told: false,
@@ -346,7 +347,7 @@ impl Player {
     pub fn took(&mut self, here: &Here, then: Then, before: Option<u64>) -> Vec<Do> {
         let other_song = here.queue.serial() != before;
         if then != Then::Stay || other_song {
-            (self.resume, self.kept) = (0.0, None);
+            (self.resume, self.goes_on, self.kept) = (0.0, false, None);
         }
         match then {
             Then::Play if here.song().is_some() => self.play(here),
@@ -443,14 +444,17 @@ impl Player {
                 self.stop_engine(&mut todo);
             }
             // Where it was to start stands: Play starts it there once there is a line.
-            let from = self.resume;
+            let (from, goes_on) = (self.resume, self.goes_on);
             self.empty(&mut todo);
-            self.resume = from;
+            (self.resume, self.goes_on) = (from, goes_on);
             self.says(bar::NEEDS_LINE, false, None);
             return todo;
         }
         let from = std::mem::take(&mut self.resume);
         self.begins(song, &mut todo);
+        if std::mem::take(&mut self.goes_on) {
+            todo.push(Do::GoesOn);
+        }
         if self.by_engine {
             self.leave(&mut todo);
             self.asked += 1;
@@ -461,7 +465,7 @@ impl Player {
                 self.stop_engine(&mut todo);
                 self.engine.song.clear();
             }
-            self.give(song, from, true, here.now, &mut todo);
+            self.give(song, from, here.now, &mut todo);
         }
         todo
     }
@@ -476,15 +480,15 @@ impl Player {
         todo.push(Do::AskLoved);
     }
 
-    /// Gives the song to the other player. `counts` is false when the engine has counted it already.
-    fn give(&mut self, song: &Json, from: f64, counts: bool, now: Instant, todo: &mut Vec<Do>) {
+    /// Gives the song to the other player.
+    fn give(&mut self, song: &Json, from: f64, now: Instant, todo: &mut Vec<Do>) {
         self.leave(todo);
         let (id, length) = (song["id"].as_str().unwrap_or("").to_string(), song["seconds"].as_f64());
         // A song counts once half of it is heard. When Navidrome does not know how long it is, the player says so in a moment.
         let began = length.is_some();
-        let ears = counts.then_some(Ears { began, heard: 0.0, told: 0.0, looked: now });
+        let ears = Some(Ears { began, heard: 0.0, told: 0.0, looked: now });
         self.other = Other { song: id.clone(), number: self.other.number + 1, from, at: from, on: true, ears, ..Other::default() };
-        if counts && began {
+        if began {
             todo.push(Do::Started { play: self.other.play(), id, length });
         }
     }
@@ -498,7 +502,7 @@ impl Player {
     /// No player has a song.
     fn empty(&mut self, todo: &mut Vec<Do>) {
         self.leave(todo);
-        (self.engine.song, self.waits, self.resume) = (String::new(), None, 0.0);
+        (self.engine.song, self.waits, self.resume, self.goes_on) = (String::new(), None, 0.0, false);
         self.says("", false, None);
     }
 
@@ -543,7 +547,7 @@ impl Player {
         let (from, held) = (self.engine.at, self.engine.stands == Stands::Paused);
         self.engine = Engine::default();
         self.says_other();
-        self.give(song, from, true, here.now, todo);
+        self.give(song, from, here.now, todo);
         self.other.on = !held;
     }
 
@@ -597,15 +601,16 @@ impl Player {
             }
             Stands::Failed if deck["waits_for"].is_string() && here.id() == self.engine.song => self.waits_for(deck["waits_for"].as_str().unwrap_or_default(), &mut todo),
             Stands::Failed if deck["device_lost"] == true && here.id() == self.engine.song => {
-                // The device went away. The song is not at fault: the other player plays it on from where it was. What was
-                // heard of it is counted already, and the rest is not counted again. One that is paused stays paused.
+                // The device went away. The song is not at fault: the other player plays it on from where it was, as the same
+                // play. One that is paused stays paused.
                 let from = self.engine.at;
                 self.note(format!("sound: the device was lost at {}. The web player plays the song on", clock(from)));
                 self.engine = Engine::default();
                 self.says(bar::DEVICE_LOST, false, Some(STAYS_LONG));
                 self.other_is_told = true;
                 if let Some(song) = here.song() {
-                    self.give(song, from, false, here.now, &mut todo);
+                    todo.push(Do::GoesOn);
+                    self.give(song, from, here.now, &mut todo);
                     self.other.on = was != Stands::Paused;
                 }
             }
@@ -631,7 +636,7 @@ impl Player {
 
     /// The engine went on to the next song by itself, and the queue was moved on for it (`Do::Followed`), with this answer.
     pub fn followed(&mut self, here: &Here, then: Then, deck: &Json) -> Vec<Do> {
-        (self.resume, self.kept) = (0.0, None);
+        (self.resume, self.goes_on, self.kept) = (0.0, false, None);
         if then == Then::Stop {
             // The queue says that nothing follows: it was changed in the song's last moments.
             return self.took(here, then, None);
@@ -855,21 +860,16 @@ impl Player {
         if by_engine == self.by_engine || self.waits.is_some() || here.song().is_none() || self.sounds() != here.id() {
             return self.switch(here, by_engine);
         }
-        let goes = self.goes();
+        let (goes, paused) = (self.goes(), self.is_paused());
         self.by_engine = by_engine;
         self.note(format!("sound: played through {} from now on, from {}", if by_engine { "the engine" } else { "the other player" }, clock(seconds)));
         if goes {
-            self.resume = seconds.max(0.0);
+            (self.resume, self.goes_on) = (seconds.max(0.0), true);
             return self.load(here);
         }
         let todo = self.quiet();
-        self.resume = seconds.max(0.0);
+        (self.resume, self.goes_on) = (seconds.max(0.0), paused);
         todo
-    }
-
-    /// The other player's volume goes by the cube of the dial, as the engine's does, so a song that goes over to it stays as loud.
-    pub fn other_goes_by_the_cube(&mut self) {
-        self.other_by_cube = true;
     }
 
     pub fn by_engine(&self) -> bool {
@@ -962,7 +962,7 @@ impl Player {
                 repeat: queue.repeats(),
             }),
             "mix": if song.is_some() { bar::mixes(queue.mix_word(), self.other.holds(), if engine { &self.engine.mix } else { &Json::Null }, next) } else { Json::Null },
-            "volume": {"percent": self.percent, "words": bar::loudness(self.percent, self.other.holds() && !self.other_by_cube)},
+            "volume": {"percent": self.percent, "words": bar::loudness(self.percent)},
             "says": {"number": self.line.number, "words": self.line.words, "wrong": self.line.wrong, "stays": self.line.stays.map(|stays| stays.as_millis() as u64)},
             "other": self.other.holds().then(|| json!({"number": self.other.number, "song": self.other.song, "from": self.other.from, "on": self.other.on, "jumps": self.other.jumps, "to": self.other.to})),
             "engine": self.by_engine,

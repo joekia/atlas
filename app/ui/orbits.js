@@ -50,9 +50,16 @@ function awaitOpening(on) {
 const MAP_LASTS = 60 * 60000;
 const mapIsOld = (place) => Date.now() - place.told > MAP_LASTS;
 // Music came in. The map that is on show is asked for again at once, behind it, and one that was left when it is back.
+let mapWaits = 0;
 function mapGrows() {
   stales("orbits");
-  if (here?.kind !== "orbits" || !shown || !lineUp) return;
+  clearTimeout(mapWaits);
+  if (here?.kind !== "orbits" || !lineUp) return;
+  // One that is being asked for right now may have been read before that: once more, when it is here.
+  if (!shown || again === here) {
+    mapWaits = setTimeout(mapGrows, 5000);
+    return;
+  }
   here.stale = false;
   refresh(true);
 }

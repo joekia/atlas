@@ -434,7 +434,7 @@ function pastSession(one) {
 // when more was heard: the sessions that came with the scrolling stay under it.
 function dayByDay(box, place) {
   const sessions = el("div", "past-sessions"), days = new Map(), typed = place.words;
-  let all = [], count = 0, end = null;
+  let all = [], count = 0, end = null, missed = false;
   const toDraw = (some) => {
     const were = new Map(all.map((was) => [was.one.at, was]));
     return some.map((one) => {
@@ -456,6 +456,7 @@ function dayByDay(box, place) {
   };
   const goOn = () => {
     const mine = (end = el("p", "small past-end", "More of it comes as you go down."));
+    missed = false;
     onceNear(mine, async () => {
       try {
         // By when the last one began, and not by how many there are: more may have come on top meanwhile.
@@ -467,9 +468,17 @@ function dayByDay(box, place) {
         show();
         markPlaying();
       } catch (why) {
-        mine.textContent = String(why);
+        if (mine !== end) return;
+        missed = true;
+        mine.replaceChildren(String(why), " ", press("ma-btn", anew, "Try again"));
       }
     });
+  };
+  // The part that did not come is asked for once more: from its key, and with the page (the line is back by then).
+  const anew = () => {
+    if (!missed) return;
+    end = null;
+    show();
   };
   box.replaceChildren(sessions);
   return { tell: ({ sittings: { count: many, some } }) => {
@@ -479,7 +488,7 @@ function dayByDay(box, place) {
     if (!meets) end = null;
     count = many;
     show();
-  } };
+  }, anew };
 }
 
 // ---- The page
@@ -514,6 +523,7 @@ function pastPage(place, first) {
       answer = got;
       Object.assign(place, { askedOn: on, stale: false });
       draw();
+      part?.anew?.();
       return true;
     } catch (why) {
       if (mine === asked) throw why;
