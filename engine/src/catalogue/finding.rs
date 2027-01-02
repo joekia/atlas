@@ -4,6 +4,7 @@
 
 use std::cmp::Reverse;
 
+use super::formats::Beside;
 use super::pages::Known;
 use super::*;
 use crate::browse::{self, FOUND_ALBUMS, FOUND_ARTISTS, FOUND_SONGS, Json};
@@ -206,11 +207,25 @@ impl Known {
             }
         }
         page["offline"] = true.into();
+        self.add_form(&mut page, &words, &Beside { here: Some(here), loved: None });
         Ok(page)
     }
 
     /// The places of the artists, albums and songs that were found, the best first, one more of each than is shown.
     fn find(&self, words: &str, here: &super::pages::Here) -> [Vec<usize>; 3] {
+        let (list, stands) = (&self.list, self.stands(words));
+        let artists = (0..list.people.len()).filter(|at| self.is_artist(&stands, *at));
+        let artists = artists.map(|at| (!here.people[at], stands.artist(at), Reverse(list.people[at].albums), at));
+        let records = (0..list.albums.len()).filter(|at| self.is_album(&stands, *at));
+        let records = records.map(|at| (!here.albums[at], worth(&stands.albums, at), Reverse(0), at));
+        // Of two that are as good the one that is played more.
+        let tracks = (0..list.songs.len()).filter(|at| self.is_song(&stands, *at));
+        let tracks = tracks.map(|at| (!here.songs[at], worth(&stands.songs, at), Reverse(list.songs[at].plays), at));
+        [best(artists, FOUND_ARTISTS + 1), best(records, FOUND_ALBUMS + 1), best(tracks, FOUND_SONGS + 1)]
+    }
+
+    /// How these words stand to every name there is.
+    pub(super) fn stands(&self, words: &str) -> Stands {
         let list = &self.list;
         let typed = Typed::of(words);
         // Of "!!!" nothing is left. Then it is looked for as it was typed.
@@ -219,29 +234,51 @@ impl Known {
             Hits { words: vec![hits], stand }
         };
         let bare = typed.words.is_empty();
-        let people = if bare { as_typed(&mut list.people.iter().map(|one| &*one.name)) } else { self.people.hits(&typed) };
-        let albums = if bare { as_typed(&mut list.albums.iter().map(|one| &*one.name)) } else { self.albums.hits(&typed) };
-        let songs = if bare { as_typed(&mut list.songs.iter().map(|one| &*one.title)) } else { self.songs.hits(&typed) };
-        let credits = if bare { as_typed(&mut list.names.iter().map(|name| &**name)) } else { self.credits.hits(&typed) };
+        Stands {
+            people: if bare { as_typed(&mut list.people.iter().map(|one| &*one.name)) } else { self.people.hits(&typed) },
+            albums: if bare { as_typed(&mut list.albums.iter().map(|one| &*one.name)) } else { self.albums.hits(&typed) },
+            songs: if bare { as_typed(&mut list.songs.iter().map(|one| &*one.title)) } else { self.songs.hits(&typed) },
+            credits: if bare { as_typed(&mut list.names.iter().map(|name| &**name)) } else { self.credits.hits(&typed) },
+        }
+    }
 
-        // Whether every word is in one of the names: its own, or those that belong to it.
-        let is_found = |own: &Hits, at: usize, credit: u32, by: &[u32], album: Option<u32>| {
-            own.stand[at] < 2
-                || (0..own.words.len()).all(|word| {
-                    own.words[word][at] > 0
-                        || credits.words[word][credit as usize] > 0
-                        || by.iter().any(|one| people.words[word][*one as usize] > 0)
-                        || album.is_some_and(|album| albums.words[word][album as usize] > 0)
-                })
-        };
-        let artists = (0..list.people.len()).filter(|at| people.stand[*at] < 2 || people.words.iter().all(|word| word[*at] > 0));
-        let artists = artists.map(|at| (!here.people[at], worth(&people, at), Reverse(list.people[at].albums), at));
-        let records = list.albums.iter().enumerate().filter(|(at, album)| is_found(&albums, *at, album.artist, &self.on[*at], None));
-        let records = records.map(|(at, _)| (!here.albums[at], worth(&albums, at), Reverse(0), at));
-        // Of two that are as good the one that is played more.
-        let tracks = list.songs.iter().enumerate().filter(|(at, song)| is_found(&songs, *at, song.artist, &song.by, song.album));
-        let tracks = tracks.map(|(at, song)| (!here.songs[at], worth(&songs, at), Reverse(song.plays), at));
-        [best(artists, FOUND_ARTISTS + 1), best(records, FOUND_ALBUMS + 1), best(tracks, FOUND_SONGS + 1)]
+    pub(super) fn is_artist(&self, stands: &Stands, at: usize) -> bool {
+        stands.people.stand[at] < 2 || stands.people.words.iter().all(|word| word[at] > 0)
+    }
+
+    pub(super) fn is_album(&self, stands: &Stands, at: usize) -> bool {
+        stands.are_in(&stands.albums, at, self.list.albums[at].artist, &self.on[at], None)
+    }
+
+    pub(super) fn is_song(&self, stands: &Stands, at: usize) -> bool {
+        let song = &self.list.songs[at];
+        stands.are_in(&stands.songs, at, song.artist, &song.by, song.album)
+    }
+}
+
+/// How what was typed stands to every name in the list.
+pub(super) struct Stands {
+    people: Hits,
+    albums: Hits,
+    songs: Hits,
+    credits: Hits,
+}
+
+impl Stands {
+    /// Whether every word is in one of the names: its own, or those that belong to it.
+    fn are_in(&self, own: &Hits, at: usize, credit: u32, by: &[u32], album: Option<u32>) -> bool {
+        own.stand[at] < 2
+            || (0..own.words.len()).all(|word| {
+                own.words[word][at] > 0
+                    || self.credits.words[word][credit as usize] > 0
+                    || by.iter().any(|one| self.people.words[word][*one as usize] > 0)
+                    || album.is_some_and(|album| self.albums.words[word][album as usize] > 0)
+            })
+    }
+
+    /// How good a find an artist is.
+    pub(super) fn artist(&self, at: usize) -> u8 {
+        worth(&self.people, at)
     }
 }
 

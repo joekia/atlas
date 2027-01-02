@@ -103,7 +103,7 @@ impl Known {
 
     // ---- What stands at a place, as Navidrome tells it
 
-    fn name(&self, at: u32) -> &str {
+    pub(super) fn name(&self, at: u32) -> &str {
         self.list.names.get(at as usize).map_or("", |name| name)
     }
 

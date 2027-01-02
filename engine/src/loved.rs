@@ -4,6 +4,8 @@
 //! is the player's (`playing::Playing::love`), since the queue's songs carry it. An album and an artist have a key on their
 //! own page (`mark`). Everything that has a star is on the Favorites page (`page`).
 
+use std::collections::HashSet;
+
 use serde_json::{Value as Json, json};
 
 use crate::browse::{a_song, an_album, an_artist, in_words};
@@ -30,4 +32,11 @@ pub fn page(server: &Server) -> Result<Json, String> {
         "albums": found.albums.iter().map(an_album).collect::<Vec<_>>(),
         "artists": found.artists.iter().map(an_artist).collect::<Vec<_>>(),
     }))
+}
+
+/// The ids of every song and album that has it, for what is told out of the list of the library (`catalogue`): there the hearts
+/// are as old as the list.
+pub fn ids(server: &Server) -> Option<HashSet<String>> {
+    let found = server.starred().ok()?;
+    Some(found.songs.into_iter().map(|song| song.id).chain(found.albums.into_iter().map(|album| album.id)).collect())
 }
