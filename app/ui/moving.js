@@ -348,7 +348,13 @@ async function moveSmall(picture) {
   try {
     file = await tauri.core.invoke("moving_small", { id: picture.dataset.of });
   } catch (why) {
-    note(`moving cover: ${why}`);
+    noteOnce(`moving cover: ${why}`);
+    // It is let go of a little later, and asked for again when it can still be seen.
+    await movingPause(moving.again);
+    if (!mine()) return;
+    smalls.on.delete(picture);
+    tendSoon();
+    return;
   }
   const video = file && mine() && (await aMovingCover(file, picture.className));
   if (!video) return;

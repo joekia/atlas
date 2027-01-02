@@ -273,7 +273,7 @@ async function dressRoom(song) {
   if (roomOn.kind === "video") {
     film = await roomSongs(song);
     if (!still()) return;
-    if (!film) roomOn.kind = roomKind(song, look);
+    if (!film) roomOn.kind = roomKind(song, look, false);
   }
   if (roomOn.kind === "artist") film = look && look.video;
   const sings = Boolean(told) && told.timing === "lines";
@@ -286,7 +286,8 @@ async function dressRoom(song) {
   if (!still()) return;
   const [cover, words] = await Promise.all([film ? null : roomCover(song), roomWords(song, artist, look)]);
   if (!still()) return;
-  roomOn.scene = scene;
+  // Without its cover it is no scene to stay with: the next look asks for it again, and that is when the line is back.
+  roomOn.scene = film || cover || !song.cover ? scene : "";
   byId("room").classList.toggle("is-film", Boolean(film));
   byId("room").classList.toggle("has-words", sings);
   roomTurned(!roomOn.turned);
@@ -317,9 +318,9 @@ async function turnRoom() {
 
 // The cover, the artist, or the song's own video. Where there is a cover that moves and an artist, each has its turn. A
 // video is nothing for less motion.
-function roomKind(song, look) {
+function roomKind(song, look, withVideo = true) {
   const shows = roomOn.set ? roomOn.set.shows : "both";
-  if (shows === "videos" && !isCalm() && hasVideo(song) && !roomOn.films.has(song.id)) return "video";
+  if (withVideo && shows === "videos" && !isCalm() && hasVideo(song) && !roomOn.films.has(song.id)) return "video";
   if (shows === "covers" || isCalm() || !look || !look.video || roomOn.films.has(look.video.f)) return "cover";
   const moves = Boolean(smalls.albums && smalls.albums.has(song.album_id));
   return shows === "artists" || !moves || roomOn.kind === "cover" ? "artist" : "cover";
@@ -337,15 +338,16 @@ async function roomCover(song) {
   return small.decode().then(() => small, () => null);
 }
 
-// The song's music video, as the look of an artist has theirs. None when it is not to be had.
+// The song's music video, as the look of an artist has theirs. None when it is not to be had. One that could not be asked for is
+// asked for again the next time the song comes.
 async function roomSongs(song) {
   try {
     const video = await tauri.core.invoke("video_of", { id: song.id });
     if (video) return { f: video.name, song, video };
+    roomOn.films.add(song.id);
   } catch (why) {
     note(`across the room: the video of "${song.title}": ${why}`);
   }
-  roomOn.films.add(song.id);
   return null;
 }
 
@@ -440,6 +442,8 @@ function songFilm(stage, { song, video }) {
       const at = film.currentTime, there = await besideWatch(song, playingAt(), false);
       asks = false;
       if (!film.isConnected || !isGoing()) return;
+      // Nobody answered. It goes on as it does, and is asked about again in a moment.
+      if (there === undefined) return;
       // The video is over, and the song is not.
       if (there === null) {
         clearInterval(beats);

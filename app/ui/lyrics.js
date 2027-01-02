@@ -180,36 +180,42 @@ async function askWords(song) {
     wordsOf.delete(wordsOf.keys().next().value);
   }
   if (told.failed) {
-    // A failure is not kept: the next look asks again.
-    setTimeout(() => wordsOf.get(song.id) === told && wordsOf.delete(song.id), 5000);
+    // A failure is not kept: the next look asks again, and the song that is on does so by itself. When the line is away it
+    // is asked for once that is back (`refreshLibrary`).
+    setTimeout(() => {
+      if (wordsOf.get(song.id) !== told) return;
+      wordsOf.delete(song.id);
+      if (lineUp && wordsOnShow() && nowFor?.id === song.id) askWords(song);
+    }, 5000);
   }
   if (wordsOnShow() && nowFor && nowFor.id === song.id) {
     drawNow();
   }
 }
 
-// English that Atlas is still making, or could not be asked for: for the song that is on it is asked for again every 24 seconds,
-// for four minutes, and comes under the lines that stand there.
-async function askEnglish() {
+// English that Atlas is still making, and what it could not be asked for, also how the lines sound: for the song that is on it is
+// asked for again every 24 seconds, for four minutes, and comes under the lines that stand there.
+async function askUnder() {
   const song = nowFor, had = song && wordsOf.get(song.id);
-  if (!had || !(had.english_waits || had.no_english) || !wordsOnShow()) return;
+  if (!had || !(had.english_waits || had.no_english || had.no_sound) || !wordsOnShow()) return;
   had.turns = (had.turns || 0) + 1;
   if (had.turns % 3 !== 1 || had.turns > 30) return;
   const told = await tauri.core.invoke("lyrics", { id: song.id }).catch(() => null);
-  if (!told || !told.english || nowFor?.id !== song.id || wordsOf.get(song.id) !== had) return;
+  const isNew = (name) => (line, at) => line[name] && !had.lines[at]?.[name], came = told ? Object.keys(UNDER).filter((name) => told.lines.some(isNew(name))) : [];
+  if (!came.length || nowFor?.id !== song.id || wordsOf.get(song.id) !== had) return;
+  told.turns = had.turns;
   wordsOf.set(song.id, told);
-  const rows = [...byId("words").children], isOn = UNDER.english.on;
+  const rows = [...byId("words").children], on = came.filter((name) => UNDER[name].on);
   if (rows.length !== told.lines.length || told.lines.some((line, at) => line.text !== had.lines[at]?.text)) return drawNow();
   // They are put there unseen, and come as if their key had been pressed.
-  UNDER.english.on = false;
+  for (const name of came) UNDER[name].on = false;
   drawUnderKeys(told);
   told.lines.forEach((line, at) => {
-    if (!line.english) return;
-    const under = Object.assign(el("span", "word-english", line.english), { lang: "en" }), sound = rows[at].querySelector(".word-sound"), back = rows[at].querySelector(".word-back");
-    if (sound) sound.after(under);
-    else rows[at].insertBefore(under, back);
+    const put = (under, before) => rows[at].insertBefore(under, rows[at].querySelector(before));
+    if (isNew("sound")(line, at)) put(soundUnder(line, sungRows[at]?.pieces || []), ".word-english, .word-back");
+    if (isNew("english")(line, at)) put(englishUnder(line), ".word-back");
   });
-  if (isOn) switchUnder("english");
+  for (const name of on) switchUnder(name);
 }
 
 // The next song's lyrics are asked for while this one plays, so that they are there when it starts.
@@ -218,7 +224,7 @@ setInterval(() => {
   if (next && nowFor && wordsOf.has(nowFor.id) && !wordsOf.has(next.id)) {
     askWords(next);
   }
-  askEnglish();
+  askUnder();
 }, 8000);
 
 // Whether the words follow the song. While they do not, they are all clear, to be read.
