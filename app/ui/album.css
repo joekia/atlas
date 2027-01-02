@@ -133,7 +133,8 @@
 .again-was.is-none { color: var(--ink-faint); text-decoration: none; }
 .again-to { color: var(--ink-faint); }
 .again-is { font-weight: 600; }
-.again-stays { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; padding: 0 12px; list-style: none; font: 13px/19px var(--font-sans); color: var(--ink-muted); }
+.again-kept { margin: 18px 0 0; padding: 0 12px; }
+.again-stays { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 8px 0 0; padding: 0 12px; list-style: none; font: 13px/19px var(--font-sans); color: var(--ink-muted); }
 .again-stays li::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border: 1px solid var(--ink-muted); vertical-align: 1px; }
 .again .set-keys { gap: 10px; margin-top: 20px; padding: 0 12px; }
 .again .set-keys .small { margin-left: 8px; }

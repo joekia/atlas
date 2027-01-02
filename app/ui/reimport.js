@@ -134,7 +134,7 @@ async function reimportPlace(place, have) {
     go.classList.toggle("is-on", some);
     const line = setKeys(go, press("ma-btn", () => pick(null), "Cancel"));
     line.append(el("p", "small", some ? "Nothing has changed yet." : "This is the release it has already."));
-    part.append(...(some ? [rows] : []), ...(changes.small ? [el("p", "small again-small", changes.small)] : []), stays, line);
+    part.append(...(some ? [rows] : []), ...(changes.small ? [el("p", "small again-small", changes.small)] : []), el("p", "ma-label again-kept", "What stays"), stays, line);
     return part;
   }
 
