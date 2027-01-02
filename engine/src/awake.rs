@@ -1,5 +1,6 @@
 //! What the computer says of who is at it, and what keeps its screen on, or the computer itself awake. For the picture that
-//! comes when ATLAS is left alone (`room.rs`), and for the music that goes to a speaker in the house (`airplay.rs`).
+//! comes when ATLAS is left alone (`room.rs`), for the music that goes to a speaker in the house (`airplay.rs`), and for a
+//! backup that runs with nobody at it (`backup.rs`).
 //!
 //! The Mac and Windows are asked through their own libraries, which every one of them has: so this needs no crate, and
 //! `tools/nas-check-targets.sh` checks it for both. On anything else nothing is known and nothing is kept on.
@@ -26,6 +27,20 @@ pub fn at_work(on: bool) {
     system::at_work(on);
 }
 
+/// Does this work, and has the computer not go to sleep over it: it can take hours, with nobody at it. The screen may go off.
+/// On its battery the computer sleeps when it always does.
+pub fn keep_going<T>(work: impl FnOnce() -> T) -> T {
+    let mut hold = plugged().then(|| system::holder(false));
+    if let Some(hold) = &mut hold {
+        hold(true);
+    }
+    let done = work();
+    if let Some(hold) = &mut hold {
+        hold(false);
+    }
+    done
+}
+
 /// Keeps the screen on for as long as it is asked to, again and again.
 pub struct Awake(Sender<bool>);
 
@@ -33,7 +48,7 @@ impl Default for Awake {
     fn default() -> Awake {
         let (orders, told) = channel();
         // Windows ties it to the thread that asked, so one thread does all the asking.
-        std::thread::spawn(move || follow(&told, PATIENCE, system::holder()));
+        std::thread::spawn(move || follow(&told, PATIENCE, system::holder(true)));
         Awake(orders)
     }
 }
@@ -97,10 +112,14 @@ mod system {
         unsafe { IOPSGetTimeRemainingEstimate() == MAINS }
     }
 
-    /// Asks the Mac not to let the screen go off with nobody at it. `pmset -g assertions` shows it, by its name.
-    fn hold_on() -> Option<u32> {
+    /// Asks the Mac not to let the screen go off with nobody at it, or only not to sleep. `pmset -g assertions` shows it, by
+    /// its name.
+    fn hold_on(screen: bool) -> Option<u32> {
         let words = |words: &CStr| unsafe { CFStringCreateWithCString(std::ptr::null(), words.as_ptr(), UTF8) };
-        let (kind, name) = (words(c"PreventUserIdleDisplaySleep"), words(c"ATLAS shows the song that plays"));
+        let (kind, name) = match screen {
+            true => (words(c"PreventUserIdleDisplaySleep"), words(c"ATLAS shows the song that plays")),
+            false => (words(c"PreventUserIdleSystemSleep"), words(c"ATLAS makes a backup")),
+        };
         let mut id = 0;
         let taken = !kind.is_null() && !name.is_null() && unsafe { IOPMAssertionCreateWithName(kind, ON, name, &raw mut id) } == 0;
         for one in [kind, name] {
@@ -113,16 +132,17 @@ mod system {
 
     pub fn at_work(_on: bool) {}
 
-    pub fn holder() -> impl FnMut(bool) {
+    /// What holds the screen on, or only the Mac awake.
+    pub fn holder(screen: bool) -> impl FnMut(bool) {
         let mut held = None;
         move |on| {
             if let Some(id) = held.take() {
                 unsafe { IOPMAssertionRelease(id) };
             }
             if on {
-                held = hold_on();
+                held = hold_on(screen);
                 if held.is_none() {
-                    eprintln!("The Mac would not keep its screen on.");
+                    eprintln!("The Mac would not {}.", if screen { "keep its screen on" } else { "stay awake" });
                 }
             }
         }
@@ -164,8 +184,8 @@ mod system {
     /// ES_CONTINUOUS, ES_SYSTEM_REQUIRED and ES_DISPLAY_REQUIRED. By Microsoft's word this keeps the screen on, and does not
     /// hold off a screen saver.
     const FROM_NOW: u32 = 0x8000_0000;
-    const WORK: u32 = 0x1;
-    const SCREEN: u32 = WORK | 0x2;
+    const AWAKE: u32 = 0x1;
+    const SCREEN: u32 = AWAKE | 0x2;
 
     pub fn still() -> Option<f64> {
         let mut last = LastInput { size: 8, at: 0 };
@@ -179,15 +199,16 @@ mod system {
     }
 
     pub fn at_work(on: bool) {
-        if unsafe { SetThreadExecutionState(if on { FROM_NOW | WORK } else { FROM_NOW }) } == 0 {
+        if unsafe { SetThreadExecutionState(if on { FROM_NOW | AWAKE } else { FROM_NOW }) } == 0 {
             eprintln!("Windows would not stay awake.");
         }
     }
 
-    pub fn holder() -> impl FnMut(bool) {
-        |on| {
-            if unsafe { SetThreadExecutionState(if on { FROM_NOW | SCREEN } else { FROM_NOW }) } == 0 {
-                eprintln!("Windows would not keep its screen on.");
+    /// What holds the screen on, or only the PC awake. Windows ties it to the thread that asks.
+    pub fn holder(screen: bool) -> impl FnMut(bool) {
+        move |on| {
+            if unsafe { SetThreadExecutionState(FROM_NOW | if !on { 0 } else if screen { SCREEN } else { AWAKE }) } == 0 {
+                eprintln!("Windows would not {}.", if screen { "keep its screen on" } else { "stay awake" });
             }
         }
     }
@@ -205,7 +226,7 @@ mod system {
 
     pub fn at_work(_on: bool) {}
 
-    pub fn holder() -> impl FnMut(bool) {
+    pub fn holder(_screen: bool) -> impl FnMut(bool) {
         |_| ()
     }
 }
@@ -248,8 +269,11 @@ mod tests {
     fn the_system_answers() {
         assert!(still().is_some());
         plugged();
-        let mut hold = system::holder();
-        hold(true);
-        hold(false);
+        for screen in [true, false] {
+            let mut hold = system::holder(screen);
+            hold(true);
+            hold(false);
+        }
+        assert_eq!(keep_going(|| 5), 5);
     }
 }

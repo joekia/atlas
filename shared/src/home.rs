@@ -409,8 +409,30 @@ impl Home {
         });
     }
 
-    /// Once a second, for as long as somebody has this: the volume and the queue are written down when they changed, and the sleep timer
-    /// hears what time it is.
+    fn downloads_folder(&self) -> PathBuf {
+        self.parts.places.settings.join("downloads")
+    }
+
+    /// The downloads of whoever is signed in. What belongs to them lies under the settings: the system never empties that folder.
+    pub(crate) fn open_downloads(&self, server: &Server) {
+        self.downloads.open(&self.downloads_folder(), &self.parts.desk, &self.parts.pages, server);
+    }
+
+    /// Has what is wanted on this device fetched.
+    pub(crate) fn fetch_downloads(&self) {
+        let signed = self.parts.clone();
+        self.downloads.go(self.parts.desk.clone(), self.parts.pages.clone(), move || signed.server().ok());
+    }
+
+    /// The same when there is something new in what is wanted, though no screen asks for it.
+    fn look_at_downloads(&self) {
+        if self.parts.server().is_ok_and(|server| self.downloads.is_due(&server, &self.parts.pages)) {
+            self.fetch_downloads();
+        }
+    }
+
+    /// Once a second, for as long as somebody has this: the volume and the queue are written down when they changed, the sleep timer
+    /// hears what time it is, and what is downloaded is looked at again now and then.
     fn keep_queue(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         std::thread::spawn(move || {
@@ -429,6 +451,7 @@ impl Home {
                     continue;
                 }
                 home.tell_kept_listens();
+                home.look_at_downloads();
                 home.playing.lines_up(|queue| queue.look_at_clock(now().as_secs()));
                 match home.parts.saved.tick(&home.parts.queue) {
                     Err(why) if !reported => {
@@ -495,6 +518,10 @@ impl Home {
         let whose = format!("{} {}", server.address(), server.user());
         self.parts.saved.sign_in(&self.parts.places.settings, whose, &self.parts.queue);
         let offline = !server.line().up;
+        // Where something was downloaded once, it is there from the first page on.
+        if self.downloads_folder().is_dir() {
+            self.open_downloads(&server);
+        }
         *lock(&self.parts.signed) = Some(Arc::new(server));
         self.playing.brought_back();
         let told = json!({"signed_in": true, "offline": offline, "address": who.address, "user": who.user, "server": who.server, "note": who.note, "why": null, "can_retry": false});

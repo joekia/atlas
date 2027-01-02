@@ -20,8 +20,8 @@ use serde_json::json;
 const NEVER: Duration = Duration::from_secs(3600);
 const ALWAYS: Duration = Duration::ZERO;
 
-/// A pretend Navidrome whose answers a test can change: 0 answers as Navidrome does, any other number is
-/// the HTTP status every call gets. Each call takes `slow_ms` to answer.
+/// A pretend Navidrome whose answers a test can change: 0 answers as Navidrome does, 40 refuses the sign-in, any other number
+/// is the HTTP status every call gets. Each call takes `slow_ms` to answer.
 struct Mood {
     status: AtomicU64,
     slow_ms: AtomicU64,
@@ -39,6 +39,7 @@ fn navidrome() -> (FakeNavidrome, Arc<Mood>) {
             (0, "/rest/stream") if call.param("id") == Some("cut") => Reply::audio_cut_off("audio/flac", &song, 1000),
             (0, "/rest/stream") => Reply::file(call, "audio/flac", &song),
             (0, _) => Reply::refused(70, "not found"),
+            (40, _) => Reply::refused(40, "Wrong username or password"),
             (status, _) => Reply::page(status as u16, "text/plain", b"no"),
         }
     });
@@ -126,6 +127,27 @@ fn every_call_says_how_the_line_stands_and_a_check_asks_only_when_that_is_old_ne
         server.artists().unwrap();
         assert!(server.line().up);
     }
+}
+
+#[test]
+fn a_sign_in_that_navidrome_takes_no_more_is_noticed() {
+    let (navidrome, mood) = navidrome();
+    let server = sign_in(&navidrome);
+    server.artists().unwrap();
+    assert_eq!(server.line().refused, None);
+    // The password was changed somewhere else. The line is up all the while.
+    mood.status.store(40, Ordering::SeqCst);
+    assert!(server.artists().is_err());
+    thread::sleep(Duration::from_millis(60));
+    let line = server.check_line(ALWAYS, ALWAYS);
+    assert!(line.up && line.refused.is_some_and(|lasted| lasted >= Duration::from_millis(60)), "{line:?}: counted from the first refusal");
+    // It can be for a moment only, after too many wrong tries.
+    assert_eq!(browse::line(&server), json!({"up": true, "why": null, "seconds": 0}));
+    mood.status.store(0, Ordering::SeqCst);
+    assert_eq!(server.check_line(ALWAYS, ALWAYS).refused, None);
+    // Another refusal says nothing of the sign-in.
+    assert!(server.song("nothing").is_err());
+    assert_eq!(server.line().refused, None);
 }
 
 #[test]

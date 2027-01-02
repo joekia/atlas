@@ -267,6 +267,8 @@ pub struct Line {
     pub why: Option<String>,
     /// How long it has stood this way.
     pub lasted: Duration,
+    /// For how long Navidrome has refused every sign-in, while it does. The password may have been changed.
+    pub refused: Option<Duration>,
 }
 
 /// What the calls made so far have shown of the line.
@@ -279,6 +281,14 @@ struct Reach {
     heard: Option<Instant>,
     /// True while a check is on its way.
     checking: bool,
+    /// Since when it refuses the sign-in, and has not taken it once.
+    refused: Option<Instant>,
+}
+
+impl Reach {
+    fn told(&self) -> Line {
+        Line { up: self.up, why: self.why.clone(), lasted: self.since.elapsed(), refused: self.refused.map(|since| since.elapsed()) }
+    }
 }
 
 /// One Navidrome server and the account to use on it.
@@ -320,7 +330,7 @@ impl Server {
             return Err(SubsonicError::Setup("the Navidrome user name and password can't be empty".into()));
         }
         let agent = agent(&base, Duration::from_secs(30));
-        let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false });
+        let reach = Mutex::new(Reach { up: true, why: None, since: Instant::now(), heard: None, checking: false, refused: None });
         Ok(Server { base, user: user.to_string(), password: password.to_string(), client: CLIENT_NAME.to_string(), agent, token: Mutex::new(None), signs_in: Asking::default(), reach })
     }
 
@@ -364,8 +374,7 @@ impl Server {
     /// could not reach it, or that was answered "down" by what stands in front of it (HTTP 500 and up),
     /// shows it is not. Before any call it counts as up.
     pub fn line(&self) -> Line {
-        let reach = self.reach();
-        Line { up: reach.up, why: reach.why.clone(), lasted: reach.since.elapsed() }
+        self.reach().told()
     }
 
     /// How the line stands, asking Navidrome first when what is known is old news: older than `old_up`
@@ -376,12 +385,12 @@ impl Server {
             let mut reach = self.reach();
             let old = if reach.up { old_up } else { old_down };
             if reach.checking || reach.heard.is_some_and(|heard| heard.elapsed() < old) {
-                return Line { up: reach.up, why: reach.why.clone(), lasted: reach.since.elapsed() };
+                return reach.told();
             }
             reach.checking = true;
         }
         // The call itself notes what it shows.
-        let _ = self.call_within("ping", &[], None, Some(CHECK_WITHIN));
+        let _ = self.call_within("ping", &[], None, Some(CHECK_WITHIN)).and_then(|mut response| self.answer(&mut response));
         self.reach().checking = false;
         self.line()
     }
@@ -408,14 +417,15 @@ impl Server {
         Ok(Self::server_info(self.call_json("ping", &[])?))
     }
 
-    /// Only a previously accepted account can open local data without a reply. Keep the normal
-    /// timeouts for interactive sign-in and streaming. A refusal or a bad reply is still an error.
+    /// Only a previously accepted account can open local data without a reply, or while what stands in front of Navidrome
+    /// says it is down: it may be starting again. Keep the normal timeouts for interactive sign-in and streaming. A refusal
+    /// or a bad reply is still an error.
     pub(crate) fn saved_ping(&self) -> Result<Option<ServerInfo>, SubsonicError> {
         let within = Duration::from_secs(2);
         let result = self.request("ping", &[], None)?.config().timeout_global(Some(within)).build().call();
         let offline = result.as_ref().is_err_and(connection_lost);
         let response = self.response(result, None);
-        if offline {
+        if offline || matches!(response, Err(SubsonicError::Http(500..))) {
             return Ok(None);
         }
         let answer = unwrap_answer(&self.read_text(&mut response?)?)?;
@@ -643,7 +653,8 @@ impl Server {
         }
         // Ogg says itself when it is over. A song Navidrome hands over as it is says how long it is.
         let whole = if song.starts_with(b"OggS") { ogg_is_whole(&song) } else { !song.is_empty() && told == Some(song.len()) };
-        if whole { Ok((song, kind)) } else { Err(dropped("the song came without its end")) }
+        // That one song breaks off says nothing of the line.
+        if whole { Ok((song, kind)) } else { Err(SubsonicError::Unreachable("the song came without its end".into())) }
     }
 
     /// Fetches the bytes `from` to `to` of a song's file, both counted from 0 and both included. The file is
@@ -717,8 +728,16 @@ impl Server {
 
     fn call_json(&self, method: &str, params: &[(&str, &str)]) -> Result<Value, SubsonicError> {
         let mut response = self.call(method, params, None)?;
-        let body = self.read_text(&mut response)?;
-        unwrap_answer(&body)
+        self.answer(&mut response)
+    }
+
+    /// Reads what Navidrome answered, and notes whether it takes the sign-in.
+    fn answer(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
+        let answer = unwrap_answer(&self.read_text(response)?);
+        let refused = matches!(answer, Err(SubsonicError::Refused { code: 40, .. }));
+        let mut reach = self.reach();
+        reach.refused = if refused { reach.refused.or_else(|| Some(Instant::now())) } else { None };
+        answer
     }
 
     /// The text of an answer. The line can go away when half of it is here, and that says as much as not getting through.

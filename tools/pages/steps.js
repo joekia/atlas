@@ -60,6 +60,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));
   await page.close();
 
+  page = await open(WIDE);
+  await page.click("#go-settings");
+  await page.evaluate(() => (window.FAKE_REFUSED = true));
+  await page.locator("#sign-in").waitFor({ timeout: 10000 }).catch(() => {});
+  is("a password that was changed somewhere else brings the sign-in, which says so", await shown(page, "sign-in") && !(await shown(page, "settings")) && !(await shown(page, "bar")) &&
+    /no longer accepts the saved password/.test(await page.locator("#sign-in-said").innerText()) && (await page.locator("#user").inputValue()) === "someone");
+  await page.close();
+
   // The player. What its keys do is decided and tested in the engine (engine/tests/player.rs). Here it is asked for what is
   // pressed, and what it tells is shown.
   page = await open(WIDE);
@@ -5458,6 +5466,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("nothing restarts by itself", (await asks("update_restart")) === 0);
   await tellUpdate({ state: "trouble", why: "GitHub refused the key.", newest: null });
   is("a failure is said", /refused the key/.test(await page.locator("#update-said").innerText()));
+  await page.click("#update-check");
+  is("a press to look again says so, for as long as it takes", (await page.locator("#update-said").innerText()) === "Asking GitHub." && (await asks("update_check")) === 1);
+  await tellUpdate({ state: "current", newest: NEWEST });
+  is("and then what came of it", /Up to date/.test(await page.locator("#update-said").innerText()));
   await page.keyboard.press("Escape");
 
   // New stylesheets go under what is on show.

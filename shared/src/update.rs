@@ -12,11 +12,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use audio_probe::account::Vault;
-use audio_probe::updates::{self, Channel, Feed, Spare, Trouble, Updates};
+use audio_probe::updates::{self, Bell, Channel, Feed, Spare, Trouble, Updates};
 use serde_json::{Value as Json, json};
 
 use crate::home::{Home, lock};
@@ -54,8 +54,7 @@ pub(crate) struct Upkeep {
     updates: Updates,
     dir: PathBuf,
     key: Mutex<Option<String>>,
-    wanted: Mutex<bool>,
-    wake: Condvar,
+    bell: Bell,
     closed: AtomicBool,
 }
 
@@ -172,16 +171,6 @@ impl Upkeep {
         told
     }
 
-    fn look_now(&self) {
-        *lock(&self.wanted) = true;
-        self.wake.notify_all();
-    }
-
-    fn rest(&self, time: Duration) {
-        let mut wanted = self.wake.wait_timeout_while(lock(&self.wanted), time, |wanted| !*wanted).map_or_else(|poisoned| poisoned.into_inner().0, |woken| woken.0);
-        *wanted = false;
-    }
-
     /// One look, with all that follows from it. Gives how long to rest, and whether a press may cut that short.
     fn look(&self, tell: &dyn Fn()) -> (Duration, bool) {
         let feed = lock(&self.key).clone().and_then(|key| Feed::new(&self.itself.github, REPOSITORY, &key));
@@ -199,7 +188,11 @@ impl Upkeep {
         }
         match looked {
             Some(Err(Trouble::Busy(seconds))) => (updates::rest(false, Some(&Trouble::Busy(seconds))), false),
-            Some(Err(_)) => (AFTER_TROUBLE, true),
+            Some(Err(_)) => {
+                // The same trouble again, and somebody may have pressed for it.
+                tell();
+                (AFTER_TROUBLE, true)
+            }
             _ => {
                 tell();
                 (REST, true)
@@ -214,7 +207,7 @@ impl Home {
         let dir = folder(&self.parts.places.settings);
         let key = updates::public_key(&itself.signed_by).unwrap_or_default();
         let updates = Updates::open(Channel::of(&itself.app), Some(&itself.commit), &key, &dir, Box::new(|_| None)).written_at(itself.written);
-        if self.upkeep.set(Upkeep { itself, updates, dir, key: Mutex::default(), wanted: Mutex::default(), wake: Condvar::new(), closed: AtomicBool::new(false) }).is_err() {
+        if self.upkeep.set(Upkeep { itself, updates, dir, key: Mutex::default(), bell: Bell::default(), closed: AtomicBool::new(false) }).is_err() {
             return;
         }
         let weak = Arc::downgrade(self);
@@ -234,12 +227,9 @@ impl Home {
                 if upkeep.closed.load(Ordering::SeqCst) {
                     return;
                 }
-                let (time, may_be_cut_short) = upkeep.look(&|| home.parts.tell("update", &upkeep.told()));
-                if may_be_cut_short {
-                    upkeep.rest(time);
-                } else {
-                    std::thread::sleep(time);
-                }
+                let tell: &dyn Fn() = &|| home.parts.tell("update", &upkeep.told());
+                let (time, may_be_cut_short) = upkeep.look(tell);
+                upkeep.bell.rest(time, (!may_be_cut_short).then_some(tell));
             }
         });
     }
@@ -251,7 +241,7 @@ impl Home {
 
     pub(crate) fn update_check(&self) -> Json {
         if let Some(upkeep) = self.upkeep.get() {
-            upkeep.look_now();
+            upkeep.bell.ring();
         }
         Json::Null
     }
@@ -270,7 +260,7 @@ impl Home {
         }
         // What the last look came to was with another key.
         upkeep.updates.ask_anew();
-        upkeep.look_now();
+        upkeep.bell.ring();
         Ok(upkeep.told())
     }
 

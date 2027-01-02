@@ -3,28 +3,33 @@
 // hub/backup-draft/. A line in the Inbox says when the last one is a month old. Read before settings.js and inbox-page.js.
 "use strict";
 
-let backup = null, backupWrong = "", backupTimer = 0;
-// How often it is asked for: while it runs and is on show, while it runs, and else.
-const BACKUP_SHOWN = 1000, BACKUP_RUNS = 5000, BACKUP_IDLE = 3600e3;
+let backup = null, backupWrong = "", backupTimer = 0, backupDrawn = "";
+// How often it is asked for: while it runs and is on show, while it runs, while somebody may be plugging its drive in, and else.
+const BACKUP_SHOWN = 1000, BACKUP_RUNS = 5000, BACKUP_LOOKS = 3000, BACKUP_IDLE = 3600e3;
+const backupIsShown = () => !byId("settings").hidden || [...document.querySelectorAll(".backup-due")].some((line) => line.offsetParent);
 
 const sizeSaid = (bytes) => (bytes >= 9995e8 ? `${(bytes / 1e12).toFixed(1)} TB` : bytes >= 1e10 ? `${Math.round(bytes / 1e9)} GB` : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${bytes ? Math.max(1, Math.round(bytes / 1e6)) : 0} MB`);
 const manySaid = (count) => Number(count).toLocaleString("en-US");
 
-// Has it do something, and draws how it stands then. What it refuses is said in its place.
+// Has it do something, and draws how it stands then. What it refuses is said in its place, until the next press.
 async function backupDoes(what = "backup", given = {}) {
   clearTimeout(backupTimer);
   try {
     backup = await tauri.core.invoke(what, given);
-    backupWrong = "";
+    if (what !== "backup") backupWrong = "";
   } catch (why) {
-    backupWrong = String(why);
+    if (what !== "backup") backupWrong = String(why);
     note(`backup: ${what} was refused. ${why}`);
   }
-  drawBackupTable();
-  drawSettings();
-  document.querySelectorAll(".backup-due").forEach(drawBackupDue);
+  const now = JSON.stringify([backup, backupWrong]);
+  if (now !== backupDrawn) {
+    backupDrawn = now;
+    drawBackupTable();
+    drawSettings();
+    document.querySelectorAll(".backup-due").forEach(drawBackupDue);
+  }
   clearTimeout(backupTimer);
-  backupTimer = setTimeout(backupDoes, !backup?.runs ? BACKUP_IDLE : byId("settings").hidden ? BACKUP_RUNS : BACKUP_SHOWN);
+  backupTimer = setTimeout(backupDoes, backup?.runs ? (byId("settings").hidden ? BACKUP_RUNS : BACKUP_SHOWN) : backupIsShown() ? BACKUP_LOOKS : BACKUP_IDLE);
 }
 
 // ---- What it says
@@ -55,12 +60,13 @@ function backupLeft({ done, of, bytes_done, bytes_of, seconds_left, what }) {
     seconds_left !== null && (minutes < 2 ? "about a minute" : minutes < 100 ? `about ${minutes} minutes` : `about ${Math.round(minutes / 60)} hours`)].filter(Boolean).join(" · ");
 }
 
+const ofThem = (count, one) => `${manySaid(count)} ${one}${count === 1 ? "" : "s"}`;
 const BACKUP_PARTS = {
-  music: ["Music", ({ count, bytes }) => count !== null && `${manySaid(count)} songs · ${sizeSaid(bytes)}`],
-  videos: ["Music videos", ({ count, bytes }) => count !== null && `${manySaid(count)} · ${sizeSaid(bytes)}`],
+  music: ["Music", ({ count, bytes }) => count !== null && `${ofThem(count, "song")} · ${sizeSaid(bytes)}`],
+  videos: ["Music videos", ({ count, bytes }) => count !== null && `${ofThem(count, "video")} · ${sizeSaid(bytes)}`],
   playlists: ["Playlists", ({ count }) => count !== null && manySaid(count)],
-  hearts: ["Hearts", ({ count, albums }) => count !== null && `${manySaid(count)} songs · ${manySaid(albums)} albums`],
-  history: ["Play history", ({ count }) => count !== null && `${manySaid(count)} plays`],
+  hearts: ["Hearts", ({ count, albums, artists }) => count !== null && [ofThem(count, "song"), ofThem(albums, "album"), ofThem(artists, "artist")].join(" · ")],
+  history: ["Play history", ({ count }) => count !== null && ofThem(count, "play")],
   atlas: ["Atlas's own data", ({ bytes }) => bytes !== null && sizeSaid(bytes)],
 };
 
@@ -120,6 +126,8 @@ function backupDue() {
   [later.textContent, now.textContent] = ["Later", "Back up now"];
   line.append(words, later, now);
   drawBackupDue(line);
+  // Its drive may be plugged in while the line is on show.
+  if (!line.hidden && !backup.runs) setTimeout(backupDoes);
   return line;
 }
 

@@ -48,54 +48,73 @@ function saidForNow(words, stays = 3000, wrong = false) {
 
 // Which sound output devices the system has, and which one the engine would play to. The Rust side lists
 // them and words every line. The page shows the lines and puts them in the record. No sound is made.
-let soundAsking = false;
+//
+// One question at a time, in their order: what is chosen while the outputs are being asked for waits for that answer.
+let soundAsked = Promise.resolve(), soundWaits = 0;
+function askSound(what) {
+  soundWaits += 1;
+  soundAsked = soundAsked.then(what).finally(() => (soundWaits -= 1));
+  return soundAsked;
+}
 
 // Keeps the sound output devices as the Rust side tells them, for the settings (settings.js).
-let soundTold = { said: "", wrong: false, devices: [] }, soundAgain = 0;
+let soundTold = { said: "", wrong: false, devices: [] }, soundAgain = 0, soundWas = "";
 function showSound(told) {
+  // It is asked for again and again while it is on show, and is the same nearly every time.
+  clearTimeout(soundAgain);
+  if (told.looks) soundAgain = setTimeout(openSound, 1900, true);
+  const now = JSON.stringify({ ...told, looks: 0 });
+  if (now === soundWas) return;
+  soundWas = now;
+  const names = ({ said, devices }) => JSON.stringify([said, (devices || []).map((one) => one.name)]), isNews = names(told) !== names(soundTold);
   soundTold = { devices: [], ...told };
   drawSettings();
   drawDevices();
-  for (const line of told.lines || []) {
+  for (const line of (isNews && told.lines) || []) {
     note(line);
   }
   askCorrected();
-  // The speakers of the house are still being looked for.
-  clearTimeout(soundAgain);
-  if (told.looks) soundAgain = setTimeout(openSound, 1900);
 }
 
 // The headphones whose sound can be corrected, for the output it goes to (engine/src/correct.rs). It is chosen for each output on
 // its own, and off until then.
 let corrected = null;
-async function askCorrected(what = "headphones", given = {}) {
+async function askCorrected() {
   try {
-    corrected = await tauri.core.invoke(what, given);
-    if (what !== "headphones") note(`headphones: ${corrected.said}`);
+    corrected = await tauri.core.invoke("headphones");
   } catch (why) {
     note(`headphones: FAILED, ${why}`);
     if (corrected) corrected = { ...corrected, said: String(why) };
   }
   drawSettings();
 }
-const correctFor = (to) => askCorrected("headphones_pick", { output: corrected.output, to });
+// The sound may go to another output by now than the one the row names: then nothing is chosen, and the row says why.
+async function correctFor(to) {
+  try {
+    corrected = await tauri.core.invoke("headphones_pick", { output: corrected.output, to });
+    note(`headphones: ${corrected.said}`);
+    drawSettings();
+  } catch (why) {
+    await askCorrected();
+    note(`headphones: FAILED, ${why}`);
+    if (corrected) corrected = { ...corrected, said: String(why) };
+    drawSettings();
+  }
+}
 
 // Chooses the device the engine plays to, or with no name goes back to the usual rule. The song that plays goes on there from
 // its place. When a speaker can't be reached, nothing changes.
-async function pickSound(name) {
-  if (soundAsking) {
-    return;
-  }
-  soundAsking = true;
+const pickSound = (name) => askSound(async () => {
   note(name ? `sound out: chosen, ${name}` : "sound out: follows the system's own again");
   try {
     showSound(await tauri.core.invoke("sound_pick", { name }));
   } catch (why) {
-    showSound({ ...soundTold, lines: [], said: `The device could not be chosen: ${why}.`.replace(/\.\.$/, "."), wrong: true });
+    showSound({ ...soundTold, looks: false, lines: [], said: `The device could not be chosen: ${why}.`.replace(/\.\.$/, "."), wrong: true });
+    // The list goes back to the one that plays.
+    drawSettings();
     note(`sound out: FAILED to choose, ${why}`);
   }
-  soundAsking = false;
-}
+});
 
 // Has ATLAS keep the device to itself while it plays, or share it. Only Windows has this.
 async function setAlone(on) {
@@ -108,19 +127,18 @@ async function setAlone(on) {
   }
 }
 
-async function openSound() {
-  if (soundAsking) {
-    return;
-  }
-  soundAsking = true;
+// `again`: by itself, while they are on show. Then what could not be chosen stays said for as long as they are the same.
+const openSound = (again = false) => soundWaits || askSound(async () => {
   try {
-    showSound(await tauri.core.invoke("sound_out"));
+    const told = await tauri.core.invoke("sound_out");
+    if (!again || !soundTold.wrong || JSON.stringify(told.devices) !== JSON.stringify(soundTold.devices)) showSound(told);
   } catch (why) {
     showSound({ said: `The sound output devices could not be asked for: ${why}`, wrong: true });
     note(`sound out: FAILED, ${why}`);
   }
-  soundAsking = false;
-}
+});
+// Headphones are put on, a speaker is plugged in: the system tells a page nothing of it.
+setInterval(() => !document.hidden && (!byId("settings").hidden || devicesOnShow()) && openSound(true), 4000);
 
 // ---- Sign in
 
@@ -1224,8 +1242,8 @@ async function checkLine() {
       return;
     }
     const returned = !lineUp && line.up;
-    if (offlineStart && line.up) {
-      // A reachable server can still reject the saved sign-in. Check before opening the library.
+    if ((offlineStart && line.up) || line.refused) {
+      // A reachable server can still reject the saved sign-in: at the start, or once the password was changed somewhere else.
       const info = await tauri.core.invoke("session");
       if (info.offline) {
         return;
