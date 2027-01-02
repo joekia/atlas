@@ -101,7 +101,7 @@ fn nas(told: impl Fn(usize) -> Value + Send + Sync + 'static) -> (FakeNavidrome,
             ("GET", "/doctor/api/bin") => Reply::json(&trash().to_string()),
             ("POST", "/doctor/api/action") if said["op"] == "album_fine" => Reply::json(r#"{"ok":true,"msg":"Marked as fine.","undo":{"op":"unignore","keys":["inc:4","want:4"]}}"#),
             ("POST", "/doctor/api/action") if said["op"] == "cover_add" => Reply::json(r#"{"ok":true,"msg":"Cover Art Archive has no front cover for this release.","undo":null}"#),
-            ("POST", "/doctor/api/action") if said["op"] == "nd_remove" => no(400, json!({"ok": false, "msg": "Couldn't reach Navidrome."})),
+            ("POST", "/doctor/api/action") if said["op"] == "nd_remove" && said["id"] == "nd-1" => no(400, json!({"ok": false, "msg": "Couldn't reach Navidrome."})),
             ("POST", "/doctor/api/action") => Reply::json(r#"{"ok":true,"msg":"Done.","undo":null}"#),
             ("POST", "/atlas/api/wants") => Reply::json(r#"{"ok":true,"removed":1}"#),
             ("GET", path) if path.contains("getAlbumList2") => Reply::json(
@@ -230,7 +230,7 @@ fn the_other_things_are_listed_by_what_they_are() {
     assert_eq!(each(parts, "count"), [2, 2, 3, 1, 1, 2, 2, 2]);
     let twice = &parts[0]["rows"];
     assert_eq!(each(&twice[0]["lines"], "words"), ["FLAC · 12 MB · number 22 on Drukqs", "MP3 · 8 MB · number 32 on Drukqs"]);
-    assert_eq!(twice[0]["lines"][1]["keys"][0]["what"], json!({"act": "out", "id": 42}));
+    assert_eq!(twice[0]["lines"][1]["keys"][0]["what"], json!({"act": "out", "id": 42, "others": [41]}));
     assert_eq!([&twice[0]["lines"][1]["keys"][0]["sign"], &twice[0]["lines"][1]["keys"][0]["sure"]["question"]], [&json!("bin"), &json!("The MP3 of Nanou2 goes to the trash. It can be put back for two weeks.")]);
     // Throwing out one of two entries for one file would leave the other without it.
     assert_eq!(twice[1]["lines"][1]["keys"][0]["what"], json!({"act": "off", "id": 44}));
@@ -243,7 +243,11 @@ fn the_other_things_are_listed_by_what_they_are() {
     // Nothing is done to one that may still be on its way.
     assert_eq!([keys(&stuck[0]), keys(&stuck[1]), keys(&stuck[2])], [vec!["Throw it out"], vec![], vec!["Send it on to the Inbox", "Throw it out"]]);
     assert_eq!(each(&parts[6]["rows"], "words"), ["cover.jpg, a.log, b.cue and 2 more", "Nothing in it"]);
-    assert_eq!(keys(&parts[7]), ["Take them all off"]);
+    // All of them means those that are on the page. Their plays go with them, so one asks too.
+    let (all, one) = (&parts[7]["keys"][0], &parts[7]["rows"][0]["keys"][0]);
+    assert_eq!([&all["words"], &all["what"]], [&json!("Take them all off"), &json!({"act": "ghosts", "ids": ["nd-1", "nd-2"]})]);
+    assert_eq!(all["sure"]["question"], "2 songs go from Navidrome's list, and how often you played them goes too. No file is touched.");
+    assert_eq!([&one["what"], &one["sure"]["question"]], [&json!({"act": "ghost", "id": "nd-1"}), &json!("Ghost goes from Navidrome's list, and how often you played it goes too. No file is touched.")]);
 }
 
 #[test]
@@ -274,9 +278,13 @@ fn doctor_is_told_what_was_pressed_and_it_can_be_taken_back() {
     // What it could not do is an error, also when it says so as if all were well.
     assert_eq!(tell(json!({"act": "cover", "aid": 6})).unwrap_err(), "Cover Art Archive has no front cover for this release.");
     assert_eq!(tell(json!({"act": "ghost", "id": "nd-1"})).unwrap_err(), "Couldn't reach Navidrome.");
+    // All that are on the page, one by one, until one can't go.
+    assert_eq!(tell(json!({"act": "ghosts", "ids": ["nd-2", "nd-3"]})).unwrap(), json!({"said": "2 songs are off Navidrome's list.", "undo": null}));
+    assert_eq!(tell(json!({"act": "ghosts", "ids": ["nd-2", "nd-1", "nd-3"]})).unwrap_err(), "Only 1 of 3 went: Couldn't reach Navidrome.");
     assert_eq!(tell(json!({"act": "empty_trash"})).unwrap_err(), "Doctor does not know how to do that.");
     let said = sent(&is);
-    assert_eq!(each(&json!(said), "op"), [&json!("album_fine"), &json!("unignore"), &json!("ignore"), &json!("file_ok"), &json!("want_clean"), &Value::Null, &json!("keep_album"), &json!("cover_add"), &json!("nd_remove")]);
+    assert_eq!(each(&json!(said), "op"), [&json!("album_fine"), &json!("unignore"), &json!("ignore"), &json!("file_ok"), &json!("want_clean"), &Value::Null, &json!("keep_album"), &json!("cover_add"), &json!("nd_remove"), &json!("nd_remove"), &json!("nd_remove"), &json!("nd_remove"), &json!("nd_remove")]);
+    assert_eq!(each(&json!(said[9..]), "id"), ["nd-2", "nd-3", "nd-2", "nd-1"]);
     assert!(said.iter().all(|one| one["token"] == "token-1" || one["action"] == "remove"));
     assert_eq!(said[5], json!({"action": "remove", "ref": "a1"}));
     assert_eq!([&said[6]["id"], &said[6]["merge"], &said[3]["ids"]], [&json!(8), &json!(true), &json!([11, 12])]);
@@ -311,6 +319,25 @@ fn doctor_is_not_asked_for_everything_each_time() {
     let (_is, server) = nas(|_| json!({"token": "t", "albums": {}, "findings": [], "run": {}}));
     let page = fixes::told(&Fixes::default().ask(&server).unwrap(), NOW);
     assert_eq!([&page["count"], &page["albums"], &page["copies"], &page["parts"]], [&json!(0), &json!([]), &json!([]), &json!([])]);
+}
+
+/// A song must not lose its repair, nor the page what was taken out, because one of the three does not answer once.
+#[test]
+fn what_does_not_answer_once_is_as_it_was_told_last() {
+    let (bins, repairs) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let is = FakeNavidrome::start(move |call: &Call| match call.path.as_str() {
+        "/doctor/api/state" => Reply::json(&state().to_string()),
+        "/doctor/api/bin" if bins.fetch_add(1, Ordering::SeqCst) == 0 => Reply::json(&trash().to_string()),
+        "/atlas/api/repair" if repairs.fetch_add(1, Ordering::SeqCst) == 0 => Reply::json(r#"{"repairs":[{"song":11,"state":"checking"}]}"#),
+        _ => Reply::page(502, "application/json", b"{}"),
+    });
+    let server = Server::new(&is.base, "joey-test", "zebra-7").unwrap();
+    let fixes = Fixes::default();
+    let page = || fixes::told(&fixes.ask(&server).unwrap(), NOW);
+    let (first, then) = (page(), page());
+    assert_eq!([&first, &then].map(|page| each(&page["out"], "title").len()), [3, 3]);
+    let repair = |page: &Value| page["albums"][0]["wrongs"][1]["songs"][0]["repair"]["state"].clone();
+    assert_eq!([repair(&first), repair(&then)], ["checking", "checking"]);
 }
 
 #[test]

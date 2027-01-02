@@ -4594,7 +4594,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await page.locator(".fix-row").first().getByTitle("Throw this one out").nth(1).click();
       is("a file is thrown out only after a yes", await until(() => byId("ask").open && byId("ask").textContent.includes("The MP3 of Nanou2 goes to the trash")) && (await told()).at(-1).act === "keep");
       await key(page.locator("#ask"), "Throw it out").click();
-      is("and then that one is", await until(() => document.querySelector(".fix-row.is-gone")) && same((await told()).at(-1), { act: "out", id: 42 }));
+      is("and then that one is", await until(() => document.querySelector(".fix-row.is-gone")) && same((await told()).at(-1), { act: "out", id: 42, others: [41] }));
       await page.evaluate(() => (byId("library").scrollTop = 99999));
       await key(page.locator(".fix-outs"), "Show").click();
       await page.waitForTimeout(300);
@@ -5531,6 +5531,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./yours-steps.js")({ part, open, whole, is, shot });
   await require("./thisday-steps.js")({ part, open, is, shot });
   await require("./getall-steps.js")({ part, open, is, shot });
+  await require("./presses-steps.js")({ part, open, is, shot });
   await require("./news-steps.js")({ part, open, whole, is, shot });
   await require("./row-steps.js")({ part, open, whole, is, shot });
   await require("./connect-steps.js")({ part, open, whole, is, shot });

@@ -645,7 +645,7 @@ impl Home {
             "releases_look" => wishes::look_again(server),
             "inbox" => {
                 let day = day()?;
-                browse::unless_had(self.inbox.ask(server).map(|all| inbox::told(&all, day)), have)
+                browse::unless_had(self.inbox.ask(server, &self.fixes).map(|all| inbox::told(&all, day)), have)
             }
             "inbox_count" => self.inbox.count(server),
             "inbox_review" => browse::unless_had(inbox::review(server, &with.text("key")?, || self.fixes.albums(server, fixes::ALBUMS_NOW)), have),

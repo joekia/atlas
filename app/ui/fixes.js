@@ -3,7 +3,7 @@
 //
 // What is wrong, what can be done about it and what is asked first is told by the Rust side (engine/src/fixes.rs): a key
 // comes with its words, and what is sent back when it is pressed. Whatever was dealt with stays where it was, faded, with
-// the way back, for as long as the page is open.
+// the way back, for as long as the page is open. What Doctor refused stands there until the next press.
 // Read after inbox.js.
 "use strict";
 
@@ -14,6 +14,7 @@ const FIX_NAMES = 4, FIX_COPIES = 4;
 function fixHear(words, album, song, from, wrong, file = null) {
   const hear = trayIcon("play", words, async () => {
     hear.disabled = true;
+    wrong("");
     const mine = (playsAsked += 1);
     try {
       const found = await tauri.core.invoke("fixes_song", { song: { album, disc: song.disc, track: song.track, title: song.title, ...(file && { new: file }) } });
@@ -160,19 +161,20 @@ function fixWrong(one, wrong, keyFor, said, repairs) {
 }
 
 // Something on the page that can be dealt with. `draw` puts what is said of it in its box, and does so again only when
-// that is another. What a press came to stands under it, with Undo where there is one.
+// that is another. What was done and can be undone stands under it, the last of it with Undo, and then what the last press
+// came to where that is something else.
 function fixItem(name, draw, presses) {
-  const item = el("article", name), body = el("div", "fix-body"), foot = el("div", "fix-said"), words = el("p", "small");
+  const item = el("article", name), body = el("div", "fix-body"), foot = el("div", "fix-said"), words = el("p", "small"), under = el("div", "fix-said"), last = el("p", "small");
   const undo = trayKey("Undo", () => presses.undo(item.one.key, undo));
   foot.append(words, undo);
-  item.append(body, foot);
-  const say = (what, wrong) => {
-    tellText(words, what);
-    words.classList.toggle("is-wrong", Boolean(wrong));
-    foot.hidden = words.hidden && undo.hidden;
+  under.append(last);
+  item.append(body, foot, under);
+  const say = (line, what, wrong) => {
+    tellText(line, what);
+    line.classList.toggle("is-wrong", wrong);
   };
   const keyFor = (key, look, title) => {
-    const does = () => presses.key(item.one, key, made, say);
+    const does = () => presses.key(item.one, key, made);
     let made;
     if (key.sign) made = trayIcon(key.sign, key.words, does, key.danger ? "is-danger" : "");
     else if (look === "link") made = press("link online-only", does);
@@ -189,20 +191,24 @@ function fixItem(name, draw, presses) {
     if (drawn !== now) {
       drawn = now;
       item.repairs.clear();
-      draw(item, body, one, keyFor, say);
+      draw(item, body, one, keyFor, (why) => presses.wrong(item.one, why));
     }
     if (item.repairs.size) for (const song of one.wrongs.flatMap((wrong) => wrong.songs || [])) item.repairs.get(song.id)?.tell(song);
     item.classList.toggle("is-gone", Boolean(gone));
     body.inert = Boolean(gone);
-    undo.hidden = !(went && went.undo);
+    const { done, said, wrong } = went || { done: [], said: "", wrong: false }, back = done.at(-1);
+    undo.hidden = !back;
     nameKey(undo, "Undo", one.title);
-    say((went && went.said) || "", went && went.wrong);
+    say(words, back ? back.said : said, !back && wrong);
+    say(last, back ? said : "", Boolean(back) && wrong);
+    foot.hidden = words.hidden && undo.hidden;
+    under.hidden = last.hidden;
   };
   return item;
 }
 
 // An album: lit by its cover, with each thing that is wrong with it.
-function fixAlbum(item, body, one, keyFor, say) {
+function fixAlbum(item, body, one, keyFor, wrong) {
   const head = el("div", "fix-head"), words = el("div", "tray-words"), keys = el("div", "tray-keys"), look = () => go({ kind: "album", id: one.album });
   const cover = one.album ? press("tray-cover", look) : el("div", "tray-cover");
   cover.append(fixSleeve(one));
@@ -216,7 +222,7 @@ function fixAlbum(item, body, one, keyFor, say) {
   if (one.wanted) words.append(el("p", "tray-state ma-label", "A clean copy is on your wishlist"));
   head.append(cover, words);
   keys.append(...one.keys.map((key) => keyFor(key, "", one.title)));
-  body.replaceChildren(head, ...one.wrongs.map((wrong) => fixWrong(one, wrong, keyFor, (why) => say(why, true), item.repairs)), keys);
+  body.replaceChildren(head, ...one.wrongs.map((each) => fixWrong(one, each, keyFor, wrong, item.repairs)), keys);
   item.classList.toggle("is-wanted", one.wanted);
   if (item.lit !== one.cover) {
     item.lit = one.cover;
@@ -284,40 +290,48 @@ function fixesPanel() {
   tellText(wrong, "");
   root.append(wrong, nothing, albums.part, copies.part, others, out.part);
 
+  // What the presses on something came to, and how it was then (`one`): what can be undone (`done`), and what was said last.
+  // With `dealt` something was done. Only then it stays, faded, once Doctor does not tell of it any more.
+  const tells = (one, more) => {
+    went.set(one.key, { done: [], said: "", wrong: false, ...went.get(one.key), one, back: false, ...more });
+    draw();
+  };
   const presses = {
-    key: async (one, key, made, say) => {
+    key: async (one, key, made) => {
       if (key.sure && !(await askSure(key.sure.question, key.sure.yes, key.sure.warning || undefined))) return;
       made.disabled = true;
       try {
-        const answer = await fixTell(key.what);
-        went.set(one.key, { ...answer, one });
+        const { said, undo } = await fixTell(key.what), { done } = went.get(one.key) || { done: [] };
+        tells(one, { dealt: true, wrong: false, ...(undo ? { done: [...done, { said, undo }], said: "" } : { said }) });
         traySoon();
-        draw();
       } catch (why) {
-        say(String(why), true);
+        tells(one, { said: String(why), wrong: true });
       }
       made.disabled = false;
     },
     // It is as it was, and shown as it was until Doctor tells of it again.
     undo: async (key, made) => {
-      const was = went.get(key);
+      const { one, done } = went.get(key), last = done.at(-1);
       made.disabled = true;
       try {
-        await fixTell(was.undo);
-        went.set(key, { one: was.one, back: true });
+        await fixTell(last.undo);
+        tells(one, { done: went.get(key).done.filter((each) => each !== last), said: "", wrong: false, back: true });
         traySoon();
       } catch (why) {
-        went.set(key, { ...was, said: String(why), wrong: true });
+        tells(one, { said: String(why), wrong: true });
       }
       made.disabled = false;
-      draw();
+    },
+    // What else went wrong on it, and nothing once it is tried again.
+    wrong: (one, why) => {
+      if (why || went.get(one.key)?.wrong) tells(one, { said: why, wrong: Boolean(why) });
     },
   };
 
   // The things of one list, in the order they had, with those that were dealt with where they were.
   const inOrder = (name, all) => {
     const here = new Map(all.map((one) => [one.key, one])), order = orders[name] || [];
-    for (const [key, was] of went) if (order.includes(key) && !here.has(key)) here.set(key, { ...was.one, gone: !was.back });
+    for (const [key, was] of went) if (was.dealt && order.includes(key) && !here.has(key)) here.set(key, { ...was.one, gone: !was.back });
     const place = (key) => (order.includes(key) ? order.indexOf(key) : order.length);
     const rows = [...here.values()].sort((a, b) => place(a.key) - place(b.key));
     orders[name] = rows.map((one) => one.key);
@@ -347,6 +361,10 @@ function fixesPanel() {
       const part = parts.get(name);
       fill(name, part, part.box, now.rows, "fix-row", fixRow);
       if (now.count) part.count.textContent = now.count;
+      // A key that is at work stays the one it is.
+      const keys = JSON.stringify(now.keys);
+      if (part.drawn === keys || part.keys.querySelector(":disabled")) continue;
+      part.drawn = keys;
       part.keys.replaceChildren(...now.keys.map((key) => {
         const made = trayKey(key.words, async () => {
           if (!key.sure || (await askSure(key.sure.question, key.sure.yes, key.sure.warning || undefined))) trayDoes(made, part.said, () => fixTell(key.what));
@@ -374,11 +392,14 @@ function fixesPanel() {
   root.check.title = "Has Doctor look through the whole library now. It plays only what it has not played before.";
   root.tell = (now) => {
     page = now;
-    for (const [key, was] of went) if (was.back) went.delete(key);
+    for (const [key, was] of went) {
+      if (was.back && !was.done.length) went.delete(key);
+      was.back = false;
+    }
     draw();
     root.check.disabled = Boolean(page.checking);
     tellText(wrong, page.wrong && !page.checking ? `The last look was not finished: ${page.wrong}` : "");
-    const none = !page.albums.length && !page.copies.length && !page.parts.length && !went.size;
+    const none = !page.albums.length && !page.copies.length && !page.parts.length && ![...went.values()].some((was) => was.dealt);
     tellText(nothing, none ? "Nothing needs a fix. Doctor plays every new song through at night, and what it finds stands here." : "");
     return page.checking ? page.checking : page.about.join("  //  ");
   };
