@@ -32,6 +32,29 @@ function slimLine(...keys) {
   return { line, told };
 }
 
+// What is on a tab, drawn anew when it is another than before. With `quiet` it stays as it is, with what was pressed on it
+// and the way back, for as long as the tab is open: once it was left (`settle`), it is drawn.
+function drawsOnce() {
+  let drawn = {};
+  const late = new Set();
+  const draw = (name, what, how, quiet) => {
+    const now = JSON.stringify(what);
+    if (drawn[name] === now) return;
+    drawn[name] = now;
+    if (quiet) {
+      late.add(name);
+    } else {
+      late.delete(name);
+      how();
+    }
+  };
+  const settle = () => {
+    for (const name of late) delete drawn[name];
+    late.clear();
+  };
+  return { draw, settle, forget: () => (drawn = {}) };
+}
+
 // What waits to be imported, with the last searches under it. `toWanted` opens the tab with what is on its way.
 function waitingTab(toWanted) {
   const panel = el("div", "tray-panel is-waiting"), nothing = el("p", "body tray-nothing"), soulseek = el("p", "small"), line = el("p", "small"), bundles = el("div", "tray-bundles-box"), box = el("div", "tray-waiting-box");
@@ -96,7 +119,7 @@ function wantedTab() {
   moving.head.after(clearing);
   tellText(clearing, "");
   panel.append(moving.part, wants.part, soulseek);
-  let drawn = "";
+  const { draw, settle, forget } = drawsOnce();
   const tell = ({ inbox: { page: tray }, wishes: { page } }, quiet) => {
     if (tray && !tray.soulseek.gone) {
       moving.part.hidden = !tray.moving.length;
@@ -108,34 +131,27 @@ function wantedTab() {
     }
     if (tray) tellText(soulseek, tray.soulseek.on && !tray.soulseek.gone ? "" : tray.soulseek.words);
     if (!page) return;
-    const now = JSON.stringify([page.wants, page.hunting]);
-    if (drawn !== now && !quiet) wants.tell(page);
-    drawn = now;
+    draw("wants", [page.wants, page.hunting], () => wants.tell(page), quiet);
   };
-  const forget = () => {
-    drawn = "";
+  const all = () => {
+    forget();
     wants.forget();
   };
-  return { panel, tell, forget, moves: () => wants.moves() || moving.box.querySelector('[data-state="active"], [data-state="queued"]') !== null };
+  return { panel, tell, settle, forget: all, moves: () => wants.moves() || moving.box.querySelector('[data-state="active"], [data-state="queued"]') !== null };
 }
 
 // What your artists have coming out, and what they put out in the last three months.
 function releasesTab() {
   const panel = el("div", "tray-panel is-releases"), coming = el("div"), fresh = el("div"), foot = el("div");
   panel.append(coming, fresh, foot);
-  const drawn = {};
-  const draw = (name, what, how, quiet) => {
-    const now = JSON.stringify(what);
-    if (drawn[name] !== now && !quiet) how();
-    drawn[name] = now;
-  };
+  const { draw, settle, forget } = drawsOnce();
   const tell = ({ wishes: { page } }, quiet) => {
     if (!page) return;
     draw("coming", page.coming, () => coming.replaceChildren(...comingPart(page)), quiet);
     draw("fresh", [page.fresh, page.guests, page.singles, page.ignored], () => fresh.replaceChildren(newPart(page)), quiet);
     draw("foot", [page.looked, page.looking], () => foot.replaceChildren(lookedLine(page)));
   };
-  return { panel, tell, forget: () => Object.keys(drawn).forEach((name) => delete drawn[name]) };
+  return { panel, tell, settle, forget };
 }
 
 // What came in: the last imports, which can be taken back, then everything that was wanted, by when it came, and the trash.
@@ -151,7 +167,7 @@ function arrivedTab() {
   out.box.hidden = true;
   out.keys.append(unfold);
   panel.append(nothing, came.part, groups, out.part);
-  let drawn = "";
+  const { draw, settle, forget } = drawsOnce();
   const tell = ({ inbox: { page: tray }, wishes: { page } }, quiet) => {
     const doctor = tray && !tray.inbox_why, wanted = page ? page.arrived : [], news = new Set(wanted.filter((one) => wishNews.has(one.id)).map((one) => one.album));
     if (doctor) {
@@ -163,12 +179,10 @@ function arrivedTab() {
     }
     // One that just came in is not shown twice.
     const above = new Set(tray ? tray.came.map((one) => one.album).filter(Boolean) : []), rest = wanted.filter((one) => !above.has(one.album));
-    const now = JSON.stringify(rest);
-    if (drawn !== now && !quiet) groups.replaceChildren(...arrivedParts(rest));
-    drawn = now;
+    draw("rest", rest, () => groups.replaceChildren(...arrivedParts(rest)), quiet);
     tellText(nothing, page && !wanted.length && !(tray && tray.came.length) ? "Nothing yet. What you import, and what you wanted, stands here once it is in your library." : "");
   };
-  return { panel, tell, forget: () => (drawn = ""), why: ({ inbox: { page } }) => page && page.inbox_why };
+  return { panel, tell, settle, forget, why: ({ inbox: { page } }) => page && page.inbox_why };
 }
 
 // ---- The page
@@ -219,9 +233,15 @@ function drawBox(place) {
     keepChoice("inbox-tab", name);
     show();
     if (name === "arrived" && from.wishes.page) drawNews(from.wishes.page.arrived, true);
+    box.settle();
     box.tell();
     comeIn(tabs[name].panel, 220);
     for (const one of BOX_FROM[name]) if (!from[one].asked || performance.now() - from[one].asked > TRAY_LATER) askBox(place, one);
+  };
+  // What the open tab left as it was is drawn with what it is told next.
+  box.settle = () => {
+    const { settle } = tabs[place.tab];
+    if (settle) settle();
   };
   // Everything is drawn once more, whether it is another or not: there may be covers now that could not be fetched before.
   box.forget = () => {

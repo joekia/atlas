@@ -95,6 +95,12 @@ async function trayDoes(key, line, act) {
   }
 }
 const trayTell = (what) => tauri.core.invoke("inbox_tell", { what });
+// The same for what Doctor does a moment later. Should it fail for the same reason as the last time, that is said anew.
+async function trayJob(key, line, what) {
+  const went = await trayDoes(key, line, () => trayTell(what));
+  if (went) line.dataset.failed = "";
+  return went;
+}
 
 // ---- Search
 
@@ -156,10 +162,10 @@ function trayCard(first) {
   const cover = press("tray-cover", look);
   cover.tabIndex = -1;
   cover.setAttribute("aria-hidden", "true");
-  const take = trayKey("Import", () => trayDoes(take, line, () => trayTell({ act: "ready", keys: [one.key] })), "is-on");
+  const take = trayKey("Import", () => trayJob(take, line, { act: "ready", keys: [one.key] }), "is-on");
   const see = trayKey("Look at it", look);
   const out = trayIcon("bin", "Throw it out", async () => {
-    if (await throwOut(one.title)) trayDoes(out, line, () => trayTell({ act: "out", keys: [one.key] }));
+    if (await throwOut(one.title)) trayJob(out, line, { act: "out", keys: [one.key] });
   }, "is-danger");
   keys.append(take, see, out);
   words.append(state, title, artist, into, facts, line);
@@ -324,7 +330,7 @@ function trayCame(first) {
   const card = el("article", "tray-came"), title = el("p", "card-title"), artist = el("p", "small"), day = el("p", "ma-data"), more = el("p", "small tray-how"), wrong = el("p", "small"), top = el("div", "wish-top");
   let one = first, album;
   const undo = trayIcon("again", "Undo this import", async () => {
-    if (await askSure(`${one.title} goes back to the Inbox, out of your library.`, "Undo it")) trayDoes(undo, wrong, () => trayTell({ act: "undo", id: one.id }));
+    if (await askSure(`${one.title} goes back to the Inbox, out of your library.`, "Undo it")) trayJob(undo, wrong, { act: "undo", id: one.id });
   });
   const keys = el("div", "wish-keys");
   keys.append(undo);
@@ -353,7 +359,7 @@ function trayCame(first) {
 function trayOut(first) {
   const row = el("div", "tray-out"), words = el("div", "tray-load-words"), title = el("p", "tray-load-title"), facts = el("p", "ma-data"), wrong = el("p", "small");
   let one = first;
-  const back = trayKey("Put it back", () => trayDoes(back, wrong, () => trayTell({ act: "restore", id: one.id })));
+  const back = trayKey("Put it back", () => trayJob(back, wrong, { act: "restore", id: one.id }));
   words.append(title, facts, wrong);
   row.append(words, back);
   row.tell = (now) => {
@@ -571,7 +577,10 @@ function drawReviewPage(place) {
   const does = async (key, what) => {
     if (atIt) return false;
     atIt = true;
-    const went = await trayDoes(key, wrong, () => trayTell({ key: page.key, ...what }));
+    const all = { key: page.key, ...what }, looks = what.act === "look";
+    const went = await (looks ? trayDoes(key, wrong, () => trayTell(all)) : trayJob(key, wrong, all));
+    // What it could not do before is over. Should it fail the same way again, the page has to come as if it were another.
+    if (went && !looks) [page.failed, place.marks] = ["", []];
     atIt = false;
     draw();
     return went;
@@ -582,15 +591,27 @@ function drawReviewPage(place) {
     for (const n of Object.keys(picked)) delete picked[n];
   });
 
+  // Asks first, and is true when the folder is still the one that was asked about. Doctor may put it together with others
+  // meanwhile.
+  const stillIt = async (ask) => {
+    const { key } = page;
+    if (!(await ask())) return false;
+    if (page.key === key) return true;
+    tellText(wrong, "Doctor put this folder together with others meanwhile. Look at what is in it now.");
+    wrong.classList.add("is-wrong");
+    return false;
+  };
+
   const optionOf = (album) => album.options.find((one) => one.id === (picked[album.n] ?? album.first)) || album.options[0];
   // Every copy that is here of what is picked, each once.
   const haveOf = () => [...new Map(page.albums.flatMap((album) => optionOf(album).have).map((one) => [one.id, one])).values()];
   // Doctor adds songs to an album only when there is one copy of it, and when it lacks one.
   const canMerge = () => page.albums.every((album) => optionOf(album).have.length < 2) && !(page.albums.length && page.albums.every((album) => optionOf(album).have.some((one) => one.whole)));
-  // What is best for each of them. When that is not the same for all, nothing is thrown out unless it is picked.
+  // What is best for each of them. When that is not the same for all, nothing is thrown out unless it is picked. An album
+  // that is not here yet ("skip") goes along with the others, but then not all of the folder is here.
   const dupOf = () => {
-    const best = [...new Set(page.albums.map((album) => optionOf(album).dup).filter((dup) => dup !== "skip"))];
-    return copies || (best.length > 1 ? "keep" : best[0] || "skip");
+    const all = page.albums.map((album) => optionOf(album).dup), best = [...new Set(all.filter((dup) => dup !== "skip"))];
+    return copies || (best.length > 1 || (best[0] === "here" && all.includes("skip")) ? "keep" : best[0] || "skip");
   };
 
   async function importIt(key, same = null) {
@@ -598,7 +619,7 @@ function drawReviewPage(place) {
     const goes = dup === "replace" ? have : [];
     if (goes.length > 1) {
       const names = goes.map((one) => `${one.artist} · ${one.title} (${one.facts})`).join("\n");
-      if (!(await askSure(`${plural(goes.length, "album", "albums")} you have go to the trash for ${trayDays} days:\n${names}`, "Replace them all", "Replace all of these?"))) return;
+      if (!(await stillIt(() => askSure(`${plural(goes.length, "album", "albums")} you have go to the trash for ${trayDays} days:\n${names}`, "Replace them all", "Replace all of these?")))) return;
     }
     const picks = Object.fromEntries(page.albums.map((album) => [album.n, optionOf(album).id]));
     does(key, { act: "import", picks, dup, replace: goes.map((one) => String(one.id)), ...(same && { same }) });
@@ -668,7 +689,7 @@ function drawReviewPage(place) {
     head.append(el("h3", "", one.id === "asis" ? "The files" : "Track by track"));
     const outKey = (file, name) => {
       const key = trayIcon("bin", `Throw this file out · ${name}`, async () => {
-        if (!(await throwOut(name)) || goes.has(file) || went.has(file)) return;
+        if (!(await stillIt(() => throwOut(name))) || goes.has(file) || went.has(file)) return;
         goes.add(file);
         draw();
         if (await trayDoes(key, wrong, () => trayTell({ key: page.key, act: "out-file", file }))) went.add(file);
@@ -711,7 +732,7 @@ function drawReviewPage(place) {
     const was = document.activeElement, spot = was === words && [words.selectionStart, words.selectionEnd];
     const nameOf = (key) => key.getAttribute("aria-label") || key.textContent, held = !spot && root.contains(was) && nameOf(was);
     const throwIt = async (key) => {
-      if (await throwOut(page.folder)) does(key, { act: "out", keys: [page.key] });
+      if (await stillIt(() => throwOut(page.folder))) does(key, { act: "out", keys: [page.key] });
     };
     const out = trayIcon("bin", "Throw the folder out", () => throwIt(out), "is-danger");
     // It is all in the library: then there is nothing to import, unless it is to take the other's place or stand beside it.
@@ -879,6 +900,8 @@ function tellBadge(count) {
 async function trayLooks() {
   if (!lineUp || byId("top").hidden || !byId("starting").hidden) return;
   const now = performance.now(), place = here, on = trayIsOn(place);
+  // What a press left as it was on the Inbox is drawn for whoever comes back to it.
+  if (boxOn && boxOn !== place) boxes.get(boxOn).settle();
   if (on && place.kind === "inbox") {
     boxLooks(place);
     return;

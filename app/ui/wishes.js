@@ -200,7 +200,7 @@ function wishLists(title, lists, chosen, draw) {
 // ---- What is wanted
 
 // A row of the wishlist: what it is, how it stands, and its keys. `tell` gives it what is known now. Taken off, it stays
-// where it is until the page is left, and Undo puts it back as it was.
+// where it is until the tab or the page is left, and its key puts it back as it was.
 function wantRow(first, rows) {
   const row = el("div", "want-row box-row"), words = el("div", "want-words"), line = el("p", "small want-line"), keys = el("div", "wish-keys"), bar = el("span", "want-far");
   let one = first, id = one.id;
