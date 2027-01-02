@@ -94,8 +94,8 @@ module.exports = async ({ part, open, is, shot }) => {
     await until(() => lineUp && shown);
 
     // The queue goes on while its menu is open.
-    await see(() => void playSongs([...view.querySelectorAll(".track")].slice(0, 6).map((row) => row.several.song), 0));
-    await until(() => queue.songs.length === 6 && queue.at === 0);
+    await see(() => void songRadio(view.querySelectorAll(".track")[1].several.song));
+    await until(() => queue.songs.length === 26 && queue.at === 0);
     await wait(500);
     const last = await see(() => queue.songs[4].id);
     await page.locator('#queue-box .queue-row[data-at="4"]').click({ button: "right" });
@@ -202,6 +202,7 @@ module.exports = async ({ part, open, is, shot }) => {
     is("the years of On this day are one list", (await picked()) === await see(() => view.querySelectorAll(".track[data-song]").length));
     await page.keyboard.press("Escape");
     await to({ kind: "history" });
+    await page.locator(".past-view").nth(1).click();
     await until(() => document.querySelectorAll("#view .past-session .track[data-song]").length > 5);
     await page.locator("#view .past-session .track[data-song]").first().scrollIntoViewIfNeeded();
     await page.locator("#view .past-session .track[data-song]").first().hover();
