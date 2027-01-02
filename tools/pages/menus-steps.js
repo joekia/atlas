@@ -32,12 +32,18 @@ module.exports = async ({ part, open, is, shot }) => {
     await see(() => showSung(1000));
     await wait(700);
     await page.locator("#view .track").nth(2).click({ button: "right", position: { x: 300, y: 20 } });
+    // The app goes by the player's clock meanwhile and can take the line back at any moment, so it is remembered that it moved.
     const goesOn = () => see(async () => {
-      const was = byId("words").scrollTop;
-      showSung(60000);
-      for (let n = 0; n < 60 && byId("words").scrollTop === was; n++) await new Promise((done) => setTimeout(done, 25));
+      const words = byId("words"), was = words.scrollTop, looks = () => (moved ||= words.scrollTop !== was);
+      let moved = false;
+      words.addEventListener("scroll", looks);
+      for (let n = 0; n < 60 && !moved; n++) {
+        showSung(60000);
+        await new Promise((done) => setTimeout(done, 25));
+      }
       await new Promise((done) => setTimeout(done, 100));
-      return byId("words").scrollTop !== was;
+      words.removeEventListener("scroll", looks);
+      return moved;
     });
     is("a song's menu stays when the lyrics beside the page go to the next line", (await goesOn()) && (await menu()).startsWith("Play | Play next"));
     await see(() => (byId("library").scrollTop += 120));
