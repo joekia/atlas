@@ -73,7 +73,7 @@ impl Server {
         query.extend(only);
         let mut response = self.native("GET", "/api/song", &query, None)?;
         let total = header(&response, "x-total-count").and_then(|value| value.parse().ok());
-        match native_json(&mut response)? {
+        match self.native_json(&mut response)? {
             Value::Array(rows) => Ok((rows, total)),
             _ => Err(SubsonicError::BadAnswer("no list of songs in it".into())),
         }
@@ -116,7 +116,7 @@ impl Server {
             401 | 429 => return Err(refused_sign_in()),
             status => return Err(SubsonicError::Http(status)),
         }
-        let token = text(&native_json(&mut response)?, "token").filter(|token| !token.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("no token in it".into()))?;
+        let token = text(&self.native_json(&mut response)?, "token").filter(|token| !token.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("no token in it".into()))?;
         *kept = Some(token.clone());
         Ok(token)
     }
@@ -145,14 +145,14 @@ impl Server {
             }
         }
     }
+
+    fn native_json(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
+        serde_json::from_str(&self.read_text(response)?).map_err(|_| SubsonicError::BadAnswer("it isn't JSON. Is the address right?".into()))
+    }
 }
 
 fn refused_sign_in() -> SubsonicError {
     SubsonicError::Refused { code: 40, message: "the sign-in was refused".into() }
-}
-
-fn native_json(response: &mut ureq::http::Response<ureq::Body>) -> Result<Value, SubsonicError> {
-    serde_json::from_str(&read_text(response)?).map_err(|_| SubsonicError::BadAnswer("it isn't JSON. Is the address right?".into()))
 }
 
 /// Text as it stands in an address: every mark that means something there is written out of the way.
@@ -232,7 +232,7 @@ pub struct Ruled {
 impl Server {
     /// The rules of a playlist, or None when it is an ordinary one.
     pub fn ruled(&self, id: &str) -> Result<Option<Ruled>, SubsonicError> {
-        let list = native_json(&mut self.native("GET", &format!("/api/playlist/{}", written_out(id)), &[], None)?)?;
+        let list = self.native_json(&mut self.native("GET", &format!("/api/playlist/{}", written_out(id)), &[], None)?)?;
         let from_file = list.get("sync").and_then(Value::as_bool).unwrap_or(false) && text(&list, "path").is_some_and(|path| !path.is_empty());
         Ok(list.get("rules").filter(|rules| rules.is_object()).map(|rules| Ruled { name: text(&list, "name").unwrap_or_default(), rules: rules.clone(), from_file }))
     }
@@ -243,7 +243,7 @@ impl Server {
 
     /// Makes a smart playlist, and hands back its id. Navidrome fills it when its songs are asked for.
     pub fn new_ruled(&self, name: &str, rules: &Value) -> Result<String, SubsonicError> {
-        let made = native_json(&mut self.send_json("POST", "/api/playlist", &serde_json::json!({"name": name, "rules": rules}))?)?;
+        let made = self.native_json(&mut self.send_json("POST", "/api/playlist", &serde_json::json!({"name": name, "rules": rules}))?)?;
         text(&made, "id").filter(|id| !id.is_empty()).ok_or_else(|| SubsonicError::BadAnswer("it does not say which playlist it made".into()))
     }
 
@@ -280,7 +280,7 @@ impl Server {
     /// What is in a playlist: each song with its place, from 1. One whose file is gone is left out, and the
     /// places of the others stay what they are.
     pub fn playlist_songs(&self, id: &str) -> Result<Vec<(usize, Song)>, SubsonicError> {
-        let answer = native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
+        let answer = self.native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
         let rows = answer.as_array().ok_or_else(|| SubsonicError::BadAnswer("no list of songs in it".into()))?;
         Ok(rows
             .iter()

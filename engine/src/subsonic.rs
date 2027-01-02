@@ -416,7 +416,7 @@ impl Server {
         if offline {
             return Ok(None);
         }
-        let answer = unwrap_answer(&read_text(&mut response?)?)?;
+        let answer = unwrap_answer(&self.read_text(&mut response?)?)?;
         Ok(Some(Self::server_info(answer)))
     }
 
@@ -594,7 +594,7 @@ impl Server {
     /// Starts streaming a song's file as it is on the server: `format=raw` asks for no transcoding.
     pub fn stream(&self, id: &str) -> Result<Stream, SubsonicError> {
         let mut response = self.file(id, None)?;
-        let content_type = not_a_refusal(&mut response, "it sent no audio")?;
+        let content_type = self.not_a_refusal(&mut response, "it sent no audio")?;
         let length = header(&response, "content-length").and_then(|value| value.parse().ok());
         Ok(Stream { reader: Box::new(response.into_body().into_reader()), content_type, length })
     }
@@ -604,7 +604,7 @@ impl Server {
     /// by its last page. `goes` is asked as it comes: once it says no, the fetching ends with `Unreachable`.
     pub fn small(&self, id: &str, goes: impl Fn() -> bool) -> Result<(Vec<u8>, String), SubsonicError> {
         let mut response = self.call("stream", &[("id", id), ("format", "opus"), ("maxBitRate", "320")], None)?;
-        let kind = not_a_refusal(&mut response, "it sent no audio")?.unwrap_or_else(|| "audio/ogg".to_string());
+        let kind = self.not_a_refusal(&mut response, "it sent no audio")?.unwrap_or_else(|| "audio/ogg".to_string());
         let told: Option<usize> = header(&response, "content-length").and_then(|value| value.parse().ok());
         let mut arriving = response.into_body().into_reader();
         let (mut song, mut piece) = (Vec::new(), vec![0; 64 * 1024]);
@@ -640,7 +640,7 @@ impl Server {
             return Err(SubsonicError::Setup("that is not a part of a song that can be asked for in one go".into()));
         }
         let mut response = self.file(id, Some((from, to)))?;
-        let content_type = not_a_refusal(&mut response, "it sent no audio")?;
+        let content_type = self.not_a_refusal(&mut response, "it sent no audio")?;
         let wanted = to - from + 1;
         let (total, expected) = if response.status().as_u16() == 206 {
             let said = header(&response, "content-range").and_then(|value| content_range(&value));
@@ -680,7 +680,7 @@ impl Server {
             params.push(("size", size));
         }
         let mut response = self.call("getCoverArt", &params, None)?;
-        let content_type = not_a_refusal(&mut response, "it sent no picture")?;
+        let content_type = self.not_a_refusal(&mut response, "it sent no picture")?;
         let unread = |_| SubsonicError::BadAnswer("the picture could not be read, or is far too big".into());
         let mut arriving = response.body_mut().with_config().limit(MAX_PICTURE_BYTES).reader();
         let (mut bytes, mut some) = (Vec::new(), [0u8; 16 * 1024]);
@@ -702,12 +702,40 @@ impl Server {
 
     fn call_json(&self, method: &str, params: &[(&str, &str)]) -> Result<Value, SubsonicError> {
         let mut response = self.call(method, params, None)?;
-        let body = read_text(&mut response)?;
+        let body = self.read_text(&mut response)?;
         unwrap_answer(&body)
     }
 
     /// Makes one call. With `part`, asks for those bytes of the answer only, first and last both included.
     fn call(&self, method: &str, params: &[(&str, &str)], part: Option<(u64, u64)>) -> Result<ureq::http::Response<ureq::Body>, SubsonicError> {
+    /// The text of an answer. The line can go away when half of it is here, and that says as much as not getting through.
+    fn read_text(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<String, SubsonicError> {
+        response.body_mut().with_config().limit(MAX_ANSWER_BYTES).read_to_string().map_err(|why| {
+            let is_short = matches!(&why, ureq::Error::Io(why) if why.kind() == std::io::ErrorKind::UnexpectedEof);
+            if !is_short && !connection_lost(&why) {
+                return SubsonicError::BadAnswer("it couldn't be read as text".into());
+            }
+            let dropped = SubsonicError::Unreachable("the connection dropped before all of the answer arrived".into());
+            self.heard(Some(&dropped));
+            dropped
+        })
+    }
+
+    /// A refused call for a file comes back as an API answer where the file should be. Gives the refusal, or else
+    /// the kind of file the answer says it holds.
+    fn not_a_refusal(&self, response: &mut ureq::http::Response<ureq::Body>, if_empty: &str) -> Result<Option<String>, SubsonicError> {
+        let content_type = header(response, "content-type");
+        let kind = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
+        if kind.starts_with("application/json") || kind.starts_with("text/xml") || kind.starts_with("application/xml") {
+            let body = self.read_text(response)?;
+            return match unwrap_answer(&body) {
+                Err(refused) => Err(refused),
+                Ok(_) => Err(SubsonicError::BadAnswer(if_empty.into())),
+            };
+        }
+        Ok(content_type)
+    }
+
         self.call_within(method, params, part, None)
     }
 
@@ -781,21 +809,6 @@ pub(crate) fn agent(base: &str, patience: Duration) -> ureq::Agent {
         .timeout_per_read(Some(patience))
         .build()
         .into()
-}
-
-/// A refused call for a file comes back as an API answer where the file should be. Gives the refusal, or else
-/// the kind of file the answer says it holds.
-fn not_a_refusal(response: &mut ureq::http::Response<ureq::Body>, if_empty: &str) -> Result<Option<String>, SubsonicError> {
-    let content_type = header(response, "content-type");
-    let kind = content_type.as_deref().unwrap_or("").to_ascii_lowercase();
-    if kind.starts_with("application/json") || kind.starts_with("text/xml") || kind.starts_with("application/xml") {
-        let body = read_text(response)?;
-        return match unwrap_answer(&body) {
-            Err(refused) => Err(refused),
-            Ok(_) => Err(SubsonicError::BadAnswer(if_empty.into())),
-        };
-    }
-    Ok(content_type)
 }
 
 /// True when the last page of an Ogg file is there, all of it, and says it is the last.
@@ -969,15 +982,6 @@ fn an_album(album: &Value) -> Option<Album> {
 
 fn header(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
     response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string)
-}
-
-fn read_text(response: &mut ureq::http::Response<ureq::Body>) -> Result<String, SubsonicError> {
-    response
-        .body_mut()
-        .with_config()
-        .limit(MAX_ANSWER_BYTES)
-        .read_to_string()
-        .map_err(|_| SubsonicError::BadAnswer("it couldn't be read as text".into()))
 }
 
 /// Check the transport error before reducing it to words. In particular, an untrusted

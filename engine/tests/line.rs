@@ -7,12 +7,13 @@ mod common;
 
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use audio_probe::browse::{self, LINE_OLD_DOWN, LINE_OLD_UP};
-use audio_probe::subsonic::{CHECK_WITHIN, Server};
+use audio_probe::offline::Snapshots;
+use audio_probe::subsonic::{CHECK_WITHIN, Server, SongOrder, SubsonicError};
 use common::*;
 use serde_json::json;
 
@@ -151,6 +152,46 @@ fn a_server_that_is_not_there_and_a_song_cut_off_on_the_way_both_show_the_line_i
     assert_eq!((line.up, line.why.as_deref()), (false, Some("couldn't reach Navidrome: the connection dropped before the whole part arrived")));
     assert!(server.stream_part("abc", 0, 99).is_ok());
     assert!(server.line().up);
+}
+
+/// The line goes away when half of a page is here. That is a line that is down, and no answer that makes no sense: the page is
+/// shown as it was kept.
+#[test]
+fn an_answer_that_stops_half_way_is_a_line_that_is_down() {
+    let whole = br#"{"subsonic-response":{"status":"ok","version":"1.16.1","artists":{"index":[{"name":"A","artist":[{"id":"ar-1","name":"Ann","albumCount":1}]}]}}}"#;
+    let rows = br#"[{"id":"s-1","title":"One","duration":60},{"id":"s-2","title":"Two","duration":60}]"#;
+    let drops = Arc::new(AtomicBool::new(false));
+    let now = drops.clone();
+    let navidrome = FakeNavidrome::start(move |call| {
+        let body: &[u8] = match call.path.as_str() {
+            "/rest/getArtists" => whole,
+            "/auth/login" => br#"{"token":"t"}"#,
+            "/api/song" => rows,
+            _ => b"\xff\xfe no text at all",
+        };
+        if now.load(Ordering::SeqCst) && call.path != "/auth/login" { Reply::audio_cut_off("application/json", body, 50) } else { Reply::page(200, "application/json", body) }
+    });
+    let (server, pages) = (sign_in(&navidrome), Snapshots::default());
+    let folder = std::env::temp_dir().join(format!("atlas-line-{}", std::process::id()));
+    pages.open(&folder, 1);
+    let artists = || pages.page(&server, "artists", || browse::artists(&server));
+    let kept = artists().unwrap();
+    assert_eq!(kept[0]["artists"][0]["name"], "Ann", "{kept}");
+    drops.store(true, Ordering::SeqCst);
+    assert_eq!(artists().unwrap(), kept);
+    assert_eq!((server.line().up, server.line().why.as_deref()), (false, Some("couldn't reach Navidrome: the connection dropped before all of the answer arrived")));
+    // The same for Navidrome's own API.
+    drops.store(false, Ordering::SeqCst);
+    assert_eq!(server.songs(SongOrder::ByTitle, 2, 0).unwrap().songs.len(), 2);
+    assert!(server.line().up);
+    drops.store(true, Ordering::SeqCst);
+    assert!(matches!(server.songs(SongOrder::ByTitle, 2, 0), Err(SubsonicError::Unreachable(_))));
+    assert!(!server.line().up);
+    // An answer that came whole and makes no sense says nothing against the line.
+    drops.store(false, Ordering::SeqCst);
+    assert!(matches!(server.ping(), Err(SubsonicError::BadAnswer(_))));
+    assert!(server.line().up);
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
