@@ -706,7 +706,7 @@
     </section>
     <footer class="lab__footer" data-time="paper"><div class="lab__in lab__feet">
       <div><h3 class="lab__mono">This build</h3>${A.live
-        ? `<p>Atlas 0.6 on your NAS.${S.generated ? ` Library built ${A.when(Date.parse(S.generated) / 1000)}.` : ''}</p><p>${S.hasMap ? 'The map places songs by how they sound.' : 'Songs sit by genre until the sound analysis reaches them.'}</p>`
+        ? `<p>Atlas 0.6 on your NAS.${S.generated ? ` Library built ${A.when(Date.parse(S.generated) / 1000)}.` : ''}</p><p>${S.hasMap ? 'The map places songs by how they sound.' : 'Songs sit by genre until the sound analysis reaches them.'}</p><p id="labCopies" hidden></p>`
         : '<p>Atlas 0.6, a prototype running on a sample library.</p><p>Covers are drawn for the demo. Names are real, the numbers are made up.</p>'}</div>
       <div><h3 class="lab__mono">Doctor</h3><p>${S.doctor.offline ? 'Doctor is not answering.' : r.finished ? `Checked ${A.fmtN(A.live ? r.files || r.checked : r.checked)} ${A.live ? 'songs' : 'albums'} ${A.when(r.finished)}.` : 'No check finished yet.'}</p>${r.next ? `<p>Next check at ${esc(r.next)}.</p>` : ''}<p><a href="#doctor">Open Doctor</a></p></div>
       <div><h3 class="lab__mono">Pages</h3><ul>${A.PAGES.filter(([id]) => id !== 'home').map(([, label, href]) => `<li><a href="${href}">${label}</a></li>`).join('')}</ul></div>
@@ -1141,6 +1141,12 @@
         if (!A.live) { A.toast('Rebuilding the map. It takes about a minute on the NAS.'); return; }
         fetch('api/rebuild', { method: 'POST', credentials: 'same-origin' }).then((r) => A.toast(r.status === 409 ? 'Atlas is already rebuilding.' : r.ok ? 'Rebuilding. Reload the page when it’s done (a minute or two).' : `Atlas answered ${r.status}`), (e) => A.fail(e));
       };
+
+      // how many songs have their Opus copy, for a phone that takes all of them; nothing when Atlas can't say
+      if (A.live) window.AtlasReal.getJSON('api/copies?list=no').then((c) => {
+        const el = $('#labCopies');
+        if (el) { el.textContent = `Opus copies: ${A.fmtN(c.ready)} of ${A.fmtN(c.songs)}, ${Math.round(c.made / 1e9)} GB.${c.why ? ` ${c.why}` : ''}`; el.hidden = false; }
+      }, () => {});
 
       /* ---- everything that follows the scroll */
       function layout() {

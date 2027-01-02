@@ -57,8 +57,9 @@ import atlas_repair  # noqa: E402  (beside this file: one song from Soulseek in 
 import atlas_words  # noqa: E402  (beside this file: finding a song by its words, lyricfind1)
 import atlas_connect  # noqa: E402  (beside this file: which device plays what, and commands between them, connect1)
 import atlas_backup  # noqa: E402  (beside this file: what the desktop app keeps a safety copy of, backup1)
+import atlas_copies  # noqa: E402  (beside this file: every song ready made as Opus, for an iPhone that takes them all, copies1)
 
-VERSION = "0.6.82"
+VERSION = "0.6.85"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -2091,7 +2092,7 @@ def norm_title(s):
 
 # ---------------------------------------------------------------- listening history (ListenBrainz)
 
-# settings.json holds the ListenBrainz username, the contact for the User-Agent and deepcrate's off switch.
+# settings.json holds the ListenBrainz username, the contact for the User-Agent and the off switches (deepcrate, old plays, Opus copies).
 # settings1 (Dec 20): one save wrote {"deepcrate_off": true} over the whole file, and History and Stats went to 0.
 # A read that fails used to load as {}, and the next save wrote that back. Now: a file that is there but can't be
 # read is never saved over (the save refuses and says so), every save keeps the one before as settings.prev.json,
@@ -4267,10 +4268,16 @@ def lb_row(l):
             text(m.get("release_name")), rec if is_uuid(rec) else ""]
 
 
-def lb_pages(user, newest=0, total=0):
-    """Listens newest first, 1,000 per request, stopping at the first one we already have.
+LATE_PAGES = 5                # how many pages further back late listens are looked for
+
+
+def lb_pages(user, here=(), total=0, back=0):
+    """The listens that aren't `here` yet, newest first as `here` is, 1,000 per request. It reads to the newest one here
+    and the rest of that page: a listen can arrive after a newer one (the phone had no connection, and the PC
+    played on). While ListenBrainz has more of them (`total`) than that makes, it reads up to `back` pages further.
     Each page starts one second after the last page's oldest listen, so listens sharing that second aren't lost."""
-    out, seen, max_ts = [], set(), None
+    out, seen, max_ts, pause = [], set(), None, 0.3
+    had = {tuple(r[:3]) for r in here}
     for _ in range(2000):
         params = {"count": 1000}
         if max_ts:
@@ -4279,20 +4286,23 @@ def lb_pages(user, newest=0, total=0):
         fresh = 0
         for l in batch:
             r = lb_row(l)
-            if r[0] <= newest:
-                return out
             key = (r[0], r[1], r[2])
             if key in seen:
                 continue
             seen.add(key)
-            out.append(r)
             fresh += 1
+            if key not in had:
+                out.append(r)
         if not batch or not fresh:
             break
         oldest = min(num(l.get("listened_at"), int) for l in batch)
+        if here and oldest <= here[0][0]:
+            if not back or len(here) + len(out) >= total:
+                break
+            back, pause = back - 1, 1
         max_ts = oldest + 1 if max_ts != oldest + 1 else oldest
         STATUS["listens"] = {"state": "syncing", "user": user, "read": len(out), "total": total}
-        time.sleep(0.3)
+        time.sleep(pause)
     return out
 
 
@@ -4301,8 +4311,9 @@ def lb_count(user):
 
 
 def sync_listens(user):
-    """Bring listens.json up to date. If ListenBrainz's total no longer matches ours (an imported history,
-    deleted listens) the whole history is read again, at most once a day."""
+    """Bring listens.json up to date. Late ones that are further back than a page are looked for until they can't be
+    found, and then again a day later. If ListenBrainz's total no longer matches ours (an imported history, deleted
+    listens) the whole history is read again, at most once a day."""
     with LISTENS_LOCK:
         st = load_json(LISTENS_FILE, {})
         if st.get("user") != user:
@@ -4311,13 +4322,16 @@ def sync_listens(user):
         STATUS["listens"] = {"state": "syncing", "user": user, "read": 0, "total": count}
         rows = st["rows"]
         first = not rows
-        fresh = lb_pages(user, rows[0][0] if rows else 0, count)
-        rows = fresh + rows
+        back = LATE_PAGES if time.time() - st.get("late", 0) > 86400 else 0
+        fresh = lb_pages(user, rows, count, back)
+        rows = sorted(fresh + rows, key=lambda r: -r[0]) if fresh else rows
+        if back and count > len(rows):
+            st["late"] = time.time()
         if first:
             st["full"] = time.time()
         if abs(count - len(rows)) > max(25, count // 500) and time.time() - st.get("full", 0) > 86400:
             log("listenbrainz: %d listens there, %d here, reading the whole history" % (count, len(rows)))
-            rows = lb_pages(user, 0, count)
+            rows = lb_pages(user, total=count)
             st["full"], fresh = time.time(), rows
         st.update(rows=rows, count=count, synced=time.time(), error=None)
         try:
@@ -4452,6 +4466,20 @@ def plays_switch(body):
         return 503, {"error": str(e)}
     log("old plays: switched %s on the History page" % ("on" if on else "off"))
     return 200, atlas_plays.view(PLAYS_DIR, plays_on())
+
+
+def copies_switch(body):
+    """POST /api/copies {"on": bool}: whether Opus copies are made (atlas_copies.py). (status, answer)."""
+    if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+        return 400, {"error": "bad request"}
+    on = body["on"]
+    try:
+        change_settings(lambda s: s.pop("copies_off", None) if on else s.__setitem__("copies_off", True))
+    except (SettingsUnreadable, OSError) as e:
+        return 503, {"error": str(e)}
+    log("copies: switched %s" % ("on" if on else "off"))
+    COPIES.kick()
+    return 200, {"on": on}
 
 
 # ---- playlists with a memory (plmemory1): atlas_memory.py looks at Navidrome's playlists and keeps the ones that change
@@ -5084,6 +5112,7 @@ def slskd_cancel(user, f, remove=False):
 REPAIR_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
 CONNECT = atlas_connect.Connect()
 BACKUP = atlas_backup.Backup(HOME, DOCTOR_DIR, BEETS_DB, ND_DB, MUSIC_ROOT, VIDEO_DIR, log)
+COPIES = atlas_copies.Copies(HOME, ND_DB, MUSIC_ROOT, FFMPEG, lambda: not settings().get("copies_off"), log)
 REPAIR = atlas_repair.Repair(HOME, DOCTOR_DIR, BEETS_DB, MUSIC_ROOT, {
     "call": slskd_call, "start": slskd_search_start, "queue": slskd_queue, "files": slskd_folder_files, "cancel": slskd_cancel, "state": slskd_state,
     "why": SLSKD_WHY, "base": slsk_base, "folder": slsk_dir, "quality": slsk_quality, "error": SlskdError}, log=log)
@@ -5781,6 +5810,7 @@ def _build():
     threading.Thread(target=make_live_small, daemon=True).start()
     threading.Thread(target=looks_run, daemon=True).start()
     VIDEOS.kick()
+    COPIES.kick()
     for f in list(STALE):
         if f.endswith(".webp") and "/" not in f:
             try:
@@ -5943,11 +5973,30 @@ class Handler(BaseHTTPRequestHandler):
                 os.unlink(made)
         return self.send(404, '{"error":"not found"}')
 
+    def copies(self, what, q):
+        """The library for a phone that takes all of it with it (atlas_copies.py): what there is, or one song of it."""
+        if not self.same_site():
+            return self.send(403, '{"error":"that came from another site"}')
+        if what == "":
+            code, res = COPIES.view((q.get("turn") or [""])[0], (q.get("list") or [""])[0] != "no")
+            if isinstance(res, tuple):
+                return self.tagged(*packed("copies-" + res[0], *res[1:], "gzip" in (self.headers.get("Accept-Encoding") or ""), self.headers.get("If-None-Match")))
+        else:
+            opus = what.endswith(".opus")
+            code, res = COPIES.file(what[1:-5] if opus else what[1:], opus)
+            if code == 200:
+                kind = "audio/ogg" if opus else REPAIR_TYPES.get(os.path.splitext(res[0])[1].lower(), "application/octet-stream")
+                return self.send_part(res[0], kind, (("Cache-Control", "no-cache"), ("ETag", '"%s"' % res[1])))
+        return self.send(code, json.dumps(res, ensure_ascii=False))
+
     def send_part(self, path, kind, more):
-        """A file, or the part of it that is asked for (Range), in pieces."""
+        """A file, or the part of it that is asked for (Range), in pieces. All of it when the part was meant for another file than this
+        one (If-Range)."""
         size = os.path.getsize(path)
         a, z, code = 0, size - 1, 200
         m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        if self.headers.get("If-Range") and self.headers["If-Range"] != dict(more).get("ETag"):
+            m = None
         if m and (m.group(1) or m.group(2)):
             if m.group(1):
                 a, z = int(m.group(1)), min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
@@ -6071,6 +6120,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-store")
             if path == "/api/backup" or path.startswith("/api/backup/"):
                 return self.backup(path[11:], q)
+            if path == "/api/copies" or path.startswith("/api/copies/"):
+                return self.copies(path[11:], q)
             if path == "/api/repair":
                 only = (q.get("song") or [None])[0]
                 code, res = REPAIR.view(only) if only is None or re.fullmatch(r"\d{1,12}", only) else (404, {"error": "That song isn't being repaired."})
@@ -6208,8 +6259,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/repair":            # search, get and stop are Joey's presses
             code, res = REPAIR.post(self.sent(4096))
             return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
-        if path in ("/api/plays", "/api/playlist-memory", "/api/video"):
-            code, res = {"/api/plays": plays_switch, "/api/video": VIDEOS.post, "/api/playlist-memory": MEMORY.post}[path](self.sent(1024))
+        if path in ("/api/plays", "/api/playlist-memory", "/api/video", "/api/copies"):
+            code, res = {"/api/plays": plays_switch, "/api/video": VIDEOS.post, "/api/playlist-memory": MEMORY.post, "/api/copies": copies_switch}[path](self.sent(1024))
             return self.send(code, json.dumps(res))
         if path in ("/api/vibe", "/api/way", "/api/readings", "/api/english"):
             code, res = {"/api/vibe": VIBE, "/api/way": WAY, "/api/readings": READINGS, "/api/english": ENGLISH}[path].post(self.sent(256 * 1024))
@@ -6473,6 +6524,7 @@ def serve():
     threading.Thread(target=MEMORY.loop, daemon=True).start()
     threading.Thread(target=MOMENTS.loop, daemon=True).start()
     threading.Thread(target=VIDEOS.loop, daemon=True).start()
+    threading.Thread(target=COPIES.loop, daemon=True).start()
     threading.Thread(target=lib_warmer, daemon=True).start()
     threading.Thread(target=WORDS.start, daemon=True).start()
     threading.Thread(target=ENGLISH.loop, daemon=True).start()

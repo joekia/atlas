@@ -500,6 +500,17 @@ the normal way from then on.
   what goes in is a list, never Navidrome's own database or beets' config. A new file of Atlas's or Doctor's that can't be worked out
   or fetched again belongs on that list. Keep the zip small, the app waits three minutes for it: the photos Navidrome fetches for
   itself (`artwork/hashed`) made it 3.7 GB. An empty library is an error, never an empty list. `tests/test_backup.py`.
+- **The Opus copies (0.6.85, copies1; Joey, Jan 1, 2027, "Yes, add offline search", to a question that named 42 GB of them):** `server/atlas_copies.py`
+  makes every song of the library ahead as Opus 320, so that an iPhone can take all of it with exact sizes and go on where a song broke
+  off; the shapes are at the top of the file, the agreement with the apps is in `hub/BUILD-JAN-1.md`. A copy goes by the sound: the
+  MD5 in the FLAC, or, for the fifth of the library that has none there, how many bytes its sound has and a piece of it. So Rename and
+  the nightly fill-in cost no new copy; only an MP3, M4A or Opus with new tags does. A file ffmpeg complained about goes by its
+  time, because a whole one in its place can have the same MD5. A look that shows a fifth fewer songs at once counts for nothing for
+  three days, a song that went stays on the list for one day (a rename takes it away for a moment, and a phone takes 404 for gone), its
+  copy for five. iOS asks for the files by itself over days: keep the addresses, the marks and what 404, 409 and 410 mean, and
+  `If-Range` in `send_part`. The making is `nice 19`, one at a time by day and two from 01:00 to 08:00 New York time; the container's
+  clock is UTC. The switch is `copies_off` in settings.json (`POST api/copies`), on no page yet; the foot of the home page says how far it is.
+  `tests/test_copies.py` (with `ATLAS_FFMPEG` set it makes real copies too).
 - **From here to there (0.6.64, way1):** `server/atlas_way.py` finds the way between two songs for the desktop app;
   `GET`/`POST api/way`, the shapes and the rules of the list are at the top of the file. It reads nothing of its own:
   the songs are the ones Talk a vibe has open (`Vibe.sounds`, which doesn't need the model), one copy in memory, and

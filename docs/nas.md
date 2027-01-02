@@ -56,6 +56,12 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   out of AudioMuse's image by the one-off `vibemodel1`).
   `atlas/live/` (of each animated cover a small copy and a video for the player app, Apple's own at its best where the
   picture is the same, about 3 GB; remade when missing),
+  `atlas/copies/` (every song of the library once more as Opus 320, for an iPhone that takes all of it with it; copies1. About
+  42 GB for 5,211 songs, one file for each sound, named by it. `known.json` in it says which file has which sound. All of it can be
+  deleted: Atlas makes it again at its next look, in about three hours. It is not in ATLAS Backup. The daily snapshot of the beets
+  folder does have it, because a snapshot can't leave a folder out: a copy that stays costs nothing there, one that is deleted
+  frees its room only after 14 days. Nothing is made while the NAS has less than 200 GB free. `copies_off` in `settings.json`
+  stops the making),
   `atlas/video-want/` (the songs without a video, for Vidarr's helper, and
   how far it is), `atlas/video-stills/` (a picture of each video, remade
   when missing), `atlas/videos.json` (what is in each music video file), `atlas/videos-at.json`
