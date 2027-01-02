@@ -120,6 +120,17 @@ module.exports = async ({ part, open, is, shot }) => {
     }));
     is("and a song of the month keeps the words on its key", await see(() => view.querySelector(".month-play").title.startsWith("Play ")));
 
+    // ---- A search that still waits
+    for (const [what, opens, isOpen] of [["Now playing", () => openNow(), () => nowIsOpen()], ["the Settings", () => openSettings(), () => !byId("settings").hidden]]) {
+      await to({ kind: "albums", order: "newest" });
+      await page.click("#search");
+      await page.keyboard.type("tall", { delay: 30 });
+      await see(opens);
+      await wait(900);
+      is(`${what} stays open when something was typed right before`, await see(isOpen));
+      await see(() => closeSettings());
+    }
+
     // ---- The window is Windows' from a press on its top row on
     await start({ width: 1280, height: 800 }, { before: () => (window.FAKE_PC = { large: false, whole: false, front: true }) });
     await page.mouse.move(640, 4);
