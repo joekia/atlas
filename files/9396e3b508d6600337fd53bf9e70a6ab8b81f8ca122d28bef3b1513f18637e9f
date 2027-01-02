@@ -1,0 +1,51 @@
+/* The covers of the Daily mix and On this day (dial.js), by the numbers of docs/DIAL.md: 8.8 of them are 1 percent. Everything is a part of its own
+   width, so it looks the same at every size. Only transform and opacity ever move. */
+.dial-cover { container: dial / inline-size; position: relative; display: block; width: 100%; aspect-ratio: 1; overflow: hidden; background: var(--ground); color: var(--ink); text-align: left; }
+.dial-cover > * { position: absolute; display: block; }
+.dial-cover .cover { width: 100%; height: 100%; border-radius: 50%; background: none; }
+.dial-cover > svg { inset: 0; width: 100%; height: 100%; fill: none; stroke: none; }
+.dial-cover svg * { vector-effect: non-scaling-stroke; }
+.dial-cover .is-full { fill: var(--ink); }
+.dial-cover .is-line { stroke: var(--ink); }
+.dial-cover .is-hollow { stroke: var(--line-strong); }
+.dial-arc { stroke: #ecebe745; }
+.dial-frame { stroke: #ecebe73d; }
+.dial-ticks { stroke: #ecebe778; }
+/* The light of the cover in the middle, behind it all. */
+.dial-light { left: 6.82%; top: 3.82%; width: 86.36%; height: 86.36%; opacity: .55; }
+.dial-light canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* A dot is as large as it gets under the pointer, and drawn smaller elsewhere: so it is sharp in both. */
+.dial-spot { width: var(--near); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 1px #ecebe745; background: var(--surface-2); transform: translate(-50%, -50%) scale(.5714); }
+.dial-spot.is-near { transform: translate(-50%, -50%); }
+.dial-middle { left: 50%; top: 47%; width: 41.82%; aspect-ratio: 1; box-sizing: border-box; border: max(1.5px, .91cqw) solid var(--ink); border-radius: 50%; transform: translate(-50%, -50%); }
+.dial-middle > .cover { position: absolute; inset: max(1.5px, .91cqw); width: calc(100% - 2 * max(1.5px, .91cqw)); height: calc(100% - 2 * max(1.5px, .91cqw)); }
+.dial-day { position: absolute; inset: 0; display: grid; place-items: center; font: 700 22cqw/1 var(--font-display); }
+/* The pointer turns about the middle, with the ring that goes round the dot it is at. */
+.dial-hand { left: 50%; top: 47%; width: 31.82%; height: 0; transform-origin: 0 0; will-change: transform; }
+.dial-hand::before { content: ""; position: absolute; left: 65.7%; width: 17.2%; height: max(2px, 1.14cqw); transform: translateY(-50%); background: var(--ink); }
+.dial-hand > i { position: absolute; left: 100%; top: 0; width: calc(var(--near) / .3182 + 2px); aspect-ratio: 1; box-sizing: border-box; border: max(1.5px, .57cqw) solid var(--ink); border-radius: 50%; transform: translate(-50%, -50%); }
+/* No letter is smaller than 9 px. */
+.dial-date, .dial-said { font: max(9px, 2.73cqw)/1.3 var(--font-mono); letter-spacing: .12em; white-space: nowrap; }
+.dial-date { left: 7.5%; top: 7%; color: var(--ink-muted); text-transform: uppercase; }
+.dial-said { left: 0; right: 0; top: 69.7%; text-align: center; font-size: max(9px, 3.41cqw); text-indent: .12em; }
+.dial-name { left: 0; right: 0; top: 78.4%; text-align: center; font: 700 15cqw/1 var(--font-display); letter-spacing: .03em; text-indent: .03em; text-transform: uppercase; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .dial-spot, .dial-hand { transition: transform var(--moves) cubic-bezier(.4, 0, .2, 1); }
+  .dial-small-hand { transition: transform .5s cubic-bezier(.4, 0, .2, 1); }
+}
+
+/* Pressed, it opens the list it is the cover of. */
+.dial-key { display: block; width: 100%; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; }
+.dial-key:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+
+/* Small: round the cover of the song that plays, on the player bar and in the queue. */
+.is-dial { position: relative; }
+.bar .is-dial, .queue-part-cover.is-dial { border-radius: 0; }
+.bar .is-dial > .cover, .queue-part-cover.is-dial > .cover { width: 62%; height: auto; margin: 21% auto 17%; border-radius: 50%; }
+.dial-small { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: none; pointer-events: none; }
+.dial-small * { vector-effect: non-scaling-stroke; }
+.dial-small circle { stroke: var(--line-strong); }
+.dial-small .is-past { fill: var(--ink); stroke: none; }
+.dial-small .is-at { fill: var(--ink); stroke: var(--ink); stroke-width: 2px; }
+.dial-small .dial-ring { stroke: var(--ink); stroke-width: 1.5px; }
+.dial-small-hand { stroke: var(--ink); stroke-width: 2px; transform-origin: 50px 52px; }
