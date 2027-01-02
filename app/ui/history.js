@@ -497,6 +497,14 @@ function dayByDay(box, place) {
 // opened. Until one was pressed, a single day is shown session by session and anything longer by what was played most.
 let pastView = PAST_VIEWS.map(([kind]) => kind).find((kind) => kind === keptChoice("past-view")) || "";
 
+// Draws what is in this box anew. The keyboard stays on the key it was on, or on the next one that can be pressed when that one
+// can't be any more. What it does not go through (the days) counts for nothing.
+function pastAnew(box, draw) {
+  const keys = () => [...box.querySelectorAll("button:not([tabindex])")], at = keys().indexOf(document.activeElement);
+  draw();
+  if (at >= 0) keys().slice(at).find((key) => !key.disabled)?.focus({ preventScroll: true });
+}
+
 function pastPage(place, first) {
   const page = el("div", "past"), head = el("div", "past-head"), spans = el("div", "past-spans"), side = el("form", "past-ask"), clear = press("ma-icon", () => empty());
   const field = textField("What to look for in your history: names, dates and times", { maxLength: 120, placeholder: "Radiohead last summer at night" });
@@ -553,11 +561,11 @@ function pastPage(place, first) {
     const typed = dates.length === 1 ? place.words.slice(dates[0].from, dates[0].to).toLowerCase() : dates.length ? null : "";
     const keys = [["", "All time"], ["this year", "This year"], ["this month", "This month"], ["last 7 days", "Last 7 days"]];
     for (let year = years[1] - 1; year >= years[0]; year -= 1) keys.push([String(year), String(year)]);
-    spans.replaceChildren(...keys.map(([stretch, words]) => {
+    pastAnew(spans, () => spans.replaceChildren(...keys.map(([stretch, words]) => {
       const key = press("past-span", () => write(stretch), words);
       lightKey(key, typed === stretch);
       return key;
-    }));
+    })));
     clear.hidden = !place.words;
     // What was typed by hand may have meant something else.
     read.replaceChildren(...(place.byHand && answer.read.length ? [el("span", "small", "Read as"), ...answer.read.map((one) => {
@@ -576,10 +584,10 @@ function pastPage(place, first) {
   const drawBand = () => {
     const { name, days } = pastName(place.words, answer), title = el("h2", "past-name", name);
     title.style.setProperty("--letters", Math.max(8, name.length));
-    inside.replaceChildren(title, el("p", "ma-data", days), pastNumbers(answer), pastYear(answer.calendar, (stretch) => write(stretch), (year) => {
+    pastAnew(inside, () => inside.replaceChildren(title, el("p", "ma-data", days), pastNumbers(answer), pastYear(answer.calendar, (stretch) => write(stretch), (year) => {
       place.year = year;
       ask();
-    }));
+    })));
     // In the light of the album that was played most. Another light comes up under the old one, which goes.
     const cover = (answer.top.albums.find((album) => album.id) || { id: "" }).id;
     if (light && lit === cover) return;
@@ -598,7 +606,7 @@ function pastPage(place, first) {
     if (now === told) return;
     told = now;
     views.hidden = !answer.listens;
-    views.replaceChildren(...PAST_VIEWS.map(([kind, words]) => {
+    pastAnew(views, () => views.replaceChildren(...PAST_VIEWS.map(([kind, words]) => {
       const key = press("past-view", () => {
         pastView = kind;
         keepChoice("past-view", kind);
@@ -608,7 +616,7 @@ function pastPage(place, first) {
       if (kind === "days") key.append(el("span", "ma-data", manyOf(answer.sittings.count, "session", "sessions")));
       lightKey(key, kind === view);
       return key;
-    }));
+    })));
     // The same as before, with more in it: that is written into what is there. The names of the days go by today's.
     const what = JSON.stringify([view, place.words, today(), Boolean(answer.listens)]), isSame = what === drawn;
     drawn = what;
