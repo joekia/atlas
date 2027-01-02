@@ -1,17 +1,17 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "signs1",
-  "installed": "2026-12-30",
+  "release": "copies1",
+  "installed": "2027-01-02",
   "versions": {
-    "atlas_server": "0.6.82",
-    "atlas_app": "0.6.73",
-    "doctor": "2.26.0",
+    "atlas_server": "0.6.85",
+    "atlas_app": "0.6.74",
+    "doctor": "2.27.0",
     "inbox": "2.20.0",
     "intake": "2.9"
   },
   "files": {
-    "scripts/atlas.py": "cf0a47932581008e6a8522c57781ff2f73dd32e530a77d148c246e231861873c",
-    "scripts/library_doctor.py": "dee6813cba530697245147c9afb6264f4c2038e6836c367fc386bd69db414841",
+    "scripts/atlas.py": "b1c39b867c665a89f3c086cf87b3e46710c5e5817e3adbfe0827353dd57d9b79",
+    "scripts/library_doctor.py": "74e644e3613dda36f12b5483518c501be20f37b4c1acd0f72c8b71e16d7a2527",
     "scripts/doctor_inbox.py": "d8ca6b39c9fa8b1309f7472ac972ee63b5a5730752b41d154383dc0585572f15",
     "scripts/doctor_intake.py": "6cf02fae0f07b5ac90199a754963ac1f8bf380bf71a0ac94d5d9c81d15c34cd9",
     "scripts/atlas_beets.py": "640f20826b8a1da71a6302bd486fa16dc5ed2fc6a82c6c65a0b1a6a014040b7e",
@@ -40,9 +40,10 @@
     "scripts/atlas_english.py": "5189b14be679935e11bd256d0760ec41242ccf777cd6a5bd6a3e30da58ae6e95",
     "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff",
     "scripts/atlas_connect.py": "cca0540fada9386c9c77dfb7796241e7a8c8767bb94656d6e7e5d3b0ac2ab822",
-    "scripts/atlas_backup.py": "1f16568902ca67819370f754fa3308922075dfe7954b55a219d9005a2ace559b"
+    "scripts/atlas_backup.py": "8cd4c8038337bf7a3c6c8069c34f68cbf40d56a2b72c2f92f91f544ae458d902",
+    "scripts/atlas_copies.py": "badbf0171e0d089dc022f7a1b5ac06dc07cda99505db6ab8aba13d052680c3fd"
   },
-  "app": "a967b245751127be2a88fe6bd68af6c1a084f81170d09c06d1489618f0f0f1f6",
+  "app": "0d44fe13afd945dd20724fa9f4c41492cc50ad243878b32e1a3ee7798c94823c",
   "history": [
     {
       "release": "doctor-2.0",
@@ -1113,6 +1114,14 @@
       "commit": "ca0a88bf8a41392fc2b572c27015e0678a6518ce",
       "sha256": "5cf48fd17f5e8663882642d59fb5af833cb93c2769183adaae9edce7ea2b94bc",
       "note": "The Inbox reads titles written in signs, and asks when it isn't sure"
+    },
+    {
+      "release": "copies1",
+      "action": "installed",
+      "date": "2027-01-02",
+      "commit": "d2e8b687d8c2aeec7a2459d6d1c29c82c5ef7b83",
+      "sha256": "ad77e5f7cb8bf79097bb56900e957a9e3524c81e76ee6613720fc36daffebbde",
+      "note": "Opus copies of every song for the iPhone; late listens reach History; the last copy of a song can't be trashed"
     }
   ]
 }
