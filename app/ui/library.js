@@ -637,7 +637,12 @@ function listOf(place, look) {
   const list = {
     draw,
     // The first `many` parts were asked for again. What has come behind them since stays, unless the list ends before it now.
-    again: (told, many) => draw([...told.map((part, at) => (part.same ? parts[at] : part)), ...(told.length === many ? parts.slice(many) : [])]),
+    // (WebKit goes to the top when all the rows are others: how far down it is, is read before that, and put back)
+    again: (told, many) => {
+      const top = scroller().scrollTop;
+      draw([...told.map((part, at) => (part.same ? parts[at] : part)), ...(told.length === many ? parts.slice(many) : [])]);
+      if (here === place && shown) scroller().scrollTop = top;
+    },
     things: () => parts.flatMap(({ things }) => things),
     next,
     told: () => ({ title: look.title(parts[0].page), nodes: [orders, box, more], empty: box.children.length ? "" : look.empty, marks: marks() }),
