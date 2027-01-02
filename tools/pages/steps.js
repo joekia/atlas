@@ -5204,10 +5204,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     const menuKey = page.getByRole("button", { name: "Change the look · Tall Houses" });
     await menuKey.click();
     await page.locator(".picks-fonts").waitFor();
-    const on = () => page.evaluate(() => [...document.querySelectorAll(".picks [aria-pressed=true]")].map((key) => key.getAttribute("aria-label") || key.textContent).join());
+    // The settings of an album look the same (album.js), and have the class too.
+    const menu = ".picks:not(.album-set)";
+    const on = () => page.evaluate((menu) => [...document.querySelectorAll(`${menu} [aria-pressed=true]`)].map((key) => key.getAttribute("aria-label") || key.textContent).join(), menu);
     const kept = () => page.evaluate(() => JSON.stringify(window.FAKE_PICKS["ar-1"] || {}));
     // By its own words: the brackets around a key come from the stylesheet, and count for its name.
-    const picksButton = (words) => page.locator(`.picks button[aria-label="${words}"], .picks .ma-btn:text-is("${words}")`);
+    const picksButton = (words) => page.locator(`${menu} button[aria-label="${words}"], ${menu} .ma-btn:text-is("${words}")`);
     const menuPress = async (words) => {
       await picksButton(words).click();
       await page.waitForTimeout(250);
@@ -5243,7 +5245,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       await window.setFiles(file);
       await page.waitForTimeout(500);
     };
-    const said2 = () => page.locator(".picks-said").innerText();
+    const said2 = () => page.locator(`${menu} .picks-said`).innerText();
     await choose("Add a font", { name: "My font.woff2", mimeType: "font/woff2", buffer: require("fs").readFileSync("/work/app/ui/fonts/IBMPlexSans-SemiBold.woff2") });
     is("a font of his own is read, shown and on the list for every artist", (await said2()) === "" && (await on()).startsWith("My font,") && await page.evaluate(() => {
       const name = document.querySelector(".artist-name"), family = getComputedStyle(name).fontFamily.split(",")[0];
@@ -5279,10 +5281,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     // The menu and where it stands.
     await page.setViewportSize({ width: 900, height: 600 });
     await page.waitForTimeout(300);
-    is("the menu fits in the smallest window, above the player bar", await page.evaluate(() => {
-      const box = document.querySelector(".picks").getBoundingClientRect();
-      return box.top >= byId("top").getBoundingClientRect().bottom && box.bottom <= byId("bar").getBoundingClientRect().top && box.right <= innerWidth && [...document.querySelectorAll(".picks *")].every((one) => one.getBoundingClientRect().right <= box.right + 1);
-    }));
+    is("the menu fits in the smallest window, above the player bar", await page.evaluate((menu) => {
+      const box = document.querySelector(menu).getBoundingClientRect();
+      return box.top >= byId("top").getBoundingClientRect().bottom && box.bottom <= byId("bar").getBoundingClientRect().top && box.right <= innerWidth && [...document.querySelectorAll(`${menu} *`)].every((one) => one.getBoundingClientRect().right <= box.right + 1);
+    }, menu));
     await shot(page, "picks-small");
     await page.setViewportSize(WIDE);
     await page.getByRole("button", { name: "Oldest first" }).click({ force: true });
@@ -5290,12 +5292,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await menuPress("Letters");
     is("it goes on with the page when that is drawn in another order", await page.evaluate(() => document.querySelectorAll(".artist-name").length === 1 && !document.querySelector(".artist-name img") && document.querySelector(".artist-name").isConnected));
     await page.keyboard.press("Escape");
-    is("Esc puts the menu away", await page.locator(".picks").isHidden());
+    is("Esc puts the menu away", await page.locator(menu).isHidden());
     await menuKey.click();
     await page.click("#go-favorites");
     await page.locator(".fav-artist-name.is-picked").first().waitFor({ timeout: 5000 });
     await page.waitForTimeout(700);
-    is("another page puts it away too, and Favorites has the artist as picked", await page.locator(".picks").isHidden() && await page.evaluate(() => {
+    is("another page puts it away too, and Favorites has the artist as picked", await page.locator(menu).isHidden() && await page.evaluate(() => {
       const row = document.querySelectorAll(".fav-artist")[1];
       return row.querySelector(".fav-artist-name").style.fontFamily.includes("pick-") && row.querySelector(".fav-still").src.includes("/pick/") && !document.querySelectorAll(".fav-artist")[0].querySelector(".is-picked");
     }));
