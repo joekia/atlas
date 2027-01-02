@@ -312,10 +312,10 @@ impl Home {
                 Ok(Json::Null)
             }
             "headphones" => Ok(self.headphones()),
-            // For the output it plays to now, or for one that is named.
+            // For the output it plays to now. `output` is the one the page shows: another is refused.
             "headphones_pick" => {
                 let to = with.get::<Option<String>>("to")?;
-                let output = with.get::<Option<String>>("output")?.or_else(|| self.plays_to()).ok_or("There is no sound output to correct.")?;
+                let output = audio_probe::correct::output_for(with.get("output")?, self.plays_to())?;
                 let kept = {
                     let mut chosen = lock(&self.headphones);
                     chosen.pick(&output, to.as_deref())?;

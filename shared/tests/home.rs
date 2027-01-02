@@ -236,6 +236,7 @@ fn a_play_that_was_kept_is_told_once_and_only_when_plays_are_reported() {
 #[test]
 fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());
+    let output;
     {
         let (home, _news) = home(&folder.0, &chain);
         signs_in(&home, &navidrome);
@@ -243,8 +244,12 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
         home.ask("queue_mix", json!({"on": true})).unwrap();
         home.ask("autoplay_set", json!({"on": false, "strength": 40})).unwrap();
         home.ask("room_set", json!({"on": true, "minutes": 5, "shows": "cover"})).unwrap();
-        home.ask("headphones_pick", json!({"output": "Scarlett Solo", "to": "dt-770-pro-x"})).unwrap();
-        assert!(home.ask("headphones_pick", json!({"output": "Scarlett Solo", "to": "nobody"})).is_err());
+        // A Mac plays to an output of its own, and the NAS has none.
+        let plays_to = home.ask("headphones", json!({})).unwrap()["output"].as_str().map(str::to_string);
+        output = plays_to.clone().unwrap_or("Scarlett Solo".to_string());
+        home.ask("headphones_pick", json!({"output": output, "to": "dt-770-pro-x"})).unwrap();
+        assert!(home.ask("headphones_pick", json!({"output": output, "to": "nobody"})).is_err());
+        assert_eq!(home.ask("headphones_pick", json!({"output": "Put away", "to": null})).is_err(), plays_to.is_some());
         home.save().unwrap();
     }
     let (home, _news) = home(&folder.0, &chain);
@@ -256,7 +261,7 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     assert_eq!(home.ask("room", json!({})).unwrap()["minutes"], 5);
     assert_eq!(home.ask("headphones", json!({})).unwrap()["can"].as_array().unwrap().len(), 2);
     let kept = std::fs::read_to_string(folder.0.join("settings/headphones.json")).unwrap();
-    assert_eq!(serde_json::from_str::<Json>(&kept).unwrap(), json!({"outputs": {"Scarlett Solo": "dt-770-pro-x"}}));
+    assert_eq!(serde_json::from_str::<Json>(&kept).unwrap(), json!({"outputs": {output: "dt-770-pro-x"}}));
     // The password is in the keychain and in no file.
     assert_eq!(chain.0.lock().unwrap().values().collect::<Vec<_>>(), ["sesame-7"]);
     let mut folders = vec![folder.0.clone()];

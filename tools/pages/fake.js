@@ -949,7 +949,7 @@
     autoplay: () => auto,
     autoplay_set: ({ on, strength }) => (auto = { on, strength: Math.min(strength, 100) }),
     sound_alone: ({ on }) => ({ ...answers.sound_out(), alone: (window.FAKE_ALONE = on) }),
-    sound_out: () => withSpeakers({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: "The engine plays to the Scarlett Solo USB.", wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
+    sound_out: () => withSpeakers({ alone: window.FAKE_PC ? window.FAKE_ALONE ?? true : null, said: `The engine plays to the ${window.FAKE_OUT || "Scarlett Solo USB"}.`, wrong: false, chosen: null, devices: [{ name: "Scarlett Solo USB", said: "Scarlett Solo USB. At 44.1 kHz now. Offers 44.1, 48, 88.2, 96, 176.4 and 192.", chosen: false }, { name: "MacBook Pro Speakers", said: "MacBook Pro Speakers, the system's default. At 48 kHz now.", chosen: false }], lines: ["sound out: 2 devices"] }),
     queue_jump: ({ at }) => (goTo(at), answer()),
     queue_ended: () => (goTo(queue.at + 1), answer()),
     // The song from a place in it: the current one jumps there, another one is lined up and played.
@@ -1022,12 +1022,18 @@
       return answers.sound_out();
     },
     airplay_volume: () => null,
-    // The headphones whose sound can be corrected, and which are chosen for the one output there is.
+    // The headphones whose sound can be corrected, and which are chosen for the output it goes to: `FAKE_OUT`.
     headphones: () => {
       const on = window.FAKE_CORRECTED || null, can = [["airpods-max", "AirPods Max"], ["dt-770-pro-x", "DT 770 Pro X"]].map(([id, name]) => ({ id, name, fits: false }));
-      return { output: "Scarlett Solo", on, can, said: on ? `Scarlett Solo is corrected for the ${can.find((one) => one.id === on).name}. That is not bit-perfect.` : "Off. Choose the headphones that are plugged into Scarlett Solo." };
+      const output = window.FAKE_OUT || "Scarlett Solo";
+      return { output, on, can, said: on ? `${output} is corrected for the ${can.find((one) => one.id === on).name}. That is not bit-perfect.` : `Off. Choose the headphones that are plugged into ${output}.` };
     },
-    headphones_pick: ({ to }) => { window.FAKE_CORRECTED = to; return answers.headphones(); },
+    headphones_pick: ({ output, to }) => {
+      const now = answers.headphones().output;
+      if (output !== now) throw `The sound goes to ${now} now, so nothing was changed. Choose again.`;
+      window.FAKE_CORRECTED = to;
+      return answers.headphones();
+    },
     // The backup: `FAKE_BACKUP` is laid over one that has no folder yet. `FAKE_BACKUP_REFUSES` is why a press comes to nothing.
     backup: () => ({ folder: null, last: null, parts: [], runs: null, wrong: null, videos: false, remind: true, due: false, ...window.FAKE_BACKUP }),
     ...Object.fromEntries([
