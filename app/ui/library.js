@@ -1194,7 +1194,7 @@ function drawBack() {
   const settings = !byId("settings").hidden || nowIsOpen();
   byId("back").disabled = trail.length === 0 && !settings;
   forwardKey.disabled = ahead.length === 0 || settings;
-  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", reimport: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
+  const part = here && !settings ? { albums: "library", songs: "library", artists: "library", album: "library", reimport: "library", artist: "library", person: "library", playlist: "playlists", smart: "playlists", import: "playlists", mix: "explore", thisday: "explore", vibe: "explore", chain: "explore", loved: "favorites", soulseek: "inbox", review: "inbox" }[here.kind] || here.kind : "";
   drawSeen();
   for (const button of byId("top").querySelectorAll("nav button, #go-history")) {
     const active = button.id === "go-" + part;
