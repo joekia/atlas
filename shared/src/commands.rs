@@ -650,7 +650,8 @@ impl Home {
             "this_day" => self.history.this_day(server, with.get("now")?, &days::Zone::new(with.get("zone")?)),
             "this_day_songs" => {
                 let album = |id: &str| self.album_page(server, id);
-                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), with.get::<Option<bool>>("once")? == Some(true), &album)
+                let (once, missing) = (with.get::<Option<bool>>("once")? == Some(true), with.get::<Option<bool>>("missing")? == Some(true));
+                self.history.day_again(server, with.get("day")?, &days::Zone::new(with.get("zone")?), once, missing, &album)
             }
             "song_past" => {
                 let (id, [title, artist, album]) = (with.text("id")?, with.get::<[String; 3]>("names")?);
