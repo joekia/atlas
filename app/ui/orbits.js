@@ -185,7 +185,7 @@ class LibraryOrbits extends HTMLElement {
     const tools = this.tools = el("div", "orbit-tools");
     const guide = el("div", "orbit-guide");
     guide.append(el("span", "", "Click a song to play it"), el("span", "", "Click twice for its album"), el("span", "", "Right-click to select it"),
-      el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H to hide all but the map"));
+      el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H for only the map"));
     this.append(canvas, heading, facts, guide, callout, actions, tools, el("p", "orbit-return", "H or Esc brings the rest back"));
 
     const chosen = () => songs[state.tag].song;
@@ -210,6 +210,7 @@ class LibraryOrbits extends HTMLElement {
       last = { i, at: performance.now(), begin, wait: setTimeout(begin, 300) };
     };
     // A key with a word on it, or with one of the signs in app.js. `letter` is the key that does the same.
+    // The iPhone and the iPad press these keys by their names (`data-does`): Map/MapModel.swift and MapKey.swift have the same.
     const control = (parent, label, handle, icon, letter) => {
       const key = press("orbit-key", handle);
       if (icon) buttonIcon(key, icon, label);
@@ -222,9 +223,9 @@ class LibraryOrbits extends HTMLElement {
       return key;
     };
     control(actions, "Daily mix", () => go({ kind: "mix" })).classList.add("is-page");
-    const playKey = control(actions, "Play song", play);
+    const playKey = control(actions, "Play this song", play);
     playKey.classList.add("ma-pill");
-    const next = control(actions, "Next", () => queue([chosen()], true), "playNext");
+    const next = control(actions, "Play next", () => queue([chosen()], true), "playNext");
     const add = control(actions, "Add to queue", () => queue([chosen()], false), "playLast");
     const filter = el("select", "orbit-key");
     filter.setAttribute("aria-label", "Filter by genre");
@@ -244,11 +245,11 @@ class LibraryOrbits extends HTMLElement {
     };
     const rings = control(tools, "Rings", shapes.r, "rings", "R");
     const genres = control(tools, "Genres", shapes.g, "genres", "G");
-    const years = control(tools, "Order rings by year", shapes.y, "years", "Y");
+    const years = control(tools, "Years", shapes.y, "years", "Y");
     const out = control(tools, "Zoom out", () => zoom(.8), "less");
     const inward = control(tools, "Zoom in", () => zoom(1.25), "more");
-    control(tools, "Reset camera", () => reset(), "centre");
-    control(tools, "Hide all but the map", () => mapOnly(true), "hide", "H");
+    control(tools, "Center", () => reset(), "centre");
+    control(tools, "Only the map", () => mapOnly(true), "hide", "H");
 
     const redraw = () => {
       out.disabled = state.zoom <= .45;

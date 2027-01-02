@@ -277,7 +277,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await page.waitForTimeout(450);
   is("a right-click on a dot selects it and leaves playback and queue alone", await sky.evaluate((m, id) =>
     m.frame.model.songs[m.state.tag].key === id && !window.FAKE_ASKED.some(([n]) => n === "queue_play" || n === "queue_add"), spot.id));
-  await sky.getByRole("button", { name: /^Next ·/ }).click();
+  await sky.getByRole("button", { name: /^Play next ·/ }).click();
   await sky.getByRole("button", { name: /^Add to queue ·/ }).click();
   is("the map's keys are signs with their names for the pointer and a screen reader", await sky.evaluate(m => {
     const keys = [...m.querySelectorAll(".orbit-tools button, .orbit-actions button:not(.ma-pill, .is-page)")];
@@ -344,7 +344,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   const inSight = () => page.evaluate(all => all.filter(one => document.querySelector(one).getClientRects().length).length, rest);
   const camera = () => sky.evaluate(m => JSON.stringify([m.state.zoom, m.state.rotation, m.state.tilt, m.state.panX, m.state.panY, m.state.tag, m.state.genre, m.state.mode]));
   const stood = await camera();
-  await sky.getByRole("button", { name: "Hide all but the map" }).click();
+  await sky.getByRole("button", { name: "Only the map" }).click();
   is("the eye hides everything but the map, which keeps the keyboard", (await inSight()) === 0 && (await page.locator(".orbit-song").isVisible()) &&
     await page.evaluate(() => document.activeElement.tagName === "CANVAS"));
   is("hiding the rest leaves the camera, the filter and the selection", (await camera()) === stood);
@@ -648,7 +648,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     return row.left - buttons.right;
   });
   is("the map's two rows of keys stand clear of each other", apart > 12);
-  is("Daily mix stands to the left of Play song", await sky.evaluate(m => {
+  is("Daily mix stands to the left of Play this song", await sky.evaluate(m => {
     const [mix, play] = m.querySelectorAll(".orbit-actions button");
     return mix.textContent === "Daily mix" && play.classList.contains("ma-pill") && mix.getBoundingClientRect().right < play.getBoundingClientRect().left;
   }));
@@ -1462,7 +1462,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
 
   page = await open(WIDE, "#large-map");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByRole("button", {name: "Order rings by year"}).click();
+  await page.getByRole("button", {name: "Years", exact: true}).click();
   is("12,000 songs fit and reduced motion switches instantly", await page.locator("atlas-orbits").evaluate(m =>
     m.frame.px.length === 12000 && m.frame.order === 1 && m.frame.still && !m.frame.active));
   is("reduced motion zooms at once, with no bounce", await page.locator("atlas-orbits").evaluate(m => {
@@ -5404,4 +5404,5 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./several-steps.js")({ part, open, whole, is, shot });
   await require("./dial-steps.js")({ part, open, is, shot });
   await require("./finger-steps.js")({ part, open, is, shot });
+  await require("./orbits-steps.js")({ part, open, is, shot });
 };
