@@ -60,6 +60,14 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("a refused sign-in on reconnection hides the player", !(await shown(page, "bar")) && !(await shown(page, "side")));
   await page.close();
 
+  page = await open(WIDE);
+  await page.click("#go-settings");
+  await page.evaluate(() => (window.FAKE_REFUSED = true));
+  await page.locator("#sign-in").waitFor({ timeout: 10000 }).catch(() => {});
+  is("a password that was changed somewhere else brings the sign-in, which says so", await shown(page, "sign-in") && !(await shown(page, "settings")) && !(await shown(page, "bar")) &&
+    /no longer accepts the saved password/.test(await page.locator("#sign-in-said").innerText()) && (await page.locator("#user").inputValue()) === "someone");
+  await page.close();
+
   // The player. What its keys do is decided and tested in the engine (engine/tests/player.rs). Here it is asked for what is
   // pressed, and what it tells is shown.
   page = await open(WIDE);

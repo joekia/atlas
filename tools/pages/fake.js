@@ -375,8 +375,8 @@
   };
   const answers = {
     about: () => ({ name: "Atlas", version: "0.1.0", system: "macos" }),
-    session: () => (location.hash === "#signed-out"
-      ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: null, can_retry: false }
+    session: () => (location.hash === "#signed-out" || window.FAKE_REFUSED
+      ? { signed_in: false, address: "https://music.example.ts.net", user: "someone", why: window.FAKE_REFUSED ? "Navidrome no longer accepts the saved password. Type it again." : null, can_retry: false }
       : { signed_in: true, offline: location.hash.startsWith("#offline"), note: null }),
     albums: ({ from }) => marked({ albums: many(60, (n) => album(n + from)), next: from + 60 }),
     albums_again: () => ({ same: true }),
@@ -870,7 +870,8 @@
     },
     playlist_cover: () => ((turn += 1), null),
     song: ({ id }) => song(Number(id.slice(2))),
-    line: () => ({ up: !window.FAKE_NO_LINE && !location.hash.startsWith("#offline"), why: null, seconds: 10 }),
+    // `FAKE_REFUSED`: the password was changed somewhere else.
+    line: () => ({ up: !window.FAKE_NO_LINE && !location.hash.startsWith("#offline"), why: null, seconds: 10, ...(window.FAKE_REFUSED && { refused: true }) }),
     available: ({ ids }) => ids.filter(id => id === "s-1" || id === "s-3" || id === "s-24"),
     queue: () => answer(),
     player_press: ({ what, to }) => (presses[what](to), answer()),

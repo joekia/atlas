@@ -45,9 +45,15 @@ pub const MOST_CHECKED: usize = 20;
 pub const LINE_OLD_UP: Duration = Duration::from_secs(10);
 pub const LINE_OLD_DOWN: Duration = Duration::from_secs(3);
 
+/// How long Navidrome has to refuse the sign-in before it counts as changed. After some wrong tries, from wherever, it turns
+/// the right password away too, for 20 s (`account::COUNTED_FOR`).
+pub const REFUSED_FOR: Duration = Duration::from_secs(25);
+
 /// How the line to Navidrome stands, for a notice at the top of the page: `{up, why, seconds}`. `why` is a
 /// sentence for the screen while the line is down, and null while it is up. `seconds` is how long it has
 /// stood this way. Navidrome is asked only when what the other calls have shown is old news.
+///
+/// `refused` is there, and true, once Navidrome takes the sign-in no more: then the page asks who is signed in again.
 pub fn line(server: &Server) -> Json {
     line_checked(server, LINE_OLD_UP, LINE_OLD_DOWN)
 }
@@ -55,7 +61,11 @@ pub fn line(server: &Server) -> Json {
 /// The same, with how old the news may be said by the caller.
 pub fn line_checked(server: &Server, old_up: Duration, old_down: Duration) -> Json {
     let line = server.check_line(old_up, old_down);
-    json!({"up": line.up, "why": line.why.as_deref().map(sentence), "seconds": line.lasted.as_secs()})
+    let mut told = json!({"up": line.up, "why": line.why.as_deref().map(sentence), "seconds": line.lasted.as_secs()});
+    if line.refused.is_some_and(|lasted| lasted >= REFUSED_FOR) {
+        told["refused"] = true.into();
+    }
+    told
 }
 
 /// The mark of an answer: the same for the same answer, another for any other.

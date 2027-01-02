@@ -1213,8 +1213,8 @@ async function checkLine() {
       return;
     }
     const returned = !lineUp && line.up;
-    if (offlineStart && line.up) {
-      // A reachable server can still reject the saved sign-in. Check before opening the library.
+    if ((offlineStart && line.up) || line.refused) {
+      // A reachable server can still reject the saved sign-in: at the start, or once the password was changed somewhere else.
       const info = await tauri.core.invoke("session");
       if (info.offline) {
         return;
