@@ -669,7 +669,7 @@ fn the_volume_is_there_the_next_time() {
 }
 
 /// Two devices on one Atlas, asked by name as the app asks: each sees the other, a press here is done there, and a video that is on
-/// show takes it.
+/// show takes it. One gives the other its name, and has it play something.
 #[test]
 fn two_devices_know_each_other_once_they_are_asked_to() {
     let (navidrome, folders) = (navidrome(), [Folder::new(), Folder::new()]);
@@ -697,6 +697,23 @@ fn two_devices_know_each_other_once_they_are_asked_to() {
 
     mac.ask("connect_name", json!({"name": "Desk"})).unwrap();
     until("the new name", || phone.ask("connect", json!({})).unwrap()["devices"][1]["name"] == "Desk");
+    // Another one is given its name from here, and keeps it.
+    let list = mac.ask("connect_name", json!({"device": id, "name": "Pocket"})).unwrap();
+    assert_eq!(list["name"], "Desk");
+    assert_eq!(phone.ask("connect", json!({})).unwrap()["name"], "Pocket");
+    until("the iPhone's new name", || other()["name"] == "Pocket");
+    assert!(mac.ask("connect_name", json!({"device": "nobody", "name": "x"})).is_err());
+
+    // "Play there": over there it plays, and here nothing has changed.
+    let from = json!({"kind": "album", "id": "al-1", "name": "Souvlaki", "cover": null});
+    mac.ask("connect_play", json!({"device": id, "songs": songs(&["s-3", "s-4"]), "at": 1, "from": from})).unwrap();
+    let there = phone.ask("queue", json!({})).unwrap();
+    assert_eq!((&there["player"]["song"]["id"], &there["player"]["goes"], &there["from"]["name"]), (&json!("s-4"), &json!(true), &json!("Souvlaki")));
+    assert_eq!(mac.ask("queue", json!({})).unwrap()["songs"], json!([]));
+    assert_eq!(mac.ask("connect_play", json!({"device": id, "songs": [], "at": 0})).unwrap_err(), "There is nothing to play.");
+
+    // The Daily mix may be another one: said once Atlas is there.
+    assert!(phone_news.lock().unwrap().iter().any(|(name, news)| name == "mix" && *news == json!({})));
     phone.connect_bye();
     until("the iPhone to be away", || other()["here"] == false);
 }
