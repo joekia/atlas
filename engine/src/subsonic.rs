@@ -352,6 +352,15 @@ impl Server {
         &self.user
     }
 
+    /// The same, of which nobody asks anything (`account::holder`).
+    pub(crate) fn with_no_line(self) -> Server {
+        {
+            let mut reach = self.reach();
+            (reach.up, reach.why) = (false, Some("nobody is signed in yet".into()));
+        }
+        self
+    }
+
     /// Reads ND_URL, ND_USER and ND_PASS from the environment, the names `docs/PHASE0.md` gives.
     /// That is for Phase 0 only; the app will keep them in the system keychain.
     pub fn from_env() -> Result<Server, SubsonicError> {

@@ -146,6 +146,13 @@ fn kept(file: &Path) -> Result<Option<(String, String)>, String> {
     }
 }
 
+/// Whoever is kept as signed in, for what lies on this device by whose it is, before anybody was asked and while the keychain is
+/// locked. It has no password: its line counts as down, and nothing is to be asked of it.
+pub fn holder(file: &Path) -> Option<Server> {
+    let (address, user) = kept(file).ok()??;
+    Some(Server::new(&address, &user, "nobody").ok()?.with_no_line())
+}
+
 /// Writes the address and user name.
 fn keep(file: &Path, address: &str, user: &str) -> Result<(), String> {
     put(file, format!("{}\n", json!({ "address": address, "user": user })).as_bytes()).map_err(|err| format!("the address and user name could not be saved: {}", err.kind()))

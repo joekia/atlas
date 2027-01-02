@@ -72,7 +72,7 @@ pub fn line_checked(server: &Server, old_up: Duration, old_down: Duration) -> Js
 }
 
 /// The mark of an answer: the same for the same answer, another for any other.
-fn mark_of(answer: &Json) -> String {
+pub(crate) fn mark_of(answer: &Json) -> String {
     hex(&Md5::digest(answer.to_string().as_bytes()))
 }
 

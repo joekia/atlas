@@ -720,7 +720,8 @@ impl Run<'_> {
             let (part, took) = {
                 let _turn = self.desk.gate().enter_for(&turn);
                 let asked = Instant::now();
-                (atlas::part(&agent, server, &path, None, out.size, out.size + step - 1), asked.elapsed())
+                let came = atlas::part(&agent, server, &path, None, out.size, out.size + step - 1);
+                (came.map_err(|why| if let atlas::NoFile::Said(status, _) = why { format!("Atlas answered with HTTP {status}.") } else { why.to_string() }), asked.elapsed())
             };
             let (bytes, total, its) = match part {
                 Ok(Part::Of(bytes, total, its)) => (bytes, total, its),

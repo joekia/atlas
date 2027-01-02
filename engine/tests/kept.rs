@@ -244,3 +244,31 @@ fn a_folder_that_cant_be_used_keeps_nothing_and_breaks_nothing() {
     let (one, two) = (Disk::write(disk.dir(), first, "a/b", b"1").unwrap(), Disk::write(disk.dir(), second, "a/b", b"2").unwrap());
     assert_ne!(one, two);
 }
+
+/// A song that came as a file of its own is moved: nothing of it is written a second time.
+#[test]
+fn a_song_s_own_file_is_moved_here_as_it_is() {
+    let (folder, from) = (Folder::new(), Folder::new());
+    fs::create_dir_all(&from.0).unwrap();
+    let put = |name: &str, bytes: &[u8]| { let path = from.0.join(name); fs::write(&path, bytes).unwrap(); path };
+    let song = [&b"fLaC"[..], &noise(5000, 3)].concat();
+    let mut disk = Disk::open(&folder.0, 1_000_000);
+    keep(&mut disk, "one", "audio/ogg", b"what was here of it before");
+    disk.take(&key("one"), &put("came", &song)).unwrap();
+    assert_eq!((folder.files(), from.files()), (vec![format!("{}.5004.file", key("one"))], vec![]));
+    for (name, start, kind) in [("opus", &b"OggS"[..], "audio/ogg"), ("m4a", b"\0\0\0\x20ftypM4A ", "audio/mp4"), ("tags", b"ID3\x04", "audio/mpeg"), ("mp3", b"\xff\xfb\x90\0", "audio/mpeg")] {
+        disk.take(&key(name), &put(name, &[start, &noise(100, 4)].concat())).unwrap();
+        assert_eq!(disk.get(&key(name)).unwrap().content_type, kind);
+    }
+    // A page of words is none, whatever it was asked for.
+    assert!(disk.take(&key("words"), &put("words", b"<html>Who are you?</html>")).is_err() && from.files() == ["words"]);
+
+    // The next time, one that is not as long as its name says goes.
+    fs::write(folder.0.join(format!("{}.5004.file", key("cut"))), &song[..3000]).unwrap();
+    let mut disk = Disk::open(&folder.0, 1_000_000);
+    assert_eq!((disk.used().0, disk.has(&key("cut"))), (5, false));
+    let one = disk.get(&key("one")).unwrap();
+    assert_eq!((one.total, one.content_type.as_str(), one.read(0, 1 << 20).unwrap() == song, one.read(4, 10).unwrap() == song[4..14]), (5004, "audio/flac", true, true));
+    disk.remove(&key("one"));
+    assert_eq!(folder.files().len(), 4);
+}

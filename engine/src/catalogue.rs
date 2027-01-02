@@ -29,6 +29,7 @@ mod finding;
 mod pages;
 mod sung;
 
+pub(crate) use pages::About;
 pub use pages::Known;
 
 /// Goes up with any change to the rows below: a list of another shape is read anew.
@@ -313,6 +314,11 @@ impl Catalogue {
         let known = Arc::new(Known::new((list.shape == SHAPE).then_some(list)?));
         *open = Some(Open { file, known: known.clone(), used: Instant::now() });
         Some(known)
+    }
+
+    /// The number of the cover of the album a song is on.
+    pub fn cover_of(&self, server: &Server, song: &str) -> Option<String> {
+        self.known(server)?.about(song)?.cover
     }
 
     /// Something was downloaded or taken off this device.

@@ -75,6 +75,21 @@ impl Snapshots {
         }
     }
 
+    /// The same, and nothing is kept of them: what made them is taken off to have its room back.
+    pub(crate) fn forget(&self, names: impl Iterator<Item = String>) {
+        if let Some(good) = self.good().as_mut() {
+            names.map(|name| key(&name)).for_each(|key| {
+                good.names.remove(&key);
+                good.disk.remove(&key);
+            });
+        }
+    }
+
+    /// How much room what stays takes, in bytes.
+    pub(crate) fn good_takes(&self) -> u64 {
+        self.good().as_ref().map_or(0, |good| good.disk.used().1)
+    }
+
     /// True when it is in the folder for what stays.
     pub(crate) fn stays(&self, name: &str) -> bool {
         self.good().as_ref().is_some_and(|good| good.disk.has(&key(name)))
@@ -108,6 +123,14 @@ impl Snapshots {
         let file = stays.or_else(|| self.disk.get()?.lock().ok()?.get(&key(name)))?;
         let bytes = file.read(0, file.total).ok()?;
         Some((file.content_type, bytes))
+    }
+
+    /// The bytes of something, and the order in which the others go stays as it is.
+    fn peek(&self, name: &str) -> Option<Vec<u8>> {
+        let key = key(name);
+        let stays = self.good().as_ref().and_then(|good| good.disk.peek(&key).cloned());
+        let file = stays.or_else(|| self.disk.get()?.lock().ok()?.peek(&key).cloned())?;
+        file.read(0, file.total).ok()
     }
 
     pub(crate) fn put(&self, name: &str, kind: &str, bytes: &[u8]) {
@@ -147,12 +170,16 @@ impl Snapshots {
     /// While pages are being put back on show it counts as the first ask: the next one goes to Navidrome.
     pub(crate) fn saved(&self, server: &Server, page: &str) -> Option<Json> {
         self.first_ask_in_a_hurry(&name_of(server, page));
-        self.kept(server, page)
+        self.last(server, page)
     }
 
-    /// What is kept of a page, for the app's own use: it counts as no ask.
-    pub(crate) fn kept(&self, server: &Server, page: &str) -> Option<Json> {
+    fn last(&self, server: &Server, page: &str) -> Option<Json> {
         serde_json::from_slice(&self.get(&name_of(server, page))?.1).ok()
+    }
+
+    /// What is kept of a page, for the app's own use: it counts as no ask, and thousands of them can be looked through.
+    pub(crate) fn kept(&self, server: &Server, page: &str) -> Option<Json> {
+        serde_json::from_slice(&self.peek(&name_of(server, page))?).ok()
     }
 
     /// The same for a page that is opened for the first time since the start: `{mark, page}`, so that it stands there at
@@ -178,7 +205,7 @@ impl Snapshots {
     /// refreshes the snapshot when the current page already has the same data.
     pub fn page(&self, server: &Server, page: &str, fetch: impl FnOnce() -> Result<Json, String>) -> Result<Json, String> {
         let name = name_of(server, page);
-        let saved = || self.kept(server, page);
+        let saved = || self.last(server, page);
         if self.first_ask_in_a_hurry(&name)
             && let Some(page) = saved()
         {
