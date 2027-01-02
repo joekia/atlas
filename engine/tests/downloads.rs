@@ -131,7 +131,7 @@ fn a_song_in_mono_comes_at_256_and_a_refusal_is_never_kept() {
     let (folder, line) = (Folder::new(), Arc::<Line>::default());
     let navidrome = navidrome(&line);
     let (server, desk) = (server(&navidrome), desk(&folder));
-    desk.download(&server, "s-mono", || true).unwrap();
+    desk.download(&server, "s-mono", false, || true).unwrap();
     assert!(server.small("s-mono", || true).unwrap().0 == *SMALL);
     // One that was kept before this was known goes when the folder is opened.
     let kept = std::fs::read_dir(folder.0.join("downloads/songs")).unwrap().next().unwrap().unwrap().path();

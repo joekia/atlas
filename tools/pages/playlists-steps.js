@@ -145,7 +145,7 @@ module.exports = async ({ part, open, is, shot }) => {
     await see(() => (window.FAILS.playlist_add = "Navidrome can't be reached."));
     // What is picked stays picked, and its keys stay there.
     await see(() => { const all = [...view.querySelectorAll(".track")], at = all.findIndex((one) => one.getBoundingClientRect().top > 200); severalPick(new Set(all.slice(at, at + 3))); });
-    await page.locator(".several-key", { hasText: "Add to a playlist" }).click();
+    await page.locator(".several-key", { hasText: "Add to playlist" }).click();
     await page.locator("#ask .ask-list button").first().click();
     is("so is a refusal, in red, and what was picked stays picked", await until(() => /^navidrome can't be reached/i.test(document.querySelector(".several-said").textContent)) && await see(() => several.rows.size === 3 && document.querySelector(".several-said").classList.contains("is-wrong") && document.querySelectorAll(".several-key").length > 2));
     await shot(page, "playlists-refused");
