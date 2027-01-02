@@ -394,8 +394,8 @@ fn system_controls(app: &tauri::App) {
     let handle = app.handle().clone();
     std::thread::spawn(move || {
         let mut watch = system::Watch::new();
-        // The cover the controls were last given: its id in Navidrome, the address of the file it is in, and the file.
-        let mut cover = (String::new(), String::new(), None::<PathBuf>);
+        // When the cover is fetched, and the one the controls were last given: the address of the file it is in, and the file.
+        let (mut asks, mut cover) = (system::Cover::default(), (String::new(), None::<PathBuf>));
         // The song whose cover Windows' panel was last given, which takes it from here and not from the library.
         #[cfg(target_os = "windows")]
         let mut told = None;
@@ -437,13 +437,14 @@ fn system_controls(app: &tauri::App) {
                         modes = Some(now.clone());
                         let _ = handle.run_on_main_thread(move || mac_modes(now.0, &now.1));
                     }
-                    if song.cover != cover.0 {
+                    if asks.asks(&song, handle.state::<Arc<Home>>().is_line_up(), std::time::Instant::now()) {
                         let file = cover_file(&handle, &song.cover);
-                        cover = (song.cover.clone(), file.as_deref().and_then(address).unwrap_or_default(), file);
+                        asks.came(file.is_some(), std::time::Instant::now());
+                        cover = (file.as_deref().and_then(address).unwrap_or_default(), file);
                     }
                     #[cfg(target_os = "windows")]
                     {
-                        pictured = Some((song.title.clone(), song.artist.clone(), song.album.clone(), song.id.clone(), song.length));
+                        pictured = Some((song.title.clone(), song.artist.clone(), song.album.clone(), song.id.clone(), song.length, cover.1.clone()));
                     }
                     let seconds = |seconds: f64| std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default();
                     playwire::PlaybackState {
@@ -452,7 +453,7 @@ fn system_controls(app: &tauri::App) {
                             title: song.title,
                             artists: if song.artist.is_empty() { Vec::new() } else { vec![song.artist] },
                             album: song.album,
-                            artwork_url: cover.1.clone(),
+                            artwork_url: cover.0.clone(),
                             url: String::new(),
                         }),
                         // For Windows as a press finds it: it makes Play or Pause of its one key by this.
@@ -491,7 +492,7 @@ fn system_controls(app: &tauri::App) {
                     if told != pictured {
                         told = pictured.clone();
                         if let Some(window) = handle.get_webview_window("main") {
-                            let shown = told.as_ref().map(|(title, artist, album, ..)| pc::Shown { title, artist, album, cover: cover.2.as_deref() });
+                            let shown = told.as_ref().map(|(title, artist, album, ..)| pc::Shown { title, artist, album, cover: cover.1.as_deref() });
                             if let Err(why) = pc::panel(&window, shown.as_ref()) {
                                 eprintln!("Windows' panel does not show what plays as it should: {why}");
                             }

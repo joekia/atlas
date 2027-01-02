@@ -530,6 +530,11 @@ impl Home {
         (lock(&self.parts.queue).told(Then::Stay), self.deck.told(u64::MAX))
     }
 
+    /// Whether Navidrome can be reached, as far as the calls made so far have shown.
+    pub fn is_line_up(&self) -> bool {
+        self.parts.server().is_ok_and(|server| server.line().up)
+    }
+
     /// Writes a setting down for the next time. One that can't be still holds while the app runs.
     pub(crate) fn keep(&self, name: &str, text: &str) {
         if let Err(why) = write(&self.parts.places.settings, name, text) {
