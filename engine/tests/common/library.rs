@@ -148,6 +148,11 @@ impl Library {
                 }
                 reply
             }
+            // Only as far as a test needs it: the songs with these letters in their names.
+            "/rest/search3" => {
+                let words = call.param("query").unwrap_or_default().to_lowercase();
+                Reply::ok(&format!(r#""searchResult3":{}"#, json!({"song": self.songs.iter().filter(|song| song["title"].as_str().unwrap().to_lowercase().contains(&words)).collect::<Vec<_>>()})))
+            }
             "/rest/getAlbum" => match self.albums.iter().find(|album| album["id"] == id) {
                 Some(album) => {
                     let mut album = album.clone();
