@@ -1787,8 +1787,13 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
     // A song that was being decoded ahead is let go.
     shared.told().drops_ahead();
     // In a pause nobody hears that the device is gone, and nothing is to start by itself for it. The song waits where it is. When
-    // it goes on it asks for a device as a song that starts does: the same one may be back by then.
-    let in_a_pause = shared.told().held;
+    // it goes on it asks for a device as a song that starts does: the same one may be back by then. Not one that was stopped in the
+    // pause: that is no device that is gone, and nobody lets it go on any more. (When a jump was made in that moment, its queue
+    // does not say that it was cut: `Feed::refill`.)
+    let in_a_pause = {
+        let told = shared.told();
+        told.held && !now.stop.load(Ordering::SeqCst)
+    };
     if let Outcome::Lost(why) = &outcome
         && in_a_pause
         && now.song.jumpable

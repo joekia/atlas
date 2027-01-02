@@ -5,8 +5,9 @@
 //! rule the editor has no row for (made in another program, or by hand) is kept as it is and shown in words.
 //!
 //! Navidrome can't be asked what a set of rules would find without making a playlist of it. So while rules are changed
-//! they are tried here, on the library as Navidrome tells it (`Library`), the way `criteria_sql.go` of Navidrome 0.65
-//! does. `tools/nas-navidrome.sh` holds the two against each other on a real one.
+//! they are tried here, on the library as Navidrome tells it (`Library`), the way `criteria_sql.go` of Navidrome 0.66
+//! does. `tools/nas-navidrome.sh` holds the two against each other on a real one. Since 0.66 the order is not the same there:
+//! Navidrome goes by the titles and artists it keeps for sorting, and here it still goes by the titles as they are.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -17,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::asking::Asking;
 use crate::browse::{Json, a_song, at_once, broke_off, in_words};
-use crate::days::date;
+use crate::days::{instant, is_real};
 use crate::playlists::named;
 use crate::shelf::held;
 use crate::subsonic::{Playlist, Server, Song, SubsonicError};
@@ -301,14 +302,24 @@ fn clock(seconds: u64) -> String {
     if seconds % 60 == 0 { (seconds / 60).to_string() } else { format!("{}:{:02}", seconds / 60, seconds % 60) }
 }
 
-/// A day as Navidrome compares them, letter by letter: "2025", "2025-06" or "2025-06-24".
+/// A day as Navidrome takes it: "2025", "2025-06" or "2025-06-24".
 fn a_day(day: &str) -> Option<&str> {
     let parts: Vec<&str> = day.split('-').collect();
-    let number = |part: &str, long: usize| (part.len() == long && part.bytes().all(|b| b.is_ascii_digit())).then(|| part.parse::<u32>().ok()).flatten();
-    let right = number(parts[0], 4).is_some_and(|year| year >= 1900)
-        && parts.get(1).is_none_or(|month| number(month, 2).is_some_and(|month| (1..=12).contains(&month)))
-        && parts.get(2).is_none_or(|day| number(day, 2).is_some_and(|day| (1..=31).contains(&day)));
-    (right && parts.len() <= 3).then_some(day)
+    let number = |at: usize, long: usize| parts.get(at).map_or(Some(1), |part| (part.len() == long && part.bytes().all(|b| b.is_ascii_digit())).then(|| part.parse::<i64>().ok())?);
+    let (year, month, of_month) = (number(0, 4)?, number(1, 2)?, number(2, 2)?);
+    (parts.len() <= 3 && year >= 1900 && is_real(year, month - 1, of_month)).then_some(day)
+}
+
+/// The moment a date in a rule stands for, in milliseconds since 1970, the way Navidrome 0.66 reads it (`criteriaTime`): a year
+/// or a month is the start of its first day. One without a zone is by Navidrome's own clock, which is UTC in its container.
+fn asked_for(words: &str) -> Option<i64> {
+    let whole = match words.len() {
+        4 => format!("{words}-01-01T00:00:00"),
+        7 => format!("{words}-01T00:00:00"),
+        10 => format!("{words}T00:00:00"),
+        _ => words.replacen(' ', "T", 1),
+    };
+    instant(&whole).or_else(|| instant(&format!("{whole}Z")))
 }
 
 fn as_bool(value: &Value) -> Option<bool> {
@@ -437,7 +448,7 @@ fn a_rule(row: &Json) -> Row {
         "day" => match given.first().copied().unwrap_or_default() {
             "" => Row::Open,
             day => match a_day(day) {
-                // SQLite takes a year alone for a number, and every date is more than any number.
+                // A Navidrome before 0.66 took a year alone for a number, and every date was more than that.
                 Some(day) => Row::Rule(one(way, json!(if day.len() == 4 { format!("{day}-01-01") } else { day.to_string() }))),
                 None => wrong("Write the day like 2025-06-24, or only 2025-06 or 2025."),
             },
@@ -633,7 +644,7 @@ struct One {
     types: Vec<String>,
     sort_artist: String,
     seconds: f64,
-    /// Written so that a later one is a larger text. Empty when there is none.
+    /// As Navidrome tells it, so that a later one is a larger text. Empty when there is none.
     added: String,
     played: String,
     loved: String,
@@ -652,8 +663,8 @@ const SIDE_BY_SIDE: usize = 3;
 
 fn one(song: Song, row: &Value) -> One {
     let tags = |name: &str| row["tags"][name].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
-    // "2026-12-24T20:36:57.57Z". Navidrome keeps it with a space in the middle, and compares that.
-    let when = |name: &str| row[name].as_str().filter(|when| !when.starts_with("0001")).map(|when| when.replacen('T', " ", 1)).unwrap_or_default();
+    // "2026-12-24T20:36:57.57Z".
+    let when = |name: &str| row[name].as_str().filter(|when| !when.starts_with("0001")).unwrap_or_default().to_string();
     One {
         artists: row["participants"]["artist"].as_array().into_iter().flatten().filter_map(|who| who["name"].as_str()).map(str::to_string).collect(),
         genres: tags("genre"),
@@ -808,15 +819,16 @@ impl Trial<'_> {
         };
         let number = |value: &Value| value.as_f64().or_else(|| value.as_str()?.trim().parse().ok());
         match (self.column(one, &field)?, way.as_str()) {
+            // From the start of the day that was so many days ago. One that never was, was not lately either.
             (Column::Text(when), "inthelast" | "notinthelast") if dated => {
-                let days = number(value)? as i64;
-                let (year, month, day) = date((self.now - days * 86_400).div_euclid(86_400));
-                let recent = !when.is_empty() && *when > *format!("{year:04}-{:02}-{day:02}", month + 1);
-                Some(recent == (way == "inthelast"))
+                let from = ((self.now - number(value)? as i64 * 86_400).div_euclid(86_400)) * 86_400_000;
+                Some(instant(when).is_some_and(|when| when >= from) == (way == "inthelast"))
             }
-            // A number is less than any date there.
-            (Column::Text(when), "gt" | "after") if dated => Some(!when.is_empty() && (number(value).is_some() || *when > *value.as_str()?)),
-            (Column::Text(when), "lt" | "before") if dated => Some(!when.is_empty() && number(value).is_none() && *when < *value.as_str()?),
+            // And it is neither after something nor before it. A number that is not written as a text is less than any date.
+            (Column::Text(when), "gt" | "after" | "lt" | "before") if dated => {
+                let than = if value.is_number() { i64::MIN } else { asked_for(value.as_str()?)? };
+                Some(instant(when).is_some_and(|when| if matches!(way.as_str(), "gt" | "after") { when > than } else { when < than }))
+            }
             (Column::Text(_), _) if dated => None,
             (Column::Text(held), way) => said_of(held, way, &text()?),
             (Column::Tags(held), "isnot") => {
@@ -825,7 +837,7 @@ impl Trial<'_> {
             }
             (Column::Tags(held), "notcontains") => {
                 let not = text()?;
-                Some(!held.iter().any(|one| like(one, &format!("%{not}%"))))
+                Some(held.iter().all(|one| said_of(one, "notcontains", &not) == Some(true)))
             }
             (Column::Tags(held), way @ ("is" | "contains" | "startswith" | "endswith")) => {
                 let text = text()?;
@@ -884,41 +896,22 @@ impl Trial<'_> {
     }
 }
 
-/// Whether what somebody asked of a text holds.
+/// Whether what somebody asked of a text holds. But for "is", capitals and small letters of the English alphabet are the same.
 fn said_of(held: &str, way: &str, asked: &str) -> Option<bool> {
+    let small = || (held.to_ascii_lowercase(), asked.to_ascii_lowercase());
     Some(match way {
         "is" => held == asked,
         "isnot" => held != asked,
-        "contains" => like(held, &format!("%{asked}%")),
-        "notcontains" => !like(held, &format!("%{asked}%")),
-        "startswith" => like(held, &format!("{asked}%")),
-        "endswith" => like(held, &format!("%{asked}")),
+        "contains" | "notcontains" => {
+            let (held, asked) = small();
+            held.contains(&asked) == (way == "contains")
+        }
+        "startswith" | "endswith" => {
+            let (held, asked) = small();
+            if way == "startswith" { held.starts_with(&asked) } else { held.ends_with(&asked) }
+        }
         _ => return None,
     })
-}
-
-/// SQLite's LIKE: capitals and small letters of the English alphabet are the same, % is any letters and _ is any one.
-fn like(text: &str, pattern: &str) -> bool {
-    let (text, pattern): (Vec<char>, Vec<char>) = (text.chars().collect(), pattern.chars().collect());
-    let (mut at, mut on) = (0, 0);
-    // The last % that was met, and how much of the text it stands for so far.
-    let mut back: Option<(usize, usize)> = None;
-    while at < text.len() {
-        if pattern.get(on) == Some(&'%') {
-            back = Some((on, at));
-            on += 1;
-        } else if pattern.get(on).is_some_and(|letter| *letter == '_' || letter.eq_ignore_ascii_case(&text[at])) {
-            on += 1;
-            at += 1;
-        } else if let Some((sign, from)) = back {
-            back = Some((sign, from + 1));
-            on = sign + 1;
-            at = from + 1;
-        } else {
-            return false;
-        }
-    }
-    pattern[on..].iter().all(|letter| *letter == '%')
 }
 
 /// A number that has nothing to do with the song, but is the same each time: the songs on show don't jump about while

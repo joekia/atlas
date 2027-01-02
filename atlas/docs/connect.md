@@ -99,6 +99,7 @@ again with them.
 | `shuffle` | `on`, true or false | |
 | `jump` | `index`, `stamp` | Plays that song of the queue. Refuse it when the stamp is not the queue's any more |
 | `load` | `songs`, `index`, `at`, `playing`, `repeat`, `place`, `beside` | Takes this queue in place of its own. `place` is the queue's `from`. `beside` is for "Play there" of something picked (below) |
+| `add` | `songs`, 1 to 5,000 ids, `next`, `play`, `at` | Puts these songs into its queue, and what was lined up stays: right after the song that plays with `next`, at the end without. With `play` (only with `next`) the first of them plays at once, from `at` in seconds (Atlas 0.6.87 on, below) |
 | `name` | `name`, one line of 60 characters at most | It is called that from now on, and keeps it, as if it had been typed there. Empty: the computer's own name again (Atlas 0.6.86 on) |
 | `bring` | | From a phone to a Mac: install the version you have on me. `did` says that it was heard; how it goes is in the Mac's `app` |
 
@@ -124,6 +125,14 @@ press at once, and goes back to what the device says when nothing came after 5 s
 songs, `at` 0, `playing` true, the other one's own `repeat`, and `"beside": true`. Nothing is handed over then, so the one that gets it starts at `at`
 and not where the sender is by now, and it never sends the sender a `pause`. An ATLAS or an Atlas from before `beside` (0.6.86) plays
 it all the same.
+
+**Under a device** (the bar of this device stands for another one; Joey, Jan 2, 2027: "once you are under a device you are controlling the media of that
+device"): whatever is played on this device is sent there as `load` with `"beside": true`, and begins at `at`. Play Next and Add to queue are `add`. A line of
+lyrics or a moment in a song is `add` with `next`, `play` and `at`: is that song the one that plays, it only goes to `at`. Nothing changes here. Only
+"Play here" moves music.
+
+A device that takes `add` has it in `takes`, also with nothing loaded. An Atlas from before 0.6.87 drops it from there, so a device without it is an older
+ATLAS or has an older Atlas: say "<name> needs a newer ATLAS for that.", and send a moment of a song as `load` of that one song, with `at`.
 
 The songs of a queue are in the order they play. A shuffled queue arrives in its shuffled order, with shuffle off. Devices do not stop each
 other in any other way: two may play at once.

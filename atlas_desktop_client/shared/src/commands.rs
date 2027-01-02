@@ -8,13 +8,13 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use audio_probe::autoplay::Setting;
-use audio_probe::catalogue::Known;
+use audio_probe::catalogue::{Beside, Known};
 use audio_probe::player::Said;
 use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
-    absent, airplay, atlas, awake, browse, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
+    absent, airplay, atlas, awake, browse, catalogue, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
     radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
@@ -24,7 +24,7 @@ use crate::home::{Home, listed, lock, now, seed};
 
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
-    "about", "airplay_volume", "album", "album_set", "album_set_changes", "album_set_cover", "album_set_covers", "album_set_folder", "album_set_jobs", "album_set_name", "album_set_release", "album_set_releases", "album_set_undo", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
+    "about", "airplay_volume", "album", "album_set", "album_set_changes", "album_set_cover", "album_set_covers", "album_set_folder", "album_set_jobs", "album_set_name", "album_set_release", "album_set_releases", "album_set_undo", "album_songs", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
     "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_play", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "downloads_give", "downloads_give_back", "downloads_given", "downloads_missed", "downloads_room", "downloads_take", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "library_download", "library_keep", "library_pause", "library_retry", "library_sizes", "library_stop", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
@@ -79,6 +79,16 @@ pub const WRITES: &[&str] = &[
 struct Rest {
     order: String,
     from: usize,
+}
+
+/// What is asked for of the `form` of a search.
+#[derive(serde::Deserialize)]
+struct More {
+    list: String,
+    #[serde(default)]
+    from: usize,
+    #[serde(default)]
+    all: bool,
 }
 
 const LEAVES_IT: &str = "This version is being tried, and changes nothing in your library yet.";
@@ -429,7 +439,33 @@ impl Home {
     fn search(&self, server: &Server, words: &str) -> Answer {
         let here = || (!server.line().up).then(|| self.catalogue.known(server).ok_or(NOT_KNOWN)?.search(&self.parts.desk, server, words));
         // It can turn out only now that there is no connection.
-        here().unwrap_or_else(|| browse::search(server, words).or_else(|why| here().unwrap_or(Err(why))))
+        here().unwrap_or_else(|| self.search_there(server, words).or_else(|why| here().unwrap_or(Err(why))))
+    }
+
+    /// What Navidrome finds by name, and with "24/96" in it what the list of the library has of that.
+    fn search_there(&self, server: &Server, words: &str) -> Answer {
+        if catalogue::asks_for(words).is_none() {
+            return browse::search(server, words);
+        }
+        let (found, loved) = std::thread::scope(|scope| {
+            let loved = scope.spawn(|| loved::ids(server));
+            (browse::search(server, words), loved.join().ok().flatten())
+        });
+        let mut found = found?;
+        match self.catalogue.known(server) {
+            Some(known) => known.add_form(&mut found, words, &Beside::loved(loved.as_ref())),
+            None => found["form"] = catalogue::not_yet(words).unwrap_or_default(),
+        }
+        Ok(found)
+    }
+
+    /// More of what `search` has in its `form`.
+    fn search_more(&self, server: &Server, words: &str, more: &More) -> Answer {
+        let known = self.catalogue.known(server).ok_or(NOT_KNOWN)?;
+        if !server.line().up {
+            return known.form_part(words, &more.list, more.from, more.all, &known.beside(&self.parts.desk, server));
+        }
+        known.form_part(words, &more.list, more.from, more.all, &Beside::loved(loved::ids(server).as_ref()))
     }
 
     /// What Navidrome and Atlas are asked for.
@@ -480,6 +516,11 @@ impl Home {
                 let id = with.text("id")?;
                 browse::unless_had(album(&id), have)
             }
+            // Every song of its release, for a page that is drawn already. `songs` are the numbers of those it has.
+            "album_songs" => {
+                let (id, songs) = (self.album_now(with.text("id")?), with.get::<Vec<String>>("songs")?);
+                browse::unless_had(Ok(if server.line().up { absent::on_album(server, &id, &songs) } else { absent::as_it_is("unsure") }), have)
+            }
             // `order` is "title", "artist", "newest" or "plays".
             "songs" => {
                 let (order, from) = (with.text("order")?, with.get("from")?);
@@ -491,7 +532,13 @@ impl Home {
             }
             "song_keys" => atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect()),
             // Without a connection the answer has `offline`, and `here` for each song, album and artist: whether it can be played now.
-            "search" => browse::unless_had(self.search(server, &with.text("words")?), have),
+            // With "24/96" and the like among the words the answer has a `form` too: the songs and the albums that are so, out of the
+            // list of the library. `more` asks for the next ones of it, `{list, from}` with the list "songs" or "albums", or with `all`
+            // for every one.
+            "search" => {
+                let words = with.text("words")?;
+                browse::unless_had(match with.get::<Option<More>>("more")? { Some(more) => self.search_more(server, &words, &more), None => self.search(server, &words) }, have)
+            }
             "search_lines" => {
                 let (words, list) = (with.text("words")?, with.get::<Option<String>>("all")?);
                 Ok(self.offline(server, |all| Some(all.lines(desk, server, pages, &words, list.as_deref()))).unwrap_or_else(|| lines::found(server, &words, list.as_deref())))
@@ -585,6 +632,7 @@ impl Home {
                 let shelf = pages.page(server, "playlists", || playlists::shelf(server));
                 browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse, &pins)), have)
             }
+            // Without a connection it is the copy that was kept, and has `offline`.
             "playlist" => {
                 let id = with.text("id")?;
                 let page = format!("playlist/{id}");
@@ -595,7 +643,7 @@ impl Home {
                 if with.get::<Option<bool>>("saved")? == Some(true) {
                     return Ok(pages.at_hand(server, &page, |list| Some(told(list))));
                 }
-                browse::unless_had(pages.page(server, &page, || playlists::one(server, pages, &id)).map(told), have)
+                browse::unless_had(pages.page_that_says(server, &page, || playlists::one(server, pages, &id)).map(told), have)
             }
             // With a `folder` it goes into that one.
             "playlist_make" => Ok(playlists::into_folder(server, playlists::make(server, &with.text("name")?, &songs()?)?, with.get::<Option<String>>("folder")?.as_deref())),

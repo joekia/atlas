@@ -3587,6 +3587,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./wishes-steps.js")({ part, open, whole, is, shot });
   await require("./repair-steps.js")({ part, open, is, shot });
   await require("./lines-steps.js")({ part, open, whole, is, shot });
+  await require("./formats-steps.js")({ part, open, whole, is, shot });
 
   // Across the room: the picture for the whole screen.
   if (part("room")) {
@@ -3947,6 +3948,29 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("and are what is asked for", (await reads("mar 6 2026 to mar 12 2026")) && await page.evaluate(() => document.querySelectorAll(".past-square:not(.is-apart)").length === 7));
     await page.getByRole("button", { name: "Last 7 days", exact: true }).click();
     is("another stretch goes in its place", (await reads("Last 7 days")) && (await typed()) === "last 7 days" && await page.evaluate(() => document.querySelector(".past-span.is-on").textContent === "Last 7 days" && document.querySelector(".past-numbers div").textContent.endsWith("1,204 in the same time before")));
+    // By keyboard, a key that is pressed keeps it: the next one is a Tab away.
+    const holds = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.textContent);
+    for (const name of ["2025", "This year", "All time"]) {
+      await page.getByRole("button", { name, exact: true }).focus();
+      await page.keyboard.press("Enter");
+      is(`"${name}" pressed by keyboard keeps it`, (await until((name) => document.querySelector(".past-span.is-on")?.textContent === name, name)) && (await holds()) === name);
+    }
+    await page.locator(".past-year-head .ma-icon").first().focus();
+    for (const year of [2025, 2024]) {
+      await page.keyboard.press("Enter");
+      await until((year) => document.querySelector(".past-year-name").textContent === String(year), year);
+    }
+    is("so does the arrow to the year before", (await holds()) === "The year before · 2023");
+    await page.keyboard.press("Enter");
+    is("at the first year, where it goes no further, the year has it", (await until(() => document.querySelector(".past-year-name").textContent === "2023")) && (await holds()) === "2023");
+    await page.keyboard.press("Enter");
+    is("the year itself", (await reads("2023")) && (await holds()) === "2023" && await page.evaluate(() => document.activeElement.matches(".past-year-name")));
+    await page.locator(".past-view").nth(1).focus();
+    await page.keyboard.press("Enter");
+    is("and how it is shown", await page.evaluate(() => document.activeElement === document.querySelector(".past-view.is-on") && document.activeElement.textContent.startsWith("Day by day")));
+    await page.locator(".past-view").first().click();
+    await page.getByRole("button", { name: "All time", exact: true }).click();
+    await until(() => document.querySelector(".past-name").textContent === "All time" && document.querySelector(".past-year-name").textContent === "2026");
     await page.locator(".past-month").nth(4).click();
     is("a month is asked for by its name", (await until(() => document.querySelector(".past-ask .field").value === "may 2026")) && (await typed()) === "may 2026");
 
@@ -5650,6 +5674,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./menus-steps.js")({ part, open, is, shot });
   await require("./dial-steps.js")({ part, open, is, shot });
   await require("./album-steps.js")({ part, open, is, shot });
+  await require("./whole-steps.js")({ part, open, is, shot });
   await require("./shapes-steps.js")({ part, open, is, shot });
   await require("./playlists-steps.js")({ part, open, is, shot });
   await require("./again-steps.js")({ part, open, is, shot });
