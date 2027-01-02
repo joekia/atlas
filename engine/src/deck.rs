@@ -1650,7 +1650,7 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
             // A jump was asked for while this block waited. It is made at the top.
             Err(why) if why == JUMPED => continue,
             // The pause came as the next song began. That is seen to first: it is the one to go on with.
-            Err(_) if feed.is_given_away() && ahead.is_some() && feed.handed_over() >= boundary => continue,
+            Err(_) if (feed.is_given_away() || shared.told().held) && ahead.is_some() && feed.handed_over() >= boundary => continue,
             Err(why) => break lost(shared, &feed, now.song.jumpable, why),
         }
         // The song that ends is queued up to where the mix takes over. The mix is next, a piece at a time.
@@ -1728,6 +1728,18 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
     // A song that was being decoded ahead is let go.
     if let Some(next) = ahead.take() {
         next.stop.store(true, Ordering::SeqCst);
+    }
+    // In a pause nobody hears that the device is gone, and nothing is to start by itself for it. The song waits where it is. When
+    // it goes on it asks for a device as a song that starts does: the same one may be back by then.
+    let in_a_pause = shared.told().held;
+    if let Outcome::Lost(why) = &outcome
+        && in_a_pause
+        && now.song.jumpable
+    {
+        shared.say(&format!("{} The song is paused, and goes on from there on the device there is then.", sentence(why)));
+        output.stop();
+        feed.waits_while_held();
+        outcome = Outcome::Elsewhere(shared.told().place(&feed));
     }
     // A stop shows as a queue that was cut, or as a reader that gave up. Either way the flag is set, and
     // that is what tells a stop from something going wrong.

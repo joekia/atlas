@@ -298,7 +298,7 @@ impl Server {
 
     /// The ids of the songs in a playlist by their places, those whose file is gone too.
     pub fn playlist_ids(&self, id: &str) -> Result<Vec<String>, SubsonicError> {
-        let answer = native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
+        let answer = self.native_json(&mut self.native("GET", &format!("/api/playlist/{}/tracks", written_out(id)), &[], None)?)?;
         let mut rows: Vec<(usize, String)> = answer
             .as_array()
             .ok_or_else(|| SubsonicError::BadAnswer("no list of songs in it".into()))?
