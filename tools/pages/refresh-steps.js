@@ -2,6 +2,7 @@
 // page anew in the other look. Called at the end of steps.js. The pictures "refresh-*" are for looking at.
 "use strict";
 module.exports = async ({ part, open, whole, is, shot }) => {
+  await details({ part, open, is });
   if (!part("refresh")) return;
   let page = await open({ width: 1280, height: 800 }, "");
   const see = (what, given) => page.evaluate(what, given);
@@ -111,3 +112,35 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   is("and takes it as soon as it is switched", await until(() => !window.SAME_PAGE && typeof refreshOn !== "undefined" && document.readyState === "complete" && refreshOn && document.querySelector('link[href^="refresh/look.css"]')));
   await page.close();
 };
+
+// What is small, and easily left behind in one of the two looks. Each page opens in the look that it is about.
+async function details({ part, open, is }) {
+  if (!part("refresh-details")) return;
+  let page;
+  const see = (what, given) => page.evaluate(what, given);
+  const until = (what, given) => page.waitForFunction(what, given, { timeout: 6000 }).then(() => true, () => false);
+  const opened = async (look, width, height) => {
+    const before = new Function(`localStorage.setItem("design-refresh", "${look}"); window.FAKE_VIDEOS = [1, 2, 4];`);
+    page = await open({ width, height }, "", false, { before });
+    await see(() => whoHasVideos());
+  };
+  const keep = (picture) => page.screenshot({ path: `/out/refresh-${picture}.png` });
+
+  // The song's name, its artist and its album in the player bar, with the key for its video there.
+  for (const [width, height, all] of [[1100, 700, true], [900, 600, false], [1280, 800, true]]) {
+    await opened("on", width, height);
+    await until(() => !byId("watch-key").hidden);
+    const bar = await see(() => {
+      const box = (one) => one.getBoundingClientRect(), whole = (id) => byId(id).clientWidth >= byId(id).scrollWidth;
+      const blocks = [...byId("bar").children].filter((one) => one.checkVisibility() && !one.matches(".notes")).map(box);
+      return {
+        names: whole("title") && whole("bar-artist"), album: whole("bar-album") ? "whole" : byId("bar-album").clientWidth, wave: box(document.querySelector(".bar .time-scale")).width,
+        apart: blocks.every((one, nth) => !nth || one.left >= blocks[nth - 1].right) && box(byId("toggle-pop")).right < box(byId("bar")).right,
+      };
+    });
+    is(`${width} wide, the song and its artist are whole in the player bar, and of the album there is ${all ? "all" : "a part"}`, bar.names && (bar.album === "whole" || (!all && bar.album > 16)));
+    is("the waveform is wide enough to press, and nothing there lies over something else", bar.wave >= 64 && bar.apart);
+    await keep(`bar-${width}`);
+    await page.close();
+  }
+}

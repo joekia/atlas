@@ -25,8 +25,8 @@
   --panel-key: 32px;
   --panel-gap: var(--space-1);
   --launcher-gap: var(--space-3);
-  --wave-min: 104px;
-  --song-share: 27%;
+  --wave-min: clamp(64px, 40vw - 376px, 104px); /* 64 up to 1100 wide, 104 from 1200 on */
+  --song-share: 30%;
   --deck: clamp(96px, 12vh, 112px);
   --deck-gap: var(--space-2);
   --deck-pad: var(--space-3);
@@ -132,10 +132,10 @@
 }
 
 @media (max-width: 1100px) {
-  :root { --deck-space: var(--space-2); --panel-gap: 0px; --launcher-gap: var(--space-2); --song-share: 26%; }
+  :root { --deck-space: var(--space-2); --panel-gap: 0px; --launcher-gap: var(--space-2); }
 }
 @media (max-width: 960px) {
-  :root { --panel-key: 28px; --deck-space: var(--space-1); --song-share: 23%; }
+  :root { --panel-key: 28px; --deck-space: var(--space-1); }
 }
 
 /* Covers. In a list they are small, on a card and a page they are large. */
@@ -373,6 +373,8 @@ body:has(#now:not([hidden])) #bar { background: transparent; }
   #bar:has(.device-place:not([hidden])):has(#watch-key:not([hidden])) { --wave-min: 64px; }
 }
 .bar-song { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto; }
+/* Where the room is short the waveform gives way first, then the album, and the artist last. */
+.bar-by { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); justify-items: start; }
 .bar-song:has(#watch-key:not([hidden])) { grid-template-columns: var(--sleeve) minmax(0, 1fr) auto auto; }
 .bar :is(.cover, .cover-key) { border-radius: calc(var(--round-player) - var(--deck-pad)); }
 .bar .ma-icon.is-main { width: var(--play-key); height: var(--play-key); }

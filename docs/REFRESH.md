@@ -143,6 +143,15 @@ parity ("Everything should have parity. Full stop."). The same rules everywhere:
 
 It is `stays` in `app/ui/library.js` and `lightGoesOn` in `app/ui/artist.js`; the checks are `tools/pages/stay-steps.js`.
 
+## Small things put right
+
+Jan 1, 2027, after the whole new look was gone through at 1280 by 800 and 900 by 600. In `look.css`, each beside the lines it belongs to:
+
+- **The player bar:** the song has 30 % of it at every width, where it had 27, 26 and 23 %. Where there is little room the waveform gives way first: it is at
+  least 104 wide in a window of 1200 and more, 64 in one of 1100 and less, and between the two in between. Then the album is cut short, and the artist last.
+
+The checks are in `refresh-details`, in `tools/pages/refresh-steps.js`.
+
 ## Seeing it
 
     python3 tools/show-refresh.py
