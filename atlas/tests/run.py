@@ -35,8 +35,8 @@
    (tests/test_readings.py), finding a song by a line of its words (tests/test_words.py), and
    repairing one song (tests/test_repair_api.py; tests/navidrome/repair.sh does the swap with a real Navidrome),
    an album's settings (tests/test_album.py; tests/beets/album_names.sh, album_cover.sh and album_stop.sh with real beets and files,
-   tests/navidrome/album.sh with a real Navidrome),
-   ATLAS Connect (tests/test_connect.py), what the desktop app's backup gets and never gets (tests/test_backup.py),
+   tests/navidrome/album.sh with a real Navidrome), the songs of an album's release that aren't here (tests/test_whole_album.py),
+   ATLAS Connect (tests/test_connect.py), the one Daily mix of all devices (tests/test_daily_mix.py), what the desktop app's backup gets and never gets (tests/test_backup.py),
    the Opus copies for a phone that takes the whole library with it (tests/test_copies.py),
    English under foreign lyrics (tests/test_english_lyrics.py), and an artist's best known songs
    (tests/test_topsongs.py).
@@ -168,8 +168,10 @@ for title, test in (("Doctor's pick between duplicate albums", "test_dupes.py"),
                     ("How lyrics in another script sound", "test_readings.py"),
                     ("Finding a song by a line of its words, with Navidrome's ids", "test_words.py"),
                     ("An album's settings: which album, whether Navidrome has read it, who is asked outside", "test_album.py"),
+                    ("The whole album: which songs of a release are missing, and how they stand on the wishlist", "test_whole_album.py"),
                     ("Repairing one song: the search, the one file, how it stands (fake slskd)", "test_repair_api.py"),
                     ("ATLAS Connect: which device plays what, and commands between them", "test_connect.py"),
+                    ("One Daily mix for all devices: two at once, another one, an Atlas that was started again", "test_daily_mix.py"),
                     ("ATLAS Backup: what is handed out, and that no sign-in ever is", "test_backup.py"),
                     ("The Opus copies: made once, told by their sound, handed out to a phone over days", "test_copies.py"),
                     ("English under foreign lyrics: which songs, what a player is told, the translator's helper (a made-up model)", "test_english_lyrics.py")):

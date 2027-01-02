@@ -8,7 +8,7 @@ T=$(mktemp -d)
 export T
 . /src/tests/beets/album_songs.sh
 /venv/bin/python - <<'PY'
-import os, time
+import os, re, time
 from album_here import LIB, T, album, albums, ask, check, done, everything, folder, ld, nd, number, over, press, until, wrong
 from mediafile import MediaFile
 nd.scan()
@@ -39,6 +39,19 @@ code, a = ask("api/album/" + low_id)
 check("Navidrome away: 503", code == 503 and a["why"] == "navidrome", a)
 nd.up = True
 check("an address nobody knows, and a picture that isn't there", ask("api/album/" + low_id + "/other")[0] == 404 and ask("api/album/picture/x.jpg")[0] == 404 and ask("api/album/picture/..%2Fjobs.json")[0] == 404)
+
+print("-- every song of its release (wholealbum1)")
+code, a = ask("api/album/" + low_id + "/songs")
+check("no release of MusicBrainz's: it says so", code == 200 and (a["state"], a["release"], a["rows"], a["aid"]) == ("none", None, [], low.id), a)
+pattern, ld.albumset.MBID = ld.albumset.MBID, re.compile("fake-old$")
+have = sorted(low.items(), key=lambda i: (i.disc, i.track))
+ld.mb_cache()["fake-old"] = {"v": 2, "media": [{"position": 1, "format": "CD", "tracks": [
+    {"id": "x%d" % n, "pos": n, "number": str(n), "title": t, "length": 1000, "artist": "Kites", "rec": None, "video": False} for n, t in enumerate([i.title for i in have] + ["Not here"], 1)]}]}
+code, a = ask("api/album/" + low_id + "/songs")
+ld.albumset.MBID = pattern
+ld.mb_cache().pop("fake-old")
+check("  with one: each of its songs by Navidrome's number, and the one that is missing", code == 200 and a["state"] == "known"
+      and [(r["title"], r["song"]) for r in a["rows"]] == [(i.title, sid[i.title]) for i in have] + [("Not here", None)] and not a["others"], a)
 
 print("-- what its folder would be called")
 before = everything(low)

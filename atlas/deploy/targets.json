@@ -94,6 +94,11 @@
       "container": "atlas"
     },
     {
+      "src": "server/atlas_mix.py",
+      "dest": "scripts/atlas_mix.py",
+      "container": "atlas"
+    },
+    {
       "src": "server/atlas_words.py",
       "dest": "scripts/atlas_words.py",
       "container": "atlas"

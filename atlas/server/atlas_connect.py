@@ -16,13 +16,14 @@ WAIT = 25           # the longest a question stays open
 FRESH = 15          # seconds a command waits to be fetched
 LOOK = 5            # how often an open question looks for devices that went away
 DEVICES = 32
+NAME = 60           # characters
 OPEN = 4            # questions of one device at once: an app that asks more is broken
 WAITING = 50        # commands of one device
 SONGS = 5000
 APP = 1024          # bytes: what a device says about its app
 KINDS = ("mac", "windows", "iphone", "ipad")
 REPEATS = ("off", "all", "one")
-COMMANDS = ("play", "pause", "next", "previous", "seek", "volume", "repeat", "shuffle", "jump", "load", "bring")
+COMMANDS = ("play", "pause", "next", "previous", "seek", "volume", "repeat", "shuffle", "jump", "load", "bring", "name")
 NEWEST_ONLY = ("seek", "volume")
 DEVICE = re.compile(r"[A-Za-z0-9-]{8,64}")
 SONG = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -116,7 +117,7 @@ def read_now(body):
         queue = {"stamp": words(queue.get("stamp"), 64, "queue.stamp"), "index": whole(queue.get("index"), 0, max(of - 1, 0), "queue.index"), "of": of}
     song = read_song(body.get("song"))
     return {
-        "name": words(body.get("name"), 60, "name") or "ATLAS", "kind": one_of(body.get("kind"), KINDS, "kind"),
+        "name": words(body.get("name"), NAME, "name") or "ATLAS", "kind": one_of(body.get("kind"), KINDS, "kind"),
         "takes": [one for one in COMMANDS if one in takes],     # one that this Atlas doesn't know can't be passed on
         "playing": bool(song) and body.get("playing") is True, "at": number(body.get("at") or 0, 0, 1e6, "at"),
         "volume": None if body.get("volume") is None else whole(body["volume"], 0, 100, "volume"),
@@ -149,6 +150,10 @@ def read_command(body):
         told.update(songs=songs, index=whole(body.get("index"), 0, len(songs) - 1, "index"), at=number(body.get("at") or 0, 0, 1e6, "at"),
                     playing=body.get("playing") is not False, repeat=one_of(body.get("repeat") or "off", REPEATS, "repeat"))
         told["place"] = read_from(body.get("place"))
+        if body.get("beside") is True:          # nothing is handed over: the one that sends it plays on
+            told["beside"] = True
+    elif do == "name":
+        told["name"] = words(body.get("name"), NAME, "name")
     return told
 
 
@@ -176,6 +181,13 @@ class Connect:
         self.rev = 1
         self.number = int(time.time() * 1000)    # so a number from before a restart is always lower than a new one
         self.devices = {}
+        self.mix = ""           # the mark of the Daily mix that was kept last (atlas_mix.py)
+
+    def mix_is(self, mark):
+        """There is another Daily mix: the devices hear of it at once, and ask for it themselves."""
+        with self.changed:
+            self.mix = mark
+            self.news()
 
     # called with the lock held
 
@@ -291,7 +303,7 @@ class Connect:
             while True:
                 self.sweep()
                 device, now = self.present(who), self.clock()
-                told = {"boot": self.boot, "rev": self.rev, "wants": [] if device else ["now"], "devices": self.listed(), "commands": []}
+                told = {"boot": self.boot, "rev": self.rev, "wants": [] if device else ["now"], "devices": self.listed(), "commands": [], **({"mix": self.mix} if self.mix else {})}
                 if not device:
                     return 200, told
                 device.seen = now
