@@ -74,7 +74,7 @@ impl Area {
 
     /// Where a window that is this has to go to be on this screen whole. One that is larger than the screen keeps its
     /// top left corner on it.
-    fn holds(&self, window: &Area) -> (f64, f64) {
+    pub(crate) fn holds(&self, window: &Area) -> (f64, f64) {
         let within = |at: f64, long: f64, from: f64, room: f64| at.min(from + room - long).max(from);
         (within(window.x, window.width, self.x, self.width), within(window.y, window.height, self.y, self.height))
     }
@@ -153,20 +153,20 @@ impl Screen {
     }
 
     /// The same screen in units, and a place on it, and one back.
-    fn units(&self) -> Area {
+    pub(crate) fn units(&self) -> Area {
         Area::new(self.corner(), (self.room.width / self.scale, self.room.height / self.scale))
     }
 
-    fn on(&self, (x, y): (f64, f64)) -> (f64, f64) {
+    pub(crate) fn on(&self, (x, y): (f64, f64)) -> (f64, f64) {
         (x / self.scale, y / self.scale)
     }
 
-    fn dots(&self, (x, y): (f64, f64)) -> (f64, f64) {
+    pub(crate) fn dots(&self, (x, y): (f64, f64)) -> (f64, f64) {
         ((x * self.scale).round(), (y * self.scale).round())
     }
 
     /// How much of a window with this size lies on it, when it stands at this dot.
-    fn has(&self, at: (f64, f64), size: (f64, f64)) -> f64 {
+    pub(crate) fn has(&self, at: (f64, f64), size: (f64, f64)) -> f64 {
         self.units().shares(&Area::new(self.on(at), size))
     }
 }

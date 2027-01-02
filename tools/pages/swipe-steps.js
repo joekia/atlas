@@ -305,6 +305,17 @@ module.exports = async ({ part, open, is, shot }) => {
     await shot(page, "swipe-queue-love");
     await page.close();
 
+    // History does not know of a song whether it is loved.
+    await start();
+    await to({ kind: "history" });
+    await until(() => document.querySelectorAll("#view .track[data-song]").length > 4);
+    const heart = await see(() => [...document.querySelectorAll("#view .track[data-song]")].findIndex((row) => row.dataset.song === "s-4"));
+    await see((nth) => window.ROW(nth).scrollIntoView({ block: "center" }), heart);
+    await wait(100);
+    await onRow(heart, [-20, -50, -100]);
+    is("one in History that was loved already stays so, and there is nothing to take back", await says(`${await name(heart)} is loved already`) && (await asked("love_song")).length === 0 && await see(() => !notesOpen.at(-1).node.querySelector("button")));
+    await page.close();
+
     await start({ width: 960, height: 700 });
     await to({ kind: "songs" });
     await until(() => document.querySelectorAll("#view .track[data-song]").length > 8);

@@ -44,6 +44,16 @@ module.exports = async ({ part, open, is, shot }) => {
   const later = await ran();
   is("the time runs on where music plays, and stands where it is paused", later[0] > first && later[1] === still);
   is("the sound of this PC is under them", seen.length === 3 && /^What the system plays through \| in use$/i.test(seen[0]) && seen[1] === "Scarlett Solo USB");
+  const gone = () => see(() => document.querySelectorAll(".device-card")[3].querySelector(".ma-data").textContent);
+  await tells(mac, phone, { ...pad, away: 58500 });
+  const justNow = await gone();
+  await wait(2200);
+  is("how long one has been gone goes on by itself", justNow === "Just now" && (await gone()) === "1 min ago");
+  await tells(mac, phone, { ...pad, away: 58500 });
+  await see(() => { far.told -= 2000, farSettle("mac", farOthers()[0]); });
+  await wait(400);
+  is("also after a press on another one", (await gone()) === "1 min ago");
+  await tells(mac, phone, pad);
   is("one that is gone can't be pressed", await see(() => !document.querySelectorAll(".device-card")[3].querySelector("button")));
   await page.locator(".device-row button", { hasText: "Scarlett" }).click();
   is("an output is picked there", await see(() => window.FAKE_ASKED.some(([name, given]) => /^sound_/.test(name) && Object.values(given || {}).includes("Scarlett Solo USB"))));
@@ -64,7 +74,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("Now playing, the queue and the system's keys stay with this PC", await see((own) => current().title === own && navigator.mediaSession.metadata?.title !== "Lanterns", own));
 
   await page.locator("#title").click({ button: "right", force: true });
-  is("its song has a menu on the bar, without what is the Mac's own", await until(() => !editMenu.hidden) && await see(() => [...editMenu.children].map((row) => row.textContent)).then((all) => all.length > 0 && !all.some((one) => /radio|Take out/.test(one)) && all[0] === "Add to a playlist"));
+  is("its song has a menu on the bar, without what is the Mac's own", await until(() => !editMenu.hidden) && await see(() => [...editMenu.children].map((row) => row.textContent)).then((all) => all.length > 0 && !all.some((one) => /radio|Take out/.test(one)) && all[0] === "Add to playlist"));
   await page.keyboard.press("Escape");
   await page.click("#open-now");
   is("its cover on the bar leads to the devices, not to this PC's Now playing", await until(() => !devicesOnShow() && !nowIsOpen()));
@@ -132,7 +142,7 @@ module.exports = async ({ part, open, is, shot }) => {
       const box = byId("devices-box").getBoundingClientRect(), bar = byId("bar"), end = byId("toggle-pop").getBoundingClientRect(), held = byId("device-held").getBoundingClientRect(), last = byId("devices").getBoundingClientRect();
       const out = [...document.querySelectorAll("#devices-box *:not(.device-light)")].filter((one) => { const its = one.getBoundingClientRect(); return its.width && (its.right > box.right + 1 || its.left < box.left - 1); });
       const said = { out: out.map((one) => one.className).slice(0, 4), bar: [bar.scrollWidth, bar.clientWidth], end: [end.right, innerWidth], wave: byId("wave").clientWidth, held: [held.left, held.right, held.bottom, innerHeight], last: last.height };
-      const good = !out.length && bar.scrollWidth <= bar.clientWidth && end.right <= innerWidth && byId("wave").clientWidth > (innerWidth < 900 ? 40 : 100) && held.right <= innerWidth && held.bottom <= innerHeight && last.height > 100;
+      const good = !out.length && bar.scrollWidth <= bar.clientWidth && end.right <= innerWidth && byId("wave").clientWidth > (innerWidth < 900 ? 40 : document.documentElement.classList.contains("is-refresh") ? 60 : 100) && held.right <= innerWidth && held.bottom <= innerHeight && last.height > 100;
       if (!good) window.FAKE_WHY = JSON.stringify(said);
       return good;
     }));

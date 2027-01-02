@@ -15,6 +15,7 @@ use serde_json::json;
 
 use crate::atlas;
 use crate::browse::{Json, a_song, an_album, in_words};
+use crate::shelf::put;
 use crate::smart::{self, Facts, key_of};
 use crate::subsonic::{AlbumOrder, Server, Song, SongOrder};
 
@@ -137,10 +138,7 @@ pub fn page(server: &Server, file: &Path, day: &str, again: bool, seed: u64) -> 
             let mix: Vec<Json> = fresh_mix(server, &mut luck)?.iter().map(a_song).collect();
             let today = json!({"shape": SHAPE, "who": who, "day": day, "mix": mix, "albums": albums(AlbumOrder::Random)?});
             // One that can't be written down is made again the next time the app is opened.
-            if let Some(folder) = file.parent() {
-                let _ = std::fs::create_dir_all(folder);
-            }
-            if let Err(why) = std::fs::write(file, today.to_string()) {
+            if let Err(why) = put(file, today.to_string().as_bytes()) {
                 eprintln!("The daily mix could not be kept: {why}");
             }
             today

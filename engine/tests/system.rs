@@ -5,7 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use audio_probe::system::{GRACE, HEARS_LATE, Heard, ONE_PRESS, Press, Shown, Tell, Watch, shown};
+use audio_probe::queue::{Queue, Then};
+use audio_probe::system::{COVER_AGAIN, COVER_ASKS, Cover, GRACE, HEARS_LATE, Heard, ONE_PRESS, Press, Shown, Tell, Watch, shown};
 use serde_json::{Value, json};
 
 /// A queue of three songs with the one at `at` current.
@@ -84,6 +85,47 @@ fn shuffle_and_repeat_are_shown_as_the_queue_has_them() {
     assert_eq!((told.shuffle, told.repeat.as_str()), (true, "one"));
     let told = shown(&queue(0, "all"), &deck("playing", "s-a")).unwrap();
     assert_eq!((told.shuffle, told.repeat.as_str()), (false, "all"));
+}
+
+#[test]
+fn a_cover_is_fetched_once_for_an_album_and_again_when_it_did_not_come() {
+    let (song, next, start) = (alison(), Shown { id: "s-c".to_string(), ..alison() }, Instant::now());
+    let mut cover = Cover::default();
+    assert!(cover.asks(&song, true, start));
+    cover.came(true, start);
+    assert!(!cover.asks(&song, true, start + Duration::from_secs(600)) && !cover.asks(&next, true, start));
+    // Another one, which does not come: a little later, and not while the line is away.
+    let (song, next) = (Shown { cover: "al-2".to_string(), ..song }, Shown { cover: "al-2".to_string(), ..next });
+    assert!(cover.asks(&song, true, start));
+    cover.came(false, start);
+    assert!(!cover.asks(&song, true, start + COVER_AGAIN / 2));
+    assert!(!cover.asks(&song, false, start + COVER_AGAIN) && cover.asks(&song, true, start + COVER_AGAIN));
+    cover.came(false, start + COVER_AGAIN);
+    assert!(!cover.asks(&song, true, start + COVER_AGAIN * 2) && cover.asks(&song, true, start + COVER_AGAIN * 3));
+    // The next song of the album asks at once. Nobody asks for ever.
+    assert!(cover.asks(&next, false, start + COVER_AGAIN * 2));
+    let (mut now, mut asked) = (start, 1);
+    cover.came(false, now);
+    for _ in 0..3600 {
+        now += Duration::from_secs(1);
+        if cover.asks(&next, true, now) {
+            asked += 1;
+            cover.came(false, now);
+        }
+    }
+    assert_eq!(asked, COVER_ASKS);
+}
+
+#[test]
+fn a_song_without_a_cover_takes_the_last_one_away_and_asks_for_none() {
+    let (bare, start) = (Shown { cover: String::new(), ..alison() }, Instant::now());
+    let mut cover = Cover::default();
+    assert!(!cover.asks(&bare, true, start));
+    assert!(cover.asks(&alison(), true, start));
+    cover.came(true, start);
+    assert!(cover.asks(&bare, true, start));
+    cover.came(false, start);
+    assert!(!cover.asks(&bare, true, start + COVER_AGAIN * 100));
 }
 
 #[test]
@@ -186,5 +228,21 @@ fn a_pause_is_a_pause_when_windows_knows_that_there_is_one() {
     // The other keys are as they are, however fast.
     for press in [Press::Next, Press::Next, Press::Previous, Press::Toggle, Press::Jump(3.0)] {
         assert_eq!(heard.meant(press, false, now + 9 * HEARS_LATE + ONE_PRESS / 9), Some(press));
+    }
+}
+
+#[test]
+fn two_songs_of_a_long_queue_say_all_that_the_controls_show() {
+    let songs: Vec<Value> = (0..5000).map(|n| json!({"id": format!("s-{n}"), "title": format!("Song {n}"), "artist": "Slowdive", "album": "Souvlaki", "cover": "al-1", "seconds": 200.0 + n as f64})).collect();
+    let mut queue = Queue::default();
+    assert_eq!(shown(&queue.for_controls(), &deck("playing", "s-0")), None, "nothing is lined up");
+    for (at, repeat) in [(0, "off"), (2500, "off"), (4998, "off"), (4999, "off"), (4999, "all"), (4999, "one")] {
+        queue.play(&json!(songs), at).unwrap();
+        queue.repeat(repeat).unwrap();
+        let (near, song) = (queue.for_controls(), deck("playing", &format!("s-{at}")));
+        assert_eq!(near["songs"].as_array().unwrap().len(), if at == 4999 { 1 } else { 2 });
+        let told = shown(&near, &song);
+        assert!(told.is_some());
+        assert_eq!(told, shown(&queue.told(Then::Stay), &song), "{at}, {repeat}");
     }
 }

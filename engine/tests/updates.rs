@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use audio_probe::updates::{self, Channel, Computer, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
+use audio_probe::updates::{self, Bell, Channel, Computer, Feed, Spare, Trouble, Updates, exchange, first_runs, hide_spares, public_key, spare, sum, watch_first_runs, way_back};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use common::{FakeNavidrome, Reply};
 use serde_json::{Value, json};
@@ -374,6 +374,45 @@ fn a_line_that_drops_changes_nothing_and_the_next_look_finishes() {
     world.repo.lock().unwrap().drops = None;
     assert_eq!(app.look(&world.feed(), &quiet), Ok(true));
     assert_eq!(app.show()["reload"], true);
+}
+
+#[test]
+fn a_line_that_is_back_is_told_when_there_is_nothing_new_too() {
+    let world = World::new("back");
+    world.publish(1, &[("index.html", "<!doctype html>")]);
+    let app = world.open();
+    app.look(&world.feed(), &quiet).unwrap();
+    let told = Mutex::new(0);
+    let look = || {
+        let _ = app.look(&world.feed(), &|| *told.lock().unwrap() += 1);
+        (app.told(true)["state"].clone(), *told.lock().unwrap())
+    };
+    assert_eq!(look(), (json!("current"), 0));
+    world.repo.lock().unwrap().drops = Some("update.json".to_string());
+    assert_eq!(look(), (json!("trouble"), 1));
+    assert_eq!(look(), (json!("trouble"), 1), "the same trouble is told once");
+    world.repo.lock().unwrap().drops = None;
+    assert_eq!(look(), (json!("current"), 2));
+}
+
+#[test]
+fn a_press_ends_the_rest_and_is_answered_while_github_wants_to_be_left_alone() {
+    let (bell, answers) = (Bell::default(), Mutex::new(0));
+    assert!(!bell.rest(Duration::from_millis(20), None), "nobody rang");
+    bell.ring();
+    assert!(bell.rest(Duration::from_secs(60), None), "rung while it looked");
+    let from = Instant::now();
+    std::thread::scope(|all| {
+        all.spawn(|| {
+            for _ in 0..2 {
+                std::thread::sleep(Duration::from_millis(60));
+                bell.ring();
+            }
+        });
+        assert!(!bell.rest(Duration::from_millis(400), Some(&|| *answers.lock().unwrap() += 1)));
+    });
+    assert!(from.elapsed() >= Duration::from_millis(400), "the rest is as long as GitHub asked for");
+    assert_eq!(*answers.lock().unwrap(), 2);
 }
 
 #[test]

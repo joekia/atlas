@@ -8,7 +8,7 @@ mod common;
 #[path = "common/table.rs"]
 mod table;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,9 +17,19 @@ use audio_probe::deck::Deck;
 use audio_probe::mixing::Has;
 use audio_probe::player::OTHERS;
 use audio_probe::playing::Playing;
+use audio_probe::queue::{Queue, Then};
 use audio_probe::system::Press;
+use common::{FakeNavidrome, Reply};
 use serde_json::{Value as Json, json};
 use table::*;
+
+/// Takes one song out after the other, until there is none.
+fn takes_all_out(queue: &mut Queue) -> Then {
+    while queue.len() > 1 {
+        queue.remove(queue.len() - 1).unwrap();
+    }
+    queue.remove(0).unwrap()
+}
 
 #[test]
 fn songs_play_one_after_the_other_and_what_changes_is_told() {
@@ -99,7 +109,7 @@ fn a_song_is_heard_from_somewhere_in_it_and_what_was_lined_up_stays() {
     let answer = table.playing.hear(&song("s-5"), 1.0).unwrap();
     assert_eq!((&answer["songs"], &answer["player"]["at"], &answer["player"]["opening"]), (&Json::Null, &json!(1.0), &json!(false)));
     // With an empty queue it is all there is, and what is no song is refused.
-    table.playing.change(|queue| Ok(queue.clear())).unwrap();
+    table.playing.change(|queue| Ok(takes_all_out(queue))).unwrap();
     assert_eq!(line(&table.playing.hear(&song("s-1"), 1.0).unwrap()), "s-1");
     assert!(table.playing.hear(&json!("no song"), 1.0).is_err());
 }
@@ -173,7 +183,7 @@ fn the_heart_is_navidromes_star_and_says_when_it_could_not_be_set() {
     assert!(table.playing.love_song("s-7", true).is_ok());
     assert!(table.playing.love_song("s-9", true).is_err());
     // With nothing in the queue nothing is asked.
-    table.playing.change(|queue| Ok(queue.clear())).unwrap();
+    table.playing.change(|queue| Ok(takes_all_out(queue))).unwrap();
     let before = stars().len();
     table.playing.love().unwrap();
     assert_eq!(stars().len(), before);
@@ -200,6 +210,9 @@ fn the_keys_change_the_queue_and_how_loud_it_is() {
     assert_eq!(table.playing.key("jump", Some(1.0)).unwrap()["player"]["at"], 1.0);
     assert_eq!(table.playing.key("step", Some(0.5)).unwrap()["player"]["at"], 1.5);
     assert_eq!(table.playing.key("stand", None).unwrap()["player"]["goes"], false);
+    // The iPhone and the iPad say "pause", and a second one doesn't start it again.
+    assert_eq!(table.playing.key("go", None).unwrap()["player"]["goes"], true);
+    assert_eq!([(); 2].map(|()| table.playing.key("pause", None).unwrap()["player"]["goes"].clone()), [false, false]);
     assert_eq!(table.playing.key("previous", None).unwrap()["at"], 0);
     assert!(table.playing.key("jump", None).is_err() && table.playing.key("dance", None).is_err());
     // A change that is no good is refused, and nothing else happens.
@@ -258,4 +271,29 @@ fn the_first_song_is_as_loud_as_the_last_run_was() {
     table.playing.look();
     let lines = table.lines();
     assert!(lines.contains("the volume is at 46 percent: NOT bit-perfect while it is below full."), "{lines}");
+}
+
+/// Nothing can be fetched ahead and no songs come from Navidrome while the line is away. When the last song plays on through
+/// that, they have to come before it is over.
+#[test]
+fn when_the_line_comes_back_the_songs_to_come_are_seen_to_again() {
+    let (down, answers) = (Arc::new(AtomicBool::new(false)), library());
+    let is_down = down.clone();
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| if is_down.load(Ordering::SeqCst) { Reply::page(502, "text/plain", b"down") } else { answers(call) });
+    let table = table(&navidrome, &["s-1"]);
+    table.speaker.held.store(true, Ordering::SeqCst);
+    table.jump(0);
+    table.until("the song to play", |shown| shown["moves"] == true);
+    let server = table.app.server.clone().unwrap();
+    let lined = || {
+        let _ = server.ping();
+        table.playing.look();
+        table.playing.look();
+        table.app.lined.load(Ordering::SeqCst)
+    };
+    let before = lined();
+    down.store(true, Ordering::SeqCst);
+    assert_eq!((lined(), server.line().up), (before, false));
+    down.store(false, Ordering::SeqCst);
+    assert_eq!((lined(), server.line().up), (before + 1, true));
 }

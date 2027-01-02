@@ -196,3 +196,22 @@ fn asked_for_twice_at_once_it_is_one_mix() {
     assert_eq!(navidrome.calls().iter().filter(|call| call.path == "/rest/getRandomSongs").count(), 1);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The mix is written beside the old one, which it then takes the place of. So a computer that stops in between has one of
+/// the two, and never half of one: whoever has the old file open still reads all of it.
+#[test]
+fn the_old_mix_is_whole_until_the_new_one_is() {
+    use std::io::Read;
+    let navidrome = library();
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    let dir = std::env::temp_dir().join(format!("atlas-daily-{}-f", std::process::id()));
+    let file = dir.join("mix.json");
+    daily::page(&server, &file, "2026-12-16", false, 1).unwrap();
+    let old = std::fs::read_to_string(&file).unwrap();
+    let (mut open, mut still) = (std::fs::File::open(&file).unwrap(), String::new());
+    daily::page(&server, &file, "2026-12-17", false, 2).unwrap();
+    open.read_to_string(&mut still).unwrap();
+    assert!(still == old && std::fs::read_to_string(&file).unwrap() != old);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -445,12 +445,85 @@ fn a_device_that_goes_away_has_the_other_player_go_on_from_there_and_the_song_is
     table.look(&table.deck("playing", 41.0));
     let mut lost = table.deck("failed", 42.0);
     lost["device_lost"] = json!(true);
-    assert_eq!(table.look(&lost), [], "no second play is told of");
+    assert_eq!(table.look(&lost), [Do::GoesOn, Do::Started { play: OTHERS + 1, id: "s-1".to_string(), length: Some(100.0) }], "it is the same play still");
     assert_eq!(table.shown()["other"], json!({"number": 1, "song": "s-1", "from": 42.0, "on": true, "jumps": 0, "to": 0.0}));
     assert_eq!((table.says(), table.shown()["says"]["stays"].clone(), table.sign()), ("The sound device went away or was changed. The web player plays the song on.".to_string(), json!(5000), "pause".to_string()));
     table.other("plays", 42.0);
     table.later(9000);
-    assert_eq!(table.other("plays", 51.0), []);
+    assert_eq!(table.other("plays", 51.0), [Do::Heard { play: OTHERS + 1, seconds: 9.0 }]);
+}
+
+/// The engine keeps a paused song to itself where it can (`deck.rs`). Where it can't, the song is given over as it is.
+#[test]
+fn a_paused_song_whose_device_goes_away_does_not_start_to_play() {
+    let mut table = Table::playing(2);
+    table.look(&table.deck("playing", 41.0));
+    table.asks(Player::press_play);
+    table.look(&table.deck("paused", 42.0));
+    let mut lost = table.deck("failed", 42.0);
+    lost["device_lost"] = json!(true);
+    table.look(&lost);
+    let shown = table.shown();
+    assert_eq!((&shown["goes"], &shown["at"], &shown["other"]["on"]), (&json!(false), &json!(42.0), &json!(false)));
+    table.asks(Player::press_play);
+    assert_eq!((table.shown()["goes"].clone(), table.shown()["other"]["on"].clone()), (json!(true), json!(true)));
+}
+
+#[test]
+fn a_device_that_goes_away_in_a_pause_starts_nothing() {
+    let mut table = Table::playing(2);
+    table.look(&table.deck("playing", 41.0));
+    assert_eq!(table.asks(Player::press_play), [Do::Pause]);
+    table.look(&table.deck("paused", 42.0));
+    let mut lost = table.deck("failed", 42.0);
+    lost["device_lost"] = json!(true);
+    table.look(&lost);
+    assert_eq!((table.shown()["other"]["on"].clone(), table.shown()["at"].clone(), table.sign()), (json!(false), json!(42.0), "play".to_string()));
+}
+
+/// A speaker in another room (AirPlay). The song is not to come out of the computer instead.
+#[test]
+fn a_song_whose_speaker_goes_away_waits_at_its_place() {
+    const SAYS: &str = "Kitchen doesn't answer. Press Play to try again, or choose another output.";
+    let waits = |table: &Table, at: f64| {
+        let shown = table.shown();
+        assert_eq!((table.says().as_str(), &shown["says"]["stays"], table.sign().as_str()), (SAYS, &Json::Null, "play"));
+        assert_eq!((&shown["at"], &shown["other"], &shown["opening"], &shown["song"]["id"]), (&json!(at), &Json::Null, &json!(false), &json!("s-1")));
+    };
+    let mut table = Table::playing(2);
+    table.look(&table.deck("playing", 41.0));
+    let mut lost = table.deck("failed", 42.0);
+    (lost["device_lost"], lost["waits_for"]) = (json!(true), json!("Kitchen"));
+    assert_eq!(table.look(&lost), []);
+    waits(&table, 42.0);
+    // Play tries again from there, and it is still gone.
+    table.later(5000);
+    let todo = bare(table.asks(Player::press_play));
+    let asked = table.asked(&todo, "s-1", 42.0);
+    assert_eq!(table.says(), "");
+    assert_eq!(table.asks(|player, here| player.answered(here, asked, &json!({"then": "waits", "play": 2, "waits_for": "Kitchen", "said": ""}))), []);
+    waits(&table, 42.0);
+    assert!(table.lines().iter().any(|line| line == "sound: Kitchen can't be played to. The song waits at 0:42"), "{:?}", table.lines());
+}
+
+/// The engine went on by itself, and the speaker was gone by then.
+#[test]
+fn a_song_that_followed_and_broke_off_at_once_says_so() {
+    let mut table = Table::playing(2);
+    let mut next = json!({"state": "failed", "play": 2, "song": "s-2", "follows": 1, "at": 0.0, "length": null, "short": null, "exact": null, "mix": null, "device_lost": true, "waits_for": "Kitchen"});
+    assert_eq!(table.look(&next), [Do::Followed]);
+    let then = table.queue.followed();
+    table.asks(|player, here| player.followed(here, then, &next));
+    assert_eq!(table.look(&next), []);
+    assert_eq!((table.says(), table.sign(), table.shown()["song"]["id"].clone()), ("Kitchen doesn't answer. Press Play to try again, or choose another output.".to_string(), "play".to_string(), json!("s-2")));
+    // The song's own fault.
+    let mut table = Table::playing(2);
+    (next["device_lost"], next["waits_for"]) = (json!(false), Json::Null);
+    table.look(&next);
+    let then = table.queue.followed();
+    table.asks(|player, here| player.followed(here, then, &next));
+    table.look(&next);
+    assert_eq!(table.says(), "The engine stopped playing this song. Why is in Settings, under Log.");
 }
 
 #[test]
@@ -613,12 +686,13 @@ fn a_song_goes_over_to_the_other_player_and_back_at_its_place() {
     let mut table = Table::playing(3);
     table.look(&table.deck("playing", 41.0));
     let todo = bare(table.asks(|player, here| player.switch_at(here, false, 41.3)));
-    assert_eq!(todo[0], Do::Stop);
+    assert_eq!(todo[..2], [Do::GoesOn, Do::Stop]);
     let shown = table.shown();
     assert_eq!((&shown["by"], &shown["at"], &shown["goes"], &shown["other"]["on"]), (&json!("other"), &json!(41.3), &json!(true), &json!(true)));
     table.other("plays", 50.0);
     let todo = bare(table.asks(|player, here| player.switch_at(here, true, 50.2)));
-    table.asked(&todo, "s-1", 50.2);
+    assert_eq!(todo[0], Do::GoesOn);
+    table.asked(&todo[1..], "s-1", 50.2);
     assert_eq!((table.shown()["other"].clone(), table.shown()["at"].clone()), (Json::Null, json!(50.2)));
 }
 
@@ -639,30 +713,50 @@ fn a_paused_song_keeps_its_place_and_stays_paused_on_the_way() {
     assert_eq!((&shown["by"], &shown["at"], &shown["goes"]), (&json!("other"), &json!(97.0), &json!(true)));
 }
 
+/// One play, whoever plays it: what is heard in the second player comes to what was heard in the first (`listens.rs`).
 #[test]
-fn the_dial_says_the_same_for_both_where_both_are_as_loud() {
-    let mut table = Table::playing(1);
-    table.player.set_volume(66);
-    let words = table.shown()["volume"]["words"].clone();
-    assert_eq!(words, "-10.8 dB");
-    table.player.other_goes_by_the_cube();
-    table.asks(|player, here| player.switch_at(here, false, 3.0));
-    assert_eq!(table.shown()["volume"]["words"], words);
-    let mut today = Table::in_other(1);
-    today.player.set_volume(66);
-    assert_eq!(today.shown()["volume"]["words"], "-3.6 dB", "today's app is as it was");
+fn a_song_that_changes_players_part_way_is_one_play_and_what_is_heard_of_the_rest_is_told() {
+    let goes_over = |table: &mut Table, lost: bool| {
+        let mut deck = table.deck(if lost { "failed" } else { "playing" }, 12.0);
+        deck["device_lost"] = json!(lost);
+        let todo = table.look(&deck);
+        if lost { todo } else { bare(table.asks(|player, here| player.switch_at(here, false, 12.0))) }
+    };
+    for lost in [true, false] {
+        let mut table = Table::playing(2);
+        let told = goes_over(&mut table, lost);
+        let at = |what: &dyn Fn(&Do) -> bool| told.iter().position(what);
+        assert!(at(&|one| *one == Do::GoesOn).is_some_and(|goes_on| at(&|one| matches!(one, Do::Started { .. })).is_some_and(|started| goes_on < started)), "{told:?}");
+        let mut told = table.other("plays", 12.0);
+        for second in 13..=100 {
+            told.extend(table.later(1000).other("plays", f64::from(second)));
+        }
+        told.extend(table.other("ended", 100.0));
+        assert!(told.contains(&Do::Heard { play: OTHERS + 1, seconds: 88.0 }), "{told:?}");
+        // Played once more it is another play.
+        let again = table.later(1000).asks(Player::press_play);
+        assert!(!again.is_empty() && !again.contains(&Do::GoesOn), "{again:?}");
+    }
 }
 
 // ---- The queue stops, and what is kept
 
+/// Takes one song out after the other, until there is none.
+fn takes_all_out(queue: &mut Queue) -> Then {
+    while queue.len() > 1 {
+        queue.remove(queue.len() - 1).unwrap();
+    }
+    queue.remove(0).unwrap()
+}
+
 #[test]
 fn a_queue_that_stops_silences_whoever_plays() {
     let mut table = Table::playing(2);
-    assert_eq!(table.change(|queue| queue.clear()), [Do::Stop]);
+    assert_eq!(table.change(takes_all_out), [Do::Stop]);
     let shown = table.shown();
     assert_eq!((&shown["song"], &shown["sound"], &shown["goes"], &shown["keys"]["play"]["can"]), (&Json::Null, &json!(""), &json!(false), &json!(false)));
     let mut table = Table::in_other(1);
-    table.change(|queue| queue.clear());
+    table.change(takes_all_out);
     assert_eq!(table.shown()["other"], Json::Null);
 }
 
@@ -670,7 +764,7 @@ fn a_queue_that_stops_silences_whoever_plays() {
 fn a_song_that_was_not_answered_for_yet_does_not_start_after_a_stop() {
     let mut table = Table::new(2);
     let asked = table.press_song(0, 0.0);
-    table.change(|queue| queue.clear());
+    table.change(takes_all_out);
     table.asks(|player, here| player.answered(here, asked, &json!({"then": "web", "play": 1})));
     assert_eq!((table.shown()["other"].clone(), table.sign()), (Json::Null, "play".to_string()));
 }
@@ -728,14 +822,14 @@ fn the_heart_can_be_pressed_once_at_a_time_and_only_with_a_line() {
 }
 
 #[test]
-fn how_loud_is_said_in_the_words_of_whoever_plays_and_a_line_said_twice_is_seen_twice() {
+fn how_loud_is_said_in_the_same_words_whoever_plays_and_a_line_said_twice_is_seen_twice() {
     let mut table = Table::playing(1);
     assert_eq!(table.player.set_volume(50), 50);
     assert_eq!(table.shown()["volume"], json!({"percent": 50, "words": "-18.1 dB"}));
     assert_eq!(table.player.set_volume(250), 100);
     let mut table = Table::in_other(1);
     table.player.set_volume(50);
-    assert_eq!(table.shown()["volume"]["words"], "-6.0 dB");
+    assert_eq!(table.shown()["volume"]["words"], "-18.1 dB");
     table.player.complains("no");
     let first = table.shown()["says"]["number"].as_u64().unwrap();
     table.player.complains("no");

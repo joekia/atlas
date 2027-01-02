@@ -112,7 +112,7 @@ function vibePage(place, head, light) {
   // Asks for songs. With `more` they go under the ones there are, else they take their place.
   const ask = async (more) => {
     const mine = (asked += 1);
-    vibeWaits = { place, ask };
+    vibeWaits = { place, ask: () => ask(more) };
     if (!lineUp) {
       tell(["Atlas picks the songs, and it can't be reached. They come once it can."], false);
       return;

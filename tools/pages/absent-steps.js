@@ -52,8 +52,8 @@ module.exports = async ({ part, open, is, shot }) => {
   await row("Meltphace 6").locator(".absent-title").click();
   is("one that is not here plays nothing", (await asked("queue_play")).length === 1);
 
-  // Moving a song past them.
-  await page.evaluate(() => (scroller().scrollTop = 0));
+  // Moving a song past them, in the middle of the page: near an end of it the page scrolls on under the hand.
+  await page.evaluate(() => document.querySelectorAll("#view .grip")[1].scrollIntoView({ block: "center" }));
   const grip = async (n) => page.locator("#view .grip").nth(n).boundingBox();
   const [from, to] = [await grip(0), await grip(2)];
   await page.mouse.move(from.x + 10, from.y + 8);
@@ -63,7 +63,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.mouse.up();
   await page.waitForTimeout(250);
   const [moved] = (await asked("playlist_places")).pop().songs;
-  is("a song is pulled past them to where the line is", moved.at === 1 && moved.to === 3);
+  is(`a song is pulled past them to where the line is (${JSON.stringify(moved)})`, moved.at === 1 && moved.to === 3);
 
   // One is got, and taken off again.
   await row("Hy A Scullyas").getByRole("button", { name: /^Get it/ }).click();

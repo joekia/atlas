@@ -85,6 +85,8 @@ pub const WAIT: Duration = Duration::from_secs(30);
 /// waits twice as long each time after, up to `RETRY_LONGEST`.
 pub const RETRY_FIRST: Duration = Duration::from_secs(1);
 pub const RETRY_LONGEST: Duration = Duration::from_secs(8);
+/// The sizes of covers that are kept with a download: for the lists, and for its page.
+pub(crate) const COVERS_KEPT: [&str; 2] = ["400", "whole"];
 /// The header on a cover that is the first picture of one that moves.
 pub const FIRST_OF_MOVING: &str = "Atlas-First-Of-Moving";
 /// The longest id that is passed on. Real ones are about 22 characters.
@@ -275,6 +277,14 @@ pub struct Desk {
     patience: Patience,
     /// Told whenever something about a song on the shelf changes: a part came, it failed, it was put away.
     came: Condvar,
+}
+
+/// Why a song was not downloaded.
+#[derive(Debug)]
+pub enum NoDownload {
+    /// It came, `bytes` of it, and this device did not take it.
+    NotWritten { why: std::io::Error, bytes: u64 },
+    DidNotCome(SubsonicError),
 }
 
 /// What the store hands a reader that asked for a song's bytes from one place on (`Desk::take`).
@@ -503,8 +513,12 @@ impl Desk {
         self.covers.open(dir, 512);
     }
 
-    fn offline_cover(&self, name: &str) -> Answer {
-        let Some((kind, body)) = self.covers.get(name) else {
+    /// A cover without a line. One that is here in another size, or as it was before it changed, is better than none.
+    fn offline_cover(&self, server: &Server, path: &str) -> Answer {
+        let whose = |path: &str| cover_name(server, path);
+        let bare: Vec<&str> = path.split('/').take(3).collect();
+        let others = COVERS_KEPT.map(|size| whose(&format!("{}/{size}", bare.join("/"))));
+        let Some((kind, body)) = std::iter::once(whose(path)).chain(others).find_map(|name| self.covers.get(&name)) else {
             return refuse(404, "This cover has not been saved on this computer.");
         };
         Answer {
@@ -530,7 +544,7 @@ impl Desk {
             return sent;
         }
         // A cover belongs to whoever is signed in, on that server.
-        let name = format!("{}\n{}\n{path}", server.address(), server.user());
+        let name = cover_name(server, path);
         if let Some(kept) = self.kept(&name) {
             return kept;
         }
@@ -540,7 +554,7 @@ impl Desk {
             return kept;
         }
         if !server.line().up && self.covers.enabled() {
-            return self.offline_cover(&name);
+            return self.offline_cover(server, path);
         }
         let (waited, others) = (asked.elapsed(), self.gate.busy());
         let fetched = answer(server, path, None);
@@ -549,7 +563,7 @@ impl Desk {
             self.covers.put(&name, fetched.header("Content-Type").unwrap_or("application/octet-stream"), &fetched.body);
             self.keep(name, &fetched);
         } else if fetched.status != 200 && !server.line().up && self.covers.enabled() {
-            return self.offline_cover(&name);
+            return self.offline_cover(server, path);
         }
         fetched
     }
@@ -759,6 +773,7 @@ impl Desk {
         let disk = Disk::open(dir, u64::MAX);
         let (count, bytes) = disk.used();
         self.shelf().downloads = Some(disk);
+        self.covers.open_for_good(&dir.join("covers"));
         self.say(format!("downloads: {count}, {:.1} MB", bytes as f64 / 1_000_000.0));
     }
 
@@ -778,18 +793,53 @@ impl Desk {
         self.shelf().songs.values().any(|song| song.filling)
     }
 
-    /// Fetches a song made small and keeps it for good. One that was played that way is here already.
-    pub fn download(&self, server: &Server, id: &str, goes: impl Fn() -> bool) -> Result<(), SubsonicError> {
+    /// True while a song plays, or is the one that plays next: what is kept of it stays as it is until it is over.
+    pub fn is_on(&self, server: &Server, id: &str) -> bool {
+        let (shelf, whole) = (self.shelf(), song_name(server, id));
+        let is_it = |name: &String| name.trim_end_matches(SMALL) == whole;
+        shelf.ways.contains_key(&whole) || shelf.current.as_ref().is_some_and(is_it) || shelf.next.as_ref().is_some_and(|(name, _)| is_it(name))
+    }
+
+    /// How much room there is where the downloads are kept, in bytes, when the system says.
+    pub(crate) fn room_for_downloads(&self) -> Option<u64> {
+        let dir = self.shelf().downloads.as_ref()?.dir().to_path_buf();
+        crate::backup::drive::free(&dir)
+    }
+
+    /// The covers of what is downloaded are kept beside its songs, by their paths: "/cover/al-1/400".
+    pub(crate) fn covers_stay(&self, server: &Server, paths: &[String]) {
+        self.covers.stay(paths.iter().map(|path| cover_name(server, path)));
+    }
+
+    pub(crate) fn covers_let_go(&self, server: &Server, paths: &[String]) {
+        self.covers.let_go(paths.iter().map(|path| cover_name(server, path)));
+    }
+
+    pub(crate) fn cover_stays(&self, server: &Server, path: &str) -> bool {
+        self.covers.stays(&cover_name(server, path))
+    }
+
+    /// Has a cover here that is to stay. One that was on show already was written nowhere by asking for it again.
+    pub(crate) fn bring_cover(&self, server: &Server, path: &str) {
+        let answer = self.answer(server, path, None);
+        if answer.status == 200 && server.line().up && !self.cover_stays(server, path) {
+            self.covers.put(&cover_name(server, path), answer.header("Content-Type").unwrap_or("application/octet-stream"), &answer.body);
+        }
+    }
+
+    /// Fetches a song made small and keeps it for good. One that was played that way is here already, unless its file on the
+    /// server is another one now (`anew`).
+    pub fn download(&self, server: &Server, id: &str, anew: bool, goes: impl Fn() -> bool) -> Result<(), NoDownload> {
         let name = format!("{}{SMALL}", song_name(server, id));
         let key = kept::key(&name);
-        let here = self.shelf().disk.as_ref().and_then(|disk| disk.peek(&key).cloned());
+        let here = self.shelf().disk.as_ref().filter(|_| !anew).and_then(|disk| disk.peek(&key).cloned());
         let (song, kind) = match here.and_then(|stored| Some((stored.read(0, stored.total).ok()?, stored.content_type))) {
             Some(here) => here,
-            None => server.small(id, goes)?,
+            None => server.small(id, goes).map_err(NoDownload::DidNotCome)?,
         };
-        let failed = |why: std::io::Error| SubsonicError::Setup(format!("the song could not be written to this device: {why}"));
+        let failed = |why| NoDownload::NotWritten { why, bytes: song.len() as u64 };
         let Some((dir, number)) = self.shelf().downloads.as_mut().map(|disk| (disk.dir().to_path_buf(), disk.next_number())) else {
-            return Err(SubsonicError::Setup("there is no folder for downloads".into()));
+            return Err(NoDownload::DidNotCome(SubsonicError::Setup("there is no folder for downloads".into())));
         };
         let written = Disk::write(&dir, number, &kind, &song).map_err(failed)?;
         let mut shelf = self.shelf();
@@ -1170,6 +1220,11 @@ impl Desk {
             }
         }
     }
+}
+
+/// The name a cover is kept under: it belongs to whoever is signed in, on that server.
+fn cover_name(server: &Server, path: &str) -> String {
+    format!("{}\n{}\n{path}", server.address(), server.user())
 }
 
 /// The name a song is kept under: it belongs to whoever is signed in, on that server.

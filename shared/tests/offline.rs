@@ -107,7 +107,7 @@ fn without_a_connection_the_whole_library_is_found_and_opens() {
     assert_eq!(ask("search", json!({"words": "dont stop", "have": found["mark"]})), json!({"same": true}));
     assert_eq!(ids(&ask("search", json!({"words": "hikaru"}))["page"]["artists"]), ["p-utada"]);
     // All of an answer. Swift is built by this form.
-    let song = |id: &str, title: &str, track: u32| json!({"id": id, "title": title, "artist": "The Cure", "album": "Disintegration", "album_id": "al-dis", "artist_id": "p-cure", "cover": "al-al-dis_66f1", "seconds": 200, "readout": "FLAC 24/96",
+    let song = |id: &str, title: &str, track: u32| json!({"id": id, "title": title, "artist": "The Cure", "album": "Disintegration", "album_id": "al-dis", "artist_id": "p-cure", "cover": "al-al-dis_66f1", "seconds": 200, "readout": "FLAC 24/96", "bytes": 25_000_000,
         "track": track, "disc": 1, "loved": false, "bpm": 120, "genres": ["Pop", "J-Pop"], "facts": {"genres": "Pop, J-Pop", "tempo": "120 BPM", "bitrate": "981 kbps", "plays": "0 plays", "size": "25.0 MB", "year": "1989"}, "here": false});
     assert_eq!(ask("search", json!({"words": "cure"}))["page"], json!({
         "words": "cure",
@@ -129,7 +129,9 @@ fn without_a_connection_the_whole_library_is_found_and_opens() {
     let albums = ask("albums", json!({"order": "name", "from": 0}));
     assert_eq!(ids(&albums["page"]["albums"]), ["al-cafe", "al-dis", "al-high", "al-live", "al-love"]);
     assert_eq!(ask("albums_again", json!({"order": "name", "have": [albums["mark"]]})), json!({"same": true}));
-    assert_eq!(ask("songs", json!({"order": "plays", "from": 0}))["page"]["songs"][0]["id"], "s-take");
+    let songs = ask("songs", json!({"order": "plays", "from": 0}));
+    assert_eq!(songs["page"]["songs"][0]["id"], "s-take");
+    assert_eq!(ask("list_again", json!({"list": "songs", "order": "plays", "have": [songs["mark"]]})), json!({"same": true}));
     assert_eq!(ask("song", json!({"id": "s-tnt"}))["title"], "T.N.T.");
     assert!(home.ask("album", json!({"id": "gone"})).unwrap_err().starts_with("No saved copy"));
     assert_eq!(navidrome.calls().len(), asked, "nobody was asked");

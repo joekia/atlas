@@ -342,7 +342,7 @@ impl Backup {
         }
         let all = self.clone();
         std::thread::spawn(move || {
-            let ended = all.run(&desk, &server, checks);
+            let ended = crate::awake::keep_going(|| all.run(&desk, &server, checks));
             let mut state = all.state();
             match ended {
                 Ok(last) => {
@@ -831,7 +831,7 @@ fn parts(state: &State, runs: Option<&Doing>) -> Vec<Json> {
 }
 
 /// The drive a folder is on.
-mod drive {
+pub(crate) mod drive {
     use std::path::Path;
 
     #[cfg(unix)]

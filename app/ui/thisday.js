@@ -93,7 +93,6 @@ async function fillThisDay(place) {
 function thisDayAgain() {
   thisDayAsked = null;
   for (const place of new Set([here, ...drawn().map((was) => was.place)])) if (place && place.thisDay) place.thisDay.comes = fillThisDay(place);
-  for (const place of new Set([here, ...drawn().map((was) => was.place)])) if (place?.made) fillMade(place.made);
   stales("thisday");
   if (here?.kind === "thisday" && shown) refresh(true);
 }
@@ -311,13 +310,38 @@ async function thisDayPlace(place, have) {
   const mark = JSON.stringify([told.today, told.years]);
   if (have && have[0] === mark) return null;
   const { years } = told, about = el("div", "about"), head = el("div", "album-head"), nodes = [head];
-  const songsOf = (one) => tauri.core.invoke("this_day_songs", { day: one.day, zone: clockAhead(), once: true });
-  // A year whose songs can't be had is left out, unless none of them can.
-  const parts = years.map((one) => ({ one, songs: one.here ? songsOf(one).catch((why) => void (place.why = String(why)) || []) : Promise.resolve([]) }));
+  const parts = years.map((one) => ({ one, rows: el("div", "tracks"), songs: [], asks: null })), many = years.reduce((sum, one) => sum + one.songs, 0);
+  let wrong = "";
+  // Gets a year's songs. When not all of them could be had they are asked for again at the next press, and until then the year
+  // has what came, or says why nothing did.
+  const songsOf = (part) => (part.asks ||= (async () => {
+    const { one, rows } = part;
+    try {
+      const its = one.here ? await tauri.core.invoke("this_day_songs", { day: one.day, zone: clockAhead(), once: true }) : [];
+      if (its.length !== part.songs.length || !its.length) {
+        part.songs = its;
+        rows.replaceChildren(...its.map((song, at) => numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => withAll((all) => {
+          const before = parts.slice(0, parts.indexOf(part)).reduce((sum, other) => sum + other.songs.length, 0);
+          return playSongs(all, before + part.songs.findIndex((other) => other.id === song.id), fromThisDay(all));
+        }))));
+        markPlaying();
+      }
+    } catch (why) {
+      wrong = String(why);
+      if (!part.songs.length) rows.replaceChildren(el("p", "small", wrong));
+    }
+    rows.style.removeProperty("--songs");
+    if (part.songs.length < one.songs) part.asks = null;
+  })());
+  // A part of them is not passed off as all.
   const withAll = async (does) => {
-    const all = (await Promise.all(parts.map((part) => part.songs))).flat();
-    if (all.length) await does(all);
-    else said("library-said", place.why || "None of it is in your library any more.", Boolean(place.why));
+    wrong = "";
+    said("library-said", "", false);
+    await Promise.all(parts.map(songsOf));
+    const all = parts.flatMap((part) => part.songs);
+    if (!all.length) return said("library-said", wrong || "None of it is in your library any more.", Boolean(wrong));
+    const went = await does(all);
+    if (went && lineUp && all.length < many) said("library-said", `${grouped(all.length)} of ${grouped(many)} songs were found.`, false);
   };
   const day = new Date(`${told.today}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   about.append(el("p", "ma-label", day), el("h2", "display-m", "On this day"));
@@ -328,21 +352,13 @@ async function thisDayPlace(place, have) {
     ]));
   }
   head.append(dialCover("thisday", told.dots, "On this day", told.today), about);
-  for (const [nth, { one, songs }] of parts.entries()) {
-    const part = el("section", "this-day-year-part"), rows = el("div", "tracks");
-    const row = thisDayRow(one);
-    part.append(row);
-    if (one.here) part.append(rows);
+  for (const part of parts) {
+    const { one, rows } = part, year = el("section", "this-day-year-part");
+    year.append(thisDayRow(one));
+    if (one.here) year.append(rows);
     rows.style.setProperty("--songs", one.songs);
-    songs.then((its) => {
-      rows.style.removeProperty("--songs");
-      its.forEach((song, at) => rows.append(numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => withAll(async (all) => {
-        const before = (await Promise.all(parts.slice(0, nth).map((other) => other.songs))).flat().length;
-        return playSongs(all, before + at, fromThisDay(all));
-      }))));
-      markPlaying();
-    });
-    nodes.push(part);
+    songsOf(part);
+    nodes.push(year);
   }
   lookForListens();
   return { title: "On this day", nodes, empty: years.length ? "" : "Nothing was played on this date in other years.", marks: [mark] };

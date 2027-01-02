@@ -679,6 +679,14 @@ impl Feed {
         self.state().held
     }
 
+    /// Waits for as long as the music is paused, and no longer than until it is cut.
+    pub fn waits_while_held(&self) {
+        let mut state = self.state();
+        while state.held && !state.played_out {
+            state = self.changed.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
     /// Empties the queue, for a jump to another place in the song. From the device's next asking on it is
     /// given silence, and whoever is pushing is told (`JUMPED`) and nothing more is taken, until `refill`.
     /// So nothing from the old place can go out after this.
@@ -698,6 +706,15 @@ impl Feed {
         let mut state = self.state();
         (state.flushed, state.ending, state.played_out) = (false, false, false);
         state.handed_over
+    }
+
+    /// Takes back what was queued from this sample on, as `end_of_queue` counts them. False, with nothing taken, when the device has
+    /// some of that.
+    pub fn take_back(&self, from: u64) -> bool {
+        let mut state = self.state();
+        let Some(stays) = from.checked_sub(state.handed_over) else { return false };
+        state.queue.truncate(stays as usize);
+        true
     }
 
     /// Stops the music here, for a song that is stopped part way. What is queued is thrown away, so the
@@ -1051,6 +1068,11 @@ pub trait Output {
     /// How long after it was handed over a sample is heard, where that is long enough to be waited for: a speaker over AirPlay.
     fn late(&self) -> Duration {
         Duration::ZERO
+    }
+    /// For one that stands in another room: its name, as it is said. When it can't be had, or goes away, the song waits where it
+    /// was, and is played by nothing else meanwhile.
+    fn waits_for(&self) -> Option<String> {
+        None
     }
     /// A reason why nothing played through this output is ever untouched, when there is one.
     fn never_exact(&self) -> Option<&'static str> {

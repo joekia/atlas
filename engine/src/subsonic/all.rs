@@ -1,6 +1,5 @@
 //! The whole library in one go, for the list of it that is kept on the device (`catalogue`). Long answers come packed.
 
-use super::native::native_json;
 use super::*;
 use crate::days;
 
@@ -36,7 +35,7 @@ impl Server {
     pub fn library_sign(&self) -> Result<String, SubsonicError> {
         let mut response = self.native("GET", "/api/album", &[("_sort", "imported_at"), ("_order", "DESC"), ("_start", "0"), ("_end", "1"), ("missing", "false")], None)?;
         let count = header(&response, "x-total-count").unwrap_or_default();
-        match native_json(&mut response)? {
+        match self.native_json(&mut response)? {
             Value::Array(newest) => Ok(format!("{count} {}", newest.first().and_then(|album| text(album, "importedAt")).unwrap_or_default())),
             _ => Err(SubsonicError::BadAnswer("no list of albums in it".into())),
         }
@@ -67,7 +66,7 @@ impl Server {
         all_of(PEOPLE_AT_ONCE, |from| {
             let (start, end) = (from.to_string(), (from + PEOPLE_AT_ONCE).to_string());
             let mut response = self.native("GET", "/api/artist", &[("_sort", "name"), ("_order", "ASC"), ("_start", &start), ("_end", &end)], None)?;
-            let Value::Array(people) = native_json(&mut response)? else { return Err(SubsonicError::BadAnswer("no list of artists in it".into())) };
+            let Value::Array(people) = self.native_json(&mut response)? else { return Err(SubsonicError::BadAnswer("no list of artists in it".into())) };
             let said = |one: &Value, key: &str| text(one, key).unwrap_or_default();
             Ok(people.iter().map(|one| Some(Someone { id: text(one, "id")?, name: said(one, "name"), sort: said(one, "sortArtistName"), order: said(one, "orderArtistName") })).collect())
         })
@@ -82,7 +81,7 @@ impl Server {
     fn packed(&self, method: &str, params: &[(&str, &str)]) -> Result<Value, SubsonicError> {
         let request = self.request(method, params, None)?.header("Accept-Encoding", "gzip");
         let mut response = self.response(request.call(), None)?;
-        unwrap_answer(&read_text(&mut response)?)
+        unwrap_answer(&self.read_text(&mut response)?)
     }
 }
 

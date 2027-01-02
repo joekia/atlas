@@ -20,6 +20,21 @@ function setMapOpening(when) {
   keepChoice("map-opening", when);
   drawSettings();
 }
+/* The map over the whole window, without the frame and its scales (Settings). Joey, Dec 27, 2026: "Orbits and genres fill the whole
+   screen (iOS; an option like it elsewhere)". What is another then on the map is the look's (`whole` in orbit-look.js), and what is
+   another on the page is in orbits.css (`map-whole`). */
+let mapWhole = false;
+function wearWhole(on) {
+  mapWhole = on;
+  byId("page").classList.toggle("map-whole", on);
+  document.querySelector("atlas-orbits")?.measure();
+}
+function setMapWhole(on) {
+  wearWhole(on);
+  keepChoice("map-whole", on ? "on" : "off");
+  drawSettings();
+}
+wearWhole(keptChoice("map-whole") === "on");
 // Asked as soon as the page is read, so that the answer is there before anything is on show. Chosen anew, it holds from the next start.
 const mapOpens = mapOpening.when === "first" ? tauri.core.invoke("first_run").catch(() => true) : mapOpening.when === "every";
 // What the map has written into the record about how fast it drew (`clocked`): how many lines, and when the last one.
@@ -28,6 +43,25 @@ function awaitOpening(on) {
   clearTimeout(mapOpening.waits);
   document.body.classList.toggle("map-opens", on);
   if (on) mapOpening.waits = setTimeout(awaitOpening, 2500, false);
+}
+
+// The map is every song there is. Some music comes in and nobody tells of it here, and some goes. So one that is this old, in ms,
+// is asked for again when somebody comes back to it.
+const MAP_LASTS = 60 * 60000;
+const mapIsOld = (place) => Date.now() - place.told > MAP_LASTS;
+// Music came in. The map that is on show is asked for again at once, behind it, and one that was left when it is back.
+let mapWaits = 0;
+function mapGrows() {
+  stales("orbits");
+  clearTimeout(mapWaits);
+  if (here?.kind !== "orbits" || !lineUp) return;
+  // One that is being asked for right now may have been read before that: once more, when it is here.
+  if (!shown || again === here) {
+    mapWaits = setTimeout(mapGrows, 5000);
+    return;
+  }
+  here.stale = false;
+  refresh(true);
 }
 
 // Only a complete, account-scoped library response may become a map. The
@@ -48,6 +82,7 @@ async function orbitPlace(place, have) {
       if (!got && lineUp && here === place) said("library-said", "Reading your whole library for the first time. This can take a minute.", false);
     }
     got ||= await tauri.core.invoke("orbit_library", { have: have?.[0] ?? null, saved: false });
+    place.told = Date.now();
   } catch (why) {
     awaitOpening(false);
     throw why;
@@ -185,7 +220,7 @@ class LibraryOrbits extends HTMLElement {
     const tools = this.tools = el("div", "orbit-tools");
     const guide = el("div", "orbit-guide");
     guide.append(el("span", "", "Click a song to play it"), el("span", "", "Click twice for its album"), el("span", "", "Right-click to select it"),
-      el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H to hide all but the map"));
+      el("span", "", "Drag to rotate"), el("span", "", "Shift + drag to pan"), el("span", "", "Scroll to zoom"), el("span", "", "H for only the map"));
     this.append(canvas, heading, facts, guide, callout, actions, tools, el("p", "orbit-return", "H or Esc brings the rest back"));
 
     const chosen = () => songs[state.tag].song;
@@ -210,6 +245,7 @@ class LibraryOrbits extends HTMLElement {
       last = { i, at: performance.now(), begin, wait: setTimeout(begin, 300) };
     };
     // A key with a word on it, or with one of the signs in app.js. `letter` is the key that does the same.
+    // The iPhone and the iPad press these keys by their names (`data-does`): Map/MapModel.swift and MapKey.swift have the same.
     const control = (parent, label, handle, icon, letter) => {
       const key = press("orbit-key", handle);
       if (icon) buttonIcon(key, icon, label);
@@ -222,9 +258,9 @@ class LibraryOrbits extends HTMLElement {
       return key;
     };
     control(actions, "Daily mix", () => go({ kind: "mix" })).classList.add("is-page");
-    const playKey = control(actions, "Play song", play);
+    const playKey = control(actions, "Play this song", play);
     playKey.classList.add("ma-pill");
-    const next = control(actions, "Next", () => queue([chosen()], true), "playNext");
+    const next = control(actions, "Play next", () => queue([chosen()], true), "playNext");
     const add = control(actions, "Add to queue", () => queue([chosen()], false), "playLast");
     const filter = el("select", "orbit-key");
     filter.setAttribute("aria-label", "Filter by genre");
@@ -244,11 +280,11 @@ class LibraryOrbits extends HTMLElement {
     };
     const rings = control(tools, "Rings", shapes.r, "rings", "R");
     const genres = control(tools, "Genres", shapes.g, "genres", "G");
-    const years = control(tools, "Order rings by year", shapes.y, "years", "Y");
+    const years = control(tools, "Years", shapes.y, "years", "Y");
     const out = control(tools, "Zoom out", () => zoom(.8), "less");
     const inward = control(tools, "Zoom in", () => zoom(1.25), "more");
-    control(tools, "Reset camera", () => reset(), "centre");
-    control(tools, "Hide all but the map", () => mapOnly(true), "hide", "H");
+    control(tools, "Center", () => reset(), "centre");
+    control(tools, "Only the map", () => mapOnly(true), "hide", "H");
 
     const redraw = () => {
       out.disabled = state.zoom <= .45;
@@ -432,6 +468,7 @@ class LibraryOrbits extends HTMLElement {
     this.frame.size(...[innerWidth, height].map(length => Math.round(length * ratio)));
     const box = this.heading, shown = node => node.offsetParent !== null;
     const bare = byId("page").classList.contains("map-only"), deck = bare ? 0 : byId("bar").offsetHeight;
+    this.frame.look.whole = mapWhole;
     this.frame.setRoom({
       bare, deck,
       keep: shown(box) ? [box.offsetLeft, box.offsetTop, box.offsetLeft + box.offsetWidth, box.offsetTop + box.offsetHeight] : null,

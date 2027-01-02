@@ -49,6 +49,12 @@ impl Home {
         self.connect.get().ok_or_else(|| "Connect is not switched on.".to_string())
     }
 
+    /// For an app that asks on threads of its own: called where the presses still come one after the other, it gives each the
+    /// `place` to hand to "connect_send", and they reach the other device in that order.
+    pub fn connect_joins(&self) -> Option<u64> {
+        self.connect.get().map(|connect| connect.joins())
+    }
+
     /// The app closes: the others see it as away at once. A second at the most.
     pub fn connect_bye(&self) {
         if let Some(connect) = self.connect.get() {
