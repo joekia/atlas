@@ -623,7 +623,7 @@ def told(job, before=None):
     if job["state"] == "waits":
         words = "Waits for " + WHAT[before["kind"]] % before["title"] if before else "Waits for the Inbox" if D().inbox._st["running"] else "Starts in a moment"
     return {"job": job["job"], "kind": job["kind"], "title": job["title"], "artist": job["artist"], "state": job["state"], "words": words,
-            "album_id": job.get("album_id"), "before": job["before"], "when": job.get("ended") or job["when"], "undo": undoable(job),
+            "album_id": job.get("album_id"), "before": job["before"], "when": int(job.get("ended") or job["when"]), "undo": undoable(job),
             "until": job.get("until") if job["state"] == "done" and not job.get("undoes") else None, "undoes": job.get("undoes"), "moving": bool(job.get("moving"))}
 
 
@@ -1003,16 +1003,19 @@ def put_in(job, a, folder):
         for src, to in ways:
             if os.path.isfile(src) and not os.path.exists(to):
                 os.makedirs(os.path.dirname(to), exist_ok=True)
-                os.rename(src, to)
+                d.intake.move_any(src, to)
         names = [name for _, name in job["new"]]
         art = first["art"] if first else next((n for n in names if n != "cover.webp"), names[0])
         a.artpath = os.fsencode(os.path.join(folder, art)) if art and os.path.isfile(os.path.join(folder, art)) else None
         a.store()
-    except Exception:
+    except Exception as e:
+        traceback.print_exc()
         for src, to in reversed(ways):
             if os.path.isfile(to) and not os.path.exists(src):
-                os.rename(to, src)
-        raise
+                d.intake.move_any(to, src)
+        if not d.inbox.batch_files(job["batch"]):
+            shutil.rmtree(job["batch"], ignore_errors=True)
+        raise No("Nothing was changed: %s" % e)
     if not job["out"]:                                 # there was none
         shutil.rmtree(job["batch"], ignore_errors=True)
     if first and first.get("batch"):

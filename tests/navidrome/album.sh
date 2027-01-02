@@ -79,6 +79,7 @@ def picture(a):
 marks = []
 was, one, alone, took = held(), whole(low), whole(album("Solo")), {}
 check("before: hearts, stars, plays and a playlist with a song twice", was[0][song["Alpha"]][0] and was[0][song["Bravo"]][1] == 4 and was[0][song["Charlie"]][2] == 3 and was[1] == order and one["heart"] and one["stars"] == 5, (was, one))
+check("Navidrome gives the songs of one album, and of one folder", len(albums.nd_songs(album_id=number(low))) == 4 == len(albums.nd_songs(path="Kites/(1999) Low Tide/")), albums.nd_songs(path="Kites/(1999) Low Tide/"))
 check("an album by Navidrome's number, and one that isn't there", ask("api/album/" + number(low))[1]["aid"] == low.id and ask("api/album/nobody")[1]["why"] == "gone")
 
 

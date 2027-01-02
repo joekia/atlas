@@ -91,6 +91,12 @@ j = over(press("album_set_undo", job=j1["job"]))
 check("and the first of all: what Joey had, under the names it had", j["state"] == "done" and pictures() == mine and art() == "cover.jpg", (j, pictures(), mine))
 
 print("-- what can go wrong")
+real, low.__class__.store = low.__class__.store, lambda *a, **k: 1 / 0           # beets can't be told, after the files have moved
+bins = len(ld.inbox.api_bin()["batches"])
+j = over(press("album_set_cover", id=ID, key="us-1", moving=""))
+low.__class__.store = real
+check("a stop in the middle: the files are back, and nothing of it is in the trash", j["state"] == "failed" and j["words"].startswith("Nothing was changed:") and pictures() == mine and len(ld.inbox.api_bin()["batches"]) == bins, (j, pictures()))
+check("Doctor sees no stray files in all of this", not [x for x in ld.report(True)["stray"] + ld.report()["orphans"] + ld.report()["leftovers"] if ".doctor" in x["path"]])
 open(T + "/too-large", "w").close()
 j = over(press("album_set_cover", id=ID, key="us-3", moving="1"))
 check("a film that doesn't fit: nothing changed, and it says why", j["state"] == "failed" and j["words"] == "Nothing was changed: the moving cover doesn't fit under 18 MB, and Navidrome shows none that is larger than 20." and pictures() == mine, j)
