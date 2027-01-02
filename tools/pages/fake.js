@@ -760,7 +760,10 @@
       if (window.FAKE_SLOW_HISTORY) await new Promise((done) => setTimeout(done, window.FAKE_SLOW_HISTORY(what)));
       return past(what);
     },
-    history_more: ({ typed, from }) => ({ count: 20, some: many(8, (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) }),
+    history_more: ({ typed, before }) => {
+      const from = (1798080000 - before) / 43200 + 1;
+      return { count: window.FAKE_HEARD?.sittings?.count || 20, some: many(Math.min(8, 20 - from), (n) => sitting(from + n, /^[a-y]/.test(typed) && !/^(this|last|at) /.test(typed))) };
+    },
     // `FAKE_SLOW_LOOK`: how long Atlas takes over it, `FAKE_LOOKS_ON`: that it is not done then. What it brings is what the
     // other answers say from there on: `FAKE_BROUGHT` is set as it ends.
     history_look: async () => {

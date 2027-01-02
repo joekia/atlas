@@ -3975,7 +3975,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       return what.ids === null && what.at === 1798080000 && songs.length === 9 && songs[at].nth === 6 && from.id === "dec 23 2026" && from.name === "Dec 23, 2026, 10:10 PM";
     }));
     await page.evaluate(() => (byId("library").scrollTop = 1e6));
-    is("more of them come as the end comes near", await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].from === 12 && !(await page.locator(".past-end").count()));
+    is("more of them come as the end comes near", await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].before === 1798080000 - 11 * 43200 && !(await page.locator(".past-end").count()));
     await page.evaluate(() => (byId("library").scrollTop = 0));
     await field.fill("mira");
     is("with names, a session shows what was found in it", (await reads("mira")) && await page.evaluate(() => {
@@ -4017,6 +4017,146 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("History is there without a connection, and does not ask Atlas", (await page.locator(".past-name").textContent({ timeout: 5000 })) === "All time" && !(await page.evaluate(() => window.FAKE_ASKED.some(([name]) => name === "history_look"))));
     await page.locator(".past-songs .track-title").nth(0).click();
     is("a song that is not on this computer says that it needs one", await page.evaluate(() => byId("library-said").textContent === "This song needs a connection." && !window.FAKE_ASKED.some(([name]) => name === "queue_play")));
+    await page.close();
+  }
+
+  // History over time: what is typed with Enter after it, songs that go by while it is on show, and a new day.
+  if (part("history-goes-on")) {
+    let page = await open(WIDE);
+    const until = (what, of, timeout = 5000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
+    const asked = (name) => page.evaluate((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, args]) => args), name);
+    const reads = (words) => until((words) => document.querySelector(".past-name") && document.querySelector(".past-name").textContent === words, words);
+    const field = page.locator(".past-ask .field");
+
+    // Enter right after the last letter.
+    await page.click("#go-history");
+    await reads("All time");
+    await field.click();
+    const asks = (await asked("history")).length;
+    await page.keyboard.type("mira", { delay: 15 });
+    await page.keyboard.press("Enter");
+    is("Enter right after the last letter asks for what was typed", await reads("mira"));
+    await page.waitForTimeout(400);
+    is("and once", (await asked("history")).length === asks + 1 && (await asked("history")).at(-1).typed === "mira");
+    await page.keyboard.type(" last summer", { delay: 90 });
+    await page.keyboard.press("Enter");
+    is("also for who types slowly", (await reads("mira, Last summer")) && await page.evaluate(() => document.querySelectorAll(".past-chip").length === 1));
+    await field.fill("");
+    await reads("All time");
+
+    // A song goes by: what was heard since is there from the next look on.
+    const goesBy = (n, heard) => page.evaluate(({ n, heard }) => {
+      window.FAKE_BROUGHT = { FAKE_NEW_LISTENS: true, FAKE_HEARD: heard };
+      lookedAt = -Infinity;
+      window.FAKE_PLAYER({}, { songs: queue.songs, serials: queue.songs.map((unused, at) => 900 + n * 20 + at), at: (queue.at + 1) % queue.songs.length });
+    }, { n, heard });
+    const told = await page.evaluate(() => window.__TAURI__.core.invoke("history", { typed: "", now: 0, zone: [], year: null }));
+    const session = (n, more) => ({ ...told.sittings.some[n], ...more }), [first, ...others] = told.sittings.some;
+    const grown = { ...first, listens: 15, found: 15, songs: [...first.songs, { ...first.songs[0], time: "11:02 PM" }] };
+    const newer = (nth) => session(1, { at: first.at + nth * 43200, day: "Thursday, Dec 24", date: "dec 24 2026", time: `${nth}:05 AM – ${nth}:40 AM` });
+    const list = () => page.evaluate(() => [...document.querySelectorAll(".past-session")].map((one) => { let day = one; while (!day.matches(".past-day")) day = day.previousElementSibling; return `${day.textContent} ${one.querySelector(".past-time").textContent}`; }));
+
+    // What was played most.
+    await page.locator(".past-part .past-more").first().click();
+    // (the photos come a moment after the cards)
+    await page.waitForTimeout(900);
+    await page.evaluate(() => { for (const one of document.querySelectorAll(".past :is(.artist-card, .card, .past-row, .cover)")) one.kept = true; byId("library").scrollTop = 500; });
+    const counted = (await asked("history")).length;
+    await goesBy(1, { mark: "g1", listens: 1802, top: { ...told.top, artists: told.top.artists.map((one, n) => ({ ...one, times: n ? one.times : 301 })), songs: [told.top.songs[1], told.top.songs[0], ...told.top.songs.slice(2)] } });
+    is("a song that goes by is in the numbers, though nobody pressed anything", await until(() => document.querySelector(".past-numbers dd").textContent === "1,802" && document.querySelector(".past .artist-card .ma-data").textContent === "301 listens") && (await asked("history")).length === counted + 1);
+    const stays = await page.evaluate(() => [[...document.querySelectorAll(".past :is(.artist-card, .card, .past-row, .cover)")].filter((one) => !one.kept).map((one) => one.outerHTML.slice(0, 200)), document.querySelector(".past-body").getAnimations().length, document.querySelectorAll(".past-part")[0].querySelectorAll(".artist-card").length, byId("library").scrollTop]);
+    is("the cards and covers stay the ones they are, nothing fades, and what was unfolded stays so", JSON.stringify(stays) === "[[],0,30,500]", stays);
+    is("and a song that was heard more goes up", await page.evaluate((wanted) => [...document.querySelectorAll(".past-songs .past-row")].slice(0, 3).map((row) => `${row.querySelector(".past-mark").textContent} ${row.querySelector(".track-title").textContent}`).join() === wanted, [1, 0, 2].map((n, at) => `${at + 1} ${told.top.songs[n].title}`).join()));
+
+    // Every session. A new one is on top, and the one before has a song more.
+    await page.locator(".past-view").nth(1).click();
+    await until(() => document.querySelectorAll(".past-session").length === 12);
+    await page.evaluate(() => {
+      byId("library").scrollTop = 0;
+      document.querySelector(".past-session .past-more").click();
+      for (const one of document.querySelectorAll(".past-session, .past-session .past-row")) one.kept = true;
+    });
+    await page.waitForTimeout(400);
+    await goesBy(2, { mark: "g2", sittings: { count: 21, some: [newer(1), grown, ...others.slice(0, 10)] } });
+    is("a new session comes on top of the others", await until(() => document.querySelector(".past-day").textContent === "Thursday, Dec 24") && (await list()).length === 13);
+    is("the others are left as they are, and the last one gets its song", await page.evaluate(() => {
+      const all = [...document.querySelectorAll(".past-session")], rows = [...all[1].querySelectorAll(".past-row")];
+      return !all[0].kept && all.slice(1).every((one) => one.kept) && rows.length === 15 && rows.every((row, nth) => Boolean(row.kept) === nth < 14) && !document.querySelector(".past-body").getAnimations().length;
+    }));
+    await page.evaluate(() => (byId("library").scrollTop = 1e6));
+    await until(() => document.querySelectorAll(".past-session").length >= 21);
+    const all = await list();
+    is("what comes as one goes down goes on from there: each session once", all.length === 21 && new Set(all).size === 21 && !(await page.locator(".past-end").count()), all.length);
+
+    // Somebody is further down when the next one comes.
+    await page.evaluate(() => document.querySelectorAll(".past-session")[14].scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(300);
+    const high = () => page.evaluate(() => Math.round(document.querySelectorAll(".past-session")[document.querySelectorAll(".past-session").length - 7].getBoundingClientRect().top));
+    const was = await high();
+    await goesBy(3, { mark: "g3", sittings: { count: 22, some: [newer(2), newer(1), grown, ...others.slice(0, 9)] } });
+    is("further down, all of what was there stays", await until(() => document.querySelectorAll(".past-session").length === 22) && new Set(await list()).size === 22);
+    await page.waitForTimeout(200);
+    is("and does not move", Math.abs((await high()) - was) <= 1, [was, await high()]);
+    const looks = (await asked("history_look")).length;
+    await page.evaluate(() => { lookedAt = -Infinity; document.dispatchEvent(new Event("visibilitychange")); });
+    is("who comes back to the window has what was heard meanwhile", await until((looks) => window.FAKE_ASKED.filter(([name]) => name === "history_look").length === looks + 1, looks));
+
+    // It is behind Back when more was heard.
+    await page.click("#go-library");
+    await until(() => shown && here.kind === "library");
+    await page.evaluate(() => { Object.assign(window.FAKE_HEARD, { mark: "g4", listens: 1900 }); window.FAKE_BROUGHT = {}; lookedAt = -Infinity; return lookForListens(); });
+    await page.click("#back");
+    is("Back has what was heard meanwhile", await until(() => document.querySelector(".past-numbers dd").textContent === "1,900") && await page.evaluate(() => document.querySelectorAll(".past-session").length === 22));
+    await page.close();
+
+    // The day turns, and the computer is taken to another zone.
+    page = await open(WIDE, "", true, { before: `{
+      const Real = Date, begun = Real.now();
+      window.SHIFT = new Real("2026-12-31T23:58:00").getTime() - begun;
+      window.Date = class extends Real {
+        constructor(...given) { given.length ? super(...given) : super(Real.now() + window.SHIFT); }
+        static now() { return Real.now() + window.SHIFT; }
+      };
+    }` });
+    await page.click("#go-history");
+    await reads("All time");
+    const field2 = page.locator(".past-ask .field");
+    await field2.fill("last 7 days");
+    await reads("Last 7 days");
+    await page.waitForTimeout(300);
+    const days = (await asked("history")).length;
+    await page.evaluate(() => { window.FAKE_HEARD = { mark: "new day", listens: 77 }; window.SHIFT += 3 * 60000; });
+    is("a page that is left open over midnight becomes the new day's by itself", await until(() => document.querySelector(".past-numbers dd").textContent === "77", null, 8000) && (await asked("history")).length === days + 1);
+    is("with what was typed, and the keyboard still there", await page.evaluate(() => { const field = document.querySelector(".past-ask .field"); return field.value === "last 7 days" && document.activeElement === field && document.querySelector(".past-name").textContent === "Last 7 days"; }));
+    await page.waitForTimeout(5500);
+    is("and is left alone from there on", (await asked("history")).length === days + 1);
+    await page.evaluate(() => {
+      const own = Intl.DateTimeFormat.prototype.resolvedOptions;
+      Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...own.call(this), timeZone: "Asia/Tokyo" }; };
+      Date.prototype.getTimezoneOffset = () => -540;
+    });
+    await field2.fill("");
+    await until(() => document.querySelector(".past-name").textContent === "All time");
+    is("in another zone its clock counts from there on", JSON.stringify((await asked("history")).at(-1).zone.at(-1)[1]) === "540", (await asked("history")).at(-1).zone);
+
+    // A calendar that is left behind. What listens on the window is counted from here on.
+    await page.evaluate(() => {
+      window.LISTENS = [];
+      const { addEventListener: add, removeEventListener: remove } = window;
+      window.addEventListener = function (kind, does, how) { if (kind.startsWith("pointer")) window.LISTENS.push({ kind, does, signal: how?.signal }); return add.call(this, kind, does, how); };
+      window.removeEventListener = function (kind, does, how) { window.LISTENS = window.LISTENS.filter((one) => one.kind !== kind || one.does !== does); return remove.call(this, kind, does, how); };
+    });
+    await field2.fill("mira");
+    await until(() => document.querySelector(".past-name").textContent === "mira");
+    await page.click("#go-library");
+    await until(() => shown && here.kind === "library");
+    await page.click("#go-history");
+    await until(() => shown && here.kind === "history" && document.querySelector(".past-name").textContent === "All time");
+    await page.locator(".past-square").nth(70).hover();
+    await page.mouse.down();
+    await page.locator(".past-square").nth(72).hover();
+    await page.mouse.up();
+    is("days are drawn over, and no calendar goes on listening", await until(() => document.querySelector(".past-ask .field").value === "mar 12 2026 to mar 14 2026") && await page.evaluate(() => window.LISTENS.filter((one) => !one.signal?.aborted).length === 0), await page.evaluate(() => window.LISTENS.length));
     await page.close();
   }
 
