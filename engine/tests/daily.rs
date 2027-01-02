@@ -234,6 +234,8 @@ struct Keeps {
     /// What comes in just before the next POST, from another device.
     quicker: Option<Value>,
     posts: usize,
+    /// Where Atlas's own is asked in its place.
+    real: Option<String>,
 }
 
 impl Keeps {
@@ -247,6 +249,12 @@ impl Keeps {
     }
 
     fn answer(&mut self, call: &Call) -> Reply {
+        if let Some(real) = &self.real {
+            let (agent, at): (ureq::Agent, _) = (ureq::Agent::config_builder().http_status_as_error(false).build().into(), format!("{real}/api/daily-mix?{}", call.raw_query));
+            let sent = if call.request_line.starts_with("POST") { agent.post(at.trim_end_matches('?')).header("Content-Type", "application/json").send(&call.body[..]) } else { agent.get(&at).call() };
+            let mut answer = sent.unwrap();
+            return Reply::page(answer.status().as_u16(), "application/json", &answer.body_mut().read_to_vec().unwrap());
+        }
         if let Some(status) = self.instead {
             return Reply::page(status, "application/json", br#"{"error":"not found"}"#);
         }
@@ -463,4 +471,22 @@ fn the_mix_of_the_version_before_is_given_to_all_when_nobody_was_quicker() {
     }
     home.atlas(|atlas| atlas.instead = None);
     assert_eq!((home.on("the PC"), home.on("the iPhone"), home.everybodys()), (pc.clone(), pc.clone(), pc));
+}
+
+/// The pretend one above could take what the real one refuses, so this is Atlas's own `server/atlas_mix.py`.
+#[test]
+#[ignore = "needs tools/nas-try-connect.sh"]
+fn with_atlass_own_keeper_all_devices_have_one() {
+    let home = Home::new("real");
+    home.atlas.lock().unwrap().real = Some(std::env::var("ATLAS_REAL").expect("tools/nas-try-connect.sh says where it is"));
+    let given = |device: &str| serde_json::from_str::<Value>(&std::fs::read_to_string(home.file(device)).unwrap()).unwrap()["given"].clone();
+    let first = names(&home.asks("the PC", DAY, true, 3));
+    if given("the PC") != true {
+        return println!("           this Atlas keeps no Daily mix");
+    }
+    assert_eq!((home.on("the iPhone"), given("the iPhone")), (first.clone(), json!(true)));
+    let second = names(&home.asks("the iPhone", DAY, true, 31));
+    assert_ne!(second, first);
+    assert_eq!((home.on("the PC"), second.len()), (second, SONGS));
+    println!("           one Daily mix on both, and a new one too");
 }

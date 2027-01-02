@@ -127,6 +127,28 @@ fn the_other_device_has_it_at_once() {
     sends(json!({"do": "next"}));
     mac.until(&pc, "the next song, from afar", SOON, is_song("s-4"));
 
+    // An Atlas that knows no `name` takes it out of what a device does.
+    if mac.sees(&pc)["takes"].as_array().unwrap().contains(&json!("name")) {
+        mac.connect.rename_there(me.as_str().unwrap(), "Living room").unwrap();
+        mac.until(&pc, "a name given from afar", SOON, |device| device["name"] == "Living room");
+    }
+    let from = json!({"kind": "album", "id": "al-1", "name": "Souvlaki", "cover": "al-b2_66f1a2b3"});
+    let here = mac.table.playing.told()["songs"].clone();
+    mac.connect.plays(me.as_str().unwrap(), &songs(), 1, &from).unwrap();
+    mac.until(&pc, "a queue that was picked for it on the other one", SOON, |device| device["song"]["id"] == "s-2" && device["playing"] == true && device["queue"]["of"] == 4);
+    assert!(mac.table.playing.told()["songs"] == here && !mac.table.playing.goes(), "and here nothing has changed");
+    // Another device made the Daily mix.
+    let told = || pc.table.app.mixes.load(Ordering::SeqCst);
+    let (before, began) = (told(), Instant::now());
+    let sent = agent().post(real("/api/daily-mix")).header("Content-Type", "application/json").send(&br#"{"day":"2026-12-16","songs":["s-1","s-2"],"instead":""}"#[..]).unwrap();
+    if sent.status().as_u16() == 200 {
+        while told() == before {
+            assert!(began.elapsed() < SOON, "waited a second for the Daily mix");
+            thread::sleep(Duration::from_millis(5));
+        }
+        println!("{:>6} ms  another Daily mix", began.elapsed().as_millis());
+    }
+
     // Atlas is started again while a song plays.
     agent().get(real("/test/again")).call().unwrap();
     pc.table.jump(1);
