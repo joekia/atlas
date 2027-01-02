@@ -4,6 +4,7 @@ Joey, Jan 1, 2027: pick the album's cover by eye, change what it is called, and 
 The apps' engine asks the addresses below; what each answers is in hub/BUILD-JAN-1.md, part 4, "Doctor's side".
 
   GET  api/album/<Navidrome's id>                      what it is now
+  GET  api/album/<id>/songs                            every song of its release, and which file is which (wholealbum1, below)
   GET  api/album/<id>/folder?title=&disambig=          what its folder would be called
   GET  api/album/<id>/covers, /releases                what the last look found
   GET  api/album/<id>/changes?key=                     what importing it as one of those would change
@@ -22,6 +23,11 @@ be done twice, so after a stop in the middle it goes on where it was. While one 
 
 Undo, for 14 days: old covers wait in the library's trash, old tags in album/<job>/keep.json. Only what the job changed goes back,
 so words or a key that came since stay.
+
+The whole album (wholealbum1, Jan 2, 2027): the album's page in the apps shows the songs of the release that aren't in the library too.
+Doctor lines them up (lined_up in library_doctor.py), Atlas adds the wishlist (album_behind). It answers from what is known; a release
+nobody looked up yet is asked of MusicBrainz in the background, and not at all when the files' own numbers say that all are there.
+hub/BUILD-JAN-2.md, part 6.
 
 Loaded by library_doctor.py; its helpers are reached through D() at call time. Run by itself with "look" or "get" it asks Apple Music
 and the Cover Art Archive, or fetches a cover and makes a moving one, in a process of its own, with the same code as the commands
@@ -128,6 +134,12 @@ def nd_songs(**which):
 
 def find(nd):
     """(beets' album, {song in beets: its number in Navidrome}) of an album by Navidrome's number. By the files, never by name."""
+    a, songs, rest = on_page(nd)
+    return a, {**songs, **(in_navidrome(rest) if rest else {})}
+
+
+def on_page(nd):
+    """(beets' album, {song in beets: its number in Navidrome} of the songs Navidrome has on that album, the album's other songs in beets)."""
     d = D()
     if not d.nd_on():
         raise No("Doctor has no Navidrome login, so it can't tell which album this is.", "navidrome", 503)
@@ -149,8 +161,37 @@ def find(nd):
     if not a:
         raise No("This album isn't in beets, so Doctor can't change it. Import it in the Inbox first.", "unknown", 404)
     songs = {str(at[0]): sid for at, sid in found if at}
-    rest = [i for i in a.items() if str(i.id) not in songs]
-    return a, {**songs, **(in_navidrome(rest) if rest else {})}
+    return a, songs, [i for i in a.items() if str(i.id) not in songs]
+
+
+def whole(nd):
+    """Every song of the album's release in its order, and which of them is which file. MusicBrainz is asked in the background, never here."""
+    a, songs, rest = on_page(nd)
+    d, elsewhere = D(), in_navidrome(rest) if rest else {}
+    its = sorted((i for i in map(d.song_facts, a.items()) if i["exists"]), key=lambda i: (i["disc"], i["track"]))
+    mbid = a.mb_albumid if MBID.match(a.mb_albumid or "") else None
+    out = {"ok": True, "id": nd, "aid": a.id, "title": a.album, "artist": a.albumartist, "year": a.year or None, "state": "none", "why": None,
+           "release": {"id": mbid, "group": a.mb_releasegroupid or None} if mbid else None, "rows": [], "others": []}
+    if not mbid:
+        return out
+    release = d.mb_release(mbid, fetch=False)
+    if not release:
+        gone, discs, expected = d.completeness(its)
+        if expected and not gone and not discs and len(its) >= expected:
+            return dict(out, state="whole")
+    if not release or d.mb_old(release):
+        d.mb_prefetch([mbid], first=True)
+    if not release:
+        why = d._mb["errors"].get(mbid)
+        return dict(out, state="failed", why="MusicBrainz doesn't have this release any more." if "404" in why else "MusicBrainz doesn't answer right now.") if why \
+            else dict(out, state="looking")
+    rows, extras = d.lined_up(its, release)
+    here = [r for r in rows if r["item"] and r["pos"] != r["abs"]]
+    through = len([r for r in here if r["item"]["track"] == r["abs"]]) * 2 > len(here)          # the files are counted through all discs
+    nid = lambda i: songs.get(str(i["id"])) or elsewhere.get(str(i["id"]))
+    return dict(out, state="known", others=[nid(i) for i in extras if nid(i)], rows=[
+        {"disc": r["disc"], "no": r["abs"] if through else r["pos"], "title": r["title"], "artist": r["artist"], "ms": r["length"], "recording": r["rec"],
+         "here": bool(r["item"]), "song": nid(r["item"]) if r["item"] else None, "apart": bool(r["item"]) and str(r["item"]["id"]) in elsewhere} for r in rows])
 
 
 def in_navidrome(items):
@@ -1150,7 +1191,8 @@ def get(path, query):
                 with open(home("pics", parts[1]), "rb") as f:
                     return 200, f.read()
             raise No("That picture isn't there any more.", "gone", 404)
-        what = {1: lambda: about(parts[0]), 2: {"folder": lambda: folder(parts[0], q.get("title"), q.get("disambig")), "covers": lambda: covers_found(parts[0]),
+        what = {1: lambda: about(parts[0]), 2: {"songs": lambda: whole(parts[0]),
+                                                "folder": lambda: folder(parts[0], q.get("title"), q.get("disambig")), "covers": lambda: covers_found(parts[0]),
                                                 "releases": lambda: releases_found(parts[0]), "changes": lambda: changes(parts[0], q.get("key"))}.get(parts[-1])}.get(len(parts))
         if not what:
             raise No("Doctor doesn't know that.", "unknown", 404)

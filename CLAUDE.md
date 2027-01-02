@@ -480,6 +480,14 @@ the normal way from then on.
   fetch covers, words, tempo and genres again or write over what Joey typed; only fields that differ are written. Navidrome 0.66 puts a
   mark of the picture in a cover's number and makes it some seconds after its scan, so a cover's job waits for that (`cover_mark`). Every step is
   written down before it is done and can be done twice. Run `tests/navidrome/album.sh` and `tests/beets/album_*.sh` (from nas-check) after any change there.
+- **The whole album (Doctor 2.29.0, server 0.6.86, wholealbum1; Joey, Jan 2, 2027: "autopopulate the other songs that aren't there and have it be
+  able to be bookmarked"):** the album's page in the apps shows the release's songs that aren't in the library, greyed, each with a bookmark.
+  Doctor lines them up (`lined_up`, which goes on where `tracklist` stops; `GET api/album/<Navidrome's id>/songs`), Atlas adds the wishlist
+  (`album_behind`, the same address below `/atlas/`). **What is there must never show as missing:** a file goes on a row by its track's number, its
+  recording, its title, or its place with the same length; videos are left out as beets does. It answers from `mb-cache.json`. A release that
+  isn't in it is asked of MusicBrainz by `mb_prefetch`, in the background, before the others; none is asked when the files' own numbers say that
+  all are there. "Bookmark all" is one wish for the album, a clean copy (`why: replace`, `ref`): a plain one would count as arrived at once. So
+  would a song whose name is in the library already, so its wish is one too. The form is in `hub/BUILD-JAN-2.md`, part 6. `tests/test_whole_album.py`.
 - **English under foreign lyrics (0.6.71, english1; Joey, Dec 26: "Yes, install it", about the translator):** `server/atlas_english.py`,
   `GET`/`POST api/english`. Which songs are foreign goes by their words (`sort_out`), and only the languages that were tried
   and passed get any (`LANGUAGES`; `docs/english-lyrics-trial.md` has the counts, try another one the same way first). The translator

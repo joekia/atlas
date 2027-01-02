@@ -3100,6 +3100,74 @@ def playlist_behind(nid):
                          "hunting": bool(wants["deepcrate"]["on"] and not wants["deepcrate"]["paused"])}}
 
 
+# ---------------------------------------------------------------- the whole album (wholealbum1)
+# The album's page in the apps shows the songs of its release that aren't in the library too, each with a bookmark (Joey, Jan 2, 2027).
+# Doctor says which songs those are (doctor_album.whole): it has the releases and the files. Atlas adds the wishlist, and what to send
+# to it. The form is hub/BUILD-JAN-2.md, part 6.
+
+DOCTOR_URL = os.environ.get("ATLAS_DOCTOR_URL", "http://127.0.0.1:8020/doctor").rstrip("/")
+
+
+def album_at_doctor(nd):
+    """(status, answer) of Doctor for an album by Navidrome's number."""
+    try:
+        with urllib.request.urlopen("%s/api/album/%s/songs" % (DOCTOR_URL, nd), timeout=20) as r:
+            return 200, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            d = json.loads(e.read())
+            return e.code, {"error": text(d["msg"]), "why": text(d.get("why"))}
+        except (ValueError, KeyError, TypeError):
+            return 503, {"error": "Doctor couldn't tell.", "why": "doctor"}
+    except (OSError, ValueError):
+        return 503, {"error": "Doctor doesn't answer right now.", "why": "doctor"}
+
+
+def album_behind(nd):
+    """(status, answer): every song of the release of an album, by Navidrome's number, with what is on the wishlist for it and for the
+    album, and what the wishlist takes to put it there ("wish")."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", nd):
+        return 404, {"error": "That isn't an album's number.", "why": "gone"}
+    code, d = album_at_doctor(nd)
+    if code != 200:
+        return code, d
+    idx, wants = have_index() or {}, wants_view()
+    waits = [w for w in wants["items"] if not w["have"]]
+    songs = {k: w for w in reversed(waits) if w["kind"] == "song" for k in (w["key"], w.get("mbid")) if k}
+    told = lambda w: w and {f: w.get(f) for f in ("id", "kind", "title", "hold", "dl")}
+    ref, group = "a%d" % d["aid"], (d["release"] or {}).get("group")
+    its = next((w for w in waits if w["kind"] == "album" and (w["key"] == want_key("album", d["artist"], d["title"]) or (group and w.get("mbid") == group)
+                or (w.get("ref") == ref and norm_title(w["title"]) == norm_title(d["title"])))), None)
+    rows, year = [], str(d["year"] or "")
+    for r in d["rows"]:
+        row = {"disc": r["disc"], "no": r["no"], "title": r["title"], "artist": r["artist"] or d["artist"], "length": (r["ms"] or 0) / 1000,
+               "song": r["song"], "here": r["here"], "apart": r["apart"], "want": None, "wish": None, "elsewhere": None}
+        if not r["here"]:
+            keys = [want_key("song", row["artist"], row["title"]), want_key("song", d["artist"], row["title"]), r["recording"]]
+            row["want"] = told(next((songs[k] for k in keys if k in songs), None) or its)
+            wish = {"kind": "song", "title": row["title"], "artist": row["artist"], "album": d["title"], "year": year, "mbid": r["recording"] or "", "source": "musicbrainz"}
+            # A song of that name is in the library, on another album or as another take: a plain wish would count as arrived at once.
+            row["wish"] = dict(wish, **({"why": "replace", "note": "Clean copy: For the album \u201c%s\u201d" % d["title"]} if want_have(wish, idx)
+                                        else {"note": "From the album \u201c%s\u201d" % d["title"]}))
+            row["elsewhere"] = song_elsewhere(r["recording"], ref, idx)
+        rows.append(row)
+    gone = sum(not r["here"] for r in rows)
+    wish = {"kind": "album", "title": d["title"], "artist": d["artist"], "year": year, "mbid": group or "", "why": "replace", "ref": ref, "source": "doctor",
+            "note": "Clean copy: Missing %d of %d songs" % (gone, len(rows))} if gone else None
+    return 200, {"album": {"id": nd, "title": d["title"], "artist": d["artist"], "state": d["state"], "why": d["why"], "rows": rows, "others": d["others"],
+                           "want": told(its), "wish": wish, "hunting": bool(wants["deepcrate"]["on"] and not wants["deepcrate"]["paused"])}}
+
+
+def song_elsewhere(recording, ref, idx):
+    """{"song", "album", "album_id"} when the very same recording is in the library on another album than ref ("a548")."""
+    k = (idx.get("rec") or {}).get(recording or "")
+    t = (idx.get("t") or {}).get(k) or []
+    album, song = t[4] if len(t) > 4 else None, (idx.get("nd") or {}).get(k)
+    at = at_navidrome(album) if album and album != ref else {}
+    name = ((match_now().get("albums") or {}).get(album) or [""])[0]
+    return {"song": song, "album": name, "album_id": at["nd"]} if at and song and name else None
+
+
 def playlist_wish(pid):
     """Put every missing song of a playlist on the wishlist. Returns what was added, for the toast and its Undo."""
     p = playlists_view(pid)
@@ -6138,6 +6206,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_part(new, REPAIR_TYPES.get(os.path.splitext(new)[1].lower(), "application/octet-stream"), (("Cache-Control", "no-store"),))
             if path == "/api/wants":
                 return self.send(200, json.dumps(wants_view(), ensure_ascii=False))
+            if path.startswith("/api/album/") and path.endswith("/songs"):        # the whole album (wholealbum1)
+                code, res = album_behind(path[len("/api/album/"):-len("/songs")])
+                return self.send(code, json.dumps(res, ensure_ascii=False), cache="no-cache")
             if path == "/api/playlists" and q.get("nd"):        # the one behind a playlist in Navidrome (plgap1)
                 return self.send(200, json.dumps(playlist_behind(q["nd"][0]), ensure_ascii=False), cache="no-cache")
             if path == "/api/playlists":

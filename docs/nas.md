@@ -88,7 +88,8 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
   Secrets, never print them: `atlas/deepcrate.json`, `atlas/pg.txt`, `atlas/slskd.json` (Atlas's slskd key, slskdkey1),
   `atlas/listenbrainz-token.txt` (Joey's ListenBrainz token, topsongs1; put in with
   `sudo python3 /mnt/Main/apps/beets/config/beets/scripts/lb_token.py`, taken out with `--clear` behind it).
-- `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
+- `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `mb-cache.json` (the songs of releases, from
+  MusicBrainz: the incomplete albums', and those somebody opened in an app; it can be fetched again), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`, `backfill-keys.jsonl` (every song file the
   fill-in wrote a key into: the key, and the file's size and time before and after; songkey1), `keys-on` (the key
   step's switch: no file, no keys written), `album/` (an album's settings, albumset1: `jobs.json`, what was done to albums in the

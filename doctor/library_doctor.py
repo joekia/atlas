@@ -222,6 +222,20 @@ def duplicate_groups(asum, by_album):
     return [(sorted(ids), sorted(reasons[root])) for root, ids in members.items() if len(ids) > 1]
 
 
+def song_facts(it):
+    """What Doctor wants to know of a song in beets, and whether its file is there."""
+    path = p(it.path)
+    size = fsize(path)
+    return {"id": it.id, "path": path, "size": size, "exists": size >= 0,
+            "title": it.title, "artist": it.artist, "album": it.album,
+            "album_id": it.album_id, "track": it.track or 0,
+            "tracktotal": it.tracktotal or 0, "disc": it.disc or 1,
+            "disctotal": it.disctotal or 0, "format": (it.format or "").upper(),
+            "bitdepth": it.bitdepth or 0, "samplerate": it.samplerate or 0,
+            "length": it.length or 0, "mb_trackid": it.mb_trackid or "",
+            "mb_releasetrackid": it.get("mb_releasetrackid") or ""}
+
+
 def scan():
     t0 = time.time()
     ignore = load_ignore()
@@ -231,17 +245,8 @@ def scan():
     path_count = defaultdict(int)
     info = {}
     for it in items:
-        path = p(it.path)
-        size = fsize(path)
-        info[it.id] = {"id": it.id, "path": path, "size": size, "exists": size >= 0,
-                       "title": it.title, "artist": it.artist, "album": it.album,
-                       "album_id": it.album_id, "track": it.track or 0,
-                       "tracktotal": it.tracktotal or 0, "disc": it.disc or 1,
-                       "disctotal": it.disctotal or 0, "format": (it.format or "").upper(),
-                       "bitdepth": it.bitdepth or 0, "samplerate": it.samplerate or 0,
-                       "length": it.length or 0, "mb_trackid": it.mb_trackid or "",
-                       "mb_releasetrackid": it.get("mb_releasetrackid") or ""}
-        path_count[path] += 1
+        info[it.id] = song_facts(it)
+        path_count[info[it.id]["path"]] += 1
         if it.album_id:
             by_album[it.album_id].append(info[it.id])
 
@@ -503,7 +508,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.28.0"
+DOCTOR_VERSION = "2.29.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -523,7 +528,8 @@ def mb_ua():
     return _ua["v"]
 MB_WS = os.environ.get("DOCTOR_MB_URL", "https://musicbrainz.org/ws/2").rstrip("/")
 _mb_lock = threading.Lock()
-_mb = {"cache": None, "queue": [], "busy": False, "last": 0.0, "errors": {}}
+_mb = {"cache": None, "queue": [], "busy": False, "last": 0.0, "errors": {}, "failed": {}}
+MB_AGAIN = 600          # seconds until a release that MusicBrainz didn't give is asked for again, when somebody wants to see it
 
 
 def mb_cache():
@@ -553,25 +559,31 @@ def mb_fetch(mbid):
         data = json.load(resp)
     return {
         "title": data.get("title"), "date": data.get("date"), "country": data.get("country"),
-        "artist": credit(data.get("artist-credit")), "fetched": time.strftime("%Y-%m-%d"),
+        "artist": credit(data.get("artist-credit")), "fetched": time.strftime("%Y-%m-%d"), "v": 2,      # mb_old
         "media": [{"position": m.get("position") or n + 1, "format": m.get("format"), "title": m.get("title"),
                    "tracks": [{"id": t.get("id"), "pos": t.get("position"), "number": t.get("number"),
                                "title": t.get("title"), "length": t.get("length"),
-                               "artist": credit(t.get("artist-credit"))} for t in m.get("tracks") or []]}
+                               "artist": credit(t.get("artist-credit")), "rec": (t.get("recording") or {}).get("id"),
+                               "video": bool((t.get("recording") or {}).get("video"))} for t in m.get("tracks") or []]}
                   for n, m in enumerate(data.get("media") or [])],
     }
 
 
-def mb_release(mbid, fetch=True):
+def mb_old(release):
+    """Kept before a track's recording, and whether it is a video, were written down (Doctor 2.29). Good until MusicBrainz has been asked once more."""
+    return release.get("v", 1) < 2
+
+
+def mb_release(mbid, fetch=True, anew=False):
     with _mb_lock:
         hit = mb_cache().get(mbid)
-    if hit or not fetch or not mbid:
+    if hit and not anew or not fetch or not mbid:
         return hit
     try:
         rel_ = mb_fetch(mbid)
     except Exception as e:
-        _mb["errors"][mbid] = str(e)
-        return None
+        _mb["errors"][mbid], _mb["failed"][mbid] = str(e), time.time()
+        return hit
     with _mb_lock:
         mb_cache()[mbid] = rel_
         _mb["errors"].pop(mbid, None)
@@ -579,26 +591,34 @@ def mb_release(mbid, fetch=True):
     return rel_
 
 
-def mb_prefetch(mbids):
-    """Look up any uncached releases in the background so pages never wait on the network."""
+def mb_prefetch(mbids, first=False):
+    """Look up any uncached releases in the background so pages never wait on the network. first: somebody has that album open, so it goes
+    before the others, and one that failed is tried again after a while."""
     with _mb_lock:
         cache = mb_cache()
-        todo = [m for m in dict.fromkeys(mbids) if m not in cache and m not in _mb["errors"]]
-        _mb["queue"] = todo
-        if not todo or _mb["busy"]:
+        if first:
+            for m in mbids:
+                if time.time() - _mb["failed"].get(m, 0) > MB_AGAIN:
+                    _mb["errors"].pop(m, None)
+        todo = [m for m in dict.fromkeys(mbids) if (m not in cache or mb_old(cache[m])) and m not in _mb["errors"]]
+        _mb["queue"] = list(dict.fromkeys(todo + _mb["queue"] if first else _mb["queue"] + todo))
+        if not _mb["queue"] or _mb["busy"]:
             return
         _mb["busy"] = True
 
     def run():
-        try:
-            while True:
-                with _mb_lock:
-                    if not _mb["queue"]:
-                        break
-                    mbid = _mb["queue"].pop(0)
-                mb_release(mbid)
-        finally:
-            _mb["busy"] = False
+        while True:
+            with _mb_lock:
+                if not _mb["queue"]:
+                    _mb["busy"] = False
+                    return
+                mbid = _mb["queue"].pop(0)
+                hit = mb_cache().get(mbid)
+            if not hit or mb_old(hit):
+                try:
+                    mb_release(mbid, anew=True)
+                except Exception as e:             # it couldn't be written down
+                    print("musicbrainz:", e, flush=True)
     threading.Thread(target=run, daemon=True).start()
 
 
@@ -619,10 +639,38 @@ def tracklist(album_items, release):
             if it:
                 used.add(it["id"])
             rows.append({"disc": m["position"], "pos": t["pos"], "number": t["number"], "title": t["title"],
-                         "artist": t["artist"], "length": t["length"], "item": it,
+                         "artist": t["artist"], "length": t["length"], "item": it, "rec": t.get("rec"),
+                         "unheard": t.get("video") or m.get("format") in UNHEARD or t["title"] == "[data track]",
                          "multi": len(release["media"]) > 1, "abs": offset + (t["pos"] or 0)})
         offset += len(m["tracks"])
     extras = [i for i in album_items if i["id"] not in used]
+    return rows, extras
+
+
+UNHEARD = {"Data CD", "DVD", "DVD-Video", "Blu-ray", "HD-DVD", "VCD", "SVCD", "UMD", "VHS"}        # beets' ignored_media: it never asks for their files
+
+
+def lined_up(album_items, release):
+    """tracklist for somebody who wants to know what is missing (the album's page in the apps, Fixes): (rows, extras).
+    Videos and data tracks without a file are left out, as beets does. And a file that is on no row is tried on the rows that are still
+    open, or a song that is there would count as missing: files that were bought or matched elsewhere have no number of this release's,
+    or another one. Each file goes on one row: the same recording, the same title, or the same place with the same name or length."""
+    rows, extras = tracklist(album_items, release)
+    rows = [r for r in rows if r["item"] or not r["unheard"]]
+
+    def near(r, i):
+        return i["disc"] == r["disc"] and i["track"] in (r["pos"], r["abs"])
+
+    def titled(r, i, how):
+        return how(r["title"] or "") == how(i["title"] or "") != ""
+    for same in (lambda r, i: r["rec"] and r["rec"] == i["mb_trackid"],
+                 lambda r, i: near(r, i) and titled(r, i, str.casefold), lambda r, i: titled(r, i, str.casefold),
+                 lambda r, i: near(r, i) and titled(r, i, norm), lambda r, i: titled(r, i, song_title),
+                 lambda r, i: near(r, i) and r["length"] and abs(r["length"] / 1000 - i["length"]) <= 3):
+        for r in rows:
+            if not r["item"]:
+                r["item"] = next((i for i in extras if same(r, i)), None)
+                extras = [i for i in extras if i is not r["item"]]
     return rows, extras
 
 
@@ -2689,7 +2737,7 @@ def view_incomplete(r):
     for a in r["incomplete"]:
         release = mb_release(a["mb_albumid"], fetch=False) if a["mb_albumid"] else None
         if release:
-            tl, _ = tracklist(by_album[a["id"]], release)
+            tl, _ = lined_up(by_album[a["id"]], release)
             gone = [t for t in tl if not t["item"]]
             miss = "<br>".join(f"<span style='color:var(--warn)'>{esc(trackno(t))}</span> {esc(t['title'])}" for t in gone[:8])
             if len(gone) > 8:
@@ -2739,7 +2787,7 @@ def view_album(r, aid):
                                 f"{a['samplerate'] / 1000:g} kHz" if a["samplerate"] else "") if x)
     meta = " · ".join(str(x) for x in (a["year"], a["country"], a["label"], a["catalognum"]) if x)
     if release:
-        rows_, extras = tracklist(its, release)
+        rows_, extras = lined_up(its, release)
         missing = [t for t in rows_ if not t["item"]]
         trs = []
         for t in rows_:
@@ -3281,7 +3329,7 @@ def api_fine_filter(r, f, files, ignore):
 
 def api_missing_titles(release, its):
     try:
-        rows, _ = tracklist(its, release)
+        rows, _ = lined_up(its, release)
     except Exception:
         return None, None
     return [x["title"] for x in rows if not x["item"]], len(rows)
