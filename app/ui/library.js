@@ -393,7 +393,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs", "Absent"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Songs", "Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs", "Absent"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs", "Absent"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Songs", "Albums"],
   explore: ["Albums"], favorites: ["Albums"], loved: ["Songs"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -452,7 +452,7 @@ function fillShowsMenu(kinds) {
   for (const [kind, all] of SHOWS.filter(([name]) => kinds.includes(name))) {
     column(kind, all.map(([name, words]) => switchRow(words, shows.has(name), (on) => setShow(name, on))));
   }
-  if (kinds.includes("Absent") && view.querySelector(".absent")) column(pageSeen().kind === "thisday" ? "Years" : "Playlists", [absentSwitch()]);
+  if (kinds.includes("Absent") && view.querySelector(".absent")) column({ album: "Albums", thisday: "Years" }[pageSeen().kind] || "Playlists", [absentSwitch()]);
   if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, setPhotos)]);
   if (kinds.includes("Playlists")) column("Playlists", [switchRow("AudioMuse playlists", audiomuseShown, setAudiomuse), switchRow("Your months", monthsShown, setMonths)]);
 }
@@ -711,6 +711,7 @@ const places = {
     told.catch(() => {});
     const got = await tauri.core.invoke("album", { id: place.id, have: have ? have[0] : null });
     if (got.same) {
+      place.whole?.ask();
       return null;
     }
     const album = got.page;
@@ -724,8 +725,8 @@ const places = {
         about.append(el("p", "body", album.artist));
       }
     }
-    const facts = [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""];
-    about.append(el("p", "ma-data", facts.filter(Boolean).join("  //  ")));
+    const facts = el("p", "ma-data", [album.year, plural(album.tracks.length, "song", "songs"), album.seconds ? clock(album.seconds) : ""].filter(Boolean).join("  //  "));
+    about.append(facts);
     const songs = songsOf(album);
     const from = { kind: "album", id: album.id, name: album.name, cover: album.cover };
     const head = el("div", "album-head release"), page = { place, album, head };
@@ -746,20 +747,23 @@ const places = {
 
     const rows = el("div", "tracks album-songs");
     let disc;
-    songs.forEach((song, at) => {
+    for (const song of songs) {
       if (album.discs > 1 && song.disc !== disc) {
         disc = song.disc;
         rows.append(el("p", "ma-label", disc ? `Disc ${disc}` : "No disc number"));
       }
       // Pressing a song lines the whole album up and starts at that song.
-      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, at, from)));
-    });
+      rows.append(songRow(song, song.track, song.artist && song.artist !== album.artist ? song.artist : "", () => playSongs(songs, songs.indexOf(song), from)));
+    }
+    // The songs of its release that are not here come in behind it (absent.js).
+    place.whole = null;
+    const under = el("div", "absent-told whole-told"), none = el("div", "absent-told whole-none"), whole = songs.length ? wholeAlbum({ place, album, facts, rows, songs, under, none }) : null;
     const story = el("div", "story-place");
-    await storyPlace(told, `the album ${album.name}`, story);
+    await Promise.all([storyPlace(told, `the album ${album.name}`, story), have && whole?.soon()]);
     const light = (page.light = sleeveLight(place.id, head));
     lightFrom(light, lightCovers([album]));
     albumSetOn(page);
-    return { title: "Album", nodes: [light, head, story, rows], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
+    return { title: "Album", nodes: [light, head, under, story, rows, none], empty: album.tracks.length ? "" : "Navidrome lists no songs on this album.", marks: [got.mark] };
   },
 
   async search(place, have) {
@@ -1004,7 +1008,10 @@ function returnTo(from, to) {
 // Back brings them and when ATLAS comes to the front, unless that was done just now. When nothing is new, nothing is drawn.
 const LIVING = ["playlists", "playlist", "favorites"], JUST_NOW = 15 * 1000;
 function looksAgain() {
-  if (!pageIsFree() || !lineUp || !LIVING.includes(here.kind) || document.querySelector(".in-hand")) return;
+  if (!pageIsFree() || !lineUp || document.querySelector(".in-hand")) return;
+  // Of an album, which songs it lacks.
+  if (here.whole) here.whole.ask();
+  if (!LIVING.includes(here.kind)) return;
   if (here.absentMoves || performance.now() - here.answered > JUST_NOW) refreshUnasked();
 }
 // Nobody pressed for it, so nobody is told when it fails. The record has why.

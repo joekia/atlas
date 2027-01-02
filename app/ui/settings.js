@@ -76,7 +76,7 @@ const theSettings = () => [
       some: { has: (name) => shows.has(name), set: (name, on) => setShow(name, on), among: SHOWS[1][1] } },
     { id: "artist-photos", name: "Photos of artists", what: "In the list of artists. Without them it is names only.", words: "pictures faces images",
       on: () => photosShown, set: (on) => setPhotos(on) },
-    { id: "absent-songs", name: "Songs that are not here yet", what: "Playlists and On this day show the songs that are missing in their place, in grey.", words: "missing wanted absent playlists on this day",
+    { id: "absent-songs", name: "Songs that are not here yet", what: "Playlists, albums and On this day show the songs that are missing in their place, in grey.", words: "missing wanted absent playlists albums release on this day",
       on: () => absentShown, set: (on) => setAbsent(on) },
     { id: "months", name: "Your months", what: "A playlist for each month, above your other playlists.", words: "monthly playlists",
       on: () => monthsShown, set: (on) => setMonths(on) },

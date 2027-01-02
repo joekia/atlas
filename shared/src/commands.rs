@@ -24,7 +24,7 @@ use crate::home::{Home, listed, lock, now, seed};
 
 /// Every name `Home::ask` answers to.
 pub const NAMES: &[&str] = &[
-    "about", "airplay_volume", "album", "album_set", "album_set_changes", "album_set_cover", "album_set_covers", "album_set_folder", "album_set_jobs", "album_set_name", "album_set_release", "album_set_releases", "album_set_undo", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
+    "about", "airplay_volume", "album", "album_set", "album_set_changes", "album_set_cover", "album_set_covers", "album_set_folder", "album_set_jobs", "album_set_name", "album_set_release", "album_set_releases", "album_set_undo", "album_songs", "album_story", "albums", "albums_again", "artist", "artist_look", "artist_missing", "artist_most", "artist_photos", "artist_pick", "artist_story", "artist_top", "artist_videos", "artists", "autoplay",
     "autoplay_set", "available", "backup", "backup_folder", "backup_later", "backup_remind", "backup_start", "backup_stop", "backup_videos", "chain", "chain_ends", "connect", "connect_again", "connect_app", "connect_here", "connect_name", "connect_play", "connect_send", "connect_there", "connected", "download_add", "download_remove", "download_way", "downloads", "downloads_give", "downloads_give_back", "downloads_given", "downloads_missed", "downloads_room", "downloads_take", "explore", "favorites", "fixes", "fixes_count", "fixes_song", "fixes_tell", "folder_delete", "folder_make", "folder_move",
     "folder_rename", "headphones", "headphones_pick", "history", "history_look", "history_more", "history_songs", "imports", "imports_back", "imports_bring", "imports_delete", "imports_one", "inbox", "inbox_count", "inbox_review",
     "inbox_tell", "library", "library_download", "library_keep", "library_pause", "library_retry", "library_sizes", "library_stop", "line", "list_again", "look", "look_bring", "love", "love_mark", "love_song", "lyrics", "month_make", "month_played", "moving_albums", "moving_anew", "moving_cover", "moving_far",
@@ -479,6 +479,11 @@ impl Home {
             "album" => {
                 let id = with.text("id")?;
                 browse::unless_had(album(&id), have)
+            }
+            // Every song of its release, for a page that is drawn already. `songs` are the numbers of those it has.
+            "album_songs" => {
+                let (id, songs) = (self.album_now(with.text("id")?), with.get::<Vec<String>>("songs")?);
+                browse::unless_had(Ok(if server.line().up { absent::on_album(server, &id, &songs) } else { absent::as_it_is("unsure") }), have)
             }
             // `order` is "title", "artist", "newest" or "plays".
             "songs" => {
