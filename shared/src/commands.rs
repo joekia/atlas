@@ -590,6 +590,7 @@ impl Home {
                 let shelf = pages.page(server, "playlists", || playlists::shelf(server));
                 browse::unless_had(shelf.map(|shelf| playlists::shown(shelf, audiomuse, &pins)), have)
             }
+            // Without a connection it is the copy that was kept, and has `offline`.
             "playlist" => {
                 let id = with.text("id")?;
                 let page = format!("playlist/{id}");
@@ -600,7 +601,7 @@ impl Home {
                 if with.get::<Option<bool>>("saved")? == Some(true) {
                     return Ok(pages.at_hand(server, &page, |list| Some(told(list))));
                 }
-                browse::unless_had(pages.page(server, &page, || playlists::one(server, pages, &id)).map(told), have)
+                browse::unless_had(pages.page_that_says(server, &page, || playlists::one(server, pages, &id)).map(told), have)
             }
             // With a `folder` it goes into that one.
             "playlist_make" => Ok(playlists::into_folder(server, playlists::make(server, &with.text("name")?, &songs()?)?, with.get::<Option<String>>("folder")?.as_deref())),

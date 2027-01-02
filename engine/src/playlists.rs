@@ -122,7 +122,8 @@ pub fn shown(mut shelf: Json, audiomuse: bool, pins: &[String]) -> Json {
 
 /// One playlist: its fields, and `tracks`: each song as on an album's page, with `at`, its place from 1. One that is
 /// filled by rules has them in words as `rules` (`rules::told`). One that was imported and misses songs still has them as
-/// `absent` (`absent::told`), or, when that is not known, why as `absent_why`.
+/// `absent` (`absent::told`), or, when that is not known, why as `absent_why`. The copy a page is told without a connection has
+/// `offline` too (`Snapshots::page_that_says`).
 pub fn one(server: &Server, pages: &Snapshots, id: &str) -> Result<Json, String> {
     let lists = server.playlists().map_err(in_words)?;
     let list = lists.iter().find(|list| list.id == id).ok_or("That playlist isn't there any more.")?;

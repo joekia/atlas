@@ -6,7 +6,8 @@ module.exports = async ({ part, open, is, shot }) => {
   const see = (what, given) => page.evaluate(what, given);
   const until = (what, of, timeout = 5000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
   const wait = (long) => page.waitForTimeout(long);
-  // `FAILS` is why something is not answered. `AGO` is added to what the clock says, in ms: so much later it is then.
+  // `FAILS` is why something is not answered. `AGO` is added to what the clock says, in ms: so much later it is then. With
+  // `OLD_COPY` a playlist is the copy that was kept.
   const start = async (size = { width: 1280, height: 800 }) => {
     page = await open(size, "");
     await until(() => typeof byId === "function" && !byId("top").hidden && Boolean(here) && shown);
@@ -19,7 +20,8 @@ module.exports = async ({ part, open, is, shot }) => {
           window.FAKE_ASKED.push([name, given[0]]);
           throw window.FAILS[name];
         }
-        return own(name, ...given);
+        const got = await own(name, ...given);
+        return window.OLD_COPY && name === "playlist" && got.page ? { mark: `${got.mark} old`, page: { ...got.page, offline: true } } : got;
       };
     });
   };
@@ -73,6 +75,14 @@ module.exports = async ({ part, open, is, shot }) => {
     await wait(300);
     await page.keyboard.press("Control+z");
     is("and it goes once the connection is back", await many(before.length) && (await titles()).join() === before.join());
+
+    // The Rust side found out before the page did.
+    await see(() => ((window.OLD_COPY = true), refreshUnasked()));
+    is("a playlist that is a kept copy says that there is no connection", await until(() => !lineUp && !byId("no-line").hidden) && await many(before.length));
+    const looked = (await asked("playlist")).length;
+    await see(() => (window.OLD_COPY = false));
+    is("and is asked for again once there is one", await until((looked) => lineUp && byId("no-line").hidden && window.FAKE_ASKED.filter(([name]) => name === "playlist").length > looked, looked));
+    await until(() => !again);
     await see(() => severalOut([view.querySelectorAll(".track")[0]]));
     await many(before.length - 1);
     await see(() => severalOut([view.querySelectorAll(".track")[0]]));
