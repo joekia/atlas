@@ -46,6 +46,14 @@ function stackHolds() {
   }
 }
 
+// From now on it stays for so long, and the line at its foot says so.
+function noteRuns(one, stays) {
+  const line = el("i", "note-left");
+  one.node.append(line);
+  one.clock = line.animate([{ transform: "none" }, { transform: "scaleX(0)" }], { duration: stays, fill: "forwards" });
+  one.clock.onfinish = () => stackGoes(one.node);
+}
+
 // Puts a note on the stack, for so long, or until it is sent away. When there are too many, the oldest that asks nothing leaves.
 function stackComes(node, stays = 0) {
   if (notesOpen.some((one) => one.node === node)) return;
@@ -54,12 +62,7 @@ function stackComes(node, stays = 0) {
   node.style.removeProperty("bottom");
   for (const old of node.getAnimations()) old.cancel();
   const one = { node, clock: null };
-  if (stays) {
-    const line = el("i", "note-left");
-    node.append(line);
-    one.clock = line.animate([{ transform: "none" }, { transform: "scaleX(0)" }], { duration: stays, fill: "forwards" });
-    one.clock.onfinish = () => stackGoes(node);
-  }
+  if (stays) noteRuns(one, stays);
   noteStack.append(node);
   node.classList.add("is-on");
   notesOpen.push(one);
@@ -71,6 +74,23 @@ function stackComes(node, stays = 0) {
   stackSettles();
   stackHolds();
   if (!isCalm()) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+}
+
+// One that waited says in its own place what came of it, and leaves after that.
+function stackTurns(node, next, stays) {
+  const one = notesOpen.find((other) => other.node === node);
+  if (!one) return stackComes(alone(next), stays);
+  const wide = node.offsetWidth;
+  node.replaceWith(next);
+  next.classList.add("is-on");
+  one.node = next;
+  noteRuns(one, stays);
+  stackSettles();
+  stackHolds();
+  if (isCalm()) return;
+  const how = { duration: 260, easing: "ease-out" };
+  next.animate([{ width: `${wide}px` }, { width: `${next.offsetWidth}px` }], how);
+  for (const part of next.querySelectorAll(".note-title, .note-keys")) part.animate([{ opacity: 0 }, { opacity: 1 }], how);
 }
 
 // To the left, out of the window. One that was made for this is gone then.
@@ -106,11 +126,12 @@ new MutationObserver(stackSettles).observe(byId("bar-said"), { childList: true, 
 const signOf = (name, size = 14, more = "") => `<svg${more} width="${size}" height="${size}" viewBox="0 0 14 14" aria-hidden="true">${SIGNS[name]}</svg>`;
 
 // What was just done, in one line: words, a name and words, and one key when there is something to do, its way back as a rule. A second
-// one about the same thing takes the first one's place.
-function shortNote({ icon, before = "", name, words, about, key, act }) {
-  const node = el("article", "note is-short"), lead = el("span", "note-lead"), line = el("p", "note-title"), keys = el("div", "note-keys");
+// one about the same thing takes the first one's place. With `wrong` it says why it was not done, in as many lines as it needs. With
+// `wide` it is as wide as its words, within reason.
+function shortNote({ icon, before = "", name, words, wrong, wide, about, key, act }) {
+  const node = el("article", `note is-short${wide ? " is-wide" : ""}`), lead = el("span", "note-lead"), line = el("p", `note-title${wrong ? " is-wrong" : ""}`, wrong), keys = el("div", "note-keys");
   lead.innerHTML = signOf(icon, 14, icon === "loved" ? ' class="is-loved"' : "");
-  line.append(...(before ? [el("span", "", before), " "] : []), el("b", "", name), ...(words ? [" ", el("span", "", words)] : []));
+  if (!wrong) line.append(...(before ? [el("span", "", before), " "] : []), el("b", "", name), ...(words ? [" ", el("span", "", words)] : []));
   keys.append(press("ma-btn", () => {
     stackGoes(node);
     act();

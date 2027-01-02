@@ -69,6 +69,12 @@ off it), See it for the update, and Show for the rest. A press anywhere else on 
 about the same song takes the first one's place. What was done to an album is told in one too: the sign, the album's name in 600, what was done, and
 Undo (which the album's settings have for 14 days). Without an Undo (a moving cover that is ready, something that did not work) its key is Show, and it stays 8 seconds.
 
+**One that waits, and then says what came of it** (Jan 2, 2027, "Play there"; `playThere` in `app/ui/there.js`): "Starting on **Kitchen**" has no line and no key,
+and stays until the answer is there. Then the same note says "**Modal Soul** plays on Kitchen", with Control it, for 5 seconds, or in red why not, in as many lines
+as it takes, for 8. The words change with a fade and the width with them (260 ms); the note does not leave and come again. It is as wide as its words, 372 at least and
+half the window or 580 at most. When there is too little room the device's name is cut first, and the song's from 62% of the line. A second one for the same device takes the
+first one's place, and what came of the first is not told any more.
+
 ## The list
 
 - A bell between History and Settings. A white square at its corner (9 px) says that something in it is new. It goes when the list is opened.
