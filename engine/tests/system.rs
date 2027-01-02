@@ -238,7 +238,7 @@ fn two_songs_of_a_long_queue_say_all_that_the_controls_show() {
     assert_eq!(shown(&queue.for_controls(), &deck("playing", "s-0")), None, "nothing is lined up");
     for (at, repeat) in [(0, "off"), (2500, "off"), (4998, "off"), (4999, "off"), (4999, "all"), (4999, "one")] {
         queue.play(&json!(songs), at).unwrap();
-        queue.set_repeat(repeat).unwrap();
+        queue.repeat(repeat).unwrap();
         let (near, song) = (queue.for_controls(), deck("playing", &format!("s-{at}")));
         assert_eq!(near["songs"].as_array().unwrap().len(), if at == 4999 { 1 } else { 2 });
         let told = shown(&near, &song);

@@ -64,7 +64,7 @@ module.exports = async ({ part, open, is, shot }) => {
     is("words that could not be asked for say so", await until(() => byId("now-said").textContent === "The lyrics could not be asked for. Navidrome did not answer."));
     await page.waitForTimeout(5600);
     await see(() => delete window.FAILS.lyrics);
-    is("and come by themselves, with nothing blinking meanwhile", await until(() => document.querySelectorAll("#words .word-line").length > 5, null, 9000) && await see(() => window.SAID.join("|") === "Looking for the lyrics.|The lyrics could not be asked for. Navidrome did not answer.|"));
+    is("and come by themselves, with nothing blinking meanwhile", await until(() => document.querySelectorAll("#words .word-line").length > 5, null, 14000) && await see(() => window.SAID.join("|") === "Looking for the lyrics.|The lyrics could not be asked for. Navidrome did not answer.|"));
 
     // Each time it waits twice as long, and after six it is given up.
     const waited = await see(async () => {

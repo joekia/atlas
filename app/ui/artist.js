@@ -236,24 +236,24 @@ async function artistFilm(stage, film, wanted = () => true) {
   });
   video.src = lookAddress(film);
   stage.append(video);
-  let seen = false;
-  const turn = () => (seen && !document.hidden && (!roomIsOpen() || stage.closest("#room")) ? letMove(video, "artist's video") : video.pause());
-  stage.tend = turn;
-  new IntersectionObserver((all) => {
-    seen = all.at(-1).isIntersecting;
-    turn();
-  }).observe(stage);
-  document.addEventListener("visibilitychange", function again() {
-    if (stage.isConnected) turn();
-    else document.removeEventListener("visibilitychange", again);
-  });
+  stage.tend = () => (stage.isSeen && !document.hidden && (!roomIsOpen() || stage.closest("#room")) ? letMove(video, "artist's video") : video.pause());
+  filmsEye.observe(stage);
   return true;
 }
 
-// Has the videos at the top of a page look again whether they can be seen.
+// One for all of them: an observer or a listener of its own would keep every page with a video that is left behind.
+const filmsEye = new IntersectionObserver((all) => {
+  for (const { target, isIntersecting } of all) {
+    target.isSeen = isIntersecting;
+    target.tend();
+  }
+});
+
+// Has the videos at the top of a page, and those across the room, look again whether they can be seen.
 function tendFilms() {
-  for (const stage of document.querySelectorAll(".artist-stage")) if (stage.tend) stage.tend();
+  for (const stage of document.querySelectorAll(".artist-stage, .room-reel")) if (stage.tend) stage.tend();
 }
+document.addEventListener("visibilitychange", tendFilms);
 
 document.addEventListener("scroll", (event) => {
   const stage = event.target === scroller() && document.querySelector(".artist-stage");

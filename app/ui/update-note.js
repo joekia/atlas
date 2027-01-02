@@ -95,10 +95,10 @@ function openUpdate() {
   for (const [label, words, name] of [["New version", versionWords(ready), "update-new"], ["Current version", versionWords({ version: updates.version, number: updates.running }), "update-now"]]) {
     facts.append(el("dt", "ma-label", label), el("dd", `ma-data ${name}`, words));
   }
-  const go = boxKey("Update", null, "submit");
+  const go = boxKey("Update", null, "submit"), says = el("p", "small", "ATLAS closes and opens again. Your song waits where it was.");
   keys.append(go, boxKey("Later", () => answerWith(null)));
   ground.setAttribute("aria-hidden", "true");
-  part.append(ground, icon, el("h2", "", updates.canary ? "ATLAS Canary" : "ATLAS"), facts, el("p", "small", "ATLAS closes and opens again. Your song waits where it was."), keys);
+  part.append(ground, icon, el("h2", "", updates.canary ? "ATLAS Canary" : "ATLAS"), facts, says, keys);
   part.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (part.classList.contains("is-going")) return;
@@ -109,6 +109,7 @@ function openUpdate() {
       await tauri.core.invoke("update_restart");
     } catch (why) {
       note(`update: it could not be put in. ${why}`);
+      Object.assign(says, { className: "small is-wrong", textContent: String(why) });
       part.classList.remove("is-going");
       [go.disabled, go.textContent] = [false, "Update"];
     }

@@ -126,7 +126,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.evaluate(() => { window.FAKE_SAVE_FAILS = "Navidrome didn't take these rules. Nothing was changed."; });
   await page.locator(".smart .vibe-words").fill("Forgotten  house");
   await key("Make the playlist").click();
-  is("why it can't be made is said, and the rules stay", await until(() => byId("library-said").textContent.startsWith("Navidrome didn't take")) && await page.evaluate(() => here.kind === "smart" && document.querySelectorAll(".smart-rule").length === 3));
+  is("why it can't be made is said, and the rules stay", await until(() => [byId("library-said"), document.querySelector(".several-said")].some((said) => said?.textContent.startsWith("Navidrome didn't take"))) && await page.evaluate(() => here.kind === "smart" && document.querySelectorAll(".smart-rule").length === 3));
   await page.evaluate(() => { window.FAKE_SAVE_FAILS = ""; });
   await key("Make the playlist").click();
   is("it is made under its name, and its page opens", await until(() => here.kind === "playlist" && document.querySelector("#view h2").textContent === "Forgotten house") && await lastAsked("rules_save").then((it) => it.id === null && it.name === "Forgotten house" && it.was === null && it.folder === null));

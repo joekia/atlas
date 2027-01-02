@@ -120,16 +120,25 @@ async function lovedPlace(place, have) {
   return { title: "Favorites", nodes: songs.length ? [favoriteBand(songs, seconds), rows] : [], empty: songs.length ? "" : NOTHING_LOVED, marks: [got.mark], saved: got.saved };
 }
 
-// Does something once an element of the library comes near what is on show.
+// Does something once an element of the library comes near what is on show. One observer looks for all that are as near: with one of
+// its own, a page that was left before that stays in memory for good.
+const nearEyes = new Map(), nearActs = new WeakMap();
 function onceNear(thing, act, near = "300px") {
-  const eye = new IntersectionObserver((all) => {
-    if (all.some((one) => one.isIntersecting)) {
-      eye.disconnect();
-      act();
+  const root = libraryScrolls(), which = `${root.id} ${near}`, eye = nearEyes.get(which) || new IntersectionObserver((all) => {
+    for (const { target, isIntersecting } of all) {
+      const does = isIntersecting && nearActs.get(target);
+      if (!does) continue;
+      nearActs.delete(target);
+      eye.unobserve(target);
+      does();
     }
-  }, { root: libraryScrolls(), rootMargin: near });
+  }, { root, rootMargin: near });
+  nearEyes.set(which, eye);
+  // (looked at already, it is told of anew)
+  eye.unobserve(thing);
+  nearActs.set(thing, act);
   eye.observe(thing);
-  return eye;
+  return { disconnect: () => nearActs.delete(thing) && eye.unobserve(thing) };
 }
 
 // An artist who is loved: a wide photo with the logo or the name on it. Without a photo, the colours of the
