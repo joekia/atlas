@@ -728,14 +728,22 @@ fn the_dial_says_the_same_for_both_where_both_are_as_loud() {
 
 // ---- The queue stops, and what is kept
 
+/// Takes one song out after the other, until there is none.
+fn takes_all_out(queue: &mut Queue) -> Then {
+    while queue.len() > 1 {
+        queue.remove(queue.len() - 1).unwrap();
+    }
+    queue.remove(0).unwrap()
+}
+
 #[test]
 fn a_queue_that_stops_silences_whoever_plays() {
     let mut table = Table::playing(2);
-    assert_eq!(table.change(|queue| queue.clear()), [Do::Stop]);
+    assert_eq!(table.change(takes_all_out), [Do::Stop]);
     let shown = table.shown();
     assert_eq!((&shown["song"], &shown["sound"], &shown["goes"], &shown["keys"]["play"]["can"]), (&Json::Null, &json!(""), &json!(false), &json!(false)));
     let mut table = Table::in_other(1);
-    table.change(|queue| queue.clear());
+    table.change(takes_all_out);
     assert_eq!(table.shown()["other"], Json::Null);
 }
 
@@ -743,7 +751,7 @@ fn a_queue_that_stops_silences_whoever_plays() {
 fn a_song_that_was_not_answered_for_yet_does_not_start_after_a_stop() {
     let mut table = Table::new(2);
     let asked = table.press_song(0, 0.0);
-    table.change(|queue| queue.clear());
+    table.change(takes_all_out);
     table.asks(|player, here| player.answered(here, asked, &json!({"then": "web", "play": 1})));
     assert_eq!((table.shown()["other"].clone(), table.sign()), (Json::Null, "play".to_string()));
 }

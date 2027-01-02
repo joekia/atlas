@@ -397,7 +397,7 @@ fn downloads_the_album(folder: &Folder, chain: &Chain, navidrome: &FakeNavidrome
 fn a_download_is_whole_without_a_connection_and_with_the_cache_folder_gone() {
     let (folder, chain, navidrome) = (Folder::new(), Chain::default(), navidrome_with_an_album());
     downloads_the_album(&folder, &chain, &navidrome);
-    drop(navidrome);
+    navidrome.goes_away();
     finds_the_download(&folder, &chain);
 }
 
@@ -411,7 +411,8 @@ fn a_download_of_the_version_before_gets_its_page_and_covers_too() {
     let list = list_in(&folder);
     let old = || {
         let mut told: Json = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
-        assert!(told.as_object_mut().unwrap().remove("made").is_some());
+        // (not there yet when ATLAS was open for a moment only: it is written once Navidrome was asked again)
+        told.as_object_mut().unwrap().remove("made");
         std::fs::write(&list, told.to_string()).unwrap();
     };
 
@@ -439,7 +440,7 @@ fn a_download_of_the_version_before_gets_its_page_and_covers_too() {
             std::fs::rename(&file, to.join(file.file_name().unwrap())).unwrap();
         }
     }
-    drop(navidrome);
+    navidrome.goes_away();
     {
         let (home, _news) = home(&folder.0, &chain);
         home.ask("session", json!({})).unwrap();
