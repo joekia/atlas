@@ -161,7 +161,7 @@ impl Fixes {
             "send" => json!({"op": "intake_stuck_send", "name": what["name"]}),
             "out-stuck" => json!({"op": "intake_stuck_trash", "name": what["name"]}),
             "ghost" => json!({"op": "nd_remove", "id": id}),
-            "ghosts" => json!({"op": "nd_remove_all"}),
+            "ghosts" => return self.take_off(server, &what["ids"]),
             "rescan" => json!({"op": "nd_rescan"}),
             "check" => json!({"op": "health_run"}),
             // Atlas's part of a repair. How it stands comes with the page.
@@ -181,7 +181,7 @@ impl Fixes {
         if act == "check" {
             *held(&self.began) = Some(Instant::now());
         }
-        if matches!(act, "keep" | "out" | "off" | "ghost" | "ghosts") {
+        if matches!(act, "keep" | "out" | "off" | "ghost") {
             *held(&self.albums) = None;
         }
         if let Some(keys) = answer["undo"]["keys"].as_array().filter(|keys| !keys.is_empty()) {
@@ -214,6 +214,18 @@ pub fn hear(server: &Server, song: &Json) -> Result<Json, String> {
     let found = found.map(browse::a_song).ok_or("Navidrome does not have this song.")?;
     Ok(if song["new"].is_object() { repair::as_guest(found, &song["new"]) } else { found })
 }
+
+    /// Takes these off Navidrome's list, one by one. Doctor's own way to take all of them off asks Navidrome anew which they are:
+    /// then songs may be among them whose folder was only out of reach for a moment, and how often they were played is gone.
+    fn take_off(&self, server: &Server, ids: &Json) -> Result<Json, String> {
+        let ids = ids.as_array().map_or(&[][..], Vec::as_slice);
+        for (gone, id) in ids.iter().enumerate() {
+            if let Err(why) = self.tell(server, &json!({"act": "ghost", "id": id})) {
+                return Err(if gone == 0 { why } else { format!("Only {gone} of {} went: {why}", ids.len()) });
+            }
+        }
+        Ok(json!({"said": format!("{} {} off Navidrome's list.", songs(ids.len() as u64), if ids.len() == 1 { "is" } else { "are" }), "undo": null}))
+    }
 
 // ---- In words
 
@@ -713,13 +725,15 @@ fn the_rest(state: &Value, now: Now) -> Vec<Json> {
         .collect();
     parts.push(part("bare", "Folders without music", "What an album left behind when it went.", bare));
 
-    let ghosts: Vec<Json> = (each(&state["navidrome"]["missing"]).iter())
-        .map(|one| row(format!("n{}", text(&one["id"])), text(&one["title"]), in_a_line([Some(text(&one["artist"]).to_string()), Some(text(&one["album"]).to_string())]), vec![key("Take it off", json!({"act": "ghost", "id": one["id"]}))]))
+    let missing = each(&state["navidrome"]["missing"]);
+    let goes = |who: String, they: &str| format!("{who} from Navidrome's list, and how often you played {they} goes too. No file is touched.");
+    let ghosts: Vec<Json> = (missing.iter())
+        .map(|one| row(format!("n{}", text(&one["id"])), text(&one["title"]), in_a_line([Some(text(&one["artist"]).to_string()), Some(text(&one["album"]).to_string())]), vec![asking("Take it off", json!({"act": "ghost", "id": one["id"]}), goes(format!("{} goes", text(&one["title"])), "it"), "Take it off", None)]))
         .collect();
     let many = ghosts.len();
     let mut ghosts = part("ghosts", "Still on Navidrome's list", "Their files are gone. Navidrome keeps them in its list, with their plays, until they are taken off.", ghosts);
     if many > 1 {
-        ghosts["keys"] = json!([asking("Take them all off", json!({"act": "ghosts"}), format!("{} go from Navidrome's list, and how often you played them goes too. No file is touched.", plural(many as u64, "song", "songs")), "Take them off", None)]);
+        ghosts["keys"] = json!([asking("Take them all off", json!({"act": "ghosts", "ids": missing.iter().map(|one| &one["id"]).collect::<Vec<_>>()}), goes(format!("{} go", plural(many as u64, "song", "songs")), "them"), "Take them off", None)]);
     }
     parts.push(ghosts);
     parts.retain(|part| part["count"] != 0);

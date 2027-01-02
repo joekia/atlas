@@ -361,6 +361,10 @@ function fixesPanel() {
   };
 
   root.check = trayKey("Look now", async () => {
+      // A key that is at work stays the one it is.
+      const keys = JSON.stringify(now.keys);
+      if (part.drawn === keys || part.keys.querySelector(":disabled")) continue;
+      part.drawn = keys;
     root.check.disabled = true;
     try {
       await fixTell(page ? page.check.what : { act: "check" });
