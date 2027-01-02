@@ -572,6 +572,53 @@ fn a_list_played_while_shuffle_is_on_starts_with_the_song_pressed_and_shuffles_t
 }
 
 #[test]
+fn the_rest_of_a_long_list_follows_what_was_on_show_of_it() {
+    let rest = |names: &str| songs(names).as_array().unwrap().clone();
+    let mut queue = playing("abc", 1);
+    let since = queue.since();
+    // One that is in the queue already, because the list has moved on meanwhile, does not come twice.
+    assert!(queue.goes_on(&rest("cdef"), since, 5));
+    assert_eq!(line(&queue), "a[b]cdef");
+    assert!(queue.songs().iter().all(|song| song.get("added").is_none()), "nobody added them by hand");
+    assert!(!queue.goes_on(&rest("def"), since, 5), "nothing is new in that");
+
+    // What autoplay had lined up, because the list seemed to end, makes room. What was added by hand does not.
+    let mut queue = playing("abc", 2);
+    queue.add(&json!([{"id": "s-x", "title": "x", "auto": true}]), false).unwrap();
+    queue.add(&songs("y"), false).unwrap();
+    assert!(queue.goes_on(&rest("de"), queue.since(), 5));
+    assert_eq!(line(&queue), "ab[c]yde");
+
+    // Another list was played meanwhile, or what follows was cleared: they come too late.
+    let mut queue = playing("abc", 0);
+    let since = queue.since();
+    queue.play(&songs("xyz"), 0).unwrap();
+    assert!(!queue.goes_on(&rest("def"), since, 5));
+    assert_eq!(line(&queue), "[x]yz");
+    queue.clear_rest().unwrap();
+    assert!(!queue.goes_on(&rest("def"), queue.since(), 5));
+    assert_eq!(line(&queue), "[x]");
+
+    // Shuffled, they are among the others, and the order to go back to is that of the list.
+    let mut queue = Queue::new();
+    queue.shuffle(true, 11);
+    queue.play(&songs("abc"), 1).unwrap();
+    assert!(queue.goes_on(&rest("defghijklm"), queue.since(), 5));
+    assert!(line(&queue).starts_with("[b]") && queue.is_shuffled());
+    assert!(!order(&queue)[1..].starts_with("ac") && !order(&queue)[1..].starts_with("ca"), "the ones that were on show do not all come first: {}", order(&queue));
+    assert_eq!(sorted(&order(&queue)), "abcdefghijklm");
+    queue.shuffle(false, 0);
+    assert_eq!(line(&queue), "a[b]cdefghijklm");
+
+    // No more than a queue holds.
+    let many = |from: usize, to: usize| -> Vec<Value> { (from..to).map(|n| json!({"id": format!("s-{n}")})).collect() };
+    let mut queue = Queue::new();
+    queue.play(&json!(many(0, 100)), 0).unwrap();
+    assert!(queue.goes_on(&many(100, MOST + 50), queue.since(), 5));
+    assert_eq!(queue.len(), MOST);
+}
+
+#[test]
 fn shuffle_with_nothing_current_or_nothing_at_all() {
     let mut queue = Queue::new();
     queue.add(&songs("abcdefgh"), false).unwrap();

@@ -3262,12 +3262,12 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.locator(".fav-band .box-light.is-lit").waitFor({ timeout: 5000 });
     await page.locator(look ? ".fav-still.is-lit" : ".fav-artist .box-light.is-lit").first().waitFor({ timeout: 5000 });
     await page.waitForTimeout(800);
-    onFavorites.push(...await readable(sleeve, [[".fav-name", 3], [".fav-band .ma-data", 4.5], [".fav-song .card-title", 4.5], [".fav-song .small", 4.5], [".fav-artist-name", 3], [".fav-artist .ma-data", 4.5]],
+    onFavorites.push(...await readable(sleeve, [[".fav-name", 3], [".fav-band .ma-data", 4.5], [".fav-band .shelf-all", 4.5], [".fav-song .card-title", 4.5], [".fav-song .small", 4.5], [".fav-artist-name", 3], [".fav-artist .ma-data", 4.5]],
       ".fav-top, .fav-strip, .fav-artist-words > * { opacity: 0 !important; }"));
   }
   const dimFavorites = onFavorites.filter(({ clear, least }) => clear < least);
   if (dimFavorites.length) console.log(`     too dim: ${dimFavorites.map(({ sleeve, one, clear }) => `${one} on ${sleeve} ${clear}`).join("; ")}`);
-  is("small words can be read in the boxes of Favorites", onFavorites.length === 30 && !dimFavorites.length);
+  is("small words can be read in the boxes of Favorites", onFavorites.length === 35 && !dimFavorites.length);
   await shot(page, "favorites-photo");
   await page.evaluate(() => {
     Object.assign(window, { FAKE_SLEEVE: null, FAKE_LOOK: null, FAKE_LOVED: { songs: [], seconds: 0, albums: [], artists: [] } });
@@ -3508,6 +3508,8 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await require("./absent-steps.js")({ part, open, whole, is, shot });
   await require("./imports-steps.js")({ part, open, whole, is, shot });
   await require("./library-steps.js")({ part, open, whole, is, shot });
+  await require("./lists-steps.js")({ part, open, is, shot });
+  await require("./loved-steps.js")({ part, open, is, shot });
   await require("./wishes-steps.js")({ part, open, whole, is, shot });
   await require("./repair-steps.js")({ part, open, is, shot });
   await require("./lines-steps.js")({ part, open, whole, is, shot });

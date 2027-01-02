@@ -7,15 +7,21 @@
 
 // ---- Hearts
 
-// The heart of an album or an artist. `thing` is what the page shows of it.
+// The heart of an album or an artist. `thing` is what the page shows of it. Every page of it that is kept for Back says the same.
 function loveKey(kind, thing) {
   const key = press("ma-icon online-only love-key", () => does(key, async () => {
-    thing.loved = (await tauri.core.invoke("love_mark", { kind, id: thing.id, on: !thing.loved })).loved;
-    if (kind === "album") markAlbums(thing.id, thing.loved);
+    const { loved } = await tauri.core.invoke("love_mark", { kind, id: thing.id, on: !thing.loved });
+    key.drawLove(loved);
+    for (const other of everywhere(".love-key")) if (other.dataset.love === key.dataset.love) other.drawLove(loved);
+    if (kind === "album") markAlbums(thing.id, loved);
     lovesChanged();
-  }).then(draw));
-  const draw = () => buttonIcon(key, thing.loved ? "loved" : "love", thing.loved ? "Loved. Press to take it back" : `Love this ${kind}`);
-  draw();
+  }));
+  key.dataset.love = `${kind} ${thing.id}`;
+  key.drawLove = (loved) => {
+    thing.loved = loved;
+    buttonIcon(key, loved ? "loved" : "love", loved ? "Loved. Press to take it back" : `Love this ${kind}`);
+  };
+  key.drawLove(Boolean(thing.loved));
   return key;
 }
 
@@ -62,10 +68,10 @@ function markSongs(id, loved) {
   }
 }
 
-// Something is loved now, or not any more. The page of what is loved is asked for again, now or once it is back.
+// Something is loved now, or not any more. The pages of what is loved are asked for again, now or once they are back.
 function lovesChanged() {
-  stales("favorites");
-  if (here && here.kind === "favorites") refresh(true);
+  stales("favorites", "loved");
+  if (here && ["favorites", "loved"].includes(here.kind)) refresh(true);
 }
 
 // ---- The page
@@ -74,14 +80,22 @@ function lovesChanged() {
 const BAND_COVERS = 8;
 const FROM_LOVED = { kind: "favorites", name: "Favorites" };
 
-// Every song that is loved: its name, its keys, and the songs side by side. They are scrolled sideways.
-function favoriteSongs(songs, seconds) {
-  const band = el("section", "fav-band");
-  const top = el("div", "fav-top"), words = el("div");
-  words.append(el("h2", "fav-name", "Favorites"), el("p", "ma-data", [plural(songs.length, "song", "songs"), seconds && longClock(seconds), "every song you love"].filter(Boolean).join("  //  ")));
-  const keys = el("div", "artist-keys");
+// The light of every song that is loved, with its name and its keys. `more` comes after the facts.
+function favoriteBand(songs, seconds, ...more) {
+  const band = el("section", "fav-band"), top = el("div", "fav-top"), words = el("div"), keys = el("div", "artist-keys");
+  words.append(el("h2", "fav-name", "Favorites"), el("p", "ma-data", [plural(songs.length, "song", "songs"), seconds && longClock(seconds), "every song you love"].filter(Boolean).join("  //  ")), ...more);
   keys.append(...playKeys("Favorites", FROM_LOVED, (act) => () => act(songs)));
   top.append(words, keys);
+  band.append(top);
+  boxLight(band, [...new Set(songs.map((song) => song.cover).filter(Boolean))].slice(0, BAND_COVERS));
+  return band;
+}
+
+// On Favorites the songs stand in it side by side, and are scrolled sideways. Its name and the words under it lead to all of them.
+function favoriteSongs(songs, seconds) {
+  const all = press("shelf-all", () => go({ kind: "loved" }), "All loved songs"), band = favoriteBand(songs, seconds, all), name = band.querySelector(".fav-name");
+  name.classList.add("is-way");
+  name.addEventListener("click", () => all.click());
   const strip = el("div", "fav-strip");
   strip.append(...songs.map((song, at) => {
     const one = press("fav-song", () => {
@@ -92,20 +106,31 @@ function favoriteSongs(songs, seconds) {
     one.append(songCover(song), el("span", "card-title", song.title || "No title"), el("span", "small", song.artist));
     return one;
   }));
-  band.append(top, strip);
-  boxLight(band, [...new Set(songs.map((song) => song.cover).filter(Boolean))].slice(0, BAND_COVERS));
+  band.append(strip);
   return band;
 }
 
-// Does something once an element comes near what is on show.
-function onceNear(thing, act) {
+const NOTHING_LOVED = "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page.";
+
+// Every song that is loved, one under the other as in the other lists of songs.
+async function lovedPlace(place, have) {
+  const got = await atHand(place, {}, have, "favorites");
+  if (got.same) return null;
+  const { songs, seconds } = got.page, rows = el("div", "tracks");
+  rows.append(...songs.map((song, at) => songOfAny(song, () => playSongs(songs, at, FROM_LOVED))));
+  return { title: "Favorites", nodes: songs.length ? [favoriteBand(songs, seconds), rows] : [], empty: songs.length ? "" : NOTHING_LOVED, marks: [got.mark], saved: got.saved };
+}
+
+// Does something once an element of the library comes near what is on show.
+function onceNear(thing, act, near = "300px") {
   const eye = new IntersectionObserver((all) => {
     if (all.some((one) => one.isIntersecting)) {
       eye.disconnect();
       act();
     }
-  }, { root: scroller(), rootMargin: "300px" });
+  }, { root: libraryScrolls(), rootMargin: near });
   eye.observe(thing);
+  return eye;
 }
 
 // An artist who is loved: a wide photo with the logo or the name on it. Without a photo, the colours of the
@@ -168,6 +193,5 @@ async function favoritesPlace(place, have) {
     column("Artists", artists.map(favoriteArtist), el("div", "fav-artists"), "None yet. An artist has a heart on their page.");
     nodes.push(columns);
   }
-  const empty = "Nothing is loved yet. The heart on the player bar is for the song that plays. Albums and artists have one on their page.";
-  return { title: "Favorites", nodes, empty: nodes.length ? "" : empty, marks: [got.mark], saved: got.saved };
+  return { title: "Favorites", nodes, empty: nodes.length ? "" : NOTHING_LOVED, marks: [got.mark], saved: got.saved };
 }

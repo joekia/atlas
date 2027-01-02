@@ -17,7 +17,7 @@ use audio_probe::offline::Snapshots;
 use audio_probe::queue::{Queue, SavedQueue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::waveform::Waveforms;
-use audio_probe::{airplay, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
+use audio_probe::{airplay, browse, downloads, credits, fixes, history, inbox, looks, mixing, moving, picks, playing, room, rules, sound, stories, videos, wishes};
 use serde_json::{Value as Json, json};
 
 /// How many covers are asked of Navidrome at once. A page of albums wants dozens. Navidrome turns callers
@@ -157,6 +157,24 @@ impl Parts {
                 // The queue was changed while the songs were picked. If it still wants more, they are picked anew.
                 (Ok(songs), false) if !songs.is_empty() => this.top_up(),
                 (Ok(_), false) => {}
+            }
+        });
+    }
+
+    /// The songs that were just played are the beginning of all songs in this order: the ones after the first `from` follow them
+    /// (`Queue::goes_on`). On a thread of its own, because Navidrome takes seconds for thousands. The song that was pressed plays meanwhile.
+    pub fn line_up_after(self: &Arc<Self>, order: String, from: usize) {
+        let (Ok(server), since) = (self.server(), lock(&self.queue).since()) else { return };
+        let this = self.clone();
+        std::thread::spawn(move || {
+            let Some(playing) = this.playing.get().and_then(Weak::upgrade) else { return };
+            match browse::songs_after(&server, &order, from) {
+                Ok(songs) => {
+                    if playing.lines_up(|queue| queue.goes_on(&songs, since, seed())) {
+                        this.fetch_ahead();
+                    }
+                }
+                Err(why) => playing.note(&format!("queue: the songs after these could not be lined up. {why}")),
             }
         });
     }
