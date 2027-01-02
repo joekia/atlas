@@ -2227,9 +2227,9 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await shot(page, "songs-menu");
   await page.keyboard.press("Escape");
   is("Esc closes the menu", !(await shown(page, "shows-menu")));
-  await page.locator("#view > .ma-btn").click();
-  await page.waitForTimeout(300);
-  is("More adds the next hundred", (await page.locator("#view .track").count()) === 200);
+  // (pressed where it is: once it is scrolled to, the next hundred come by themselves and it goes, see lists-steps.js)
+  await page.locator("#view > .ma-btn").evaluate((key) => key.click());
+  is("More adds the next hundred", await page.waitForFunction(() => document.querySelectorAll("#view .track").length === 200, null, { timeout: 5000 }).then(() => true, () => false));
   await page.locator("#view .track >> nth=150").click();
   const played = await page.evaluate(() => window.FAKE_ASKED.filter(([name]) => name === "queue_play").pop()[1]);
   is("a press lines up the songs on show and starts there", played.songs.length === 200 && played.at === 150);

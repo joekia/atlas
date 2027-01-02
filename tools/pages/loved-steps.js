@@ -5,6 +5,8 @@
 module.exports = async ({ part, open, is, shot }) => {
   if (!part("loved")) return;
   const page = await open({ width: 1280, height: 800 });
+  // (a press that can't be made is a check that misses, and not half a minute)
+  page.setDefaultTimeout(5000);
   const see = (what, given) => page.evaluate(what, given);
   const until = (what, of, timeout = 5000) => page.waitForFunction(what, of, { timeout }).then(() => true, () => false);
   const asked = (name) => see((name) => window.FAKE_ASKED.filter(([one]) => one === name).map(([, given]) => given), name);
@@ -18,7 +20,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await until(() => here.kind === "favorites" && shown);
   const way = page.locator(".fav-band .shelf-all");
   is("Favorites has a way to all the songs that are loved", await way.isVisible().catch(() => false));
-  await way.click({ timeout: 1000 }).catch(() => {});
+  await way.click().catch(() => {});
   is("they are one under the other, with their name, their keys and the tab", await until(() => here.kind === "loved" && shown && document.querySelectorAll("#view .track").length === 24) && await see(() =>
     /^24 songs .* every song you love$/.test(document.querySelector(".fav-band .ma-data").textContent) && document.querySelectorAll(".fav-band .artist-keys button").length === 3 && !document.querySelector(".fav-strip") && byId("go-favorites").classList.contains("is-on")));
   await page.waitForTimeout(900);
@@ -31,7 +33,7 @@ module.exports = async ({ part, open, is, shot }) => {
   const played = (await asked("queue_play")).pop();
   is("a press on one plays from there on", played?.at === 4 && played.songs.length === 24 && played.from.kind === "favorites");
   const before = (await asked("favorites")).length;
-  await page.locator("#view .track .track-heart").nth(2).click({ force: true, timeout: 1000 }).catch(() => {});
+  await page.locator("#view .track .track-heart").nth(2).click({ force: true }).catch(() => {});
   is("a heart that is taken back has the list asked for again", await until((before) => window.FAKE_ASKED.filter(([name]) => name === "favorites").length > before, before));
   await page.click("#back");
   is("Back leads to Favorites", await until(() => here.kind === "favorites" && shown && document.querySelector(".fav-strip")));
@@ -93,7 +95,7 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.waitForTimeout(700);
   await shot(page, "artist-best");
   const mark = page.locator(".artist-best .absent .want-key").first();
-  await mark.click({ timeout: 1000 }).catch(() => {});
+  await mark.click().catch(() => {});
   is("the bookmark puts one that is not here on the wishlist", await until(() => document.querySelector(".artist-best .absent .absent-line")?.textContent === "On your wishlist") && (await asked("want_add")).pop().what.source === "top-songs");
   // How light its sign is, and the ground it stands on.
   const sign = () => see(() => {
@@ -107,10 +109,10 @@ module.exports = async ({ part, open, is, shot }) => {
   await page.waitForTimeout(400);
   is("its sign can be seen, pointed at and not", pointed < -120 && (await sign()) > 120);
   await shot(page, "artist-best-wanted");
-  await page.locator(".artist-best .track .track-title").nth(1).click({ timeout: 1000 }).catch(() => {});
+  await page.locator(".artist-best .track .track-title").nth(1).click().catch(() => {});
   const line = (await asked("queue_play")).pop();
   is("a press on one plays the ones that are here", line.at === 1 && line.songs.length === 4 && line.from.kind === "artist");
-  await page.locator(".artist-best .shelf-all").click({ timeout: 1000 }).catch(() => {});
+  await page.locator(".artist-best .shelf-all").click().catch(() => {});
   now = await best();
   is("More brings all twenty, and goes", now.rows.length === 20 && now.rows[19].startsWith("20 ") && !(await page.locator(".artist-best .shelf-all").isVisible()) && await see(() => Boolean(document.activeElement.closest(".artist-best"))));
   await see(() => refresh(true));

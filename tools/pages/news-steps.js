@@ -174,8 +174,10 @@ module.exports = async ({ part, open, whole, is, shot }) => {
   await wait(2500);
   is("nobody is signed in: nothing opens, and nothing is counted", !(await isOpen()) && (await kept()) !== "1");
   await page.close();
-  page = await open(WIDE, "", false, { releases: 1 });
+  // (out of sight until the search box has the keyboard: on a slow machine the release was quicker)
+  page = await open(WIDE, "", false, { releases: 1, before: () => Object.defineProperty(document, "hidden", { configurable: true, get: () => window.OUT_OF_SIGHT !== false }) });
   await page.focus("#search");
+  await see(() => (window.OUT_OF_SIGHT = false));
   await wait(3500);
   is("it does not open over the search box in use", !(await isOpen()) && (await kept()) !== "1");
   await see(() => {
