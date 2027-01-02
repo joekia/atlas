@@ -396,7 +396,9 @@ impl Library {
         drop(names);
         gone.iter().for_each(|name| drop(self.note.along.remove(name)));
         let along = &self.note.along;
-        all.retain(|one| !is_still(along.get(&one.name), &one.sign) || (along[&one.name] == one.sign && !is_there(&one.name)));
+        // A cover that Navidrome does not have is not there, and a page always is, also one without any lyrics.
+        let is_lost = |one: &Along| (along[&one.name] == one.sign || !one.name.starts_with('/')) && !is_there(&one.name);
+        all.retain(|one| !is_still(along.get(&one.name), &one.sign) || is_lost(one));
         self.due = all;
         gone
     }
@@ -831,7 +833,12 @@ impl Downloads {
         if let Some(dir) = desk.downloads_dir().map(|dir| dir.join(COMING)) {
             halves(&dir).iter().filter(|half| !half.split_once('.').is_some_and(|(name, _)| halfs.contains(name))).for_each(|half| drop(fs::remove_file(dir.join(half))));
         }
-        let is_there = |name: &str| if name.starts_with('/') { desk.cover_stays(server, name) } else { name.starts_with("moving/") || pages.stays(&name_of(server, name)) };
+        let moving = self.moving.get().map(|moving| moving.staying(server)).unwrap_or_default();
+        let is_there = |name: &str| match name.strip_prefix("moving/") {
+            Some(album) => moving.contains(album),
+            None if name.starts_with('/') => desk.cover_stays(server, name),
+            None => pages.stays(&name_of(server, name)),
+        };
         let gone = library.sort(known.as_deref(), &moves, playlists, is_there);
         forget(own, desk, server, pages, gone.iter());
         let is_making = library.is_small() && !library.list.exact;

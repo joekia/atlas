@@ -322,6 +322,23 @@ fn what_sounds_the_same_is_never_fetched_again() {
     assert_eq!(asked, Vec::<String>::new());
 }
 
+/// A device that was set up from a backup has the list and none of the files: no backup has the folder with the songs.
+#[test]
+fn what_is_gone_from_the_device_comes_again() {
+    let mut rig = Rig::new(Nas::small());
+    rig.app.download(Form::Opus);
+    rig.app.until("all of it", |library| library["since"].is_u64());
+    let songs = rig.folder.0.join("settings/downloads/songs");
+    let names = |dir: &Path| -> BTreeSet<String> { files(dir).iter().map(|path| path.file_name().unwrap().to_string_lossy().into_owned()).collect() };
+    let had = names(&songs);
+    rig.app.all.may_fetch(false);
+    std::fs::remove_dir_all(&songs).unwrap();
+    rig.opened_again();
+    assert_eq!(rig.app.library()["here"], 0);
+    rig.app.until("all of it again", |library| library["here"] == 9 && library["state"] == "here");
+    assert_eq!(names(&songs), had);
+}
+
 /// Nobody hears half of the one and half of the other.
 #[test]
 fn one_that_plays_is_exchanged_when_it_is_over() {

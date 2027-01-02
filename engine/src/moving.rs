@@ -208,6 +208,13 @@ impl Moving {
         }
     }
 
+    /// The albums whose small one lies there.
+    pub(crate) fn staying(&self, server: &Server) -> HashSet<String> {
+        let names = self.good.get().map(|good| names_in(good)).unwrap_or_default();
+        let keys: HashSet<&str> = names.iter().filter(|name| is_a_file(name)).filter_map(|name| key_of(name)).collect();
+        self.known(server).into_iter().flatten().filter(|(_, key)| keys.contains(key.as_str())).map(|(album, _)| album).collect()
+    }
+
     /// How much room those take, in bytes.
     pub(crate) fn good_takes(&self) -> u64 {
         let files = self.good.get().and_then(|good| fs::read_dir(good).ok());
