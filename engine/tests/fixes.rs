@@ -230,7 +230,7 @@ fn the_other_things_are_listed_by_what_they_are() {
     assert_eq!(each(parts, "count"), [2, 2, 3, 1, 1, 2, 2, 2]);
     let twice = &parts[0]["rows"];
     assert_eq!(each(&twice[0]["lines"], "words"), ["FLAC · 12 MB · number 22 on Drukqs", "MP3 · 8 MB · number 32 on Drukqs"]);
-    assert_eq!(twice[0]["lines"][1]["keys"][0]["what"], json!({"act": "out", "id": 42}));
+    assert_eq!(twice[0]["lines"][1]["keys"][0]["what"], json!({"act": "out", "id": 42, "others": [41]}));
     assert_eq!([&twice[0]["lines"][1]["keys"][0]["sign"], &twice[0]["lines"][1]["keys"][0]["sure"]["question"]], [&json!("bin"), &json!("The MP3 of Nanou2 goes to the trash. It can be put back for two weeks.")]);
     // Throwing out one of two entries for one file would leave the other without it.
     assert_eq!(twice[1]["lines"][1]["keys"][0]["what"], json!({"act": "off", "id": 44}));

@@ -165,7 +165,8 @@ impl Fixes {
                 json!({"op": "report_fixed", "id": id})
             }
             "reopen" => json!({"op": "report_reopen", "id": id}),
-            "out" => json!({"op": "trash_item", "id": id}),
+            // `others` are the same song: Doctor leaves the last one of them alone.
+            "out" => json!({"op": "trash_item", "id": id, "others": what["others"]}),
             "off" => json!({"op": "forget_item", "id": id}),
             "out-path" => json!({"op": "trash_path", "path": what["path"]}),
             "let-in" => json!({"op": "intake_release", "id": id}),
@@ -213,6 +214,18 @@ impl Fixes {
         }
         Ok(answer)
     }
+
+    /// Takes these off Navidrome's list, one by one. Doctor's own way to take all of them off asks Navidrome anew which they are:
+    /// then songs may be among them whose folder was only out of reach for a moment, and how often they were played is gone.
+    fn take_off(&self, server: &Server, ids: &Json) -> Result<Json, String> {
+        let ids = ids.as_array().map_or(&[][..], Vec::as_slice);
+        for (gone, id) in ids.iter().enumerate() {
+            if let Err(why) = self.tell(server, &json!({"act": "ghost", "id": id})) {
+                return Err(if gone == 0 { why } else { format!("Only {gone} of {} went: {why}", ids.len()) });
+            }
+        }
+        Ok(json!({"said": format!("{} {} off Navidrome's list.", songs(ids.len() as u64), if ids.len() == 1 { "is" } else { "are" }), "undo": null}))
+    }
 }
 
 /// The song on an album that Doctor found something in, as the queue takes it. Navidrome has other numbers for songs than
@@ -227,18 +240,6 @@ pub fn hear(server: &Server, song: &Json) -> Result<Json, String> {
     let found = found.map(browse::a_song).ok_or("Navidrome does not have this song.")?;
     Ok(if song["new"].is_object() { repair::as_guest(found, &song["new"]) } else { found })
 }
-
-    /// Takes these off Navidrome's list, one by one. Doctor's own way to take all of them off asks Navidrome anew which they are:
-    /// then songs may be among them whose folder was only out of reach for a moment, and how often they were played is gone.
-    fn take_off(&self, server: &Server, ids: &Json) -> Result<Json, String> {
-        let ids = ids.as_array().map_or(&[][..], Vec::as_slice);
-        for (gone, id) in ids.iter().enumerate() {
-            if let Err(why) = self.tell(server, &json!({"act": "ghost", "id": id})) {
-                return Err(if gone == 0 { why } else { format!("Only {gone} of {} went: {why}", ids.len()) });
-            }
-        }
-        Ok(json!({"said": format!("{} {} off Navidrome's list.", songs(ids.len() as u64), if ids.len() == 1 { "is" } else { "are" }), "undo": null}))
-    }
 
 // ---- In words
 
@@ -656,7 +657,10 @@ fn the_rest(state: &Value, now: Now) -> Vec<Json> {
             let on = |one: &Value| text(&state["albums"][number(&one["album"]).to_string()]["title"]).to_string();
             let lines: Vec<Json> = (items.iter())
                 .map(|one| {
-                    let what = json!({"act": if same { "off" } else { "out" }, "id": one["id"]});
+                    let mut what = json!({"act": if same { "off" } else { "out" }, "id": one["id"]});
+                    if !same {
+                        what["others"] = items.iter().map(|other| &other["id"]).filter(|id| **id != one["id"]).cloned().collect();
+                    }
                     let from = [Some(number(&one["track"])).filter(|track| *track > 0).map(|track| format!("number {track}")), Some(on(one)).filter(|title| !title.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" on ");
                     let words = in_a_line([Some(text(&one["format"]).to_string()), Some(size(number(&one["size"]))), Some(from)]);
                     let one_out = if same {
