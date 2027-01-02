@@ -162,7 +162,9 @@ function trayCard(first) {
   const cover = press("tray-cover", look);
   cover.tabIndex = -1;
   cover.setAttribute("aria-hidden", "true");
-  const take = trayKey("Import", () => trayJob(take, line, { act: "ready", keys: [one.key] }), "is-on");
+  // A song of a playlist can go in alone (Joey, Jan 2, 2027: "Yes"). Its row is small, so its key is a sign.
+  const inRow = Boolean(first.bundle), takeIt = () => trayJob(take, line, { act: inRow ? "bundle" : "ready", keys: [one.key] });
+  const take = inRow ? trayIcon("more", "Import", takeIt) : trayKey("Import", takeIt, "is-on");
   const see = trayKey("Look at it", look);
   const out = trayIcon("bin", "Throw it out", async () => {
     if (await throwOut(one.title)) trayJob(out, line, { act: "out", keys: [one.key] });
@@ -170,6 +172,13 @@ function trayCard(first) {
   keys.append(take, see, out);
   words.append(state, title, artist, into, facts, line);
   card.append(cover, words, keys);
+  // The other button of the mouse has the keys of a song in words.
+  if (inRow) card.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const box = card.getBoundingClientRect(), at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: box.left + 48, y: box.bottom };
+    const all = [["more", "Import", take], ["tray", "Look at it", see], ["bin", "Throw it out", out]].filter(([, , key]) => !key.hidden && !key.disabled && key.checkVisibility());
+    if (all.length) openEdit(all[0][2], `"${one.title}"`, all.map(([sign, does, key]) => [sign, does, () => key.click()]), at);
+  });
   let lit;
   card.tell = (now) => {
     one = now;
@@ -195,7 +204,7 @@ function trayCard(first) {
     nameKey(take, "Import", one.title);
     nameKey(see, "Look at it", one.title);
     nameKey(out, "Throw it out", one.title);
-    take.hidden = one.state !== "ready" || Boolean(one.doing || one.bundle);
+    take.hidden = Boolean(one.doing) || !(inRow ? one.goes : one.state === "ready");
     // One that Doctor has not checked yet can't be opened, imported or thrown out.
     const early = one.state === "coming";
     see.hidden = Boolean(one.doing) || early || one.state === "empty";

@@ -588,8 +588,8 @@
       if (what.act === "bundle") {
         const page = trayPage();
         for (const one of page.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
-        for (const one of page.bundles) if (one.keys.some((key) => what.keys.includes(key))) [one.keys, one.doing, one.failed] = [[], `Importing ${what.keys.length}`, ""];
-        return { said: `Importing ${what.keys.length}… · Left: 1 needs a look, 1 is in your library already` };
+        for (const one of page.bundles) if (one.keys.some((key) => what.keys.includes(key))) [one.keys, one.doing, one.failed] = [one.keys.filter((key) => !what.keys.includes(key)), `Importing ${what.keys.length}`, ""];
+        return { said: `Importing ${what.keys.length}…${what.keys.length > 1 ? " · Left: 1 needs a look, 1 is in your library already" : ""}` };
       }
       if (what.act === "ready") for (const one of tray.waiting) if (what.keys.includes(one.key)) one.doing = "Importing";
       if (what.act === "out") tray.waiting = tray.waiting.filter((one) => !what.keys.includes(one.key));
