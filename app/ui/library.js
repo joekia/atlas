@@ -23,6 +23,14 @@ const STANDS = ["orbits", "explore", "library", "albums", "songs", "artists", "p
 // Everything that is drawn and out of sight.
 const drawn = () => [...new Set([...trail, ...ahead, ...stood.values()])];
 
+// How many pages Back and Forward keep as they were drawn, each way. ATLAS is open for weeks: what is further off is let go, and
+// asked for again when somebody gets there (`returnTo`), as after an update of the pages.
+const KEPT_DRAWN = 20;
+function letsGo() {
+  const near = new Set([here, ...[...trail.slice(-KEPT_DRAWN), ...ahead.slice(-KEPT_DRAWN), ...stood.values()].map((was) => was.place)]);
+  for (const was of [...trail, ...ahead]) if (was.nodes && !near.has(was.place)) Object.assign(was, { nodes: null, place: bare(was.place) });
+}
+
 // What is on show, to be put back later. A tab is kept for the next press on it too.
 function keepsShown() {
   const kept = { place: here, nodes: [...view.childNodes], title: byId("where").textContent, scroll: scroller().scrollTop };
@@ -952,12 +960,14 @@ function returnTo(from, to) {
     return;
   }
   if (!was.nodes) {
-    // It was drawn by the page before this one (updates.js). It is asked for again.
-    const left = [...ahead, ...(here && shown ? [keepsShown()] : [])];
+    // It was drawn by the page before this one (updates.js), or so long ago that it was let go. It is asked for again.
+    const left = here && shown ? [keepsShown()] : [], on = [...ahead];
     go(was.place, false).then(() => {
       if (here === was.place) scroller().scrollTop = was.scroll;
     });
-    ahead.push(...left);
+    // (going anywhere new takes what Back left away)
+    ahead.push(...on);
+    to.push(...left);
     drawBack();
     return;
   }
@@ -1167,6 +1177,7 @@ if (refreshOn) byId("back").after(forwardKey);
 // Back can be pressed when there is somewhere to go back to. The key of the part of the library that is on
 // show has a line round it.
 function drawBack() {
+  letsGo();
   keepPicks();
   closeEdit();
   severalOver();

@@ -189,5 +189,39 @@ module.exports = async ({ part, open, is, shot }) => {
     is("an artist's video leaves no listener behind", films === 3 && (await see(() => window.HEARS)) === 0);
     await see(() => (window.FAKE_LOOK = null));
 
+    // ---- Weeks without being closed
+    const KEPT = 20;
+
+    const cdp = process.env.ATLAS_BROWSER === "chromium" ? await page.context().newCDPSession(page) : null;
+    await cdp?.send("Performance.enable");
+    const weighs = async () => {
+      if (!cdp) return 0;
+      // (a light that goes out on the page before takes a moment)
+      await wait(1200);
+      await cdp.send("HeapProfiler.collectGarbage");
+      return (await cdp.send("Performance.getMetrics")).metrics.find((one) => one.name === "Nodes").value;
+    };
+    await to({ kind: "artist", id: "ar-9" });
+    const spot = await see(() => ((scroller().scrollTop = 300), scroller().scrollTop)), mark = await see(() => trail.length);
+    const walk = async (from, many) => {
+      for (let n = from; n < from + many; n += 1) await to(n % 2 ? { kind: "album", id: `al-${n}` } : { kind: "artist", id: `ar-${n}` });
+    };
+    await walk(40, KEPT + 10);
+    const before = await weighs();
+    await walk(40 + KEPT + 10, KEPT + 10);
+    const after = await weighs();
+    is(`pages from long ago are let go (${before} things, then ${after})`, after <= before * 1.15 && (await see(() => trail.filter((was) => was.nodes).length)) <= KEPT + 5);
+    const ways = await see(() => trail.length + ahead.length);
+    const turn = async (by, where) => {
+      for (let n = 0; n < 2 * KEPT + 20; n += 1) {
+        await see((by) => (by < 0 ? back() : forward()), by);
+        if (!(await until(() => shown))) return false;
+        if (await see(({ id, mark }) => here.id === id && (mark === undefined || trail.length === mark), where)) return true;
+      }
+      return false;
+    };
+    is("Back still leads to them, and to the place in them", spot > 100 && await turn(-1, { id: "ar-9", mark }) && await until((spot) => Math.abs(scroller().scrollTop - spot) < 3, spot, 2000));
+    is("and Forward all the way back again", await turn(1, { id: `al-${40 + 2 * KEPT + 19}` }) && (await see(() => ahead.length)) === 0 && (await see(() => trail.length + ahead.length)) === ways);
+    await page.close();
   }
 };
