@@ -198,8 +198,13 @@ fn everything_that_keeps_an_albums_number_follows_it() {
     home.save().unwrap();
     until("the marks", || !folder.with(BEFORE.as_bytes()).iter().any(|file| file == "cache/covers.json"));
     assert_eq!(folder.with(BEFORE.as_bytes()), ["settings/albums.json"], "nothing but the list of old numbers has it");
-    for place in kept.iter().filter(|file| !file.starts_with("cache/pages-v1/")) {
+    // (a page that is kept is another file each time it is written)
+    let pages = ["cache/pages-v1/", "settings/downloads/songs/pages/"];
+    for place in kept.iter().filter(|file| !pages.iter().any(|pages| file.starts_with(pages))) {
         assert!(folder.with(AFTER.as_bytes()).contains(place), "{place} has the new one");
+    }
+    for place in pages {
+        assert!(folder.with(AFTER.as_bytes()).iter().any(|file| file.starts_with(place)), "{place} has the new one");
     }
     assert!(folder.with(b"the picture 1").is_empty(), "no copy of the old cover is left");
     assert!(folder.with(b"the video 1").is_empty(), "nor of what moved of it");
