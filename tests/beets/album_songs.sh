@@ -54,7 +54,8 @@ export BEETSDIR=$T DOCTOR_DATA=$T/data DOCTOR_REVIEW=$T/review DOCTOR_INBOX_TRAS
 /venv/bin/beet -c $T/config.yaml modify -ay "Low Tide" mine=kept >/dev/null 2>&1
 /venv/bin/beet -c $T/config.yaml modify -ayW "Low Tide" albumversion="Tide (English)" >/dev/null 2>&1
 /venv/bin/beet -c $T/config.yaml modify -yW "album:Low Tide" subtitle="Second name" >/dev/null 2>&1
-# album_beets.py as it is, but with a way to break off: $T/break holds which file of a writing fails, $T/kill which one Doctor is killed at.
+# album_beets.py as it is, but with a way to break off: $T/break holds which file of a writing fails, and $T/kill at which one of which
+# command ("write 2") Doctor and this are killed.
 cat > $T/beets_half.py <<'PY'
 import os, signal, sys
 sys.path.insert(0, "/doctor")
@@ -62,7 +63,8 @@ import album_beets as b
 T, real, count = os.environ["T"], b.save, [0]
 def at(name):
     try:
-        return int(open("%s/%s" % (T, name)).read())
+        what, n = open("%s/%s" % (T, name)).read().split()
+        return int(n) if what == sys.argv[1] else 0
     except OSError:
         return 0
 def stop():
@@ -71,7 +73,7 @@ def stop():
     os.kill(os.getpid(), signal.SIGKILL)
 def save(f, path, room):
     count[0] += 1
-    if sys.argv[1] == "write" and count[0] == at("break"):
+    if count[0] == at("break"):
         raise OSError("the disk is full.")
     if count[0] == at("kill"):
         b.guard(path, room)                    # the song is half written: its first bytes are gone

@@ -170,7 +170,7 @@ for x in (a2, a1):
 print("-- when the files can't be written")
 low = album("Low Tide")
 before = everything(low)
-open(T + "/break", "w").write("3")                     # the third file breaks off while it is written
+open(T + "/break", "w").write("write 3")                     # the third file breaks off while it is written
 job = over(press("album_set_name", id=low_id, title="High Tide"))
 check("what was written is taken back, and the job says nothing was changed", job["state"] == "failed" and job["words"].startswith("Nothing was changed:") and not wrong(before, everything(album("Low Tide"))) and not job["undo"],
       (job, wrong(before, everything(album("Low Tide")))))
