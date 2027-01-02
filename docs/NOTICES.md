@@ -35,12 +35,16 @@ rest, and ask again.
 | `fixes` | "2 fixes are suggested" | Inbox, Fixes | a flag |
 | `update` | "An update is available" | the update's panel | ATLAS's own sign |
 | `updated` | "ATLAS was updated" | Settings, at the top | ATLAS's own sign |
+| `album` | "Weezer has a new cover" | the album | the sign for albums |
 
 - The first time, everything that is there already is known, and nothing of it is new.
 - Kept for 30 days. More than three of a kind within 10 minutes of each other are one row.
 - An album that came in waits for its place in Navidrome, and for the others that came in with it, 10 minutes at most. So what comes together is one note.
 - Releases are told of only while it is known whose music is in the library. Else everybody who is a guest on a song would count.
 - One that is more than a day old when it is first heard of is in the list, without a note. One that was undone leaves the list.
+- `album` is what was done to an album from its settings (Jan 1, 2027; `engine/src/album.rs`). It has a note where it was pressed, one for each, whatever is
+  chosen in Settings. On the other devices it is in the list, and not new. Its row and its note have `cover` too, the number of the cover it has now. The
+  note has its line in parts, `says: {sign, before, name, after}`, and `undo`: the job `album_set_undo` takes back, or null.
 
 ## The notes
 
@@ -62,7 +66,8 @@ gone at 62% of the way. Its key: Play for one album that came in (the whole albu
 off it), See it for the update, and Show for the rest. A press anywhere else on it goes where the thing is.
 
 **A short one:** one line, 46 high: a sign, the song's name in 600, what was done, and Undo. This is the note of the swipes (`docs/SWIPES.md`). A second one
-about the same song takes the first one's place.
+about the same song takes the first one's place. What was done to an album is told in one too: the sign, the album's name in 600, what was done, and
+Undo (which the album's settings have for 14 days). Without an Undo (a moving cover that is ready, something that did not work) its key is Show, and it stays 8 seconds.
 
 ## The list
 
