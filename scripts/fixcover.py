@@ -17,6 +17,7 @@ source is beside this file). Exits 0 when a cover changed, so the wrapper has Na
 nothing did, 1 when it was called wrongly.
 """
 import os
+import re
 import subprocess
 import sys
 
@@ -26,9 +27,11 @@ import animated_cover as ac  # noqa: E402  (Apple Music's catalogue, its token, 
 
 BEET = os.environ.get("BEET_CMD", "/venv/bin/beet").split()
 SEP = "\x1f"
+MBID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.I)
 FIELDS = ("id", "path", "albumartist", "album", "year", "albumdisambig", "mb_albumid", "mb_releasegroupid")
 STILL = (".jpg", ".jpeg", ".png")
 AUDIO = (".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav", ".aiff", ".aif", ".wv", ".ape", ".wma")
+LARGEST = 4000          # px: no cover is fetched larger than this
 ENCODE = ["--force", "--max-size", "1080", "--fps", "24", "--quality", "80"]      # as fixanimcover always has
 USAGE = """usage: fixcover [-c] [-f] <album name>     (-c = only show what it has now, -f = replace an existing cover)
        fixanimcover [-c] <album name>
@@ -138,7 +141,8 @@ def editions(al):
     for e in eds:
         at = by.get(e["id"], {})
         video = at.get("editorialVideo") or {}
-        e["moves"] = any((video.get(k) or {}).get("video") for k in ("motionDetailSquare", "motionSquareVideo1x1"))
+        film = next((v for k in ("motionDetailSquare", "motionSquareVideo1x1") if (v := video.get(k) or {}).get("video")), {})
+        e["moves"], e["film"] = bool(film), film.get("previewFrame") or {}      # film: its first picture
         e["art"] = at.get("artwork") or {}
         bits = [e["name"], e["artist"], e["year"], f"{e['songs']} songs" if e["songs"] else "",
                 "clean version" if at.get("contentRating") == "clean" else ""]
@@ -154,22 +158,41 @@ def kind(data):
     return None
 
 
-def from_apple(e):
-    url = e["art"].get("url")
-    if not url:
+def side_of(art, most=LARGEST):
+    """How large Apple has a picture, in px, and no larger than `most`."""
+    return min(int(art.get("width") or 3000), int(art.get("height") or 3000), most)
+
+
+def apple_picture(art, most=LARGEST):
+    """A picture of Apple's ({"url", "width", "height"}), no larger than `most`. None when it has none."""
+    if not art.get("url"):
         return None
-    side = min(int(e["art"].get("width") or 3000), int(e["art"].get("height") or 3000), 3000)
-    r = ac.session.get(url.replace("{w}", str(side)).replace("{h}", str(side)).replace("{f}", "jpg"), timeout=30)
+    side = str(side_of(art, most))
+    r = ac.session.get(art["url"].replace("{w}", side).replace("{h}", side).replace("{f}", "jpg"), timeout=60)
     r.raise_for_status()
-    return r.content, f"Apple Music, {side} px"
+    return r.content
+
+
+def from_apple(e):
+    data = apple_picture(e["art"])
+    return data and (data, f"Apple Music, {side_of(e['art'])} px")
+
+
+def caa_places(al):
+    """Where the Cover Art Archive could have it: under this very release, else under any release of the album. Only
+    MusicBrainz's own numbers: an album from Spotify carries Spotify's in the same field."""
+    return [(what, i) for what, i in (("release", al["mb_albumid"]), ("release-group", al["mb_releasegroupid"])) if MBID.match(i or "")]
+
+
+def caa_picture(what, i, size="-1200", **how):
+    """What the archive answers for a front cover: 1200 px, "-500", or "" for the picture as somebody put it there."""
+    return ac.session.get(f"https://coverartarchive.org/{what}/{i}/front{size}", timeout=60, **how)
 
 
 def from_caa(al):
     """The front cover MusicBrainz has for this very release, else for any release of the album."""
-    for what, i in (("release", al["mb_albumid"]), ("release-group", al["mb_releasegroupid"])):
-        if not i:
-            continue
-        r = ac.session.get(f"https://coverartarchive.org/{what}/{i}/front-1200", timeout=30)
+    for what, i in caa_places(al):
+        r = caa_picture(what, i)
         if r.status_code == 200 and kind(r.content):
             return r.content, "the Cover Art Archive, 1200 px" + ("" if what == "release" else " (not this exact release)")
     return None

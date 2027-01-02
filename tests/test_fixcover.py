@@ -74,9 +74,9 @@ def amp_get(path, params=None):
     for i in (params or {}).get("ids", "").split(","):
         a = CATALOG[i]
         at = dict(a, url="https://music.apple.com/us/album/x/" + i,
-                  artwork={"url": "https://art.example/%s/{w}x{h}.{f}" % i, "width": 4000, "height": 4000})
+                  artwork={"url": "https://art.example/%s/{w}x{h}.{f}" % i, "width": a.get("side", 4000), "height": a.get("side", 4000)})
         if a["moves"]:
-            at["editorialVideo"] = {"motionDetailSquare": {"video": "https://video.example/%s.m3u8" % i}}
+            at["editorialVideo"] = {"motionDetailSquare": {"video": "https://video.example/%s.m3u8" % i, "previewFrame": {"url": "https://film.example/%s" % i}}}
         out.append({"id": i, "attributes": at})
     return {"data": out}
 
@@ -136,8 +136,8 @@ def reset():
     LIB = []
     del ASKED[:], RUNS[:], LOG[:]
     CAA.clear()
-    return (album(400, "Balu Brigada", "Portal", 2025, 12, mbid="mb-reg", rg="rg-portal"),
-            album(403, "Balu Brigada", "Portal (The Otherside)", 2025, 16, mbid="mb-dlx", rg="rg-portal"))
+    return (album(400, "Balu Brigada", "Portal", 2025, 12, mbid="00000001-1111-4222-8333-444444444444", rg="00000011-1111-4222-8333-444444444444"),
+            album(403, "Balu Brigada", "Portal (The Otherside)", 2025, 16, mbid="00000002-1111-4222-8333-444444444444", rg="00000011-1111-4222-8333-444444444444"))
 
 
 def find(query):
@@ -252,7 +252,7 @@ code, out, asked = run(["id:400"], typed=["s"])
 check("s skips the album: nothing written", code == 3 and files(reg) == [], (code, out))
 
 reg, dlx = reset()
-CAA["https://coverartarchive.org/release/mb-reg/front-1200"] = JPG + b" musicbrainz reg"
+CAA["https://coverartarchive.org/release/00000001-1111-4222-8333-444444444444/front-1200"] = JPG + b" musicbrainz reg"
 code, out, asked = run(["id:400"], typed=["3"])
 check("when there is a choice, MusicBrainz's cover for this exact release is one of them",
       code == 0 and "3  MusicBrainz's cover, from the Cover Art Archive, 1200 px" in out
@@ -264,12 +264,12 @@ code, out, asked = run(["solo"])
 check("one album and one edition: no questions at all", code == 0 and not asked and read(solo, "cover.jpg").endswith(b" apple 900"), (asked, out))
 
 reset()
-lost = album(501, "Nobody Known", "Missing From Apple", 2019, 8, mbid="mb-lost", rg="rg-lost")
-CAA["https://coverartarchive.org/release-group/rg-lost/front-1200"] = JPG + b" musicbrainz group"
+lost = album(501, "Nobody Known", "Missing From Apple", 2019, 8, mbid="00000003-1111-4222-8333-444444444444", rg="00000013-1111-4222-8333-444444444444")
+CAA["https://coverartarchive.org/release-group/00000013-1111-4222-8333-444444444444/front-1200"] = JPG + b" musicbrainz group"
 code, out, asked = run(["missing from apple"])
 check("Apple doesn't have it: the Cover Art Archive is used as before (the release, then any release of the album)",
       code == 0 and not asked and read(lost, "cover.jpg") == JPG + b" musicbrainz group" and "not this exact release" in out, out)
-del CAA["https://coverartarchive.org/release-group/rg-lost/front-1200"]
+del CAA["https://coverartarchive.org/release-group/00000013-1111-4222-8333-444444444444/front-1200"]
 os.remove(os.path.join(lost, "cover.jpg"))
 code, out, asked = run(["missing from apple"])
 check("nothing anywhere: it says so and writes nothing", code == 3 and "No cover found" in out and files(lost) == [], out)
@@ -283,6 +283,21 @@ code, out, asked = run(["mirror"], typed=[""])
 check("in a terminal the list is in the import hook's order: the edition from the album's year first, and Enter takes it",
       code == 0 and "1  Mirror (Second Album) · Twice Named · 2001 · 11 songs    <- closest match" in out
       and "2  Mirror · Twice Named · 1990 · 9 songs" in out and read(mirror, "cover.jpg").endswith(b" apple 702"), out)
+
+reset()
+spotify = album(502, "Nobody Known", "From Spotify", 2019, 8, mbid="4aawyAB9vmqN3uQ7FjRGTy", rg="00000013-1111-4222-8333-444444444444")
+code, out, asked = run(["from spotify"])
+check("Spotify's number for an album isn't sent to the archive, only MusicBrainz's",
+      [a[1] for a in ASKED if a[0] == "http"] == ["https://coverartarchive.org/release-group/00000013-1111-4222-8333-444444444444/front-1200"] and files(spotify) == [], ASKED)
+
+reset()
+solo = album(500, "One Edition", "Solo", 2020, 9)
+CATALOG["900"]["side"] = 5200
+run(["solo"])
+check("a cover is as large as Apple has it, up to 4000 px", ("http", "https://art.example/900/4000x4000.jpg") in ASKED, ASKED)
+CATALOG["900"]["side"] = 2400
+run(["-f", "solo"])
+check("  and never asked for larger than that", ("http", "https://art.example/900/2400x2400.jpg") in ASKED, ASKED)
 
 print("\n== A still cover that's already there")
 reg, dlx = reset()
