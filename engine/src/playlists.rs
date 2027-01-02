@@ -6,6 +6,7 @@
 //! is asked whether it is still at that place. When it is not, nothing is changed and the page is told.
 
 use std::collections::HashSet;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use serde_json::json;
@@ -203,9 +204,18 @@ pub fn delete(server: &Server, id: &str) -> Result<Json, String> {
     Ok(Json::Null)
 }
 
+/// Held from looking at what is in a playlist until it is changed: songs are moved and taken out by their places, and the
+/// second of two fast presses would go by places that are old by then, and take out the song that moved up.
+static CHANGES: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Adds songs at the end. One that is in the playlist already is not put in twice: `{added, had}` says how
 /// many went in and how many were there.
 pub fn add(server: &Server, id: &str, songs: &[String]) -> Result<Json, String> {
+    let _alone = alone();
     let mut seen: HashSet<String> = server.playlist_songs(id).map_err(in_words)?.into_iter().map(|(_, song)| song.id).collect();
     let new: Vec<String> = songs.iter().filter(|song| seen.insert(song.to_string())).cloned().collect();
     if !new.is_empty() {
@@ -233,6 +243,7 @@ pub fn take(server: &Server, id: &str, songs: &[Placed]) -> Result<Json, String>
     if songs.is_empty() {
         return Ok(Json::Null);
     }
+    let _alone = alone();
     let there = server.playlist_ids(id).map_err(in_words)?;
     if !at_their_places(&there, songs) {
         return Err(CHANGED.to_string());
@@ -247,6 +258,7 @@ pub fn back(server: &Server, id: &str, songs: &[Placed], left: Option<usize>) ->
     if songs.is_empty() {
         return Ok(Json::Null);
     }
+    let _alone = alone();
     let there = server.playlist_ids(id).map_err(in_words)?;
     let from = |end: usize| moves(end + songs.len(), &songs.iter().enumerate().map(|(nth, one)| (end + nth + 1, one.at)).collect::<Vec<_>>());
     if let Some(left) = left.filter(|left| there.len() == left + songs.len()) {
@@ -271,6 +283,7 @@ pub struct Moved {
 /// Gives these songs other places, all of them or none. The others stay in their order round them. The same songs with
 /// `at` and `to` the other way round take it back. One that stopped halfway goes on from there when it is asked for again.
 pub fn places(server: &Server, id: &str, songs: &[Moved]) -> Result<Json, String> {
+    let _alone = alone();
     let there = server.playlist_ids(id).map_err(in_words)?;
     let all = moves(there.len(), &songs.iter().map(|one| (one.from.at, one.to)).collect::<Vec<_>>());
     let rest = to_go(&there, all, |there| at_their_places(there, songs.iter().map(|one| &one.from))).ok_or(CHANGED)?;

@@ -6,6 +6,8 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use audio_probe::offline::Snapshots;
 use audio_probe::playlists::{self, BIGGEST_COVER, LONGEST_NAME, Moved, Placed};
@@ -24,9 +26,31 @@ fn keeping(songs: &[&str]) -> (FakeNavidrome, Server, Arc<Mutex<Vec<String>>>) {
 }
 
 fn breaking(songs: &[&str], breaks: Breaks) -> (FakeNavidrome, Server, Arc<Mutex<Vec<String>>>) {
-    let held = Arc::new(Mutex::new(songs.iter().map(|song| song.to_string()).collect::<Vec<_>>()));
-    let kept = held.clone();
-    let navidrome = FakeNavidrome::start(move |call| {
+    let held = holding(songs);
+    let navidrome = FakeNavidrome::start(answering(held.clone(), breaks));
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    (navidrome, server, held)
+}
+
+/// One that answers many at the same time, and takes its time for each.
+fn slowly(songs: &[&str]) -> (FakeNavidrome, Server, Arc<Mutex<Vec<String>>>) {
+    let held = holding(songs);
+    let answer = answering(held.clone(), Breaks::default());
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| {
+        let reply = answer(call);
+        thread::sleep(Duration::from_millis(120));
+        reply
+    });
+    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
+    (navidrome, server, held)
+}
+
+fn holding(songs: &[&str]) -> Arc<Mutex<Vec<String>>> {
+    Arc::new(Mutex::new(songs.iter().map(|song| song.to_string()).collect()))
+}
+
+fn answering(kept: Arc<Mutex<Vec<String>>>, breaks: Breaks) -> impl Fn(&Call) -> Reply + Send + Sync + 'static {
+    move |call| {
         let mut songs = kept.lock().unwrap();
         let method = call.request_line.split(' ').next().unwrap();
         let mut lost = false;
@@ -75,9 +99,7 @@ fn breaking(songs: &[&str], breaks: Breaks) -> (FakeNavidrome, Server, Arc<Mutex
             _ => Reply::page(404, "text/plain", b"data not found\n"),
         };
         if lost { Reply::page(503, "text/plain", b"down") } else { answer }
-    });
-    let server = Server::new(&navidrome.base, "joey", "open-sesame-42").unwrap();
-    (navidrome, server, held)
+    }
 }
 
 fn ids_of(songs: &[&str]) -> Vec<String> {
@@ -199,6 +221,31 @@ fn a_song_is_moved_or_taken_out_only_while_it_is_where_the_page_shows_it() {
 
 fn placed(all: &[(usize, &str)]) -> Vec<Placed> {
     all.iter().map(|&(at, song)| Placed { at, song: song.to_string() }).collect()
+}
+
+/// Two presses that follow each other faster than Navidrome answers. Were the second to look before the first is done, it
+/// would go by places that are old by then, and take out the song that moved up.
+#[test]
+fn two_fast_presses_do_not_get_into_each_others_way() {
+    type Press<'a> = &'a (dyn Fn(&Server) -> Result<Value, String> + Sync);
+    let both = |one: Press, other: Press| {
+        let (_navidrome, server, held) = slowly(&["a", "b", "c", "d"]);
+        let done = thread::scope(|now| {
+            let first = now.spawn(|| one(&server));
+            thread::sleep(Duration::from_millis(50));
+            [other(&server), first.join().unwrap()]
+        });
+        let songs = held.lock().unwrap().join("");
+        (songs, done.iter().filter(|done| done.is_ok()).count(), done.into_iter().filter_map(Result::err).collect::<Vec<_>>())
+    };
+    let out = |at, song: &'static str| move |server: &Server| playlists::take(server, "pl-1", &placed(&[(at, song)]));
+    assert_eq!(both(&out(2, "b"), &out(2, "b")), ("acd".to_string(), 1, vec![CHANGED.to_string()]), "the same song twice");
+    let (songs, went, why) = both(&out(2, "b"), &out(3, "c"));
+    assert!(["acd", "abd"].contains(&songs.as_str()) && went == 1 && why == [CHANGED], "two songs, one after the other: {songs}");
+    let down = |server: &Server| playlists::shift(server, "pl-1", 1, "a", 2);
+    assert_eq!(both(&down, &down), ("bacd".to_string(), 2, vec![]), "moved by the same press twice");
+    let add = |server: &Server| playlists::add(server, "pl-1", &ids_of(&["e", "a"]));
+    assert_eq!(both(&add, &add), ("abcde".to_string(), 2, vec![]), "put in by the same press twice");
 }
 
 #[test]
