@@ -113,10 +113,11 @@ cd /mnt/Main/documents/code/atlas_app/atlas && grep -n "def album_fine\|def unig
 
 1. `app/js/pages.js`, `renameAlbum`: the form (title and disambiguation). `setName` sends
    `A.api.doctor('album_rename', { aid, title, disambig })`.
-2. `doctor/library_doctor.py`, `album_rename`: runs the helper (`atlas_beets.py rename`), then asks Navidrome to rescan
-   and Atlas to rebuild (`atlas_rebuild`). It answers with the names as beets now has them.
-3. `doctor/atlas_beets.py`, `cmd_rename`: what `beet modify -a` does, without its templates. beets stores the new
-   names, writes the tags, and moves the folder to match its path format; extra files (the animated cover) follow.
+2. `doctor/library_doctor.py`, `album_rename`: hands it to `doctor/doctor_album.py`, `rename`, which puts a job in line and waits for
+   it. The same jobs serve the album's settings in the apps (`api/album/...`, `album_set_...`).
+3. `run_names` there does it in the order that keeps hearts and plays: `doctor/album_beets.py write` puts the new names into the
+   files and beets; `heard` waits until Navidrome says it has read them; only then `album_beets.py place` moves the folder to match
+   beets' path format, and extra files (the animated cover) follow; then Navidrome looks once more, and Atlas rebuilds.
 4. Undo in the toast sends the old names back the same way. The disambiguation shows under the album's title once
    Atlas has rebuilt (`dis` in the album files, column 15 of `GET /api/lib`).
 5. The same sheet has English names (0.6.23): one for the album, one per song. `setEnglish` sends

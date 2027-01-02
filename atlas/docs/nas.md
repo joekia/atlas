@@ -35,7 +35,7 @@ in `atlas/english/`. `vidarr` and `vidarr-fill`: the music videos (`docs/music-v
 
 The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/config/beets` in the containers.
 
-- `scripts/`: `atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `atlas_beets.py` (the files this
+- `scripts/`: `atlas.py`, `library_doctor.py`, `doctor_inbox.py`, `doctor_intake.py`, `doctor_album.py`, `atlas_beets.py`, `album_beets.py` (some of the files this
   repo deploys), plus `rollback-<release>.sh`, `set-contact.sh`, `lyrics-check.sh`, `deepcrate-check.sh` and older
   scripts (credits, top songs, history import, animated covers).
 - `atlas/app6/`: the Atlas front end (built from `app/`). `atlas/lib.json`: the last build, as the rows the app
@@ -91,13 +91,15 @@ The beets config folder is `/mnt/Main/apps/beets/config/beets` on the NAS and `/
 - `library-doctor/`: Doctor's state (health, backlog, intake, ignore, lookups, history), `pylib-3.12/` (librosa,
   resampy, beautifulsoup4 for autobpm and lyrics), `backfill.json`, `backfill-keys.jsonl` (every song file the
   fill-in wrote a key into: the key, and the file's size and time before and after; songkey1), `keys-on` (the key
-  step's switch: no file, no keys written).
+  step's switch: no file, no keys written), `album/` (an album's settings, albumset1: `jobs.json`, what was done to albums in the
+  last 14 days, `jobs/<job>/keep.json`, the old tags an Undo writes back, and what looks found with their small pictures).
 - `plugins/genrecap.py`, `plugins/engtitles.py` (English names), `config.yaml` (beets), `genres.txt`.
 - `backups/<release>/`: what each release replaced. `repo-backups/<release>.bundle`: a copy of this repo per release.
 
 Music (`/music` = `/mnt/Main/media/Music`):
 
 - `library/` (ZFS dataset): the library. `library/.doctor-trash/` holds Doctor's trash (hidden from Navidrome).
+  `library/.doctor-album/` is where a new cover waits while it is made, and a spare copy of a song while its tags are written.
 - `review/` (dataset): what the Inbox shows. `inbox/` (dataset): beets-flask's Drop folder.
 - `intake/`, `quarantine/`: plain folders for the download check. `.inbox-trash/`: the Inbox's trash (14 days).
 - `slskd/complete`, `slskd/incomplete`: slskd's folders.

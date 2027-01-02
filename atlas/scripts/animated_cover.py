@@ -121,16 +121,18 @@ def search_albums(sf, term):
     return data.get("results", {}).get("albums", {}).get("data", [])
 
 
-def album_matches(artist, album, year=None, disambig=None, wide=False):
+def album_matches(artist, album, year=None, disambig=None, wide=False, names_only=False):
     """Apple Music's albums that could be this one, from the first storefront that has any, best first:
     (storefront, [(id, (score, exact, year_ok, name, artist, year, songs))]). `wide` also searches without the
-    text in brackets, so an album's other editions show up (fixcover.py lets a person choose between them).
+    text in brackets, so an album's other editions show up (fixcover.py lets a person choose between them). `names_only`
+    sends Apple the two names and not the disambiguation, which can be somebody's own words; it still helps with the order.
     The import hook takes the first when sure() says so, and fixcover.py lists them in this order."""
     full = album
     if disambig and norm_full(disambig) not in norm_full(album):
         full = f"{album} ({disambig})"
-    queries = [clean_term(f"{artist} {full}"), clean_term(f"{artist} {album}"),
-               clean_term(full)]
+    sent = album if names_only else full
+    queries = [clean_term(f"{artist} {sent}"), clean_term(f"{artist} {album}"),
+               clean_term(sent)]
     if wide:
         queries.append(clean_term(artist + " " + re.sub(r"\s*[\(\[].*?[\)\]]", "", album)))
 

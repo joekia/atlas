@@ -1,7 +1,8 @@
 #!/bin/sh
 # Rename an album and its disambiguation, with real beets and Doctor's own code, run by tools/nas-check.sh inside a
 # throwaway copy of Doctor's container (no network). /doctor holds doctor/ from the repo.
-# The Rename button on Atlas's album page sends Doctor's album_rename, which runs atlas_beets.py rename.
+# The Rename button on Atlas's album page sends Doctor's album_rename, a job of doctor_album.py. There is no Navidrome here, so nothing
+# is waited for; tests/navidrome/album.sh has one.
 # Prints one line per check and exits 1 if any failed.
 set -e
 T=$(mktemp -d)

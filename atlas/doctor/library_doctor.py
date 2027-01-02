@@ -36,6 +36,7 @@ os.environ.setdefault("BEETSDIR", "/config/beets")
 
 from beets import config  # noqa: E402
 from beets.library import Album, Library  # noqa: E402
+import doctor_album as albumset  # noqa: E402
 import doctor_intake as intake  # noqa: E402
 import doctor_inbox as inbox  # noqa: E402
 import doctor_lyrics as live  # noqa: E402
@@ -502,7 +503,7 @@ def dir_size(path):
 # ---------------------------------------------------------------- MusicBrainz tracklists (cached)
 
 MB_CACHE = os.path.join(DATA_DIR, "mb-cache.json")
-DOCTOR_VERSION = "2.27.0"
+DOCTOR_VERSION = "2.28.0"
 MB_UA = f"LibraryDoctor/{DOCTOR_VERSION} (self-hosted beets helper)"
 _ua = {"t": 0.0, "v": MB_UA}
 
@@ -1555,31 +1556,9 @@ def beets_run(aid, cmd, apply=False):
 
 
 def album_rename(aid, title=None, disambig=None):
-    """Atlas's Rename (2.13): a new title and/or disambiguation for one album. The beets helper does it with the same
-    beets, config and plugins as an import, so the tags in the files and the album folder follow. Then Navidrome
-    rescans and Atlas rebuilds. Returns (message, {"title", "disambig"} as beets now has them, or None)."""
-    if not LIB.get_album(aid):
-        return "That album isn't in beets any more.", None
-    if title is not None and not title.strip():
-        return "Couldn't rename: the album needs a title.", None
-    args = ["rename", str(aid)] + ([f"--album={title}"] if title is not None else []) + \
-           ([f"--disambig={disambig}"] if disambig is not None else [])
-    out = inbox.helper(args, 300)
-    if not out.get("ok"):
-        err = str(out.get("error") or "beets stopped without an answer.")
-        return (err if err.startswith("That album isn't") else f"Couldn't rename: {err}"), None
-    after = {"title": out["after"]["album"], "disambig": out["after"]["albumdisambig"]}
-    if not out.get("changed"):
-        return "Nothing to change.", after
-    nd_rescan_async()
-    atlas_rebuild()
-    msg = "Renamed." + (" beets moved the folder to match." if out.get("moved") else "")
-    if out.get("unwritten"):
-        n = len(out["unwritten"])
-        msg += f" beets couldn't write the new name into {n} file{'s' if n != 1 else ''}, so other apps still show the old one there."
-    if out.get("left"):
-        msg += " Some files stayed in the old folder: " + ", ".join(out["left"][:3]) + ("…" if len(out["left"]) > 3 else "") + "."
-    return msg, after
+    """Atlas's Rename (2.13), since 2.28 the same job as in the apps (doctor_album.py): the new name into the files, and the
+    folder only once Navidrome has read it. (message, {"title", "disambig"} as beets has them then, or None)."""
+    return albumset.rename(aid, title, disambig)
 
 
 def api_tracks(v):
@@ -3474,6 +3453,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(d) if d else self.send_json({"error": "That folder isn't in the Inbox any more."}, 404)
             if url.path == "/api/inbox/history":
                 return self.send_json(inbox.api_history())
+            if url.path.startswith("/api/album/"):
+                code, got = albumset.get(url.path[len("/api/album/"):], url.query)
+                if isinstance(got, bytes):
+                    return self.send(code, got, "image/jpeg", {"Cache-Control": "max-age=31536000, immutable"})
+                return self.send_json(got, code)
             if url.path == "/api/bin":
                 return self.send_json(inbox.api_bin())
             if url.path not in VIEWS:
@@ -3515,13 +3499,18 @@ class Handler(BaseHTTPRequestHandler):
         f["_multi"] = multi
         op, undo, extra = f.get("op", ""), None, {}
         try:
+            if op == "album_rename" or op.startswith("album_set_"):      # a job: it takes the lock itself, each time it writes
+                if op == "album_rename":
+                    msg, after = album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))
+                    ok, extra = not msg.startswith(API_REFUSED), {"album": after} if after else {}
+                else:
+                    ok, msg, extra = albumset.action(f)
+                print(time.strftime("%F %T"), "api", op, "→", msg, flush=True)
+                return self.send_json(dict({"ok": ok, "msg": msg, "undo": None}, **extra), 200 if ok else 400)
             with _action_lock:
                 if op == "album_fine":
                     msg, keys = album_fine(int(f.get("aid") or 0), report())
                     undo = {"op": "unignore", "keys": keys} if keys else None
-                elif op == "album_rename":
-                    msg, after = album_rename(int(f.get("aid") or 0), f.get("title"), f.get("disambig"))
-                    extra = {"album": after} if after else {}
                 elif op == "album_english":
                     msg, after = album_english(int(f.get("aid") or 0), f.get("english"), api_tracks(body.get("tracks")))
                     extra = {"album": after} if after else {}
@@ -3635,6 +3624,7 @@ if __name__ == "__main__":
     intake.start()
     inbox.start()
     repair.start()
+    albumset.start()
     ndlists.start(subsonic_form, nd_on, ND_PLAYLISTS_WANT, os.path.join(DATA_DIR, "nd-playlists.json"), nd_tracks, nd_move,
                   nd_pictured, nd_picture)
     ndplays.start(ND_URL, ND_USER, ND_PASS, nd_on, ND_PLAYS_WANT, os.path.join(DATA_DIR, "nd-plays.json"))

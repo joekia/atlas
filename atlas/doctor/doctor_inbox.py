@@ -42,7 +42,7 @@ import unicodedata
 
 from doctor_intake import BY_LOOK, spelled      # beside this file
 
-INBOX_VERSION = "2.20.0"
+INBOX_VERSION = "2.21.0"
 REVIEW = os.environ.get("DOCTOR_REVIEW", "/music/review")
 INBOX_TRASH = os.environ.get("DOCTOR_INBOX_TRASH", os.path.join(os.path.dirname(REVIEW.rstrip("/")) or "/", ".inbox-trash"))
 TRASH_DAYS = float(os.environ.get("DOCTOR_TRASH_DAYS", "14"))
@@ -1275,11 +1275,12 @@ def run_backfill(why):
         log = open(path, "a", encoding="utf-8")
         log.write(f"\n==== {time.strftime('%F %T')} backfill ({why})\n")
         log.flush()
-        p = subprocess.Popen([PY, HELPER, "backfill"], stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=dict(os.environ))
+        with _st["work"]:                              # never while a job writes into an album's files (doctor_album.alone)
+            p = subprocess.Popen([PY, HELPER, "backfill"], stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=dict(os.environ))
+            _st["backfill"] = p
     except OSError as e:
         print("inbox: backfill didn't start:", e, flush=True)
         return
-    _st["backfill"] = p
     p.wait()
     log.close()
     try:
@@ -1493,6 +1494,10 @@ def restore_batch(bid):
         return restore_inbox_batch(path, m)
     if m.get("origin") == "repair":           # the file that a repair took out: the same as its Undo
         msg = D().repair.restore(path)
+        if msg:
+            return msg
+    if m.get("origin") == "cover":            # the covers that an album's new one took the place of: the same
+        msg = D().albumset.restore(path)
         if msg:
             return msg
     return restore_library_batch(path, m)

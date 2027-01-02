@@ -1,26 +1,26 @@
 {
   "note": "What is installed on the NAS right now. Only deploy/mark_installed.py changes this file, after Joey pastes a successful install (or rollback) output.",
-  "release": "copies1",
+  "release": "albumset",
   "installed": "2027-01-02",
   "versions": {
     "atlas_server": "0.6.85",
-    "atlas_app": "0.6.74",
-    "doctor": "2.27.0",
-    "inbox": "2.20.0",
+    "atlas_app": "0.6.75",
+    "doctor": "2.28.0",
+    "inbox": "2.21.0",
     "intake": "2.9"
   },
   "files": {
     "scripts/atlas.py": "b1c39b867c665a89f3c086cf87b3e46710c5e5817e3adbfe0827353dd57d9b79",
-    "scripts/library_doctor.py": "74e644e3613dda36f12b5483518c501be20f37b4c1acd0f72c8b71e16d7a2527",
-    "scripts/doctor_inbox.py": "d8ca6b39c9fa8b1309f7472ac972ee63b5a5730752b41d154383dc0585572f15",
+    "scripts/library_doctor.py": "e0c6c66ed57531a323b68923e3131fa56e71a0d499bd2ff93ebec9ae1896abe8",
+    "scripts/doctor_inbox.py": "99f8a9bbe54ac29b82463bd579e38a3ac167a64844cefcf6462fc44f810e9a65",
     "scripts/doctor_intake.py": "6cf02fae0f07b5ac90199a754963ac1f8bf380bf71a0ac94d5d9c81d15c34cd9",
-    "scripts/atlas_beets.py": "640f20826b8a1da71a6302bd486fa16dc5ed2fc6a82c6c65a0b1a6a014040b7e",
+    "scripts/atlas_beets.py": "4d5d9928ffd7ecefd01cd39b3a92c2ebea6dcfb268b30b0b2fa3b499d421824d",
     "plugins/genrecap.py": "d3beb626f13754c5b8a03057a4282be2cdf048803e37c4daae1e35e96d15a519",
-    "scripts/animated_cover.py": "9241517a883f5e03d71626110f6b37bff05ead1644adb9f70171b5de8313767b",
+    "scripts/animated_cover.py": "42062242a31766cfc1a81828d8c951308b8b8e3e241fe6df3a6dfb5d99573b90",
     "plugins/engtitles.py": "38077131205f29c1b530630746669407d3d720244cd277e85b4d644d9b802b75",
     "scripts/doctor_lyrics.py": "69dce44a0a6ead5fa9888097734d81034a953fcc4555c6b488e93bb1da05f688",
     "scripts/cover_upgrade.py": "2a9ace014b8c74dc88b3c86037ea8288304568516163c2faab71b28568a87039",
-    "scripts/fixcover.py": "6a204c5c07c65b6c9261cf205467a75849d2198243a19bda05732e825b2c29f4",
+    "scripts/fixcover.py": "407f6b804cbd41256074a2b33c7fec3d94d9c22f2297adcd0021b2def20645e8",
     "scripts/doctor_playlists.py": "a49e0b7c49c78a47e9dd995ce55324ab7a557072975c028b0efecf3b4dd68abb",
     "scripts/atlas_looks.py": "1ae19cb8c418c6b0b419073f3bfdfe80067bbd0d473a5fa6f1ab28bc2c8cbd47",
     "scripts/atlas_stories.py": "54cc5a37cf57c435cd6ac12b94c8e695ca408e300fde686b1ed341b3cccf855e",
@@ -41,9 +41,11 @@
     "scripts/lb_token.py": "12d8627c17c8d6c09abb23ba3504da5814516e4cef0ecec9105887192102f3ff",
     "scripts/atlas_connect.py": "cca0540fada9386c9c77dfb7796241e7a8c8767bb94656d6e7e5d3b0ac2ab822",
     "scripts/atlas_backup.py": "8cd4c8038337bf7a3c6c8069c34f68cbf40d56a2b72c2f92f91f544ae458d902",
-    "scripts/atlas_copies.py": "badbf0171e0d089dc022f7a1b5ac06dc07cda99505db6ab8aba13d052680c3fd"
+    "scripts/atlas_copies.py": "badbf0171e0d089dc022f7a1b5ac06dc07cda99505db6ab8aba13d052680c3fd",
+    "scripts/doctor_album.py": "ea6037e9dad5a2d04197d9f061e30746b8fd818bfadd68f5097e02b5886fca43",
+    "scripts/album_beets.py": "401bb8603a6e126349a25bc249bbb4d2061f8b3da52eecb15d4ffe9114b58109"
   },
-  "app": "0d44fe13afd945dd20724fa9f4c41492cc50ad243878b32e1a3ee7798c94823c",
+  "app": "cf32381f0f841078dac26900ccb768d2347d707fc3adb237a1a48bfea619b675",
   "history": [
     {
       "release": "doctor-2.0",
@@ -1122,6 +1124,14 @@
       "commit": "d2e8b687d8c2aeec7a2459d6d1c29c82c5ef7b83",
       "sha256": "ad77e5f7cb8bf79097bb56900e957a9e3524c81e76ee6613720fc36daffebbde",
       "note": "Opus copies of every song for the iPhone; late listens reach History; the last copy of a song can't be trashed"
+    },
+    {
+      "release": "albumset",
+      "action": "installed",
+      "date": "2027-01-02",
+      "commit": "ac6885f90de8c6190f419e753e537a460b2325c9",
+      "sha256": "b4c36bf4ebb85ef10ca66058085714b1134ea54ac97e6dab117978963bd2f6f5",
+      "note": "An album's settings: another cover, its name and what tells it apart, import it again; each with an Undo for 14 days"
     }
   ]
 }

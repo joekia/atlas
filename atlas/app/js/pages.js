@@ -222,8 +222,9 @@
   };
 
   /* Rename an album: a new title and/or disambiguation (beets' albumdisambig, what tells two albums with the same
-     name apart, like Weezer's Blue Album). Doctor's album_rename has beets write them into the files and move the
-     folder to match, as `beet modify -a` would; Navidrome rescans and Atlas rebuilds. Undo renames it back.
+     name apart, like Weezer's Blue Album). Doctor's album_rename has beets write them into the files, waits until
+     Navidrome has read them, and only then moves the folder to match, so plays, hearts and playlists stay. Undo
+     renames it back.
      0.6.23: English names in the same sheet, for the album and each song. Doctor's album_english has beets write
      them into their own tags (albumversion, subtitle), which Narjo and Feishin show in brackets after the title:
      ラブソング (Love Song). The title and the folder stay as they are.
@@ -247,7 +248,6 @@
           <p class="form__hint small muted" id="renEHint">For a title in another language or alphabet. Narjo and Feishin show it in brackets after the title, like ラブソング (Love Song). The title and the folder stay as they are.</p></div>
         ${tracks.length ? `<details class="form__songs"${openSongs ? ' open' : ''}><summary>English names for songs <span class="muted">${named ? `${named} of ${tracks.length} set` : plural(tracks.length, 'song')}</span></summary>
           <ol class="form__list" role="list">${tracks.map((t, i) => `<li><label class="label small" for="renS${i}"><span class="muted">${t.n}</span> ${esc(t.title)}${found(sugSong[t.key])}</label><div class="field"><input id="renS${i}" data-tk="${t.key}" type="text" maxlength="300" autocomplete="off" lang="en" enterkeyhint="next" value="${esc(t.en || sugSong[t.key]?.name || '')}"></div></li>`).join('')}</ol></details>` : ''}
-        ${a.mb ? '' : '<p class="form__note small"><b>No MusicBrainz ID.</b> Navidrome knows this album by its name, so after a rename or a new English name it may count it as a new album and start its plays and stars over.</p>'}
         <p class="form__err small" role="alert" hidden></p>
         <div class="row"><button class="btn btn--accent btn--lg" type="submit" id="renGo" disabled>Save</button><button class="btn btn--quiet" type="button" data-close>Cancel</button></div>
       </form>`, { theme: 'paper', label: 'Rename album' });
