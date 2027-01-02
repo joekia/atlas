@@ -66,6 +66,17 @@ fn the_list_is_what_navidrome_has() {
         same(&album, known.album(&album).unwrap(), browse::album(&server, &album).unwrap());
     }
 
+    // What is said of files: the songs that Navidrome's own list says are so, whatever its search makes of the words.
+    let every = server.songs(SongOrder::ByTitle, 500, 0).unwrap().songs;
+    for (words, readout) in [("24/96", "FLAC 24/96"), ("24 bit 48 khz", "FLAC 24/48"), ("16/44", "FLAC 16/44.1"), ("mp3 44.1", "MP3 44.1"), ("128 kbps", "128")] {
+        // (a file of a few seconds can have a little more than it was made with)
+        let so: BTreeSet<String> = every.iter().filter(|song| song.readout() == readout || song.bit_rate.is_some_and(|rate| rate.to_string() == readout)).map(|song| song.id.clone()).collect();
+        let found = known.search(&desk, &server, words).unwrap();
+        assert_eq!(ids(&found["form"]["songs"]["songs"]).into_iter().collect::<BTreeSet<_>>(), so, "{words}");
+        assert!(!so.is_empty(), "{words}");
+        println!("{words}: {}, by its name Navidrome finds {}", found["form"]["line"], ids(&browse::search(&server, words).unwrap()["songs"]).len());
+    }
+
     // Every name as it is, in small letters, without its last letter, by its last word, and two names together.
     let all = server.songs(SongOrder::ByTitle, 500, 0).unwrap().songs;
     let mut asked: BTreeSet<String> = ["the", "ae", "ros", "agaetis", "betas", "beta s", "snow man", "snowman", "100", "%", "live", "smiths the", "bea", "n"].map(str::to_string).into();

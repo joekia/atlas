@@ -729,7 +729,22 @@
     },
     artist_most: () => ({ songs: window.FAKE_MOST ? window.FAKE_MOST({ many, song }) : [] }),
     artist: ({ id }) => marked({ id, name: "Tall Houses", ...window.FAKE_ARTIST, albums: many(8, album), groups: [{ kind: "album", label: "Albums", at: [0, 1, 2, 3, 4], newest: [4, 3, 2, 1, 0], oldest: [0, 1, 2, 3, 4], name: [0, 1, 2, 3, 4] }, { kind: "single", label: "Singles", at: [5, 6, 7], newest: [5, 6, 7], oldest: [5, 6, 7], name: [5, 6, 7] }] }),
-    search: ({ words }) => marked({ words, artists: [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: many(4, album), songs: many(8, song), more: { artists: false, albums: false, songs: false } }),
+    // With `FAKE_FORM`, `{songs, albums, names}`, the words say something of files too: so many songs and albums are so. Without `names`
+    // nothing has the words in its name.
+    search: ({ words, more }) => {
+      const of = window.FAKE_FORM, says = "24 bit, 96 kHz", others = words.replace("24/96", "").trim();
+      const part = (list, from, most) => {
+        const all = of[list], make = list === "songs" ? (n) => ({ ...song(n + from), readout: "FLAC 24/96" }) : (n) => ({ ...album(n + from), some: (n + from) % 4 === 1 ? "3 of 10 songs" : null });
+        return { [list]: many(Math.min(most, all - from), make), next: from + most < all ? from + most : null, total: all };
+      };
+      if (more) return marked(part(more.list, more.from || 0, more.all ? of[more.list] : more.list === "songs" ? 100 : 60));
+      const none = of && !of.names, page = { words, artists: none ? [] : [{ id: "ar-1", name: "Tall Houses", albums: 3 }], albums: none ? [] : many(4, album), songs: none ? [] : many(8, song), more: { artists: false, albums: false, songs: false } };
+      if (of) {
+        const line = of.songs ? `${says}: ${of.songs} songs, ${of.albums} albums` : `${says}: ${of.waits ? "your library is still being read. Try again in a minute." : "no songs"}`;
+        page.form = { says, words: others, name: [others, says].filter(Boolean).join(" · "), line, artists: others && of.songs ? [{ id: "ar-2", name: "Mira Vale", albums: 2 }] : [], albums: part("albums", 0, 24), songs: part("songs", 0, 50) };
+      }
+      return marked(page);
+    },
     // What is found in the lyrics (`FAKE_LINES`, how many songs): nothing, unless a step says so. `FAKE_LINES_WAIT` in ms.
     search_lines: async ({ words, all }) => {
       if (window.FAKE_LINES_WAIT) await new Promise((done) => setTimeout(done, window.FAKE_LINES_WAIT));

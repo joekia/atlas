@@ -184,3 +184,63 @@ fn a_playlist_that_was_kept_says_that_it_is() {
     until("the line", || home.ask("line", json!({})).unwrap()["up"] == true);
     assert_eq!(ask(json!({"id": "pl-1", "have": kept["mark"]})), fresh, "and it is told when it is fresh again");
 }
+
+/// "24/96" and the like, out of the list of the library. What is understood and found is tested in the engine (`tests/catalogue.rs`).
+#[test]
+fn a_search_for_how_songs_are_stored_says_the_same_with_and_without_a_connection() {
+    let (folder, chain) = (Folder::new(), Chain::default());
+    let mut all = Library::small();
+    all.file("s-lullaby", "flac 16 44100 900").file("s-tnt", "mp3 0 44100 320");
+    let (navidrome, library) = all.starts();
+    let home = home(&folder.0, &chain);
+    let ask = |what: &str, with: Json| home.ask(what, with).unwrap_or_else(|why| panic!("{what}: {why}"));
+    signs_in(&home, &navidrome);
+
+    // The list is not there yet: it says so, and what has the name is found.
+    let none = |list: &str| json!({list: [], "next": null, "total": 0});
+    assert_eq!(ask("search", json!({"words": "24/96"}))["page"], json!({"words": "24/96", "artists": [], "albums": [], "songs": [], "more": {"artists": false, "albums": false, "songs": false},
+        "form": {"says": "24 bit, 96 kHz", "words": "", "name": "24 bit, 96 kHz", "line": "24 bit, 96 kHz: your library is still being read. Try again in a minute.", "artists": [], "albums": none("albums"), "songs": none("songs")}}));
+    assert!(home.ask("search", json!({"words": "24/96", "more": {"list": "songs", "from": 50}})).unwrap_err().starts_with("What is in your library is not known"));
+    let list = folder.0.join("settings/library");
+    until("the library to be read", || std::fs::read_dir(&list).is_ok_and(|files| files.count() == 2));
+
+    // All of an answer. Swift is built by this form.
+    let song = |loved: bool| json!({"id": "s-lovesong", "title": "Lovesong", "artist": "The Cure", "album": "Disintegration", "album_id": "al-dis", "artist_id": "p-cure", "cover": "al-al-dis_66f1", "seconds": 200, "readout": "FLAC 24/96", "bytes": 25_000_000,
+        "track": 1, "disc": 1, "loved": loved, "bpm": 120, "genres": ["Pop", "J-Pop"], "facts": {"genres": "Pop, J-Pop", "tempo": "120 BPM", "bitrate": "981 kbps", "plays": "0 plays", "size": "25.0 MB", "year": "1989"}});
+    let told = |loved: bool| json!({"says": "24 bit, 96 kHz", "words": "cure", "name": "cure · 24 bit, 96 kHz", "line": "24 bit, 96 kHz: 1 song, 1 album",
+        "artists": [{"id": "p-cure", "name": "The Cure", "albums": 1}],
+        "albums": {"albums": [{"id": "al-dis", "name": "Disintegration", "title": "Disintegration", "disambig": null, "artist": "The Cure", "artist_id": "p-cure", "year": 1989, "songs": 2, "seconds": 400, "cover": "al-al-dis_66f1", "loved": false, "facts": {"genres": "Pop", "plays": "2 plays", "songs": "2 songs"}, "some": "1 of 2 songs"}], "next": null, "total": 1},
+        "songs": {"songs": [song(loved)], "next": null, "total": 1}});
+    let found = ask("search", json!({"words": "cure 24/96"}));
+    assert_eq!(found["page"]["form"], told(false));
+    assert_eq!(ask("search", json!({"words": "cure 24/96", "have": found["mark"]})), json!({"same": true}));
+    // A heart that was given since the list was read is there.
+    library.lock().unwrap().songs.iter_mut().filter(|song| song["id"] == "s-lovesong").for_each(|song| song["starred"] = "2027-01-02T10:00:00Z".into());
+    assert_eq!(ask("search", json!({"words": "cure 24/96"}))["page"]["form"], told(true));
+    let all = ask("search", json!({"words": "24/96", "more": {"list": "songs", "all": true}}));
+    assert_eq!((all["page"]["songs"].as_array().unwrap().len(), &all["page"]["next"], &all["page"]["total"]), (7, &Json::Null, &json!(7)));
+    assert!(all["page"]["songs"].as_array().unwrap().contains(&song(true)));
+    assert_eq!(ids(&ask("search", json!({"words": "24/96", "more": {"list": "albums", "from": 3}}))["page"]["albums"]), ["al-love"]);
+    // Any other search is as it was, and nobody is asked what is loved for it.
+    let stars = || navidrome.calls().iter().filter(|call| call.path == "/rest/getStarred2").count();
+    let asked = stars();
+    assert!(ask("search", json!({"words": "1999"}))["page"].get("form").is_none());
+    assert_eq!(stars(), asked);
+
+    // Without a connection it is the same, and each says whether it can be played now. Nobody is asked.
+    let online = ask("search", json!({"words": "24/96"}))["page"]["form"].clone();
+    library.lock().unwrap().down = true;
+    let _ = home.ask("search", json!({"words": "24/96"}));
+    let asked = navidrome.calls().len();
+    let mut offline = ask("search", json!({"words": "24/96"}))["page"].clone();
+    assert_eq!((&offline["offline"], ids(&offline["form"]["songs"]["songs"])), (&json!(true), ids(&online["songs"]["songs"])));
+    for list in ["songs", "albums"] {
+        for one in offline["form"][list][list].as_array_mut().unwrap() {
+            assert_eq!(one.as_object_mut().unwrap().remove("here"), Some(json!(false)));
+            one["loved"] = online[list][list].as_array().unwrap().iter().find(|other| other["id"] == one["id"]).unwrap()["loved"].clone();
+        }
+    }
+    assert_eq!(offline["form"], online);
+    assert_eq!(ask("search", json!({"words": "24/96", "more": {"list": "songs", "from": 6}}))["page"]["songs"][0]["here"], false);
+    assert_eq!(navidrome.calls().len(), asked);
+}

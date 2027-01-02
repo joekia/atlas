@@ -8,13 +8,13 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use audio_probe::autoplay::Setting;
-use audio_probe::catalogue::Known;
+use audio_probe::catalogue::{Beside, Known};
 use audio_probe::player::Said;
 use audio_probe::queue::{Queue, Then};
 use audio_probe::subsonic::Server;
 use audio_probe::system::Press;
 use audio_probe::{
-    absent, airplay, atlas, awake, browse, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
+    absent, airplay, atlas, awake, browse, catalogue, credits, daily, days, fixes, folders, history, imports, inbox, library, lines, loved, lyrics, media, mixing, months, notices, photos, picks, pins, playlists,
     radio, room, rules, sound, vibe, wishes,
 };
 use serde::de::DeserializeOwned;
@@ -79,6 +79,16 @@ pub const WRITES: &[&str] = &[
 struct Rest {
     order: String,
     from: usize,
+}
+
+/// What is asked for of the `form` of a search.
+#[derive(serde::Deserialize)]
+struct More {
+    list: String,
+    #[serde(default)]
+    from: usize,
+    #[serde(default)]
+    all: bool,
 }
 
 const LEAVES_IT: &str = "This version is being tried, and changes nothing in your library yet.";
@@ -429,7 +439,33 @@ impl Home {
     fn search(&self, server: &Server, words: &str) -> Answer {
         let here = || (!server.line().up).then(|| self.catalogue.known(server).ok_or(NOT_KNOWN)?.search(&self.parts.desk, server, words));
         // It can turn out only now that there is no connection.
-        here().unwrap_or_else(|| browse::search(server, words).or_else(|why| here().unwrap_or(Err(why))))
+        here().unwrap_or_else(|| self.search_there(server, words).or_else(|why| here().unwrap_or(Err(why))))
+    }
+
+    /// What Navidrome finds by name, and with "24/96" in it what the list of the library has of that.
+    fn search_there(&self, server: &Server, words: &str) -> Answer {
+        if catalogue::asks_for(words).is_none() {
+            return browse::search(server, words);
+        }
+        let (found, loved) = std::thread::scope(|scope| {
+            let loved = scope.spawn(|| loved::ids(server));
+            (browse::search(server, words), loved.join().ok().flatten())
+        });
+        let mut found = found?;
+        match self.catalogue.known(server) {
+            Some(known) => known.add_form(&mut found, words, &Beside::loved(loved.as_ref())),
+            None => found["form"] = catalogue::not_yet(words).unwrap_or_default(),
+        }
+        Ok(found)
+    }
+
+    /// More of what `search` has in its `form`.
+    fn search_more(&self, server: &Server, words: &str, more: &More) -> Answer {
+        let known = self.catalogue.known(server).ok_or(NOT_KNOWN)?;
+        if !server.line().up {
+            return known.form_part(words, &more.list, more.from, more.all, &known.beside(&self.parts.desk, server));
+        }
+        known.form_part(words, &more.list, more.from, more.all, &Beside::loved(loved::ids(server).as_ref()))
     }
 
     /// What Navidrome and Atlas are asked for.
@@ -496,7 +532,13 @@ impl Home {
             }
             "song_keys" => atlas::keys(server).map(|keys| keys.into_iter().map(|(id, key)| (id, Json::from(key))).collect()),
             // Without a connection the answer has `offline`, and `here` for each song, album and artist: whether it can be played now.
-            "search" => browse::unless_had(self.search(server, &with.text("words")?), have),
+            // With "24/96" and the like among the words the answer has a `form` too: the songs and the albums that are so, out of the
+            // list of the library. `more` asks for the next ones of it, `{list, from}` with the list "songs" or "albums", or with `all`
+            // for every one.
+            "search" => {
+                let words = with.text("words")?;
+                browse::unless_had(match with.get::<Option<More>>("more")? { Some(more) => self.search_more(server, &words, &more), None => self.search(server, &words) }, have)
+            }
             "search_lines" => {
                 let (words, list) = (with.text("words")?, with.get::<Option<String>>("all")?);
                 Ok(self.offline(server, |all| Some(all.lines(desk, server, pages, &words, list.as_deref()))).unwrap_or_else(|| lines::found(server, &words, list.as_deref())))

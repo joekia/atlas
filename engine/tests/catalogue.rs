@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use audio_probe::browse;
-use audio_probe::catalogue::{Catalogue, Known};
+use audio_probe::catalogue::{Beside, Catalogue, Known};
 use audio_probe::lyrics;
 use audio_probe::media::Desk;
 use audio_probe::offline::Snapshots;
@@ -269,6 +269,132 @@ fn a_long_list_is_cut_where_a_search_cuts_it() {
     assert_eq!(found["more"], json!({"artists": false, "albums": true, "songs": true}));
 }
 
+// ---- What is said of files
+
+/// The small library, each record as another kind of file.
+fn of_all_kinds() -> Rig {
+    let mut all = Library::small();
+    all.file("s-love", "flac 24 192000 5800").file("s-first", "flac 24 192000 6100").file("s-stop", "flac 24 96000 2900").file("s-take", "flac 24 96000 3000");
+    all.file("s-tnt", "mp3 0 44100 320").file("s-ore", "opus 0 48000 131").file("s-marks", "m4a 16 44100 256").file("s-lovesong", "flac 24 96000 2800").file("s-lullaby", "flac 16 44100 900");
+    let rig = Rig::of(all);
+    rig.look().unwrap();
+    rig
+}
+
+#[test]
+fn songs_and_albums_are_found_by_what_their_files_are() {
+    let rig = of_all_kinds();
+    for (words, says, songs, albums) in [
+        // By artist, album and number. "1 of 2" are so.
+        ("24/96", "24 bit, 96 kHz: 3 songs, 2 albums", "s-stop s-take s-lovesong", "al-high al-dis:1 of 2 songs"),
+        ("24 bit 96", "24 bit, 96 kHz: 3 songs, 2 albums", "s-stop s-take s-lovesong", "al-high al-dis:1 of 2 songs"),
+        ("24bit/96kHz", "24 bit, 96 kHz: 3 songs, 2 albums", "s-stop s-take s-lovesong", "al-high al-dis:1 of 2 songs"),
+        ("24/192", "24 bit, 192 kHz: 2 songs, 1 album", "s-love s-first", "al-love"),
+        ("24-bit", "24 bit: 5 songs, 3 albums", "s-stop s-take s-lovesong s-love s-first", "al-high al-dis:1 of 2 songs al-love"),
+        ("96 khz", "96 kHz: 3 songs, 2 albums", "s-stop s-take s-lovesong", "al-high al-dis:1 of 2 songs"),
+        // It is exact, and a file without a depth is found by its rate or its bitrate alone.
+        ("16/44", "16 bit, 44.1 kHz: 2 songs, 2 albums", "s-marks s-lullaby", "al-cafe:1 of 2 songs al-dis:1 of 2 songs"),
+        ("44.1 khz", "44.1 kHz: 3 songs, 3 albums", "s-tnt s-marks s-lullaby", "al-live al-cafe:1 of 2 songs al-dis:1 of 2 songs"),
+        ("48k", "48 kHz: 1 song, 1 album", "s-ore", "al-cafe:1 of 2 songs"),
+        ("320 kbps", "320 kbps: 1 song, 1 album", "s-tnt", "al-live"),
+        ("mp3 320", "MP3, 320 kbps: 1 song, 1 album", "s-tnt", "al-live"),
+        ("opus", "Opus: 1 song, 1 album", "s-ore", "al-cafe:1 of 2 songs"),
+        ("m4a", "M4A: 1 song, 1 album", "s-marks", "al-cafe:1 of 2 songs"),
+        ("aac", "AAC: 1 song, 1 album", "s-marks", "al-cafe:1 of 2 songs"),
+        ("alac", "ALAC: no songs", "", ""),
+        ("flac 24/192", "FLAC, 24 bit, 192 kHz: 2 songs, 1 album", "s-love s-first", "al-love"),
+        ("hi-res", "Hi-res: 5 songs, 3 albums", "s-stop s-take s-lovesong s-love s-first", "al-high al-dis:1 of 2 songs al-love"),
+        ("lossless 16 bit", "Lossless, 16 bit: 1 song, 1 album", "s-lullaby", "al-dis:1 of 2 songs"),
+        ("24/88", "24 bit, 88.2 kHz: no songs", "", ""),
+        // Other words narrow it, whether they are the song's, the album's or the artist's.
+        ("cure 24/96", "24 bit, 96 kHz: 1 song, 1 album", "s-lovesong", "al-dis:1 of 2 songs"),
+        ("24/96 high & dry", "24 bit, 96 kHz: 2 songs, 1 album", "s-stop s-take", "al-high"),
+        ("dont stop 24 bit", "24 bit: 1 song", "s-stop", ""),
+        ("disintegration 16/44.1", "16 bit, 44.1 kHz: 1 song, 1 album", "s-lullaby", "al-dis:1 of 2 songs"),
+        ("cure 24/192", "24 bit, 192 kHz: no songs", "", ""),
+    ] {
+        let found = rig.search(words);
+        let form = &found["form"];
+        assert_eq!(form["line"], says, "{words}");
+        assert_eq!(ids(&form["songs"]["songs"]).join(" "), songs, "{words}");
+        let told = |album: &Json| album["some"].as_str().map_or(album["id"].as_str().unwrap().to_string(), |some| format!("{}:{some}", album["id"].as_str().unwrap()));
+        assert_eq!(form["albums"]["albums"].as_array().unwrap().iter().map(told).collect::<Vec<_>>().join(" "), albums, "{words}");
+        assert_eq!((form["songs"]["next"].is_null(), form["albums"]["next"].is_null()), (true, true));
+        assert_eq!(form["songs"]["total"], songs.split_whitespace().count(), "{words}");
+    }
+    // Nobody is an artist "in 24/96". With a name they are.
+    assert_eq!(rig.search("24/96")["form"]["artists"], json!([]));
+    assert_eq!(ids(&rig.search("cure 24/96")["form"]["artists"]), ["p-cure"]);
+    assert_eq!(rig.search("cure 24/192")["form"]["artists"], json!([]));
+    // What a queue of them is called, and the words as they were typed.
+    let form = rig.search("The Cure 24/96")["form"].clone();
+    assert_eq!([&form["says"], &form["words"], &form["name"]], ["24 bit, 96 kHz", "The Cure", "The Cure · 24 bit, 96 kHz"]);
+}
+
+#[test]
+fn a_name_with_a_number_in_it_is_found_as_ever_and_first() {
+    const SOMEONE: Who = ("p-1", "Someone", "Someone");
+    const LAB: Who = ("p-opus", "Opus", "Opus");
+    let mut all = Library::empty();
+    all.album("al-96", "24/96", "24/96", 2000, &[SOMEONE]);
+    for (at, title) in ["96", "24", "1999", "24K Magic", "320 Days", "96 Tears", "24/7", "432 Hz", "8 Bit Love", "96 kHz Test", "24 Bit Dreams", "Flac Attack", "MP3 Killer", "16/44", "Lossless"].into_iter().enumerate() {
+        all.song(&format!("s-{at}"), title, title, &[SOMEONE], &[]);
+    }
+    all.album("al-opus", "Opus 27", "opus 27", 1801, &[LAB]).song("s-opus", "Opus", "opus", &[LAB], &[]);
+    let rig = Rig::of(all);
+    rig.look().unwrap();
+    for (words, song) in [("96", "s-0"), ("24", "s-1"), ("1999", "s-2"), ("24K Magic", "s-3"), ("24k", "s-3"), ("320 days", "s-4"), ("320", "s-4"), ("96 tears", "s-5"), ("24/7", "s-6"), ("432 hz", "s-7"), ("8 bit", "s-8")] {
+        let found = rig.search(words);
+        assert_eq!((ids(&found["songs"])[0].as_str(), found.get("form")), (song, None), "{words}");
+    }
+    // These say something of files as well. Who has the name stands where it always did, and the files come behind it.
+    for (words, [artists, albums, songs]) in [
+        ("96 khz", [vec![], vec![], vec!["s-9"]]),
+        ("24 bit", [vec![], vec![], vec!["s-10"]]),
+        ("24/96", [vec![], vec!["al-96"], vec![]]),
+        ("flac", [vec![], vec![], vec!["s-11"]]),
+        ("16/44", [vec![], vec![], vec!["s-13"]]),
+        ("opus", [vec!["p-opus"], vec!["al-opus"], vec!["s-opus"]]),
+        ("opus 27", [vec![], vec!["al-opus"], vec!["s-opus"]]),
+    ] {
+        let found = rig.finds(words);
+        assert_eq!([&found[0], &found[1]], [&artists, &albums], "{words}");
+        // On an album of that name are all its songs.
+        assert_eq!(found[2][..songs.len()], songs, "{words}");
+    }
+    assert_eq!(rig.search("24 bit")["form"]["songs"]["total"], 16);
+    // Where no file is so, and something has the name, nothing is said of files.
+    for words in ["mp3", "lossless 16/44", "opus", "16/44"] {
+        assert_eq!(rig.search(words)["form"]["songs"]["total"].as_u64(), (words == "lossless 16/44").then_some(0), "{words}");
+    }
+    // In quotes it is a name.
+    assert!(rig.search("\"24 bit\"").get("form").is_none());
+}
+
+#[test]
+fn every_song_of_a_form_can_be_reached() {
+    let rig = Rig::of(many());
+    rig.look().unwrap();
+    let (known, beside) = (rig.known(), Beside::default());
+    let form = rig.search("24/96")["form"].clone();
+    assert_eq!((&form["line"], &form["songs"]["next"], &form["albums"]["next"]), (&json!("24 bit, 96 kHz: 130 songs, 130 albums"), &json!(50), &json!(24)));
+    for (list, id) in [("songs", "s"), ("albums", "al")] {
+        let (mut all, mut next) = (ids(&form[list][list]), form[list]["next"].as_u64());
+        while let Some(from) = next {
+            let part = known.form_part("24/96", list, from as usize, false, &beside).unwrap();
+            assert_eq!(part["total"], 130);
+            all.extend(ids(&part[list]));
+            next = part["next"].as_u64();
+        }
+        assert_eq!(all, (0..130).map(|n| format!("{id}-{n}")).collect::<Vec<_>>(), "each once, by artist, album and number");
+        assert_eq!(ids(&known.form_part("24/96", list, 0, true, &beside).unwrap()[list]), all);
+    }
+    assert_eq!(known.form_part("24/96", "songs", 500, false, &beside).unwrap(), json!({"songs": [], "next": null, "total": 130}));
+    assert!(known.form_part("24/96", "artists", 0, false, &beside).is_err());
+    assert!(known.form_part("somebody", "songs", 0, false, &beside).is_err());
+    assert_eq!(known.form_part("song 7 24/96", "songs", 0, false, &beside).unwrap()["total"], 11, "7 and 70 to 79");
+}
+
 #[test]
 fn a_song_is_found_by_a_line_that_is_kept_and_by_what_it_means() {
     let rig = Rig::small();
@@ -466,11 +592,14 @@ fn measured() {
         let began = Instant::now();
         rig.search("a");
         println!("{songs} songs: the first search, with what is here, {:.1} ms", ms(began));
-        for words in ["l", "love", "love n", "night river summer", "初", "sorted blue", "zebra"] {
+        for words in ["l", "love", "love n", "night river summer", "初", "sorted blue", "zebra", "24/96", "love 24/96", "flac", "24/192"] {
             let began = Instant::now();
             (0..20).for_each(|_| drop(rig.search(words)));
             println!("{songs} songs: \"{words}\" {:.2} ms", ms(began) / 20.0);
         }
+        let began = Instant::now();
+        let told = known.form_part("24/96", "songs", 0, true, &Beside::default()).unwrap();
+        println!("{songs} songs: all of them for a queue {:.1} ms, {:.1} MB of JSON", ms(began), mb(told.to_string().len()));
         let began = Instant::now();
         known.songs("artist", 1000, None).unwrap();
         println!("{songs} songs: a page of songs by artist {:.1} ms", ms(began));

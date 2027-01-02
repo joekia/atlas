@@ -35,7 +35,8 @@ const CHANGES = [
       "On this day also shows the songs that are not in your library, in grey, each with a bookmark that puts it on your wishlist.",
       "Give each of your devices a name: the pencil beside it in Devices.",
       "Play there: a song, several, an album, a playlist or the Daily mix plays on another of your devices. What plays here plays on.",
-      "An album's page shows every song of its release. The ones you do not have stand greyed in their place, each with a bookmark, and one key puts the whole album on your wishlist."
+      "An album's page shows every song of its release. The ones you do not have stand greyed in their place, each with a bookmark, and one key puts the whole album on your wishlist.",
+      "Search understands 24/96, 24 bit, 96 kHz, 320 kbps, FLAC and hi-res, alone or with a name."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",
