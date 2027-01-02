@@ -29,10 +29,7 @@ const BEFORE: f64 = 2.0;
 /// other one is null. `why` says that nobody could look.
 pub fn found(server: &Server, words: &str, all: Option<&str>) -> Json {
     let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    let answer = |why: &str, lists: &Value| {
-        let list = |name: &str, of: &Value| if all.is_none_or(|all| all == name) { a_list(server, of, &words, all.is_some()) } else { Value::Null };
-        json!({"words": words, "why": why, "sung": list("sung", lists), "english": list("english", &lists["english"])})
-    };
+    let answer = |why: &str, lists: &Value| told(&|id| browse::song(server, id).ok(), &words, all, why, lists);
     match Who::Atlas.asked(server, &format!("/api/lyrics/search?by=nd&english=1&q={}", subsonic::written_out(&words)), PATIENCE) {
         Ok((200, lists)) => answer("", &lists),
         // Too little to look for. The other lists of a search say nothing of it either.
@@ -42,8 +39,14 @@ pub fn found(server: &Server, words: &str, all: Option<&str>) -> Json {
     }
 }
 
+/// The answer, from the lists as Atlas gives them. `song` hands over a song by its id, whole.
+pub(crate) fn told(song: &(dyn Fn(&str) -> Option<Json> + Sync), words: &str, all: Option<&str>, why: &str, lists: &Value) -> Json {
+    let list = |name: &str, of: &Value| if all.is_none_or(|all| all == name) { a_list(song, of, words, all.is_some()) } else { Value::Null };
+    json!({"words": words, "why": why, "sung": list("sung", lists), "english": list("english", &lists["english"])})
+}
+
 /// One of the lists, of what Atlas names in it.
-fn a_list(server: &Server, of: &Value, words: &str, all: bool) -> Json {
+fn a_list(song: &(dyn Fn(&str) -> Option<Json> + Sync), of: &Value, words: &str, all: bool) -> Json {
     let mut lines: Vec<&Value> = Vec::new();
     for one in of["results"].as_array().into_iter().flatten() {
         // The same song on two albums is found once.
@@ -57,7 +60,7 @@ fn a_list(server: &Server, of: &Value, words: &str, all: bool) -> Json {
     let shown = if all { lines.len() } else { FIRST.min(lines.len()) };
     let mut songs = Vec::new();
     for some in lines[..shown].chunks(AT_ONCE) {
-        let whole = browse::at_once(some, |one| browse::song(server, one["id"].as_str().unwrap_or_default()).ok(), || None);
+        let whole = browse::at_once(some, |one| song(one["id"].as_str().unwrap_or_default()), || None);
         // One that Navidrome does not have any more is left out.
         songs.extend(some.iter().zip(whole).filter_map(|(one, song)| Some(a_line(one, song?, words))));
     }
@@ -129,13 +132,13 @@ fn places(line: &[(char, usize)], wanted: &[char]) -> Vec<Range<usize>> {
 }
 
 /// A Japanese, Chinese or Korean letter.
-fn is_a_sign(letter: char) -> bool {
+pub(crate) fn is_a_sign(letter: char) -> bool {
     matches!(letter, '\u{2e80}'..='\u{2fdf}' | '\u{3005}'..='\u{3007}' | '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
 }
 
 /// The letters that count, each with its place in the text: small, without accents, one space between words or none. Of a
 /// sound a long vowel counts as a short one.
-fn letters(text: &str, joined: bool, by_sound: bool) -> Vec<(char, usize)> {
+pub(crate) fn letters(text: &str, joined: bool, by_sound: bool) -> Vec<(char, usize)> {
     let mut out: Vec<(char, usize)> = Vec::new();
     for (at, letter) in text.chars().enumerate() {
         if matches!(letter, '‘' | '’' | 'ʼ' | '`' | '\'') {

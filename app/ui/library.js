@@ -1045,7 +1045,6 @@ function search(again) {
   clearTimeout(typing);
   const pageOn = byId("settings").hidden;
   closeSettings();
-  if (!lineUp) return;
   const words = searchBox.value.trim();
   const searching = Boolean(here) && here.kind === "search";
   if (!words || (searching && here.words === words && !again)) {

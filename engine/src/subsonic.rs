@@ -18,8 +18,10 @@ use crate::repair;
 use crate::source::{hex, lock};
 use crate::still::{self, Seen};
 
+mod all;
 mod marks;
 mod native;
+pub use all::{Filed, Someone};
 pub use marks::Marks;
 pub(crate) use native::written_out;
 pub use native::{Playlist, Ruled, SongOrder, Songs};
@@ -472,13 +474,7 @@ impl Server {
 
     /// Every artist who has an album, filed by letter the way Navidrome files them.
     pub fn artists(&self) -> Result<Vec<Letter>, SubsonicError> {
-        let answer = self.call_json("getArtists", &[])?;
-        let artists = answer.get("artists").ok_or_else(|| SubsonicError::BadAnswer("no artists in it".into()))?;
-        Ok(list(artists, "index")
-            .iter()
-            .map(|letter| Letter { name: text(letter, "name").unwrap_or_default(), artists: list(letter, "artist").iter().filter_map(an_artist).collect() })
-            .filter(|letter| !letter.artists.is_empty())
-            .collect())
+        letters(&self.call_json("getArtists", &[])?)
     }
 
     /// One artist, and the artist's albums in the order Navidrome gives them.
@@ -811,7 +807,16 @@ impl Server {
 
     /// The text of an answer. The line can go away when half of it is here, and that says as much as not getting through.
     fn read_text(&self, response: &mut ureq::http::Response<ureq::Body>) -> Result<String, SubsonicError> {
-        response.body_mut().with_config().limit(MAX_ANSWER_BYTES).read_to_string().map_err(|why| {
+        let is_packed = header(response, "content-encoding").is_some_and(|how| how == "gzip");
+        let body = response.body_mut().with_config().limit(MAX_ANSWER_BYTES);
+        let read = if is_packed {
+            // A little may unpack to very much, so what comes out is counted too.
+            let mut text = String::new();
+            flate2::read::GzDecoder::new(body.reader()).take(MAX_ANSWER_BYTES).read_to_string(&mut text).map(|_| text).map_err(ureq::Error::from)
+        } else {
+            body.read_to_string()
+        };
+        read.map_err(|why| {
             let is_short = matches!(&why, ureq::Error::Io(why) if why.kind() == std::io::ErrorKind::UnexpectedEof);
             if !is_short && !connection_lost(&why) {
                 return SubsonicError::BadAnswer("it couldn't be read as text".into());
@@ -1026,6 +1031,15 @@ fn genres(value: &Value) -> Vec<String> {
 fn ids(what: &Value, key: &str) -> Vec<String> {
     let all: Vec<String> = list(what, key).iter().filter_map(|one| text(one, "id")).collect();
     if all.is_empty() { text(what, "artistId").into_iter().collect() } else { all }
+}
+
+fn letters(answer: &Value) -> Result<Vec<Letter>, SubsonicError> {
+    let artists = answer.get("artists").ok_or_else(|| SubsonicError::BadAnswer("no artists in it".into()))?;
+    Ok(list(artists, "index")
+        .iter()
+        .map(|letter| Letter { name: text(letter, "name").unwrap_or_default(), artists: list(letter, "artist").iter().filter_map(an_artist).collect() })
+        .filter(|letter| !letter.artists.is_empty())
+        .collect())
 }
 
 fn an_artist(artist: &Value) -> Option<Artist> {

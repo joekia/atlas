@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use audio_probe::account::{self, Ask, Start, Tries, Who};
 use audio_probe::autoplay::{self, Asked, Setting};
 use audio_probe::awake::Awake;
+use audio_probe::catalogue::Catalogue;
 use audio_probe::deck::{Deck, Devices, Follower};
 use audio_probe::keys::{Keys, Locker};
 use audio_probe::listens::{self, Listens};
@@ -257,6 +258,8 @@ pub struct Home {
     pub(crate) history: history::History,
     pub picks: picks::Picks,
     pub(crate) downloads: Arc<downloads::Downloads>,
+    /// The whole library, for when there is no connection.
+    pub(crate) catalogue: Arc<Catalogue>,
     pub backup: Arc<audio_probe::backup::Backup>,
     pub(crate) room: Mutex<room::Room>,
     pub(crate) awake: Awake,
@@ -395,6 +398,7 @@ impl Home {
             history: history::History::default(),
             picks,
             downloads: Arc::default(),
+            catalogue: Arc::default(),
             backup,
             room: Mutex::new(room),
             awake: Awake::default(),
@@ -413,6 +417,7 @@ impl Home {
         home.moving.open(cache.join("moving-v2"));
         home.videos.open(cache.join("videos-v1"));
         home.history.open(cache.join("history-v1"));
+        home.catalogue.open(home.parts.places.settings.join("library"));
         home.notices.open(home.parts.places.settings.join("notices.json"));
         home.albums.open(home.parts.places.settings.join("albums.json"));
         home.keep_queue();
@@ -480,9 +485,8 @@ impl Home {
                     kept => loud_reported = kept.is_err(),
                 }
                 home.parts.marks.keep();
-                if home.parts.server().is_err() {
-                    continue;
-                }
+                let Ok(server) = home.parts.server() else { continue };
+                home.catalogue.tick(&home.parts.desk, &server);
                 home.tell_kept_listens();
                 home.look_at_downloads();
                 home.playing.lines_up(|queue| queue.look_at_clock(now().as_secs()));

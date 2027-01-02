@@ -53,8 +53,7 @@ impl Home {
 
     /// An album's page. One that was opened before is there without a connection too.
     pub(crate) fn album_page(self: &Arc<Self>, server: &Arc<Server>, id: &str) -> Result<Json, String> {
-        let page = |id: &str| self.parts.pages.page(server, &format!("album/{id}"), || browse::album(server, id));
-        self.of_album(server, id, page).inspect(|album| self.albums.is_there(album["id"].as_str().unwrap_or_default()))
+        self.of_album(server, id, |id| self.album(server, id)).inspect(|album| self.albums.is_there(album["id"].as_str().unwrap_or_default()))
     }
 
     /// The number an album has now, for what is asked of Atlas or done with it.
@@ -95,6 +94,7 @@ impl Home {
                 Ok(())
             })?;
         }
+        self.catalogue.look_soon();
         self.picks.follow(&moved);
         self.notices.follow(&moved);
         self.videos.follow(&moved);

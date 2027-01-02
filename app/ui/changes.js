@@ -26,6 +26,7 @@ const CHANGES = [
       "The map's opening plays only the first time you open ATLAS after a restart. Settings, Orbits: every time, after a restart, or never.",
       "An artist's page has their best known songs, their newest release and the genre. Favorites has a list of every song you love.",
       "Settings, Orbits: the map over the whole window, without its frame and scales.",
+      "Without a connection you can search your whole library, and every album and artist opens. What is on this computer comes first.",
       "An album's page has a pencil, beside the brush: its settings. Another cover from Apple Music or MusicBrainz, moving or still, seen on the page before you take it.",
       "The same place changes an album's title and what tells it from others of the same name (\"Blue Album\"), or imports it again as another release. Hearts, plays, playlists and your cover stay, and each of these can be undone for 14 days."
     ],

@@ -1,8 +1,9 @@
 #!/bin/bash
 # Holds the rules of smart playlists (engine/src/rules.rs) against a real Navidrome: a throwaway one, of the image the
 # NAS runs, with 60 small silent songs. Navidrome gives no way to try rules without making a playlist, so the app works
-# out by itself what they would find, and this shows that both find the same songs. Run it after a change to rules.rs
-# and after Navidrome was updated. It takes a minute or two.
+# out by itself what they would find, and this shows that both find the same songs. The same for the list of the library
+# that is kept for when there is no connection (engine/src/catalogue.rs): its pages and its search. Run it after a change
+# to one of the two and after Navidrome was updated. It takes a minute or two.
 #
 #   tools/nas-navidrome.sh
 #
@@ -27,7 +28,7 @@ mkdir "$DIR/music" "$DIR/data"
 chmod 777 "$DIR/music" "$DIR/data"
 sudo -n docker run --rm --network none --entrypoint /venv/bin/python -v "$HERE/tools/navidrome":/t:ro -v "$DIR/music":/music "$SONGS_IMAGE" /t/songs.py /music
 # Built first, with the network there: afterwards there is none.
-"$HERE/tools/nas-cargo.sh" test --test rules_real --no-run
+"$HERE/tools/nas-cargo.sh" test --test rules_real --test catalogue_real --no-run
 sudo -n docker network create --internal "$NAME" >/dev/null
 sudo -n docker run -d --cpu-shares 64 --name "$NAME" --network "$NAME" -e ND_DEVAUTOCREATEADMINPASSWORD=testpass -e ND_LOGLEVEL=error \
   -e ND_ENABLEINSIGHTSCOLLECTOR=false -v "$DIR/music":/music:ro -v "$DIR/data":/data "$ND_IMAGE" >/dev/null
@@ -49,4 +50,4 @@ done
 . "$HERE/tools/nas-gently.sh"
 gently --network "container:$NAME" -u "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target \
   -e CARGO_NET_OFFLINE=true -v "$CACHE/cargo":/cargo -v "$CACHE/target":/target -v "$HERE/engine":/work -w /work \
-  "$IMAGE" cargo test --test rules_real -- --ignored --nocapture
+  "$IMAGE" cargo test --test catalogue_real --test rules_real -- --ignored --nocapture

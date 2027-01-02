@@ -71,6 +71,9 @@ pub mod mixing;
 pub mod media;
 #[cfg(feature = "navidrome")]
 pub mod offline;
+/// The list of the whole library that is kept on the device, for when there is no connection.
+#[cfg(feature = "navidrome")]
+pub mod catalogue;
 /// A song's lyrics, as a page shows them. Needs the Navidrome client.
 #[cfg(feature = "navidrome")]
 pub mod lyrics;
