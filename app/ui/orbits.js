@@ -559,8 +559,10 @@ class LibraryOrbits extends HTMLElement {
 
   // The map's right edge moves with the queue beside it. Where it will stand tells the camera where it goes (`slidesTo`).
   slides() {
-    const slide = this.getAnimations().find((one) => one.transitionProperty === "right" && one.playState !== "finished");
-    const end = slide && parseFloat(slide.effect.getKeyframes().at(-1).right);
+    const ends = (one) => parseFloat(one.effect?.getKeyframes().at(-1)?.right);
+    // One that is over, or whose end can't be told (WebKit, as it is taken away), is none.
+    const slide = this.getAnimations().find((one) => one.transitionProperty === "right" && one.playState !== "finished" && Number.isFinite(ends(one)));
+    const end = slide && ends(slide);
     this.frame.slidesTo(slide && this.clientWidth + innerWidth - this.getBoundingClientRect().right - end, slide !== this.slid);
     this.slid = slide;
   }
