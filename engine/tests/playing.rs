@@ -17,9 +17,18 @@ use audio_probe::deck::Deck;
 use audio_probe::mixing::Has;
 use audio_probe::player::OTHERS;
 use audio_probe::playing::Playing;
+use audio_probe::queue::{Queue, Then};
 use audio_probe::system::Press;
 use serde_json::{Value as Json, json};
 use table::*;
+
+/// Takes one song out after the other, until there is none.
+fn takes_all_out(queue: &mut Queue) -> Then {
+    while queue.len() > 1 {
+        queue.remove(queue.len() - 1).unwrap();
+    }
+    queue.remove(0).unwrap()
+}
 
 #[test]
 fn songs_play_one_after_the_other_and_what_changes_is_told() {
@@ -99,7 +108,7 @@ fn a_song_is_heard_from_somewhere_in_it_and_what_was_lined_up_stays() {
     let answer = table.playing.hear(&song("s-5"), 1.0).unwrap();
     assert_eq!((&answer["songs"], &answer["player"]["at"], &answer["player"]["opening"]), (&Json::Null, &json!(1.0), &json!(false)));
     // With an empty queue it is all there is, and what is no song is refused.
-    table.playing.change(|queue| Ok(queue.clear())).unwrap();
+    table.playing.change(|queue| Ok(takes_all_out(queue))).unwrap();
     assert_eq!(line(&table.playing.hear(&song("s-1"), 1.0).unwrap()), "s-1");
     assert!(table.playing.hear(&json!("no song"), 1.0).is_err());
 }
@@ -173,7 +182,7 @@ fn the_heart_is_navidromes_star_and_says_when_it_could_not_be_set() {
     assert!(table.playing.love_song("s-7", true).is_ok());
     assert!(table.playing.love_song("s-9", true).is_err());
     // With nothing in the queue nothing is asked.
-    table.playing.change(|queue| Ok(queue.clear())).unwrap();
+    table.playing.change(|queue| Ok(takes_all_out(queue))).unwrap();
     let before = stars().len();
     table.playing.love().unwrap();
     assert_eq!(stars().len(), before);
