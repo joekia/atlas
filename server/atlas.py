@@ -59,7 +59,7 @@ import atlas_connect  # noqa: E402  (beside this file: which device plays what, 
 import atlas_backup  # noqa: E402  (beside this file: what the desktop app keeps a safety copy of, backup1)
 import atlas_copies  # noqa: E402  (beside this file: every song ready made as Opus, for an iPhone that takes them all, copies1)
 
-VERSION = "0.6.84"
+VERSION = "0.6.85"
 HOME = os.environ.get("ATLAS_HOME", "/config/beets/atlas")
 BEETS_DB = os.environ.get("ATLAS_BEETS_DB", "/config/beets/library.db")
 ND_DB = os.environ.get("ATLAS_ND_DB", "/navidrome/navidrome.db")
@@ -4268,10 +4268,16 @@ def lb_row(l):
             text(m.get("release_name")), rec if is_uuid(rec) else ""]
 
 
-def lb_pages(user, newest=0, total=0):
-    """Listens newest first, 1,000 per request, stopping at the first one we already have.
+LATE_PAGES = 5                # how many pages further back late listens are looked for
+
+
+def lb_pages(user, here=(), total=0, back=0):
+    """The listens that aren't `here` yet, newest first as `here` is, 1,000 per request. It reads to the newest one here
+    and the rest of that page: a listen can arrive after a newer one (the phone had no connection, and the PC
+    played on). While ListenBrainz has more of them (`total`) than that makes, it reads up to `back` pages further.
     Each page starts one second after the last page's oldest listen, so listens sharing that second aren't lost."""
-    out, seen, max_ts = [], set(), None
+    out, seen, max_ts, pause = [], set(), None, 0.3
+    had = {tuple(r[:3]) for r in here}
     for _ in range(2000):
         params = {"count": 1000}
         if max_ts:
@@ -4280,20 +4286,23 @@ def lb_pages(user, newest=0, total=0):
         fresh = 0
         for l in batch:
             r = lb_row(l)
-            if r[0] <= newest:
-                return out
             key = (r[0], r[1], r[2])
             if key in seen:
                 continue
             seen.add(key)
-            out.append(r)
             fresh += 1
+            if key not in had:
+                out.append(r)
         if not batch or not fresh:
             break
         oldest = min(num(l.get("listened_at"), int) for l in batch)
+        if here and oldest <= here[0][0]:
+            if not back or len(here) + len(out) >= total:
+                break
+            back, pause = back - 1, 1
         max_ts = oldest + 1 if max_ts != oldest + 1 else oldest
         STATUS["listens"] = {"state": "syncing", "user": user, "read": len(out), "total": total}
-        time.sleep(0.3)
+        time.sleep(pause)
     return out
 
 
@@ -4302,8 +4311,9 @@ def lb_count(user):
 
 
 def sync_listens(user):
-    """Bring listens.json up to date. If ListenBrainz's total no longer matches ours (an imported history,
-    deleted listens) the whole history is read again, at most once a day."""
+    """Bring listens.json up to date. Late ones that are further back than a page are looked for until they can't be
+    found, and then again a day later. If ListenBrainz's total no longer matches ours (an imported history, deleted
+    listens) the whole history is read again, at most once a day."""
     with LISTENS_LOCK:
         st = load_json(LISTENS_FILE, {})
         if st.get("user") != user:
@@ -4312,13 +4322,16 @@ def sync_listens(user):
         STATUS["listens"] = {"state": "syncing", "user": user, "read": 0, "total": count}
         rows = st["rows"]
         first = not rows
-        fresh = lb_pages(user, rows[0][0] if rows else 0, count)
-        rows = fresh + rows
+        back = LATE_PAGES if time.time() - st.get("late", 0) > 86400 else 0
+        fresh = lb_pages(user, rows, count, back)
+        rows = sorted(fresh + rows, key=lambda r: -r[0]) if fresh else rows
+        if back and count > len(rows):
+            st["late"] = time.time()
         if first:
             st["full"] = time.time()
         if abs(count - len(rows)) > max(25, count // 500) and time.time() - st.get("full", 0) > 86400:
             log("listenbrainz: %d listens there, %d here, reading the whole history" % (count, len(rows)))
-            rows = lb_pages(user, 0, count)
+            rows = lb_pages(user, total=count)
             st["full"], fresh = time.time(), rows
         st.update(rows=rows, count=count, synced=time.time(), error=None)
         try:
