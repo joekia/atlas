@@ -76,6 +76,7 @@ function nowSong(song) {
   }
   if (!same) drawPeople();
   drawYours();
+  if (!same) pastGoesOn();
 }
 
 // The song's name and cover (dressed.js), and its lyrics as far as they are known. Asks for them when they are not.

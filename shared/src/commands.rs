@@ -595,7 +595,7 @@ impl Home {
                 Ok(made)
             }
             "history" => self.history.page(server, &question(with)?),
-            "history_more" => self.history.more(server, &question(with)?, with.get("from")?),
+            "history_more" => self.history.more(server, &question(with)?, with.get::<Option<usize>>("from")?.unwrap_or_default(), with.get("before")?),
             "history_look" => self.history.look(server),
             "history_songs" => {
                 let album = |id: &str| pages.page(server, &format!("album/{id}"), || browse::album(server, id));
