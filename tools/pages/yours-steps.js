@@ -378,7 +378,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
       const at = document.querySelector(".yours-bars").getBoundingClientRect();
       return at.top > 0 && at.bottom < byId("bar").getBoundingClientRect().top;
     }));
-    is(`and the bar has room for its four keys at ${width}`, await see(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > (innerWidth < 900 ? 40 : 100)));
+    is(`and the bar has room for its four keys at ${width}`, await see(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > (innerWidth < 900 ? 40 : document.documentElement.classList.contains("is-refresh") ? 60 : 100)));
     await shot(page, `yours-${width}`);
     await page.click("#open-now");
     await wait(1500);

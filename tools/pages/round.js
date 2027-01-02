@@ -23,8 +23,8 @@ module.exports = () => {
   }
   for (const [el, { style, box, round, filled, sides }] of all) {
     if (box.bottom < 0 || box.top > innerHeight) continue;
-    // A box of its own, with a line all the way round it, was left out of the look.
-    if (round < 3 && sides.length === 4 && box.width >= 24 && box.height >= 24) found.add(`${named(el)} is a square box`);
+    // A box of its own, with a line all the way round it, was left out of the look. What a release's screen draws keeps its shapes.
+    if (!el.closest(".news-drawing") && round < 3 && sides.length === 4 && box.width >= 24 && box.height >= 24) found.add(`${named(el)} is a square box`);
     if (round < 3) continue;
     if (sides.length % 4 && style.borderImageSource === "none") found.add(`the line of ${named(el)} curls up`);
     if (round < 5 || box.width < 24 || box.height < 24) continue;

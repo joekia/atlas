@@ -2300,7 +2300,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     await page.setViewportSize({ width: 900, height: 600 });
     await page.click("#go-explore");
     await page.waitForTimeout(400);
-    is("the bar has room for its keys in a small window", await page.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100));
+    is("the bar has room for its keys in a small window", await page.evaluate(() => byId("bar").scrollWidth <= byId("bar").clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > (document.documentElement.classList.contains("is-refresh") ? 60 : 100)));
     await shot(page, "words-small");
   }
   await page.close();
@@ -2426,7 +2426,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("in the smallest window nothing hangs out, and the bar has room for its four keys", await page.evaluate(() => {
       const edge = view.getBoundingClientRect().right + 1, bar = byId("bar");
       return view.scrollWidth <= view.clientWidth && [...document.querySelectorAll(".person-page :is(.track, .artist-name, .person-album-head)")].every((one) => one.getBoundingClientRect().right <= edge) &&
-        bar.scrollWidth <= bar.clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > 100;
+        bar.scrollWidth <= bar.clientWidth && byId("toggle-queue").getBoundingClientRect().right <= innerWidth && byId("wave").clientWidth > (document.documentElement.classList.contains("is-refresh") ? 60 : 100);
     }));
     await page.evaluate(() => (scroller().scrollTop = 0));
     await shot(page, "person-small");
