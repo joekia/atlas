@@ -370,6 +370,8 @@ async function openSettings(tab = "Settings") {
   byId("settings").hidden = false;
   byId("settings-search").value = "";
   openDrops(false);
+  // What a backup refused the last time is over.
+  backupWrong = "";
   showSettings(tab);
   byId("go-settings").classList.add("is-on");
   drawBack();
