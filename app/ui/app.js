@@ -661,6 +661,9 @@ const SIGNS = {
   rename: `<path d="M1.5 3h6M4.5 3v8M10.5 2v10M9 1.5h3M9 12.5h3" ${SIGN_LINE}/>`,
   picture: `<path d="M1.5 2.5h11v9h-11zM1.5 9.5l3-3 3 3 2-2 3 3" ${SIGN_LINE}/><path d="M8.8 4.2h1.6v1.6H8.8z" fill="currentColor"/>`,
   noPicture: `<path d="M4.5 2.5h8v7M1.5 4.5v7h8M1.5 1.5l11 11" ${SIGN_LINE}/>`,
+  // Covers, large and small: four squares, and nine.
+  large: `<path d="M2 2h4v4H2zM8 2h4v4H8zM2 8h4v4H2zM8 8h4v4H8z" ${SIGN_LINE}/>`,
+  small: '<path d="M1.5 1.5h2.6v2.6H1.5zM5.7 1.5h2.6v2.6H5.7zM9.9 1.5h2.6v2.6H9.9zM1.5 5.7h2.6v2.6H1.5zM5.7 5.7h2.6v2.6H5.7zM9.9 5.7h2.6v2.6H9.9zM1.5 9.9h2.6v2.6H1.5zM5.7 9.9h2.6v2.6H5.7zM9.9 9.9h2.6v2.6H9.9z" fill="currentColor"/>',
   folder: `<path d="M1.5 11.5v-9h4l1.5 2h5.5v7z" ${SIGN_LINE}/>`,
   folderAdd: `<path d="M1.5 11.5v-9h4l1.5 2h5.5v7zM7 6.2v3.6M5.2 8h3.6" ${SIGN_LINE}/>`,
   bin: `<path d="M1.5 3.5h11M5 3.5v-2h4v2M3 3.5l.6 9h6.8l.6-9M5.8 6.2v3.6M8.2 6.2v3.6" ${SIGN_LINE}/>`,

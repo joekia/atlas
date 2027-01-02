@@ -38,6 +38,7 @@ function sizeCards() {
   const half = (room) => (room <= 680 ? room : (room - 36) / 2);
   for (const [name, wide] of [
     ["--card", cardWidth(shut, open, 150)],
+    ["--card-small", cardWidth(shut, open, 112)],
     ["--card-artist", cardWidth(shut, open, between(140, 0.13, 185))],
     ["--card-half", cardWidth(half(shut), half(open), between(120, 0.14, 190))],
     ["--card-photo", cardWidth(shut, open, 206)],
@@ -101,5 +102,24 @@ function glideCards(does) {
   cards.map(spot).forEach((now, nth) => {
     const [x, y] = [were[nth].left - now.left, were[nth].top - now.top];
     if (!fading.has(cards[nth]) && (Math.abs(x) > 0.5 || Math.abs(y) > 0.5) && (inSight(were[nth]) || inSight(now))) cards[nth].animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { ...GLIDE, id: "queue" });
+  });
+}
+
+// Does something that gives the cards of a grid another size. Each goes to its new place from where it was, and as large as it was.
+// Where the page gets too short for how far down it is, what stands around the grid glides with it.
+function resizeCards(grid, does) {
+  const box = scroller(), all = [...grid.children], spots = () => all.map((one) => one.getBoundingClientRect());
+  for (let at = grid; at !== box; at = at.parentElement) all.push(...[...at.parentElement.children].filter((one) => one !== at));
+  const were = spots();
+  letGridsGo();
+  for (const one of all) for (const move of one.getAnimations()) if (move.id === "size") move.cancel();
+  does();
+  box.scrollTop = Math.min(box.scrollTop, box.scrollHeight - box.clientHeight);
+  if (isCalm()) return;
+  const inSight = (rect) => rect.bottom > -200 && rect.top < innerHeight + 200;
+  spots().forEach((now, nth) => {
+    const was = were[nth], [x, y] = [was.left - now.left, was.top - now.top], larger = was.width / now.width;
+    if (!now.width || !(inSight(was) || inSight(now)) || (Math.abs(x) < 0.5 && Math.abs(y) < 0.5 && Math.abs(larger - 1) < 0.001)) return;
+    all[nth].animate([{ transform: `translate(${x}px, ${y}px) scale(${larger})`, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { ...GLIDE, id: "size" });
   });
 }
