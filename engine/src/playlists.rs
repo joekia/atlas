@@ -181,6 +181,16 @@ pub fn make(server: &Server, name: &str, songs: &[String]) -> Result<Json, Strin
     Ok(json!({"id": made.id, "name": made.name}))
 }
 
+/// Puts one that was just made into this folder. When that fails it stands at the top, and `why` is added to what is told of it.
+pub fn into_folder(server: &Server, mut made: Json, folder: Option<&str>) -> Json {
+    if let Some(folder) = folder
+        && let Err(why) = folders::put(server, made["id"].as_str().unwrap_or_default(), Some(folder))
+    {
+        made["why"] = format!("It is made, but it is not in the folder. {why}").into();
+    }
+    made
+}
+
 pub fn rename(server: &Server, id: &str, name: &str) -> Result<Json, String> {
     server.rename_playlist(id, &named(name)?).map_err(in_words)?;
     Ok(Json::Null)

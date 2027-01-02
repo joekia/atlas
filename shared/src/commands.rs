@@ -526,7 +526,8 @@ impl Home {
                 }
                 browse::unless_had(pages.page(server, &page, || playlists::one(server, pages, &id)).map(told), have)
             }
-            "playlist_make" => playlists::make(server, &with.text("name")?, &songs()?),
+            // With a `folder` it goes into that one.
+            "playlist_make" => Ok(playlists::into_folder(server, playlists::make(server, &with.text("name")?, &songs()?)?, with.get::<Option<String>>("folder")?.as_deref())),
             "playlist_rename" => playlists::rename(server, &with.text("id")?, &with.text("name")?),
             "playlist_delete" => {
                 let id = with.text("id")?;
@@ -565,11 +566,7 @@ impl Home {
             "rules_save" => {
                 let (id, folder) = (with.get::<Option<String>>("id")?, with.get::<Option<String>>("folder")?);
                 let made = rules::save(server, id.as_deref(), &with.text("name")?, &with.get("draft")?, &with.get("was")?)?;
-                if let Some(folder) = folder.filter(|_| id.is_none()) {
-                    // Without Atlas it stands at the top.
-                    let _ = folders::put(server, made["id"].as_str().unwrap_or_default(), Some(&folder));
-                }
-                Ok(made)
+                Ok(playlists::into_folder(server, made, folder.as_deref().filter(|_| id.is_none())))
             }
             "history" => self.history.page(server, &question(with)?),
             "history_more" => self.history.more(server, &question(with)?, with.get("from")?),

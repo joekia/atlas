@@ -133,13 +133,10 @@ async function newPlaylist(folder) {
   if (name === null) {
     return;
   }
-  const made = await changeList("playlist_make", { name, songs: [] });
+  const made = await changeList("playlist_make", { name, songs: [], folder });
   if (made) {
-    if (folder) {
-      await changeList("playlist_put", { id: made.id, folder });
-    }
     here.stale = true;
-    go({ kind: "playlist", id: made.id });
+    go({ kind: "playlist", id: made.id, why: made.why });
   }
 }
 
@@ -672,7 +669,7 @@ async function playlistPlace(place, have) {
     rows.append(row);
   });
   putAbsent(rows, absent);
-  const nodes = [head, rows];
+  const nodes = [head, rows], why = have ? "" : place.why;
   if (list.month === monthNow() && !list.fixed) nodes.push(monthEnd(list, songs));
-  return { title: "Playlist", nodes, empty: songs.length || absent.length ? "" : list.rules ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
+  return { title: "Playlist", nodes, empty: why || (songs.length || absent.length ? "" : list.rules ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here."), marks: [got.mark] };
 }

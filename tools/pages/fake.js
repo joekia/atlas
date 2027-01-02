@@ -834,9 +834,12 @@
       return null;
     },
     playlist: ({ id }) => ({ mark: JSON.stringify([inList(id), absentIn(id)]) + turn + pinned, page: { ...told(inList(id)), ...absentIn(id), pinned: pinned.includes(id), tracks: inList(id).tracks.map((one) => ({ ...one })), ...(inList(id).ruled ? { rules: { any: inList(id).ruled.any, parts: inList(id).ruled.rules.map(ruleSaid), order: `Shuffled${inList(id).ruled.limit ? `, at most ${inList(id).ruled.limit} songs` : ""}` } } : {}) } }),
-    playlist_make: ({ name, songs }) => {
-      lists.push({ id: `pl-new-${lists.length}`, name, fixed: false, changed: (day += 1), tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
-      return { id: lists[lists.length - 1].id, name };
+    playlist_make: ({ name, songs, folder }) => {
+      const id = `pl-new-${lists.length}`;
+      lists.push({ id, name, fixed: false, changed: (day += 1), tracks: songs.map((id, at) => ({ ...song(Number(id.slice(2))), at: at + 1 })) });
+      if (folder && window.FAKE_NO_ATLAS) return { id, name, why: "It is made, but it is not in the folder. Atlas can't be reached: it took too long to answer." };
+      if (folder) held[id] = folder;
+      return { id, name };
     },
     playlist_rename: ({ id, name }) => ((inList(id).name = name), null),
     playlist_delete: ({ id }) => ((lists = lists.filter((list) => list.id !== id)), null),
