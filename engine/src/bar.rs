@@ -29,11 +29,12 @@ pub fn clock(seconds: f64) -> String {
     format!("{}:{:02}", whole / 60, whole % 60)
 }
 
-/// How loud, in words. The engine's volume goes by the cube of the dial (`play::decibels`), the other player's straight.
-pub fn loudness(percent: u32, other: bool) -> String {
+/// How loud, in words. It goes by the cube of the dial, in the engine (`play::decibels`) and in the other player: a song that
+/// goes over to that one stays as loud.
+pub fn loudness(percent: u32) -> String {
     match percent {
         0 => "Muted".to_string(),
-        percent => format!("{:.1} dB", if other { 20.0 } else { 60.0 } * (f64::from(percent.min(100)) / 100.0).log10()),
+        percent => format!("{:.1} dB", 60.0 * (f64::from(percent.min(100)) / 100.0).log10()),
     }
 }
 
@@ -167,8 +168,7 @@ mod tests {
 
     #[test]
     fn how_loud_is_said_in_decibels_by_the_player_that_has_the_song() {
-        assert_eq!([0, 50, 100].map(|percent| loudness(percent, false)), ["Muted", "-18.1 dB", "0.0 dB"]);
-        assert_eq!([0, 50, 100, 300].map(|percent| loudness(percent, true)), ["Muted", "-6.0 dB", "0.0 dB", "0.0 dB"]);
+        assert_eq!([0, 50, 100, 300].map(loudness), ["Muted", "-18.1 dB", "0.0 dB", "0.0 dB"]);
     }
 
     #[test]

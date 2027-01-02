@@ -1048,7 +1048,8 @@ async function setVolume(percent) {
 // Shows how loud it is on the knobs, and has whatever plays on this page play that loud. `byHand` when somebody turned it.
 function turnVolume(loud, byHand) {
   for (const id of ["volume", "watch-volume"]) drawKnob(byId(id), loud, byHand);
-  player.volume = loud / 100;
+  // As loud as the engine is at the same place of the knob: a song it can't play, or not any more, stays as loud.
+  player.volume = (loud / 100) ** 3;
   watchVolume();
 }
 

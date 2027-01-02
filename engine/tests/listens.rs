@@ -373,6 +373,39 @@ fn a_song_the_engine_plays_is_told_as_playing_and_counted_once_when_enough_went_
 }
 
 #[test]
+fn a_song_that_goes_over_to_the_other_player_is_one_play() {
+    let navidrome = willing();
+    let (player, lines, _, _) = following(&navidrome);
+    for played in [
+        started(1, "s-1", Some(200.0)),
+        heard(1, 40.0),
+        Played::GoesOn,
+        started(101, "s-1", Some(200.0)),
+        heard(101, 50.0),
+        // The engine's last word on its part comes late.
+        heard(1, 45.0),
+        // Less than half before, and less than half after.
+        heard(101, 55.0),
+        // And back. It is counted, and not once more.
+        Played::GoesOn,
+        started(2, "s-1", None),
+        heard(2, 100.0),
+        // Played once more.
+        started(3, "s-1", Some(200.0)),
+        heard(3, 99.0),
+        // Another song than the one that was to go on.
+        Played::GoesOn,
+        started(4, "s-2", Some(200.0)),
+        heard(4, 99.0),
+        started(5, "s-5", None),
+    ] {
+        player.send(played).unwrap();
+    }
+    assert_eq!(lines_when(&lines, 5), [PLAYING, COUNTED, PLAYING, PLAYING, PLAYING]);
+    assert_eq!(told(&navidrome), ["playing s-1", "listened s-1 at 1000", "playing s-1", "playing s-2", "playing s-5"]);
+}
+
+#[test]
 fn with_nobody_signed_in_navidrome_is_told_nothing_of_the_engines_songs() {
     let navidrome = willing();
     let (engine, lines, signed_in, taken) = following(&navidrome);

@@ -1,7 +1,7 @@
 //! What a version of ATLAS holds while it runs, and how the parts are joined. See `lib.rs`.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,6 +24,8 @@ use serde_json::{Value as Json, json};
 /// How many covers are asked of Navidrome at once. A page of albums wants dozens. Navidrome turns callers
 /// away when too many are lined up, and on a slow line each one on its way takes a share from the song.
 const COVERS_AT_ONCE: usize = 3;
+/// How long autoplay waits after an error before it asks again.
+const PICKS_AFTER: Duration = Duration::from_secs(60);
 
 /// Where a version of ATLAS keeps things, and what it is called.
 #[derive(Debug, Clone)]
@@ -64,6 +66,9 @@ pub(crate) struct Parts {
     pub saved: SavedQueue,
     pub auto: Mutex<Setting>,
     picking: AtomicBool,
+    /// True while autoplay waits to ask again after an error, and how long it waits, in milliseconds.
+    picks_later: AtomicBool,
+    picks_after: AtomicU64,
     pub desk: Arc<Desk>,
     pub chosen: Chosen,
     /// Whether plays, hearts and changes to playlists go out to Navidrome and Atlas (`commands::WRITES`).
@@ -139,7 +144,7 @@ impl Parts {
     }
 
     /// Has autoplay line up more songs when it is on and the queue is about to run out: one lot at a time, on a thread of
-    /// its own. A failure is told as "autoplay-failed" and leaves the queue as it is.
+    /// its own. A failure is told as "autoplay-failed" and leaves the queue as it is, and a while later it is tried again.
     pub fn top_up(self: &Arc<Self>) {
         let setting = *lock(&self.auto);
         let Some(server) = self.server().ok().filter(|server| setting.on && server.line().up) else { return };
@@ -153,13 +158,31 @@ impl Parts {
             let longer = picked.as_ref().is_ok_and(|songs| this.lines_up(&asked, songs));
             this.picking.store(false, Ordering::SeqCst);
             match (picked, longer) {
-                (Err(why), _) => this.tell("autoplay-failed", &why.into()),
+                (Err(why), _) => {
+                    this.tell("autoplay-failed", &why.into());
+                    this.top_up_later();
+                }
                 (Ok(_), true) => this.fetch_ahead(),
                 // The queue was changed while the songs were picked. If it still wants more, they are picked anew.
                 (Ok(songs), false) if !songs.is_empty() => this.top_up(),
                 (Ok(_), false) => {}
             }
         });
+    }
+
+    /// Waits a while, and has autoplay try again if the queue still wants songs. Nobody else does before another song starts,
+    /// and the music may be over by then.
+    fn top_up_later(self: Arc<Self>) {
+        if self.picks_later.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (this, pause) = (Arc::downgrade(&self), Duration::from_millis(self.picks_after.load(Ordering::SeqCst)));
+        drop(self);
+        std::thread::sleep(pause);
+        if let Some(this) = this.upgrade() {
+            this.picks_later.store(false, Ordering::SeqCst);
+            this.top_up();
+        }
     }
 
     /// The songs that were just played are the beginning of all songs in this order: the ones after the first `from` follow them
@@ -251,8 +274,7 @@ impl Home {
         Home::with_devices(places, keychain, tells, the_systems)
     }
 
-    /// The same for the Tauri app, whose other player is a page's: that one works out itself how loud a percent is. `installed` is
-    /// for its keys (`Keys::new`). What it asks of Navidrome for a picture or a player is written to the Terminal it was started
+    /// The same for the Tauri app, whose other player is a page's. `installed` is for its keys (`Keys::new`). What it asks of Navidrome for a picture or a player is written to the Terminal it was started
     /// from: what, how long it took, what else was going on.
     pub fn with_pages(places: Places, keychain: Box<dyn Locker + Send + Sync>, installed: bool, tells: Tells) -> Arc<Home> {
         let desk = Desk::new(COVERS_AT_ONCE).recording(|line| eprintln!("{line}"));
@@ -301,6 +323,8 @@ impl Home {
             saved: SavedQueue::default(),
             auto: Mutex::new(auto),
             picking: AtomicBool::new(false),
+            picks_later: AtomicBool::new(false),
+            picks_after: AtomicU64::new(PICKS_AFTER.as_millis() as u64),
             desk: Arc::new(desk),
             chosen,
             // Off until it is asked for. A version that is being tried must not count a song a second time.
@@ -333,10 +357,6 @@ impl Home {
         deck.tell_with(Box::new(move |played| drop(engines.send(played))));
         let playing = playing::Playing::new(Here(parts.clone()), deck.clone(), heard);
         let _ = parts.playing.set(Arc::downgrade(&playing));
-        if !with_pages {
-            // `OtherPlayer.swift` does the same.
-            playing.other_goes_by_the_cube();
-        }
         // As loud as the last time, before the first song.
         playing.volume(loud.at_start());
         playing.start();
@@ -475,6 +495,11 @@ impl Home {
     /// Whether plays, hearts and changes to playlists go out (`commands::WRITES`).
     pub fn report(&self, on: bool) {
         self.parts.reports.store(on, Ordering::SeqCst);
+    }
+
+    /// Says how long autoplay waits after an error before it asks again. A minute unless this is called.
+    pub fn picks_after(&self, pause: Duration) {
+        self.parts.picks_after.store(pause.as_millis() as u64, Ordering::SeqCst);
     }
 
     // ---- Signing in

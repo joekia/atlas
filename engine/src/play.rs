@@ -708,6 +708,15 @@ impl Feed {
         state.handed_over
     }
 
+    /// Takes back what was queued from this sample on, as `end_of_queue` counts them. False, with nothing taken, when the device has
+    /// some of that.
+    pub fn take_back(&self, from: u64) -> bool {
+        let mut state = self.state();
+        let Some(stays) = from.checked_sub(state.handed_over) else { return false };
+        state.queue.truncate(stays as usize);
+        true
+    }
+
     /// Stops the music here, for a song that is stopped part way. What is queued is thrown away, so the
     /// device gets silence from its next asking on, and whoever is pushing is told at once (`CUT`). Nothing
     /// that follows is a gap: no music comes after a cut.

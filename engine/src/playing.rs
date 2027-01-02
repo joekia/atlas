@@ -145,6 +145,10 @@ impl<T: House> Playing<T> {
                     self.hears(Played::Heard { play, seconds });
                     Vec::new()
                 }
+                Do::GoesOn => {
+                    self.hears(Played::GoesOn);
+                    Vec::new()
+                }
                 Do::LookAt { number, id } => {
                     self.look_at(number, id);
                     Vec::new()
@@ -312,13 +316,14 @@ impl<T: House> Playing<T> {
         }
         let up = self.house.server().is_none_or(|server| server.line().up);
         let was_up = std::mem::replace(&mut held.up, up);
-        if up && !was_up {
-            // The line is back.
+        let is_back = up && !was_up;
+        if is_back {
             self.ask_loved();
         }
         let news = (moved || self.shows(&held) != held.told).then(|| self.answer(&mut held, moved));
         drop(held);
-        if moved {
+        // Without a line nothing was fetched ahead, and autoplay added nothing.
+        if moved || is_back {
             self.house.lined_up();
         }
         if let Some(news) = news {
@@ -597,11 +602,6 @@ impl<T: House> Playing<T> {
     /// The same for a song that goes on where it is (`Player::switch_at`).
     pub fn switch_at(self: &Arc<Self>, by_engine: bool, seconds: f64) -> Json {
         self.act(|player, here| player.switch_at(here, by_engine, seconds))
-    }
-
-    /// See `Player::other_goes_by_the_cube`.
-    pub fn other_goes_by_the_cube(&self) {
-        self.held().player.other_goes_by_the_cube();
     }
 
     /// What the other player says of itself.
