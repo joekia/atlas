@@ -354,7 +354,11 @@ function createOrbitFrame(top,model,v,look) {
   }
   let oE = 0, sA = 0.4, cA = Math.sqrt(1 - sA * sA), RSe = 0;   // how ordered the system is this frame, and its tilt
   // The tilt each view is going to. The one that is not on show waits at its home.
-  const skyTo=()=>v.mode==='genres'?cameraTilt(v,lies.upright):homeTilt('genres',false,lies.upright);
+  // (a map that was left before it was ever on show lies in no window yet)
+  const skyTo=()=>{
+    const leans=lies ? lies.upright : 0;
+    return v.mode==='genres'?cameraTilt(v,leans):homeTilt('genres',false,leans);
+  };
   const discTo=()=>v.mode==='rings'?v.tilt-homeTilt('rings',v.ordered):0;
   // What is still to go, for each part of the camera. The zoom is counted in steps of the same size to the eye.
   // The pan is counted from where the zoom alone would have it, so the held point does not slide meanwhile.
