@@ -20,7 +20,7 @@ module.exports = async ({ part, open, is, shot }) => {
   is("Favorites has a way to all the songs that are loved", await way.isVisible().catch(() => false));
   await way.click({ timeout: 1000 }).catch(() => {});
   is("they are one under the other, with their name, their keys and the tab", await until(() => here.kind === "loved" && shown && document.querySelectorAll("#view .track").length === 24) && await see(() =>
-    /^24 songs .* every song you love$/.test(document.querySelector(".fav-band .ma-data").textContent) && document.querySelectorAll(".fav-band .artist-keys button").length === 3 && !document.querySelector(".fav-strip") && byId("go-favorites").classList.contains("is-on")));
+    /^24 songs .* every song you love$/.test(document.querySelector(".fav-band .ma-data").textContent) && document.querySelectorAll(".fav-band .artist-keys button").length === 4 && !document.querySelector(".fav-strip") && byId("go-favorites").classList.contains("is-on")));
   await page.waitForTimeout(900);
   await shot(page, "loved");
   await page.click("#shows");
