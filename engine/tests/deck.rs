@@ -53,7 +53,8 @@ struct Rig {
     let_go: bool,
     /// While true the device asks for nothing: a device that is slower than the decoder.
     held: Arc<AtomicBool>,
-    /// The device stops asking (`held`) once it has been handed this many samples.
+    /// The device stops asking (`held`) once it has been handed this many samples. Not one that is opened after the first went
+    /// away (`gone`).
     holds_at: Option<usize>,
     /// How long the device takes over each 256 frames, in millionths of a second, and from which sample on it takes
     /// as long as a real one does. This one takes a minute of music in a moment otherwise.
@@ -238,7 +239,7 @@ impl Output for Pretend {
                     feed.rate_told(rate, Some(rate));
                     return;
                 }
-                if rig.holds_at.is_some_and(|limit| !other && before < limit && heard >= limit) {
+                if rig.holds_at.is_some_and(|limit| !other && before < limit && heard >= limit) && (at == 0 || !rig.gone.load(Ordering::SeqCst)) {
                     rig.held.store(true, Ordering::SeqCst);
                 }
                 // The device is done when the queue says the last sample is out. Silence at the end of a
@@ -1769,7 +1770,8 @@ fn a_device_that_goes_away_in_a_pause_is_asked_for_anew_when_the_song_goes_on() 
     // One play, and all of it was heard.
     let said = listening.lock().unwrap();
     assert_eq!(said.iter().filter(|played| matches!(played, Played::Started { .. })).count(), 1);
-    assert_eq!(said.last(), Some(&heard(1, samples.len() as u64)));
+    let Some(Played::Heard { play: 1, seconds }) = said.last() else { panic!("{said:?}") };
+    assert!((seconds - samples.len() as f64 / 88_200.0).abs() < 1e-9, "{seconds} s were heard");
 }
 
 #[test]
