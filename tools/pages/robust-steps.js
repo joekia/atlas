@@ -106,6 +106,20 @@ module.exports = async ({ part, open, is, shot }) => {
       return held && pulled && !pressed;
     }));
 
+    // ---- The queue beside the months
+    await see(() => {
+      window.FAKE_QUEUE(4, 0);
+      noted.length = 0;
+      return tauri.core.invoke("queue").then(took);
+    });
+    await see(() => markFiles());
+    await wait(500);
+    is("the queue says what is on this computer, also beside the months", await see(() => {
+      const rows = [...document.querySelectorAll("#queue-box [data-song]")];
+      return rows.length > 1 && Boolean(view.querySelector(".month-song[data-song]")) && rows.every((row) => row.matches(".on-disk, .needs-download") && row.querySelector(".queue-song").title);
+    }));
+    is("and a song of the month keeps the words on its key", await see(() => view.querySelector(".month-play").title.startsWith("Play ")));
+
     // ---- The window is Windows' from a press on its top row on
     await start({ width: 1280, height: 800 }, { before: () => (window.FAKE_PC = { large: false, whole: false, front: true }) });
     await page.mouse.move(640, 4);
