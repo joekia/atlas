@@ -4012,7 +4012,7 @@ module.exports = async ({ part, open, whole, is, shot }) => {
     is("and is asked for again with the page", await until((missed) => window.FAKE_ASKED.filter(([name]) => name === "history_more").length > missed && document.querySelector(".past-end .ma-btn"), missed));
     await page.evaluate(() => { window.FAKE_NO_MORE = ""; });
     await page.locator(".past-end .ma-btn").click();
-    is("more of them come as the end comes near, await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].before === 1798080000 - 11 * 43200 && !(await page.locator(".past-end").count()));
+    is("more of them come as the end comes near", await until(() => document.querySelectorAll(".past-session").length === 20) && (await asked("history_more"))[0].before === 1798080000 - 11 * 43200 && !(await page.locator(".past-end").count()));
     await page.evaluate(() => (byId("library").scrollTop = 0));
     await field.fill("mira");
     is("with names, a session shows what was found in it", (await reads("mira")) && await page.evaluate(() => {
