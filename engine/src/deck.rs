@@ -127,6 +127,9 @@ pub enum Played {
     Started { play: u64, song: String, length: Option<f64> },
     /// So many seconds of that play have gone to the device so far.
     Heard { play: u64, seconds: f64 },
+    /// The song that plays is given to the other player, from its place on: when it starts there, that is the same play still
+    /// (`Player` says this, and the deck never does).
+    GoesOn,
 }
 
 /// Is told what is heard. Called on the playing thread, so it must not wait for anything.

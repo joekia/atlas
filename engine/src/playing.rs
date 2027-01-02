@@ -145,6 +145,10 @@ impl<T: House> Playing<T> {
                     self.hears(Played::Heard { play, seconds });
                     Vec::new()
                 }
+                Do::GoesOn => {
+                    self.hears(Played::GoesOn);
+                    Vec::new()
+                }
                 Do::LookAt { number, id } => {
                     self.look_at(number, id);
                     Vec::new()

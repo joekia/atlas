@@ -445,12 +445,12 @@ fn a_device_that_goes_away_has_the_other_player_go_on_from_there_and_the_song_is
     table.look(&table.deck("playing", 41.0));
     let mut lost = table.deck("failed", 42.0);
     lost["device_lost"] = json!(true);
-    assert_eq!(table.look(&lost), [], "no second play is told of");
+    assert_eq!(table.look(&lost), [Do::GoesOn, Do::Started { play: OTHERS + 1, id: "s-1".to_string(), length: Some(100.0) }], "it is the same play still");
     assert_eq!(table.shown()["other"], json!({"number": 1, "song": "s-1", "from": 42.0, "on": true, "jumps": 0, "to": 0.0}));
     assert_eq!((table.says(), table.shown()["says"]["stays"].clone(), table.sign()), ("The sound device went away or was changed. The web player plays the song on.".to_string(), json!(5000), "pause".to_string()));
     table.other("plays", 42.0);
     table.later(9000);
-    assert_eq!(table.other("plays", 51.0), []);
+    assert_eq!(table.other("plays", 51.0), [Do::Heard { play: OTHERS + 1, seconds: 9.0 }]);
 }
 
 /// The engine keeps a paused song to itself where it can (`deck.rs`). Where it can't, the song is given over as it is.
@@ -686,12 +686,13 @@ fn a_song_goes_over_to_the_other_player_and_back_at_its_place() {
     let mut table = Table::playing(3);
     table.look(&table.deck("playing", 41.0));
     let todo = bare(table.asks(|player, here| player.switch_at(here, false, 41.3)));
-    assert_eq!(todo[0], Do::Stop);
+    assert_eq!(todo[..2], [Do::GoesOn, Do::Stop]);
     let shown = table.shown();
     assert_eq!((&shown["by"], &shown["at"], &shown["goes"], &shown["other"]["on"]), (&json!("other"), &json!(41.3), &json!(true), &json!(true)));
     table.other("plays", 50.0);
     let todo = bare(table.asks(|player, here| player.switch_at(here, true, 50.2)));
-    table.asked(&todo, "s-1", 50.2);
+    assert_eq!(todo[0], Do::GoesOn);
+    table.asked(&todo[1..], "s-1", 50.2);
     assert_eq!((table.shown()["other"].clone(), table.shown()["at"].clone()), (Json::Null, json!(50.2)));
 }
 
@@ -710,6 +711,32 @@ fn a_paused_song_keeps_its_place_and_stays_paused_on_the_way() {
     table.later(1000).asks(Player::press_play);
     let shown = table.shown();
     assert_eq!((&shown["by"], &shown["at"], &shown["goes"]), (&json!("other"), &json!(97.0), &json!(true)));
+}
+
+/// One play, whoever plays it: what is heard in the second player comes to what was heard in the first (`listens.rs`).
+#[test]
+fn a_song_that_changes_players_part_way_is_one_play_and_what_is_heard_of_the_rest_is_told() {
+    let goes_over = |table: &mut Table, lost: bool| {
+        let mut deck = table.deck(if lost { "failed" } else { "playing" }, 12.0);
+        deck["device_lost"] = json!(lost);
+        let todo = table.look(&deck);
+        if lost { todo } else { bare(table.asks(|player, here| player.switch_at(here, false, 12.0))) }
+    };
+    for lost in [true, false] {
+        let mut table = Table::playing(2);
+        let told = goes_over(&mut table, lost);
+        let at = |what: &dyn Fn(&Do) -> bool| told.iter().position(what);
+        assert!(at(&|one| *one == Do::GoesOn).is_some_and(|goes_on| at(&|one| matches!(one, Do::Started { .. })).is_some_and(|started| goes_on < started)), "{told:?}");
+        let mut told = table.other("plays", 12.0);
+        for second in 13..=100 {
+            told.extend(table.later(1000).other("plays", f64::from(second)));
+        }
+        told.extend(table.other("ended", 100.0));
+        assert!(told.contains(&Do::Heard { play: OTHERS + 1, seconds: 88.0 }), "{told:?}");
+        // Played once more it is another play.
+        let again = table.later(1000).asks(Player::press_play);
+        assert!(!again.is_empty() && !again.contains(&Do::GoesOn), "{again:?}");
+    }
 }
 
 #[test]
