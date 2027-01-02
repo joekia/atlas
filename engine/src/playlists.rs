@@ -5,9 +5,10 @@
 //! page was drawn (the phone, or Doctor adding new songs), so before a song is moved or taken out, Navidrome
 //! is asked whether it is still at that place. When it is not, nothing is changed and the page is told.
 
-use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -18,7 +19,8 @@ use crate::imports;
 use crate::months;
 use crate::offline::Snapshots;
 use crate::rules;
-use crate::subsonic::{Playlist, Server};
+use crate::shelf::held;
+use crate::subsonic::{Playlist, Server, SubsonicError};
 
 /// The most letters a name may have.
 pub const LONGEST_NAME: usize = 200;
@@ -182,7 +184,7 @@ pub(crate) fn named(name: &str) -> Result<String, String> {
 pub fn make(server: &Server, name: &str, songs: &[String]) -> Result<Json, String> {
     let made = server.new_playlist(&named(name)?).map_err(in_words)?;
     if !songs.is_empty() {
-        server.playlist_add(&made.id, songs).map_err(|why| format!("The playlist was made, but the songs did not get into it. {}", in_words(why)))?;
+        is_made(server, &made.id, server.playlist_add(&made.id, songs), songs).map_err(|why| format!("The playlist was made, but the songs did not get into it. {why}"))?;
     }
     Ok(json!({"id": made.id, "name": made.name}))
 }
@@ -209,22 +211,55 @@ pub fn delete(server: &Server, id: &str) -> Result<Json, String> {
     Ok(Json::Null)
 }
 
-/// Held from looking at what is in a playlist until it is changed: songs are moved and taken out by their places, and the
-/// second of two fast presses would go by places that are old by then, and take out the song that moved up.
-static CHANGES: Mutex<()> = Mutex::new(());
+/// Of each playlist, held from looking at what is in it until it is changed: songs are moved and taken out by their places, and
+/// the second of two fast presses would go by places that are old by then, and take out the song that moved up.
+static CHANGES: LazyLock<Mutex<HashMap<String, Arc<Turn>>>> = LazyLock::new(Mutex::default);
 
-fn alone() -> MutexGuard<'static, ()> {
-    CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
+type Turn = Mutex<()>;
+
+fn turn(server: &Server, id: &str) -> Arc<Turn> {
+    held(&CHANGES).entry(format!("{}\n{id}", server.address())).or_default().clone()
+}
+
+/// When Navidrome is asked what became of a change whose answer was lost, each after the one before: it may be at it still.
+const LOOKS: [Duration; 2] = [Duration::ZERO, Duration::from_millis(700)];
+
+/// What came of a change. When its answer was lost it may be made all the same, and Navidrome is asked: it is made when these
+/// are the songs of the playlist now (`after`, by their places).
+fn is_made(server: &Server, id: &str, done: Result<(), SubsonicError>, after: &[String]) -> Result<(), String> {
+    let Err(why) = done else { return Ok(()) };
+    let is_lost = matches!(why, SubsonicError::Unreachable(_) | SubsonicError::Http(500..));
+    let why = in_words(why);
+    if !is_lost {
+        return Err(why);
+    }
+    let mut is_known = false;
+    for wait in LOOKS {
+        thread::sleep(wait);
+        // Asked first in the way that gives up soon.
+        if server.check_line(Duration::ZERO, Duration::ZERO).up
+            && let Ok(now) = server.playlist_ids(id)
+        {
+            if now == after {
+                return Ok(());
+            }
+            is_known = true;
+        }
+    }
+    Err(if is_known { why } else { format!("{why} Whether it was done shows once Navidrome answers again.") })
 }
 
 /// Adds songs at the end. One that is in the playlist already is not put in twice: `{added, had}` says how
 /// many went in and how many were there.
 pub fn add(server: &Server, id: &str, songs: &[String]) -> Result<Json, String> {
-    let _alone = alone();
-    let mut seen: HashSet<String> = server.playlist_songs(id).map_err(in_words)?.into_iter().map(|(_, song)| song.id).collect();
+    let turn = turn(server, id);
+    let _mine = held(&turn);
+    let mut all = server.playlist_ids(id).map_err(in_words)?;
+    let mut seen: HashSet<String> = all.iter().cloned().collect();
     let new: Vec<String> = songs.iter().filter(|song| seen.insert(song.to_string())).cloned().collect();
     if !new.is_empty() {
-        server.playlist_add(id, &new).map_err(in_words)?;
+        all.extend_from_slice(&new);
+        is_made(server, id, server.playlist_add(id, &new), &all)?;
     }
     Ok(json!({"added": new.len(), "had": songs.len() - new.len()}))
 }
@@ -248,13 +283,16 @@ pub fn take(server: &Server, id: &str, songs: &[Placed]) -> Result<Json, String>
     if songs.is_empty() {
         return Ok(Json::Null);
     }
-    let _alone = alone();
+    let turn = turn(server, id);
+    let _mine = held(&turn);
     let there = server.playlist_ids(id).map_err(in_words)?;
     if !at_their_places(&there, songs) {
         return Err(CHANGED.to_string());
     }
-    server.playlist_remove(id, &songs.iter().map(|one| one.at).collect::<Vec<_>>()).map_err(in_words)?;
-    Ok(json!({"left": there.len() - songs.len()}))
+    let places: Vec<usize> = songs.iter().map(|one| one.at).collect();
+    let after: Vec<String> = (1..).zip(there).filter(|(place, _)| !places.contains(place)).map(|(_, song)| song).collect();
+    is_made(server, id, server.playlist_remove(id, &places), &after)?;
+    Ok(json!({"left": after.len()}))
 }
 
 /// Puts songs that `take` took out back at the places they had: at the end first, and from there each to its place. `left` is
@@ -263,18 +301,22 @@ pub fn back(server: &Server, id: &str, songs: &[Placed], left: Option<usize>) ->
     if songs.is_empty() {
         return Ok(Json::Null);
     }
-    let _alone = alone();
-    let there = server.playlist_ids(id).map_err(in_words)?;
+    let turn = turn(server, id);
+    let _mine = held(&turn);
+    let mut there = server.playlist_ids(id).map_err(in_words)?;
     let from = |end: usize| moves(end + songs.len(), &songs.iter().enumerate().map(|(nth, one)| (end + nth + 1, one.at)).collect::<Vec<_>>());
     if let Some(left) = left.filter(|left| there.len() == left + songs.len()) {
         // There are as many as there are to be. Are they the same ones, at the end or on their way from there?
         let at_the_end = |there: &[String]| there[left..].iter().eq(songs.iter().map(|one| &one.song));
-        if let Some(rest) = to_go(&there, from(left), at_the_end) {
-            return step(server, id, &rest);
+        let all = from(left);
+        if let Some((was, made)) = so_far(&there, &all, at_the_end) {
+            return go_on(server, id, &all, was, made);
         }
     }
-    server.playlist_add(id, &songs.iter().map(|one| one.song.clone()).collect::<Vec<_>>()).map_err(in_words)?;
-    step(server, id, &from(there.len()))
+    let (end, back): (usize, Vec<String>) = (there.len(), songs.iter().map(|one| one.song.clone()).collect());
+    there.extend_from_slice(&back);
+    is_made(server, id, server.playlist_add(id, &back), &there)?;
+    go_on(server, id, &from(end), there, 0)
 }
 
 /// A song in a playlist, and the place it is to have.
@@ -288,30 +330,36 @@ pub struct Moved {
 /// Gives these songs other places, all of them or none. The others stay in their order round them. The same songs with
 /// `at` and `to` the other way round take it back. One that stopped halfway goes on from there when it is asked for again.
 pub fn places(server: &Server, id: &str, songs: &[Moved]) -> Result<Json, String> {
-    let _alone = alone();
+    let turn = turn(server, id);
+    let _mine = held(&turn);
     let there = server.playlist_ids(id).map_err(in_words)?;
     let all = moves(there.len(), &songs.iter().map(|one| (one.from.at, one.to)).collect::<Vec<_>>());
-    let rest = to_go(&there, all, |there| at_their_places(there, songs.iter().map(|one| &one.from))).ok_or(CHANGED)?;
-    step(server, id, &rest)
+    let (was, made) = so_far(&there, &all, |there| at_their_places(there, songs.iter().map(|one| &one.from))).ok_or(CHANGED)?;
+    go_on(server, id, &all, was, made)
 }
 
-/// Navidrome makes one move at a time, and the line can go in between. Those of `all` that are still to be made: the
-/// playlist is as it was before them (`is_before`), or as it is after the first so many.
-fn to_go(there: &[String], mut all: Vec<(usize, usize)>, is_before: impl Fn(&[String]) -> bool) -> Option<Vec<(usize, usize)>> {
-    let made = (0..=all.len()).find(|&made| {
-        let mut before = there.to_vec();
-        for &(from, to) in all[..made].iter().rev() {
-            let song = before.remove(to - 1);
-            before.insert(from - 1, song);
+fn shifted(songs: &mut Vec<String>, (from, to): (usize, usize)) {
+    let song = songs.remove(from - 1);
+    songs.insert(to - 1, song);
+}
+
+/// Navidrome makes one move at a time, and the line can go in between. How the playlist was before the first of `all`, and how
+/// many of them are made: none yet, all, or some. `is_before` tells whether it can have been like this before them.
+fn so_far(there: &[String], all: &[(usize, usize)], is_before: impl Fn(&[String]) -> bool) -> Option<(Vec<String>, usize)> {
+    (0..=all.len()).find_map(|made| {
+        let mut was = there.to_vec();
+        all[..made].iter().rev().for_each(|&(from, to)| shifted(&mut was, (to, from)));
+        is_before(&was).then_some((was, made))
+    })
+}
+
+/// Makes the moves that are still to be made. `now` is how the playlist was before the first of them all.
+fn go_on(server: &Server, id: &str, all: &[(usize, usize)], mut now: Vec<String>, made: usize) -> Result<Json, String> {
+    for (nth, &(from, to)) in all.iter().enumerate() {
+        shifted(&mut now, (from, to));
+        if nth >= made {
+            is_made(server, id, server.playlist_move(id, from, to), &now)?;
         }
-        is_before(&before)
-    })?;
-    Some(all.split_off(made))
-}
-
-fn step(server: &Server, id: &str, moves: &[(usize, usize)]) -> Result<Json, String> {
-    for &(from, to) in moves {
-        server.playlist_move(id, from, to).map_err(in_words)?;
     }
     Ok(Json::Null)
 }
