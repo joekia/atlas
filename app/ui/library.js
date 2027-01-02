@@ -167,8 +167,7 @@ function playKeys(name, from, pressed) {
   return [
     ["play", "Play", (all) => playSongs(all, 0, from)],
     ["shuffle", "Shuffle", async (all) => {
-      await playSongs(all, Math.floor(Math.random() * all.length), from);
-      setShuffle(true);
+      if ((await playSongs(all, Math.floor(Math.random() * all.length), from)) !== false) setShuffle(true);
     }],
     ["playLast", "Play Last", (all) => addToQueue(all, false)],
   ].map(([icon, label, act]) => {

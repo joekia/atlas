@@ -131,6 +131,18 @@ module.exports = async ({ part, open, is, shot }) => {
       await see(() => closeSettings());
     }
 
+    // ---- Songs that can't be played
+    await to({ kind: "favorites" });
+    await see(() => (window.FAILS.queue_play = "Navidrome can't be reached right now."));
+    const shuffle = page.locator('#view [data-sign="shuffle"]').first(), shuffled = (await asked("player_shuffle")).length;
+    await shuffle.click();
+    await wait(400);
+    is("Shuffle stays as it was when the songs can't be played", (await asked("player_shuffle")).length === shuffled);
+    await see(() => (window.FAILS = {}));
+    await shuffle.click();
+    await wait(400);
+    is("and goes on when they can", (await asked("player_shuffle")).length === shuffled + 1);
+
     // ---- The window is Windows' from a press on its top row on
     await start({ width: 1280, height: 800 }, { before: () => (window.FAKE_PC = { large: false, whole: false, front: true }) });
     await page.mouse.move(640, 4);
