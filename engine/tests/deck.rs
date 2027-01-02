@@ -2819,3 +2819,37 @@ fn a_stop_and_a_jump_hold_while_the_next_song_does_not_arrive() {
         assert!(rig.opened()[0].heard[handed..handed + rest.len()] == *rest, "it does not go on from there");
     }
 }
+
+/// A file that was changed on the server can't be read on, and opened anew it is right.
+#[test]
+fn a_next_song_that_cant_be_read_on_takes_nothing_from_the_end_of_this_one() {
+    for broken in [1, 2] {
+        let mut rig = Rig::scarlett();
+        rig.holds_at = Some(500_000);
+        let deck = rig.deck();
+        let asked = AtomicU64::new(0);
+        deck.follow_with(Box::new(move |now| {
+            if now != "song" {
+                return None;
+            }
+            let at = if asked.fetch_add(1, Ordering::SeqCst) < broken { 100_000 } else { u64::MAX };
+            Some(Follower { name: "b".to_string(), reader: Box::new(Breaking { file: Cursor::new(long().0), at }), stop: Arc::default(), joined: false })
+        }));
+        let (file, whole) = long();
+        assert_eq!(play(&deck, file)["then"], "engine");
+        until("the next song to be let go", || rig.held.load(Ordering::SeqCst) && lines(&deck).iter().any(|line| line.contains("could not be read ahead")));
+        assert_eq!((deck.told(0)["state"].as_str(), deck.told(0)["play"].as_u64()), (Some("playing"), Some(1)));
+        rig.held.store(false, Ordering::SeqCst);
+        // Then it is a song of its own, on a device opened anew that stops at the same place. What is wrong with it is said of it and
+        // not of the one before.
+        if broken == 1 {
+            until("the second song to play", || rig.held.load(Ordering::SeqCst));
+            rig.held.store(false, Ordering::SeqCst);
+        }
+        until_state(&deck, 2, if broken == 1 { "ended" } else { "failed" });
+        assert_eq!(deck.told(0)["song"], "b");
+        let opened = rig.opened();
+        assert!(opened[0].heard == whole, "{} of {} samples of the first song were heard", opened[0].heard.len(), whole.len());
+        assert!(if broken == 1 { opened[1].heard == whole } else { whole.starts_with(&opened[1].heard) });
+    }
+}

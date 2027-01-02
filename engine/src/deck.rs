@@ -1378,6 +1378,8 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
     let mut rest = 0;
     // True once the last block of the song that is being decoded has been queued.
     let mut decoded = false;
+    // Why the song ahead can't be read on, when that is to wait for its turn.
+    let mut broke: Option<String> = None;
     // True once something that could follow `now` has been looked for.
     let mut looked = false;
     // True once the end was called: nothing follows in this queue.
@@ -1539,6 +1541,9 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
             if now.number != 0 {
                 shared.tell(Played::Started { play: now.number, song: now.name.clone(), length: length_of(&now.song.format) });
             }
+            if let Some(why) = broke.take() {
+                break Outcome::Failed(why);
+            }
             looked = false;
             (way, too_late, reached) = (None, 0, now.song.decoder.block_start());
         }
@@ -1557,7 +1562,7 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
             if ahead.take().is_some() {
                 shared.told().drops_ahead();
             }
-            mix = None;
+            (mix, broke) = (None, None);
             let rate = f64::from(now.song.decoder.rate());
             let frame = (place * rate).round() as u64;
             // A place past the song's end is its end.
@@ -1756,8 +1761,24 @@ fn play_one(asked: Asked, mut leaves: Option<Farewell>, shared: &Arc<Shared>, de
                 decoded = true;
                 (taken, moved) = (feed.handed_over(), Instant::now());
             }
-            Err(_) if decoding.song.unreadable().is_some() => break Outcome::Failed(decoding.song.unread()),
-            Err(why) => break Outcome::Failed(format!("the song stopped decoding part way: {why}")),
+            Err(why) => {
+                let why = if decoding.song.unreadable().is_some() { decoding.song.unread() } else { format!("the song stopped decoding part way: {why}") };
+                let Some(next) = &ahead else { break Outcome::Failed(why) };
+                // The song that plays is not at fault, and goes on to its end. The next one is opened anew after it, as a song of its
+                // own: it may be right by then, and if not, it is the one that says so. Where the two are mixed already, or the device
+                // has some of it, it breaks off in its turn.
+                if next.mixed_at.is_none() && feed.take_back(boundary) {
+                    if !next.stop.load(Ordering::SeqCst) {
+                        shared.say(&format!("the next song could not be read ahead, and is opened anew after this one: {}", sentence(&why)));
+                    }
+                    ahead = None;
+                    shared.told().drops_ahead();
+                } else {
+                    broke = Some(why);
+                }
+                decoded = true;
+                (taken, moved) = (feed.handed_over(), Instant::now());
+            }
         }
     };
     // A song that was being decoded ahead is let go.
