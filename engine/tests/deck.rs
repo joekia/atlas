@@ -44,6 +44,8 @@ struct Rig {
     refuses: Option<&'static str>,
     /// Goes away after this many samples.
     fails_after: Option<usize>,
+    /// Goes away as soon as this is true, if it is the first one that was opened.
+    gone: Arc<AtomicBool>,
     /// Says that its rate was changed after this many samples, though it was not, and stops: each time it has
     /// been started, for so many times.
     false_news: Option<(usize, u64)>,
@@ -101,6 +103,7 @@ impl Rig {
             reports: None,
             refuses: None,
             fails_after: None,
+            gone: Arc::default(),
             false_news: None,
             let_go: false,
             held: Arc::default(),
@@ -206,6 +209,10 @@ impl Output for Pretend {
                         thread::sleep(Duration::from_millis(1));
                     }
                     feed.give_away("the device could not be had again after the pause: another program has it".to_string());
+                    return;
+                }
+                if at == 0 && rig.gone.load(Ordering::SeqCst) {
+                    feed.fail("the device went away".to_string());
                     return;
                 }
                 if rig.held.load(Ordering::SeqCst) || (feed.waiting() < chunk && !ending && !rig.greedy) {
@@ -1731,6 +1738,69 @@ fn a_device_that_goes_away_breaks_the_song_off_and_says_why() {
     let told = deck.told(0);
     assert_eq!((&told["device_lost"], &told["readout"], &told["short"], &told["exact"]), (&json!(true), &Value::Null, &Value::Null, &Value::Null));
     assert!(told["at"].as_f64().unwrap() > 0.0, "where it got to is kept");
+}
+
+/// Headphones that are pulled out in a pause: nothing is heard of it, and the song goes on from its place on what there is by
+/// then.
+#[test]
+fn a_device_that_goes_away_in_a_pause_is_asked_for_anew_when_the_song_goes_on() {
+    let mut rig = Rig::scarlett();
+    rig.holds_at = Some(20_000);
+    let deck = rig.deck();
+    let listening = listening(&deck);
+    let (file, samples) = long();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+    deck.pause();
+    let paused = deck.told(0);
+    rig.gone.store(true, Ordering::SeqCst);
+    until("the device to be let go", || rig.open_now.load(Ordering::SeqCst) == 0);
+    thread::sleep(Duration::from_millis(50));
+    let told = deck.told(0);
+    for said in ["state", "play", "at", "length", "short", "device_lost", "jumpable"] {
+        assert_eq!(told[said], paused[said], "{said} in the pause");
+    }
+    assert_eq!(rig.opened().len(), 1, "no device is opened in the pause");
+    rig.held.store(false, Ordering::SeqCst);
+    deck.go_on();
+    until_state(&deck, 1, "ended");
+    let opened = rig.opened();
+    assert!([&opened[0].heard[..], &opened[1].heard[..]].concat() == samples, "every sample once, in order");
+    // One play, and all of it was heard.
+    let said = listening.lock().unwrap();
+    assert_eq!(said.iter().filter(|played| matches!(played, Played::Started { .. })).count(), 1);
+    assert_eq!(said.last(), Some(&heard(1, samples.len() as u64)));
+}
+
+#[test]
+fn a_song_whose_device_went_away_in_a_pause_can_be_jumped_in_and_stopped_and_another_one_plays() {
+    let gone = || {
+        let mut rig = Rig::scarlett();
+        rig.holds_at = Some(20_000);
+        let deck = rig.deck();
+        assert_eq!(play(&deck, long().0)["then"], "engine");
+        until("the device to stop asking", || rig.held.load(Ordering::SeqCst));
+        deck.pause();
+        rig.gone.store(true, Ordering::SeqCst);
+        until("the device to be let go", || rig.open_now.load(Ordering::SeqCst) == 0);
+        rig.held.store(false, Ordering::SeqCst);
+        (rig, deck)
+    };
+    let (rig, deck) = gone();
+    deck.jump(5.0);
+    assert_eq!((&deck.told(0)["state"], &deck.told(0)["at"]), (&json!("paused"), &json!(5.0)));
+    deck.go_on();
+    until_state(&deck, 1, "ended");
+    assert!(rig.opened()[1].heard == long().1[5 * 44_100 * 2..], "the song from the new place, whole");
+    let (rig, deck) = gone();
+    deck.stop();
+    until_state(&deck, 1, "stopped");
+    assert_eq!(rig.opened().len(), 1);
+    let (rig, deck) = gone();
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[1].heard == samples);
 }
 
 /// The Mac says a device's rate was changed when nothing did, or when it was this player's own change, a while

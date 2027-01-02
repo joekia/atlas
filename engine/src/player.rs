@@ -593,6 +593,8 @@ impl Player {
                 self.other_is_told = true;
                 if let Some(song) = here.song() {
                     self.give(song, from, false, here.now, &mut todo);
+                    // Nothing starts by itself in a pause.
+                    self.other.on = was != Stands::Paused;
                 }
             }
             Stands::Failed => self.complains(bar::BROKE_OFF),

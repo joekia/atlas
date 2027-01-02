@@ -679,6 +679,14 @@ impl Feed {
         self.state().held
     }
 
+    /// Waits for as long as the music is paused, and no longer than until it is cut.
+    pub fn waits_while_held(&self) {
+        let mut state = self.state();
+        while state.held && !state.played_out {
+            state = self.changed.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+
     /// Empties the queue, for a jump to another place in the song. From the device's next asking on it is
     /// given silence, and whoever is pushing is told (`JUMPED`) and nothing more is taken, until `refill`.
     /// So nothing from the old place can go out after this.

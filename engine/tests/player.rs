@@ -453,6 +453,22 @@ fn a_device_that_goes_away_has_the_other_player_go_on_from_there_and_the_song_is
     assert_eq!(table.other("plays", 51.0), []);
 }
 
+/// The engine keeps a paused song to itself where it can (`deck.rs`). Where it can't, the song is given over as it is.
+#[test]
+fn a_paused_song_whose_device_goes_away_does_not_start_to_play() {
+    let mut table = Table::playing(2);
+    table.look(&table.deck("playing", 41.0));
+    table.asks(Player::press_play);
+    table.look(&table.deck("paused", 42.0));
+    let mut lost = table.deck("failed", 42.0);
+    lost["device_lost"] = json!(true);
+    table.look(&lost);
+    let shown = table.shown();
+    assert_eq!((&shown["goes"], &shown["at"], &shown["other"]["on"]), (&json!(false), &json!(42.0), &json!(false)));
+    table.asks(Player::press_play);
+    assert_eq!((table.shown()["goes"].clone(), table.shown()["other"]["on"].clone()), (json!(true), json!(true)));
+}
+
 #[test]
 fn a_song_that_breaks_off_says_so_and_play_starts_it_again() {
     let mut table = Table::playing(2);
