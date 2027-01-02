@@ -16,14 +16,14 @@ use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
 use crate::atlas::{self, File, Got};
 use crate::looks;
 use crate::media::{Answer, Desk};
-use crate::shelf::{self, held};
+use crate::shelf::{self, Lists, held};
 use crate::subsonic::Server;
 
 /// The most a video may weigh: 200 MB, which is also Atlas's limit.
@@ -48,8 +48,7 @@ type Albums = BTreeMap<String, String>;
 #[derive(Default)]
 pub struct Moving {
     dir: OnceLock<PathBuf>,
-    /// The list, whose it is (the server's address), and when it came.
-    list: Mutex<Option<(String, Instant, Arc<Albums>)>>,
+    list: Lists<Albums>,
     /// The files that were fetched anew since the app was opened, because a page could not play them.
     renewed: Mutex<BTreeSet<String>>,
     /// The album whose large one was asked for last.
@@ -262,35 +261,23 @@ impl Moving {
 
     /// Who has one: from Atlas, or as it was kept when Atlas can't be asked.
     fn list(&self, server: &Server) -> Result<Arc<Albums>, String> {
-        let mut known = held(&self.list);
-        if let Some((address, came, list)) = &*known
-            && address == server.address()
-            && came.elapsed() < LIST_GOOD
-        {
-            return Ok(list.clone());
-        }
         let file = self.dir.get().map(|dir| dir.join(LIST)).unwrap_or_default();
-        let asked = if server.line().up { atlas::get_with_timeout(server, "/api/lib", shelf::WAIT) } else { Err("Navidrome can't be reached.".to_string()) };
-        let list = match asked.and_then(|library| who(&library).ok_or_else(|| "Atlas answered, but not with its albums.".to_string())) {
-            Ok(list) => {
-                let _ = shelf::put(&file, json!({"from": server.address(), "albums": list}).to_string().as_bytes());
-                // An empty list says nothing: Atlas may only just have started.
-                for small in [false, true].into_iter().filter(|_| !list.is_empty()) {
-                    for name in self.kept(small).iter().chain(&self.begun(small)).filter(|name| !list.values().any(|key| key_of(name) == Some(key))) {
-                        let _ = fs::remove_file(self.folder(small).unwrap_or_default().join(name));
-                    }
+        let asks = || -> Result<(Albums, Duration), String> {
+            let list = who(&shelf::ask(server, "/api/lib")?).ok_or("Atlas answered, but not with its albums.")?;
+            let _ = shelf::put(&file, json!({"from": server.address(), "albums": list}).to_string().as_bytes());
+            // An empty list says nothing: Atlas may only just have started.
+            for small in [false, true].into_iter().filter(|_| !list.is_empty()) {
+                for name in self.kept(small).iter().chain(&self.begun(small)).filter(|name| !list.values().any(|key| key_of(name) == Some(key))) {
+                    let _ = fs::remove_file(self.folder(small).unwrap_or_default().join(name));
                 }
-                list
             }
-            Err(why) => {
-                let kept: Option<Value> = fs::read(&file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-                let kept = kept.filter(|kept| kept["from"] == server.address()).ok_or(why)?;
-                serde_json::from_value(kept["albums"].clone()).map_err(|_| "The list of moving covers that was kept can't be read.".to_string())?
-            }
+            Ok((list, LIST_GOOD))
         };
-        let list = Arc::new(list);
-        *known = Some((server.address().to_string(), Instant::now(), list.clone()));
-        Ok(list)
+        let kept = || {
+            let kept: Value = serde_json::from_slice(&fs::read(&file).ok()?).ok()?;
+            serde_json::from_value(kept["albums"].clone()).ok().filter(|_| kept["from"] == server.address())
+        };
+        self.list.of(server, asks, kept)
     }
 }
 
