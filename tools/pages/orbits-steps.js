@@ -66,6 +66,85 @@ module.exports = async ({ part, open, is, shot }) => {
     await page.close();
   }
 
+  // The queue beside the map. In a window about as high as it is wide the map lies as in an upright one with the queue open, and as
+  // in a wide one without it. On the way it must go from the one to the other evenly. (Joey, Jan 2, 2027: "When closing sidebar
+  // under orbits, the view resets harshly." It grew by half, and was cut back in one picture.)
+  if (part("orbits-beside")) {
+    const page = await open({ width: 1862, height: 1944 });
+    await there(page);
+    const rests = () => page.waitForFunction(() => { const f = document.querySelector("atlas-orbits").frame; return !f.gliding && !f.turning; }, null, { timeout: 15000 });
+    // The clock of the slide is turned by hand, so that a slow machine measures as many places as a fast one.
+    const slides = () => sky(page).evaluate(async (m) => {
+      const seen = [], note = () => { const { RS, RG, x, y } = m.frame.cam, { left, right } = m.getBoundingClientRect(); seen.push({ wide: right - left, RS, RG, x: x / m.frame.W, y: y / m.frame.H }); };
+      note();
+      byId("toggle-queue").click();
+      const all = document.getAnimations().filter((one) => one.transitionProperty === "right" && [m, byId("side")].includes(one.effect.target));
+      for (const one of all) one.pause();
+      for (let step = 1; step <= 24; step += 1) {
+        for (const one of all) one.currentTime = 360 * step / 24 - .01;
+        m.measure();
+        note();
+      }
+      for (const one of all) one.play();
+      await new Promise((done) => setTimeout(done, 700));
+      note();
+      return seen;
+    });
+    const even = (seen, of) => {
+      const all = seen.map((one) => one[of]), [from, to] = [all[0], all.at(-1)], room = Math.max(Math.abs(to - from), Math.abs(from) * .02);
+      const steps = all.slice(1).map((one, nth) => Math.abs(one - all[nth]));
+      return { from, to, step: Math.max(...steps) / room, out: Math.max(...all.map((one) => Math.max(one - Math.max(from, to), Math.min(from, to) - one))) / room };
+    };
+    const reads = (seen) => Object.fromEntries(["RS", "RG", "x", "y"].map((of) => [of, even(seen, of)]));
+    const good = (all) => Object.values(all).every(({ step, out }) => step < .2 && out < .02);
+    const says = (all) => Object.entries(all).map(([of, { from, to, step, out }]) => `${of} ${from.toFixed(2)} to ${to.toFixed(2)}, step ${step.toFixed(2)}, out ${out.toFixed(2)}`).join("; ");
+    for (const [width, height] of [[1862, 1944], [1280, 800], [1000, 1100]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(700);
+      for (const way of ["comes", "goes"]) {
+        await rests();
+        const seen = reads(await slides());
+        is(`${width} by ${height}: the map goes evenly to its new place while the queue ${way}`, good(seen));
+        if (!good(seen)) console.log(`     ${says(seen)}`);
+      }
+    }
+    // Pressed again half way, it turns round from where it is.
+    await page.setViewportSize({ width: 1862, height: 1944 });
+    await page.waitForTimeout(700);
+    await rests();
+    const turned = await sky(page).evaluate(async (m) => {
+      const lies = () => [m.frame.cam.RS, m.frame.cam.x / m.frame.W], was = lies(), all = () => document.getAnimations().filter((one) => one.transitionProperty === "right" && [m, byId("side")].includes(one.effect.target));
+      const at = (part) => { for (const one of all()) { one.pause(); one.currentTime = one.effect.getComputedTiming().endTime * part; } m.measure(); return lies(); };
+      byId("toggle-queue").click();
+      const half = at(.4);
+      byId("toggle-queue").click();
+      const back = at(.01);
+      for (const one of all()) one.play();
+      await new Promise((done) => setTimeout(done, 700));
+      return { was, half, back, now: lies() };
+    });
+    const near = ([one, other], [RS, x], far) => Math.abs(one / RS - 1) < far && Math.abs(other - x) < far;
+    is("pressed again half way, the map turns round from where it is", !near(turned.half, turned.was, .01) && near(turned.back, turned.half, .01) && near(turned.now, turned.was, .0001));
+    // A window that is pulled from upright to wide. The size of the page alone is changed here, as the browser does it in one go.
+    const pulled = await sky(page).evaluate(async (m) => {
+      const lies = () => m.frame.cam.x / m.frame.W, seen = [];
+      m.style.right = `${innerWidth - 1500}px`;
+      m.measure();
+      while (m.frame.active && m.frame.turning) await new Promise(requestAnimationFrame);
+      seen.push(lies());
+      m.style.right = `${innerWidth - 1750}px`;
+      m.measure();
+      do { seen.push(lies()); await new Promise(requestAnimationFrame); } while (m.frame.turning && seen.length < 300);
+      await new Promise((done) => setTimeout(done, 300));
+      seen.push(lies());
+      m.style.right = "";
+      m.measure();
+      return seen;
+    });
+    is("a window that is pulled from upright to wide has no cut either", pulled[0] === .5 && Math.abs(pulled[1] - .5) < .001 && Math.abs(pulled.at(-1) - .58) < .0001 && pulled.length > 3 && pulled.every((x, nth) => !nth || x >= pulled[nth - 1]));
+    await page.close();
+  }
+
   if (part("orbits-whole")) {
     const page = await open({ width: 1280, height: 800 });
     await there(page);
