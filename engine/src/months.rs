@@ -6,6 +6,7 @@
 //! Atlas keeps, which has the listens of every player and not only this one's.
 
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -125,10 +126,14 @@ fn called(like: Option<&str>, year: u32, month: u32) -> String {
     if word.is_empty() { new } else { new + &one(&word) }
 }
 
+/// Held from looking for a month's playlist until it is made: two fast presses would make two.
+static MAKES: Mutex<()> = Mutex::new(());
+
 /// Makes the playlist of a month ("2026-12"), with these songs in it: `{id, name}`. When there is one already, made
 /// from somewhere else meanwhile, the songs go into that one.
 pub fn make(server: &Server, month: &str, songs: &[String]) -> Result<Json, String> {
     let (year, number) = read(month).ok_or("That is not a month.")?;
+    let _alone = MAKES.lock().unwrap_or_else(PoisonError::into_inner);
     let lists = server.playlists().map_err(in_words)?;
     let mut months: Vec<(String, &str, &Playlist)> = lists.iter().filter_map(|list| Some((of(&list.name, &list.made)?, list.made.as_str(), list))).collect();
     months.sort_by(|one, other| (&one.0, one.1).cmp(&(&other.0, other.1)));

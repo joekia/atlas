@@ -9,7 +9,8 @@
 // How far the mouse is moved before a press is a pull, in dots, and how many moves can be taken back.
 const CARRY_FROM = 8, CARRY_KEEPS = 30;
 // `folders` are all there are, as they were drawn last. `moves` are the moves that can be taken back, the last one last:
-// what the Rust side is told for it (`tell`), and for songs, moved or taken out, the playlist they are in (`list`).
+// what the Rust side is told for it (`tell`), and for songs, moved or taken out, the playlist they are in (`list`). `failed` is
+// one that was tried once and did not go.
 const carry = { folders: [], moves: [], back: false };
 
 // The small cover beside the pointer: `follow` puts it there and `gone` takes it away. A folder has its sign.
@@ -100,6 +101,8 @@ function makeDraggable(card, what) {
       if (voided || (!hand && Math.hypot(pointer.clientX - from.x, pointer.clientY - from.y) < CARRY_FROM)) return;
       if (!hand) {
         hand = inHand(what.name, what.isFolder ? null : card.querySelector(".cover:not(video)"));
+        // The folders at the foot stand where the bar with the last Undo is.
+        severalOver();
         foot = carryFoot(what);
         unkey = voidsOnEscape(() => {
           voided = true;
@@ -137,20 +140,32 @@ async function carryInto(what, to) {
   const was = what.was || null;
   if (to === was) return;
   if ((await changeAndShow(...carryTold(what, to))) === undefined) return;
-  carryKept(carryTold(what, was));
+  const move = carryKept(carryTold(what, was)), folder = carry.folders.find((one) => one.id === to);
+  severalSay(folder ? `${what.name} is in ${folder.name} now` : `${what.name} is in no folder now`, () => carryBack(move));
 }
 
-const carryKept = (tell, list) => (carry.moves = [...carry.moves, { tell, list }].slice(-CARRY_KEEPS));
+function carryKept(tell, list) {
+  const move = { tell, list };
+  carry.moves = [...carry.moves, move].slice(-CARRY_KEEPS);
+  return move;
+}
 
-// Takes back the last move of what is on show: the playlists and folders, or the songs of one playlist.
-async function carryBack() {
-  const at = carry.moves.findLastIndex(({ list }) => list === (here.kind === "playlist" ? here.id : undefined));
-  if (carry.back || at < 0) return;
+// Takes back this move, or else the last one of what is on show: of the playlists and folders, or of one playlist and its songs.
+async function carryBack(move = carry.moves.findLast(({ tell, list }) => (here.kind === "playlist" ? here.id === (list || tell[1].id) : !list))) {
+  if (carry.back || !carry.moves.includes(move)) return;
+  const place = here;
   carry.back = true;
   severalOver();
-  // One that can't be taken back any more, because its folder is gone, says so and is not tried again.
-  await changeAndShow(...carry.moves.splice(at, 1)[0].tell);
+  const done = await changeAndShow(...move.tell);
   carry.back = false;
+  // Maybe nobody answered just now, so it can be tried once more. One that fails twice can't be taken back any more, because
+  // its folder is gone. Without a connection nothing was tried.
+  if (done === undefined && !(lineUp && move.failed)) {
+    move.failed = lineUp;
+    if (here === place) saidAtFoot(() => carryBack(move));
+    return;
+  }
+  carry.moves = carry.moves.filter((one) => one !== move);
 }
 
 window.addEventListener("keydown", (event) => {

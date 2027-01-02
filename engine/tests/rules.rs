@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use audio_probe::offline::Snapshots;
 use audio_probe::rules::{self, Shelf};
 use audio_probe::subsonic::Server;
 use common::*;
@@ -283,13 +284,13 @@ fn it_is_saved_only_over_what_was_opened() {
 #[test]
 fn a_playlists_page_has_its_rules_in_words() {
     let (_navidrome, server, rules) = library(false);
-    let page = audio_probe::playlists::one(&server, "pl-1").unwrap();
+    let page = audio_probe::playlists::one(&server, &Snapshots::default(), "pl-1").unwrap();
     assert_eq!(page["rules"], json!({"any": false, "parts": ["Genre is Rock"], "order": "By title"}));
     assert_eq!(page["counted"], "0 songs", "what is in it now, not what the list said before it was filled");
-    assert_eq!(audio_probe::playlists::one(&server, "pl-9").unwrap()["rules"], Value::Null);
+    assert_eq!(audio_probe::playlists::one(&server, &Snapshots::default(), "pl-9").unwrap()["rules"], Value::Null);
     // One whose rules could not be read is not one without rules.
     *rules.lock().unwrap() = Value::Null;
-    let page = audio_probe::playlists::one(&server, "pl-1").unwrap();
+    let page = audio_probe::playlists::one(&server, &Snapshots::default(), "pl-1").unwrap();
     assert_eq!((&page["rules"], &page["rules_why"]), (&Value::Null, &json!("Its rules could not be read just now. Navidrome's address answered with HTTP 500.")));
 }
 

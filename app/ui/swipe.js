@@ -216,7 +216,7 @@ async function swipeAdds(row, next) {
   const [song] = await severalSongs([row]), before = new Set(queue.serials);
   if (!song || !(await addToQueue([song], next))) return;
   // The note says it, where the hand is.
-  said("library-said", "", false);
+  saidHere("");
   const serial = queue.serials.find((one) => !before.has(one));
   swipeSays(next ? "playNext" : "playLast", song, next ? "plays next" : "is in the queue", () => {
     const at = queue.serials.indexOf(serial);

@@ -103,7 +103,7 @@ function playlistsChanged() {
 // Asks the Rust side for a change and says what went wrong. Hands back its answer, or undefined.
 async function changeList(command, about) {
   if (!lineUp) {
-    said("library-said", "Reconnect to edit playlists.", false);
+    saidHere("Reconnect to edit playlists.");
     return undefined;
   }
   try {
@@ -111,25 +111,32 @@ async function changeList(command, about) {
     playlistsChanged();
     return answer;
   } catch (why) {
-    said("library-said", String(why), true);
+    saidHere(String(why), true);
     note(`playlists: ${command} FAILED. ${why}`);
+    asItIsNow(String(why));
     return undefined;
   }
 }
 
-// Makes a playlist, in this folder or at the top, and goes to it.
+// What was not taken was most likely changed from another device meanwhile, or the line went in the middle of it: the page is
+// asked for again, so that the next press goes by what is there. Why it was not taken stays said.
+async function asItIsNow(why) {
+  const place = here, atTop = byId("library-said").textContent === why;
+  if (!shown || !["playlists", "playlist"].includes(place.kind)) return;
+  await refreshUnasked();
+  if (atTop && here === place && shown && several.said?.words !== why) said("library-said", why, true);
+}
+
+// Makes a playlist, in this folder or at the top, and goes to it. When it did not get into the folder, its page says so.
 async function newPlaylist(folder) {
   const name = await askName("New playlist", "", "Make it");
   if (name === null) {
     return;
   }
-  const made = await changeList("playlist_make", { name, songs: [] });
+  const made = await changeList("playlist_make", { name, songs: [], folder });
   if (made) {
-    if (folder) {
-      await changeList("playlist_put", { id: made.id, folder });
-    }
     here.stale = true;
-    go({ kind: "playlist", id: made.id });
+    go({ kind: "playlist", id: made.id, why: made.why });
   }
 }
 
@@ -192,7 +199,7 @@ async function addToPlaylist(songs) {
   if (answer.make) {
     const made = await changeList("playlist_make", { name: answer.make, songs: ids });
     if (made) {
-      said("library-said", `${plural(ids.length, "song", "songs")} added to the new playlist ${made.name}.`, false);
+      saidHere(`${plural(ids.length, "song", "songs")} added to the new playlist ${made.name}.`);
     }
     return Boolean(made);
   }
@@ -200,7 +207,7 @@ async function addToPlaylist(songs) {
   if (done) {
     const had = done.had ? `${plural(done.had, "was", "were")} in it already.` : "";
     const added = done.added ? `${plural(done.added, "song", "songs")} added to ${answer.name}.` : `Nothing new for ${answer.name}:`;
-    said("library-said", [added, had].filter(Boolean).join(" "), false);
+    saidHere([added, had].filter(Boolean).join(" "));
   }
   return Boolean(done);
 }
@@ -224,12 +231,12 @@ async function smallPicture(file) {
 }
 
 async function chooseCover(id) {
-  const file = await chooseFile("image/*");
+  const file = await chooseFile(PICTURES);
   let picture;
   try {
     picture = await smallPicture(file);
   } catch (why) {
-    said("library-said", "That file could not be read as a picture.", true);
+    saidHere(notAPicture(file), true);
     note(`playlists: a cover could not be read. ${why}`);
     return;
   }
@@ -240,12 +247,12 @@ async function chooseCover(id) {
 // ---- Moving songs
 
 // These songs go to other places: `ways` are `{at, song, to}`. Then the playlist is asked for again, and drawn as it is now.
-async function moveSongs(list, ways) {
+async function moveSongs(list, ways, title) {
   if ((await changeList("playlist_places", { id: list.id, songs: ways })) === undefined) {
     return;
   }
-  carryKept(["playlist_places", { id: list.id, songs: ways.map(({ at, song, to }) => ({ at: to, song, to: at })) }], list.id);
-  severalLetGo();
+  const move = carryKept(["playlist_places", { id: list.id, songs: ways.map(({ at, song, to }) => ({ at: to, song, to: at })) }], list.id);
+  severalSay(ways.length > 1 ? `${ways.length} songs moved` : `"${title || "No title"}" moved`, () => carryBack(move));
   await refresh();
   const grip = view.querySelector(`.track[data-at="${ways[0].to}"] .grip`);
   if (grip) {
@@ -277,7 +284,7 @@ function makeGrip(row, list, songs, at) {
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       if (other && !event.repeat) {
-        moveSongs(list, [{ at: song.at, song: song.id, to: other.at }]);
+        moveSongs(list, [{ at: song.at, song: song.id, to: other.at }], song.title);
       }
     }
   });
@@ -293,14 +300,12 @@ function makeGrip(row, list, songs, at) {
     const hand = inHand(pile.length > 1 ? `${pile.length} songs` : song.title || "No title", row.querySelector(".cover:not(video)") || songCover(song));
     hand.follow(event);
     // Where they would go: in front of the first row whose middle is below the pointer. Their own rows do not count.
-    let ways = [], pulled = false;
-    const look = (pointer) => {
-      hand.follow(pointer);
-      pulled = true;
+    let ways = [], last = null, frame = 0;
+    const look = () => {
       if (!others.length) return;
       const after = others.findIndex((other) => {
         const where = other.getBoundingClientRect();
-        return pointer.clientY < where.top + where.height / 2;
+        return last.clientY < where.top + where.height / 2;
       });
       const to = after < 0 ? others.length : after;
       ways = waysOf(pile, others, to);
@@ -313,31 +318,38 @@ function makeGrip(row, list, songs, at) {
           others[others.length - 1].classList.add("is-after");
         }
       }
-      // Near an end of the box, the box scrolls on.
-      const edge = scroller().getBoundingClientRect();
-      if (pointer.clientY < edge.top + 40) {
-        scroller().scrollTop -= 12;
-      } else if (pointer.clientY > Math.min(edge.bottom, byId("bar").getBoundingClientRect().top) - 40) {
-        scroller().scrollTop += 12;
-      }
+    };
+    // Near an end of the page it scrolls on, also while the hand is still.
+    const step = () => {
+      // The page was drawn anew under it.
+      if (!grip.isConnected) return end(false);
+      if (scrollsAtEdge(last.clientY)) look();
+      frame = requestAnimationFrame(step);
+    };
+    const move = (pointer) => {
+      hand.follow(pointer);
+      last = pointer;
+      look();
+      if (!frame && Math.abs(pointer.clientY - event.clientY) >= CARRY_FROM) frame = requestAnimationFrame(step);
     };
     const end = (moved) => {
-      grip.removeEventListener("pointermove", look);
+      cancelAnimationFrame(frame);
+      grip.removeEventListener("pointermove", move);
       grip.removeEventListener("pointerup", up);
       grip.removeEventListener("pointercancel", off);
       unkey();
       hand.gone();
-      if (pulled) several.spent = performance.now() + 60;
+      if (last) several.spent = performance.now() + 60;
       rows.forEach((other) => other.classList.remove("is-held", "is-before", "is-after"));
       if (moved && ways.some((one) => one.at !== one.to)) {
-        moveSongs(list, ways);
+        moveSongs(list, ways, pile[0].several.song.title);
       }
     };
     const up = () => end(true);
     const off = () => end(false);
     const unkey = voidsOnEscape(off);
     pile.forEach((one) => one.classList.add("is-held"));
-    grip.addEventListener("pointermove", look);
+    grip.addEventListener("pointermove", move);
     grip.addEventListener("pointerup", up);
     grip.addEventListener("pointercancel", off);
   });
@@ -360,6 +372,7 @@ function longClock(seconds) {
 
 // A playlist as it is picked up (carry.js).
 const listInHand = (list) => ({ id: list.id, name: list.name || "No name", was: list.folder });
+const folderInHand = (folder) => ({ id: folder.id, name: folder.name, isFolder: true, was: folder.parent });
 
 function listCard(list) {
   const card = press("card", () => go({ kind: "playlist", id: list.id }));
@@ -394,24 +407,19 @@ function listEdits(list) {
       if (await askSure(`Take the cover of ${list.name} off? Navidrome then makes one from its albums.`, "Take it off")) changeAndShow("playlist_cover", { id: list.id, picture: null });
     }],
     ["folder", "Move to folder", async () => {
-      let folders;
+      let page;
       try {
-        const page = (await askPlaylists()).page;
+        page = (await askPlaylists()).page;
         if (page.why) {
           throw page.why;
         }
-        folders = page.folders;
       } catch (why) {
-        said("library-said", String(why), true);
+        saidHere(String(why), true);
         return;
       }
-      const to = await askFolder(`Move ${list.name} to`, folders, null);
-      if (to && (await changeList("playlist_put", { id: list.id, folder: to.id })) !== undefined) {
-        const folder = folders.find((one) => one.id === to.id);
-        // On the page of all of them it has another place now.
-        if (here && here.kind === "playlists") await refresh();
-        said("library-said", folder ? `${list.name} is in ${folder.name} now.` : `${list.name} is in no folder now.`, false);
-      }
+      carry.folders = page.folders;
+      const to = await askFolder(`Move ${list.name} to`, page.folders, null);
+      if (to) carryInto(listInHand(page.lists.find((one) => one.id === list.id) || list), to.id);
     }],
   ];
 }
@@ -425,7 +433,7 @@ function folderEdits(folder, folders) {
     }],
     ["folder", "Move to folder", async () => {
       const to = await askFolder(`Move ${folder.name} to`, folders, folder.id);
-      if (to) changeAndShow("folder_move", { id: folder.id, parent: to.id });
+      if (to) carryInto(folderInHand(folder), to.id);
     }],
   ];
 }
@@ -589,7 +597,7 @@ async function playlistsPlace(place, have) {
   const grid = el("div", "grid");
   for (const one of folders.filter((other) => (other.parent || null) === inside)) {
     const card = folderCard(one, lists);
-    makeDraggable(card, { id: one.id, name: one.name, isFolder: true, was: one.parent });
+    makeDraggable(card, folderInHand(one));
     const spot = el("div", "list-spot has-edit-only");
     spot.append(card, editKey("mini", one.name, () => folderEdits(one, folders)));
     grid.append(spot);
@@ -613,7 +621,7 @@ async function playlistPlace(place, have) {
   const list = got.page;
   const songs = list.tracks;
   const absent = list.absent ? list.absent.songs : [];
-  place.absentMoves = absent.some((one) => one.stands === "moving" || (one.line && !one.stands && one.wanted));
+  place.absentMoves = Boolean(list.absent_why) || absent.some((one) => one.stands === "moving" || (one.line && !one.stands && one.wanted));
   lookForAbsent(place);
   const about = el("div", "about");
   about.append(el("h2", "display-m", list.name || "No name"), el("p", "ma-data", [listFacts(list), absent.length && `${absent.length} not here yet`].filter(Boolean).join("  //  ")));
@@ -630,6 +638,7 @@ async function playlistPlace(place, have) {
   );
   about.append(signKeys(keys));
   if (absent.length) about.append(absentTold(list, place));
+  else if (list.absent_why) about.append(el("p", "small", list.absent_why));
   if (list.rules) {
     about.append(smartTold(list));
   } else if (list.fixed) {
@@ -657,7 +666,7 @@ async function playlistPlace(place, have) {
     rows.append(row);
   });
   putAbsent(rows, absent);
-  const nodes = [head, rows];
+  const nodes = [head, rows], why = have ? "" : place.why;
   if (list.month === monthNow() && !list.fixed) nodes.push(monthEnd(list, songs));
-  return { title: "Playlist", nodes, empty: songs.length || absent.length ? "" : list.rules ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here.", marks: [got.mark] };
+  return { title: "Playlist", nodes, empty: why || (songs.length || absent.length ? "" : list.rules ? "No song fits its rules right now." : "Nothing in it yet. Songs and albums have a key that adds them here."), marks: [got.mark] };
 }

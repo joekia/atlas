@@ -266,7 +266,7 @@ async function addToQueue(songs, next) {
   }
   if (await addSongs(songs, next)) {
     const some = songs.length < many;
-    said("library-said", `${some ? `${songs.length} of ` : ""}${plural(many, "song", "songs")} added to the queue${next ? ", to play next" : ""}.${some ? " The others need a connection." : ""}`, false);
+    saidHere(`${some ? `${songs.length} of ` : ""}${plural(many, "song", "songs")} added to the queue${next ? ", to play next" : ""}.${some ? " The others need a connection." : ""}`);
     return true;
   }
   return false;
@@ -878,6 +878,7 @@ async function go(place, keep = true, pageOn = byId("settings").hidden) {
     said("library-said", made.empty, false);
     place.marks = made.marks;
     place.empty = made.empty;
+    place.answered = answered;
     shown = true;
     // What is new starts at its top, also when Now playing or the Settings were opened over it meanwhile.
     scroller().scrollTop = nowScrolledTo = scrolledTo = 0;
@@ -971,8 +972,25 @@ function returnTo(from, to) {
   } else if (here.saved && lineUp) {
     // It is still the copy from this computer: Navidrome had not answered when it was left.
     refresh(true);
-  }
+  } else looksAgain();
 }
+
+// What is on show may have been changed on another device since it was drawn. These pages are asked for again behind it, when
+// Back brings them and when ATLAS comes to the front, unless that was done just now. When nothing is new, nothing is drawn.
+const LIVING = ["playlists", "playlist", "favorites"], JUST_NOW = 15 * 1000;
+function looksAgain() {
+  if (!pageIsFree() || !lineUp || !LIVING.includes(here.kind) || document.querySelector(".in-hand")) return;
+  if (here.absentMoves || performance.now() - here.answered > JUST_NOW) refreshUnasked();
+}
+// Nobody pressed for it, so nobody is told when it fails. The record has why.
+async function refreshUnasked() {
+  const place = here;
+  place.unasked = true;
+  await refresh(true);
+  place.unasked = false;
+}
+// (a press that brings the window to the front is let go first)
+addEventListener("focus", () => setTimeout(looksAgain, 400));
 
 // Leaves what is on show for good, because it is gone: to `place`, or with none back to where one came from.
 // Back does not lead to what is gone any more. When somebody went elsewhere meanwhile, that is all there is to do.
@@ -1048,7 +1066,7 @@ async function refresh(quiet = false, lit = !quiet) {
     if (mine !== asked) {
       return;
     }
-    const answered = performance.now();
+    const answered = (place.answered = performance.now());
     place.saved = false;
     if (!made) {
       said("library-said", place.empty, false);
@@ -1076,7 +1094,7 @@ async function refresh(quiet = false, lit = !quiet) {
     timed(`asked again for ${place.kind}: something new, answered in ${Math.round(answered - from)} ms`, answered);
   } catch (why) {
     // (nobody asked for what was asked behind a saved map: it stays, and the record has why)
-    if (mine === asked && !(quiet && place.saved)) {
+    if (mine === asked && !(quiet && (place.saved || place.unasked))) {
       said("library-said", String(why), true);
     }
     note(`page: asked again for ${place.kind}, and it failed: ${why}`);

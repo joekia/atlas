@@ -502,7 +502,7 @@ fn parts(server: &Server, pages: &Snapshots, kind: Kind, id: &str, asks: bool) -
             all.map(|one| one.map(|(page, id)| part(Some(&id), &page, &page["tracks"]))).collect::<Result<_, String>>()?
         }
         Kind::Playlist => {
-            let page = read(format!("playlist/{id}"), &|| playlists::one(server, id))?;
+            let page = read(format!("playlist/{id}"), &|| playlists::one(server, pages, id))?;
             vec![part(None, &page, &page["tracks"])]
         }
     };

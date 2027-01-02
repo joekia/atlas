@@ -21,9 +21,11 @@ async function absentAsk(key, command, about) {
     await refresh(true);
     return answer || {};
   } catch (why) {
-    key.disabled = false;
     said("library-said", String(why), true);
     return null;
+  } finally {
+    // When nothing came of it the row stands as it did, with this same key.
+    key.disabled = false;
   }
 }
 
@@ -99,23 +101,24 @@ function absentTold(list, place) {
         wishesChanged();
         await refresh(true);
       } catch (why) {
-        all.disabled = false;
         said("library-said", String(why), true);
       }
+      all.disabled = false;
     }, open === songs.length ? `Get all ${open}` : `Get the other ${open}`);
     part.append(all);
   }
   return part;
 }
 
-// While one is on its way, the playlist is asked for again now and then. Not while a song in it is held.
+// While one is on its way, or nobody knows yet which are missing, the playlist is asked for again now and then. Not while a
+// song in it is held.
 function lookForAbsent(place) {
   clearTimeout(absentTimer);
   if (!place.absentMoves) return;
-  absentTimer = setTimeout(() => {
-    if (here !== place) return;
-    if (shown && !document.hidden && lineUp && !view.querySelector(".track.is-held")) refresh(true);
-    else lookForAbsent(place);
+  absentTimer = setTimeout(async () => {
+    if (here === place && shown && !document.hidden && lineUp && !view.querySelector(".track.is-held")) await refresh(true);
+    // Also after a time that nobody answered.
+    if (here === place) lookForAbsent(place);
   }, ABSENT_EVERY);
 }
 
