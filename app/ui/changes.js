@@ -28,7 +28,8 @@ const CHANGES = [
       "Settings, Orbits: the map over the whole window, without its frame and scales.",
       "Without a connection you can search your whole library, and every album and artist opens. What is on this computer comes first.",
       "An album's page has a pencil, beside the brush: its settings. Another cover from Apple Music or MusicBrainz, moving or still, seen on the page before you take it.",
-      "The same place changes an album's title and what tells it from others of the same name (\"Blue Album\"), or imports it again as another release. Hearts, plays, playlists and your cover stay, and each of these can be undone for 14 days."
+      "The same place changes an album's title and what tells it from others of the same name (\"Blue Album\"), or imports it again as another release. Hearts, plays, playlists and your cover stay, and each of these can be undone for 14 days.",
+      "An album's page shows every song of its release. The ones you do not have stand greyed in their place, each with a bookmark, and one key puts the whole album on your wishlist."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",

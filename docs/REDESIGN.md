@@ -192,6 +192,7 @@ The app has these and the playground does not draw them yet. Astra is asked for 
 - A small window, for the mini player. Built Dec 24, 2026 without a drawing (`app/ui/mini.css`): round corners as in docs/PROJECT.md, white on the colours of the cover.
 - The editor of smart playlists. Built Dec 24, 2026 without a drawing (`app/ui/smart.css`): the head of Talk a vibe, one row for each rule, the songs under it.
 - The songs of a playlist that are not here yet. Built Dec 24, 2026 without a drawing (`app/ui/absent.css`): a greyed row in its place, with the Wishlist's squares for how it stands.
+- The same row on an album's page, Jan 2, 2027, as drawn in `hub/full-album-draft`. Not drawn: the headings of discs that are missing whole, "Not on this release", "Show all N" on a long release, and a small window.
 - The Apple Music tab on Playlists. Built Dec 24, 2026 without a drawing (`app/ui/imports.css`): the Wishlist's tabs, and a row for each playlist.
 
 ## What stays as it is
