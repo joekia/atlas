@@ -285,6 +285,10 @@ mini.js("setTimeout(() => document.getElementById('mini-close').click()); true")
 time.sleep(2)
 
 # ---- Closing, and opening again
+STANDS = "[screenX, screenY, innerWidth, innerHeight]"
+stood = page.js(STANDS)
+page.click("#window-enlarge")
+page.wait("innerWidth === 1600")
 close()
 is_("the key closes ATLAS", ends(app) is not None)
 time.sleep(3)
@@ -294,6 +298,9 @@ is_("opened again it is still signed in", page.wait(f"{READY} && byId('library')
 is_("and has the song that played last", page.wait("/Second Wind/.test(byId('bar').textContent)", 15), page.js("byId('bar').innerText"))
 is_("it knows that it ran before, and the map's opening does not play", call("first_run") is False)
 shot("8-again")
+is_("its window is as large as it was left", page.wait("innerWidth === 1600"), size())
+page.click("#window-enlarge")
+is_("and goes back to the size and the place it had", page.wait(f"String({STANDS}) === '{','.join(map(str, stood))}'"), [stood, page.js(STANDS)])
 close()
 ends(app)
 
