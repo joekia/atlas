@@ -2198,6 +2198,57 @@ fn a_jump_that_was_never_made_is_not_made_in_the_next_song() {
     assert!(rig.opened().last().unwrap().heard == samples);
 }
 
+/// A song whose bytes from `at` on take until `come` is set, and come then, whether or not anybody still wants them: so does the
+/// store's reader with what it has in hand.
+struct Late {
+    file: Cursor<Vec<u8>>,
+    at: u64,
+    come: Arc<AtomicBool>,
+    waits: Arc<AtomicBool>,
+}
+
+impl Read for Late {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        while self.file.position() >= self.at && !self.come.load(Ordering::SeqCst) {
+            self.waits.store(true, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(1));
+        }
+        self.file.read(out)
+    }
+}
+
+impl Seek for Late {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+/// A jump takes the playing thread a moment, and in a pause as well. A stop in that moment is no device that went away in the
+/// pause: nobody presses Play on that song any more, and the thread would wait for it for ever.
+#[test]
+fn a_song_stopped_in_a_pause_while_a_jump_is_made_is_over_and_the_next_one_plays() {
+    let rig = Rig::scarlett();
+    rig.held.store(true, Ordering::SeqCst);
+    let deck = rig.deck();
+    let (come, waits) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    // The queue to the device holds less than what lies before this.
+    let reader = Late { file: Cursor::new(long().0), at: 700_000, come: come.clone(), waits: waits.clone() };
+    assert_eq!(deck.play("song", Box::new(reader), Arc::default())["then"], "engine");
+    deck.pause();
+    deck.jump(5.0);
+    until("the jump to be on its way", || waits.load(Ordering::SeqCst));
+    deck.stop();
+    come.store(true, Ordering::SeqCst);
+    until_state(&deck, 1, "stopped");
+    assert_eq!(lines(&deck)[2..], ["engine: stopped."]);
+    assert_eq!(rig.open_now.load(Ordering::SeqCst), 0, "the device was left open");
+    rig.held.store(false, Ordering::SeqCst);
+    let (file, samples) = tone();
+    assert_eq!(play(&deck, file)["then"], "engine");
+    until_state(&deck, 2, "ended");
+    assert!(rig.opened()[1].heard == samples);
+}
+
 #[test]
 fn a_song_whose_bytes_stop_coming_waits_and_is_stopped_at_once_when_asked() {
     // A song of more than two megabytes. The line drops once a megabyte and a quarter of it has come: the
