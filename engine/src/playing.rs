@@ -312,13 +312,14 @@ impl<T: House> Playing<T> {
         }
         let up = self.house.server().is_none_or(|server| server.line().up);
         let was_up = std::mem::replace(&mut held.up, up);
-        if up && !was_up {
-            // The line is back.
+        let is_back = up && !was_up;
+        if is_back {
             self.ask_loved();
         }
         let news = (moved || self.shows(&held) != held.told).then(|| self.answer(&mut held, moved));
         drop(held);
-        if moved {
+        // Without a line nothing was fetched ahead, and autoplay added nothing.
+        if moved || is_back {
             self.house.lined_up();
         }
         if let Some(news) = news {

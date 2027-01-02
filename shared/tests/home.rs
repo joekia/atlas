@@ -259,6 +259,29 @@ fn a_play_that_was_kept_is_told_once_and_only_when_plays_are_reported() {
     assert_eq!(told, [(Some("s-9".to_string()), Some("1000".to_string()))]);
 }
 
+/// Navidrome answers with an error once, while the last song of the queue plays.
+#[test]
+fn autoplay_asks_again_a_while_after_an_error() {
+    let (folder, asked, file) = (Folder::new(), AtomicUsize::new(0), plain_flac(&signal(16, 2, 60 * 44_100), 2, 4096).0);
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| match call.path.as_str() {
+        "/rest/ping" => Reply::ok(""),
+        "/rest/stream" => Reply::file(call, "audio/flac", &file),
+        "/rest/getRandomSongs" if asked.fetch_add(1, Ordering::SeqCst) > 0 => {
+            let songs: Vec<Json> = (0..50).map(|n| json!({"id": format!("r-{n}"), "title": format!("Random {n}"), "artist": format!("Artist {n}"), "duration": 200})).collect();
+            Reply::ok(&format!(r#""randomSongs":{{"song":{}}}"#, json!(songs)))
+        }
+        _ => Reply::refused(0, "database is locked"),
+    });
+    let (home, news) = home(&folder.0, &Chain::default());
+    home.picks_after(Duration::from_millis(50));
+    signs_in(&home, &navidrome);
+    home.ask("queue_play", json!({"songs": songs(&["s-1"]), "at": 0})).unwrap();
+    until("more songs in the queue", || home.ask("queue", json!({})).unwrap()["songs"].as_array().unwrap().len() > 1);
+    assert_eq!(news.lock().unwrap().iter().filter(|(name, _)| name == "autoplay-failed").count(), 1);
+    let shown = shown(&home);
+    assert_eq!((&shown["song"]["id"], &shown["goes"]), (&json!("s-1"), &json!(true)), "they come before it is over");
+}
+
 #[test]
 fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());

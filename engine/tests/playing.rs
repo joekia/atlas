@@ -8,7 +8,7 @@ mod common;
 #[path = "common/table.rs"]
 mod table;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,6 +19,7 @@ use audio_probe::player::OTHERS;
 use audio_probe::playing::Playing;
 use audio_probe::queue::{Queue, Then};
 use audio_probe::system::Press;
+use common::{FakeNavidrome, Reply};
 use serde_json::{Value as Json, json};
 use table::*;
 
@@ -270,4 +271,29 @@ fn the_first_song_is_as_loud_as_the_last_run_was() {
     table.playing.look();
     let lines = table.lines();
     assert!(lines.contains("the volume is at 46 percent: NOT bit-perfect while it is below full."), "{lines}");
+}
+
+/// Nothing can be fetched ahead and no songs come from Navidrome while the line is away. When the last song plays on through
+/// that, they have to come before it is over.
+#[test]
+fn when_the_line_comes_back_the_songs_to_come_are_seen_to_again() {
+    let (down, answers) = (Arc::new(AtomicBool::new(false)), library());
+    let is_down = down.clone();
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| if is_down.load(Ordering::SeqCst) { Reply::page(502, "text/plain", b"down") } else { answers(call) });
+    let table = table(&navidrome, &["s-1"]);
+    table.speaker.held.store(true, Ordering::SeqCst);
+    table.jump(0);
+    table.until("the song to play", |shown| shown["moves"] == true);
+    let server = table.app.server.clone().unwrap();
+    let lined = || {
+        let _ = server.ping();
+        table.playing.look();
+        table.playing.look();
+        table.app.lined.load(Ordering::SeqCst)
+    };
+    let before = lined();
+    down.store(true, Ordering::SeqCst);
+    assert_eq!((lined(), server.line().up), (before, false));
+    down.store(false, Ordering::SeqCst);
+    assert_eq!((lined(), server.line().up), (before + 1, true));
 }
