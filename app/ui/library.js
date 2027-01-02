@@ -393,7 +393,7 @@ const SHOWS = [
 ];
 // The lists each kind of page has. A page that is not here has nothing to choose, and no key for it.
 const LISTS_ON = {
-  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Songs", "Albums"],
+  artists: ["Artists"], songs: ["Songs"], album: ["Songs"], person: ["Songs"], playlist: ["Songs", "Absent"], mix: ["Songs"], thisday: ["Songs", "Absent"], vibe: ["Songs"], chain: ["Songs"], smart: ["Songs"], albums: ["Albums"], artist: ["Songs", "Albums"],
   explore: ["Albums"], favorites: ["Albums"], loved: ["Songs"], search: ["Songs", "Albums"], playlists: ["Playlists"],
 };
 const SHOWN_AT_FIRST = ["song-rate", "song-loved", "album-loved"];
@@ -452,7 +452,7 @@ function fillShowsMenu(kinds) {
   for (const [kind, all] of SHOWS.filter(([name]) => kinds.includes(name))) {
     column(kind, all.map(([name, words]) => switchRow(words, shows.has(name), (on) => setShow(name, on))));
   }
-  if (kinds.includes("Absent") && view.querySelector(".absent")) column("Playlists", [absentSwitch()]);
+  if (kinds.includes("Absent") && view.querySelector(".absent")) column(pageSeen().kind === "thisday" ? "Years" : "Playlists", [absentSwitch()]);
   if (kinds.includes("Artists")) column("Artists", [switchRow("Photos", photosShown, setPhotos)]);
   if (kinds.includes("Playlists")) column("Playlists", [switchRow("AudioMuse playlists", audiomuseShown, setAudiomuse), switchRow("Your months", monthsShown, setMonths)]);
 }

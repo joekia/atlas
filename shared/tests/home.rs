@@ -502,6 +502,28 @@ fn a_question_nobody_knows_or_without_its_words_is_answered_in_words() {
     assert_eq!(quiet, Vec::<&&str>::new());
 }
 
+/// On this day asks for the songs that are not in the library too. Who does not ask is told nothing of them.
+#[test]
+fn a_days_missing_songs_are_told_to_who_asks_for_them() {
+    let folder = Folder::new();
+    let (home, _news) = home(&folder.0, &Chain::default());
+    // One listen on the second day there ever was, at noon.
+    let listens = json!({"v": 1, "dt": [129_600], "s": [-1], "songs": [], "albums": [], "artists": [], "outside": [["Blue Nines", "Tall Houses", "Attic"]], "families": [], "own": []}).to_string();
+    let navidrome = FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/ping" => Reply::ok(""),
+        "/atlas/api/listens" if call.param("by").is_some() => Reply::json(&listens),
+        _ => Reply::refused(70, "not found"),
+    });
+    signs_in(&home, &navidrome);
+    let ask = |more: Json| {
+        let mut with = json!({"day": 1, "zone": [[0, 0]], "once": true});
+        with.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        home.ask("this_day_songs", with).unwrap()
+    };
+    assert_eq!((ask(json!({})), ask(json!({"missing": false}))), (json!([]), json!([])));
+    assert_eq!(ask(json!({"missing": true})), json!([{"id": null, "title": "Blue Nines", "artist": "Tall Houses", "album": "Attic", "nth": 0}]));
+}
+
 /// One time the device was opened: at which rate, whether as the song is, and every sample it was handed.
 #[derive(Default)]
 struct Heard {

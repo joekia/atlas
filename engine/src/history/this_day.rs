@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use serde_json::json;
 
-use super::{Heard, History, Past, date_typed, known};
+use super::{Heard, History, Item, Past, date_typed, known};
 use crate::browse::Json;
 use crate::days::{Zone, date, day, is_real};
 use crate::subsonic::Server;
@@ -27,11 +27,11 @@ impl History {
     ///
     /// - `today`: the date it is about, as "2026-12-23".
     /// - `years`: newest first, only the ones that have listens then:
-    ///   `[{day, year, date, name, listens, here, songs, who, mostly, others, covers}]`. `day` names it to `day_again`, `date`
-    ///   is the day as it is typed, `name` what a queue calls it. `here` is how many of the listens can be played, and `songs`
-    ///   how many different songs those are. `who` has
-    ///   the artists heard most then, or only the first when more than half of it was theirs (`mostly`), and `others` is how
-    ///   many there were besides. `covers` are ids of the library's albums, the most played first.
+    ///   `[{day, year, date, name, listens, here, songs, missing, who, mostly, others, covers}]`. `day` names it to
+    ///   `day_again`, `date` is the day as it is typed, `name` what a queue calls it. `here` is how many of the listens can be
+    ///   played, and `songs` how many different songs those are. `missing` is how many different songs are not in the library.
+    ///   `who` has the artists heard most then, or only the first when more than half of it was theirs (`mostly`), and
+    ///   `others` is how many there were besides. `covers` are ids of the library's albums, the most played first.
     /// - `dots`: what the cover is drawn from (docs/DIAL.md), `[{year, cover, heard}]`: every year from the first one with
     ///   listens to last year, oldest first. `cover` is that day's most played album, when any of it is in the library.
     /// - `behind`: true when the list ends before last year's day does, so that Atlas may know more of it.
@@ -40,12 +40,21 @@ impl History {
     }
 
     /// The songs of a day, whole, in the order they were heard, as `sitting` has them. With `once` a song that was heard
-    /// again stands there only the first time, as in a playlist.
-    pub fn day_again(&self, server: &Server, one: i64, zone: &Zone, once: bool, album: &(dyn Fn(&str) -> Result<Json, String> + Sync)) -> Result<Json, String> {
+    /// again stands there only the first time, as in a playlist. With `missing` the ones that are not in the library stand
+    /// among them, each in its place, as `{id, title, artist, album, nth}` with an `id` that is null.
+    pub fn day_again(&self, server: &Server, one: i64, zone: &Zone, once: bool, missing: bool, album: &(dyn Fn(&str) -> Result<Json, String> + Sync)) -> Result<Json, String> {
         let past = self.past(server)?;
         let mut seen = HashSet::new();
-        let songs = past.on(one, zone).map(|at| past.of[at]).enumerate().filter(|(_, item)| past.album_here(*item).is_some());
-        past.whole(songs.filter(|(_, item)| !once || seen.insert(*item)).collect(), album)
+        let heard: Vec<(usize, usize)> = past.on(one, zone).map(|at| past.of[at]).enumerate().filter(|(_, item)| !once || seen.insert(*item)).collect();
+        let mut songs = past.whole(heard.iter().copied().filter(|(_, item)| past.album_here(*item).is_some()).collect(), album)?;
+        if let (true, Some(songs)) = (missing, songs.as_array_mut()) {
+            songs.extend(heard.iter().filter(|(_, item)| past.is_missing(*item)).map(|(nth, item)| {
+                let Item { title, artist, album, .. } = &past.items[*item];
+                json!({"id": null, "title": title, "artist": artist, "album": album.map_or("", |album| &past.albums[album].title), "nth": nth})
+            }));
+            songs.sort_by_key(|song| song["nth"].as_u64());
+        }
+        Ok(songs)
     }
 }
 
@@ -59,6 +68,12 @@ impl Past {
     /// The album a song is played from, or nothing when it can't be played: it is not in the library.
     fn album_here(&self, item: usize) -> Option<usize> {
         known(&self.items[item].id).and(self.items[item].album).filter(|album| known(&self.albums[*album].id).is_some())
+    }
+
+    /// Whether a song is not in the library, as History shows it. One that is there but whose album nobody knows is not missing:
+    /// it can't be played either, but there is nothing to get.
+    fn is_missing(&self, item: usize) -> bool {
+        known(&self.items[item].id).is_none()
     }
 
     fn this_day(&self, now: i64, zone: &Zone) -> Json {
@@ -81,11 +96,13 @@ impl Past {
             return None;
         }
         let (mut artists, mut albums): (HashMap<usize, Heard>, HashMap<usize, Heard>) = Default::default();
-        let (mut here, mut songs) = (0, HashSet::new());
+        let (mut here, mut songs, mut missing) = (0, HashSet::new(), HashSet::new());
         for at in all.clone() {
             if self.album_here(self.of[at]).is_some() {
                 here += 1;
                 songs.insert(self.of[at]);
+            } else if self.is_missing(self.of[at]) {
+                missing.insert(self.of[at]);
             }
             let item = &self.items[self.of[at]];
             let album = item.album.filter(|album| known(&self.albums[*album].id).is_some());
@@ -100,7 +117,7 @@ impl Past {
         let year = date(one).0;
         Some(json!({
             "day": one, "year": year, "date": date_typed(one), "name": format!("{}, {year}", short(one)),
-            "listens": all.len(), "here": here, "songs": songs.len(), "who": who, "mostly": mostly, "others": named.len() - who.len(),
+            "listens": all.len(), "here": here, "songs": songs.len(), "missing": missing.len(), "who": who, "mostly": mostly, "others": named.len() - who.len(),
             "covers": most_first(albums).iter().take(COVERS).map(|(at, _)| &self.albums[*at].id).collect::<Vec<_>>(),
         }))
     }

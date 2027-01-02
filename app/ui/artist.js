@@ -363,18 +363,22 @@ const BEST_FIRST = 5, BEST_WAIT = 900;
 // order or later on, and what is new comes behind it.
 const bestOf = new Map();
 
-// One that is not in the library: in grey, with the key that puts it on the wishlist.
-function missingSong(one, number) {
-  const row = el("div", "absent"), how = el("div", "absent-how"), line = el("span", "small absent-line"), key = wantKey(one, "top-songs");
-  const title = el("span", "absent-title", one.title || "No title"), draws = key.drawWanted;
+// One that is not in the library: in grey, with the key that puts it on the wishlist. On this day has such rows too (thisday.js), with
+// the key of History, or with none (`null`).
+function missingSong(one, number, key = wantKey(one, "top-songs")) {
+  const row = el("div", "absent"), how = el("div", "absent-how"), line = el("span", "small absent-line", "Not in your library");
+  const title = el("span", "absent-title", one.title || "No title"), draws = key?.drawWanted;
   title.title = title.textContent;
   row.dataset.stands = "";
-  key.drawWanted = (wanted) => {
-    draws(wanted);
-    line.textContent = wanted ? "On your wishlist" : "Not in your library";
-  };
-  key.drawWanted(one.wanted);
-  how.append(line, key);
+  how.append(line);
+  if (key) {
+    key.drawWanted = (wanted) => {
+      draws(wanted);
+      line.textContent = wanted ? "On your wishlist" : "Not in your library";
+    };
+    key.drawWanted(one.wanted);
+    how.append(key);
+  }
   row.append(el("span", "ma-data track-number", number), el("span", "cover past-none"), title, el("span", "small absent-artist", one.of), how);
   return row;
 }

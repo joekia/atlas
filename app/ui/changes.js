@@ -31,7 +31,8 @@ const CHANGES = [
       "The same place changes an album's title and what tells it from others of the same name (\"Blue Album\"), or imports it again as another release. Hearts, plays, playlists and your cover stay, and each of these can be undone for 14 days.",
       "The panel of a new version follows your music: the song that plays lights the update's number. Drag or press it to play with the bars.",
       "Playlists can have small covers: the key beside All playlists changes them, in folders too.",
-      "In the Inbox, a song of a playlist can be imported alone: the plus in its row, or the right mouse button."
+      "In the Inbox, a song of a playlist can be imported alone: the plus in its row, or the right mouse button.",
+      "On this day also shows the songs that are not in your library, in grey, each with a bookmark that puts it on your wishlist."
     ],
     "better": [
       "In the new look, the page you are on stays until the next one is there, and the light behind it turns into the next one's. Until now the window was black for a moment. It came over from the Mac, iPhone and iPad, and was not asked for by name.",

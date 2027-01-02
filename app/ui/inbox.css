@@ -41,6 +41,8 @@
 .tray-bundle-songs .tray-card { grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 2px 16px; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--line); }
 .tray-bundle-songs .tray-card:last-child { border-bottom: 0; }
 .tray-bundle-songs .tray-card > .tray-keys { grid-column: auto; }
+/* A key that is not there keeps its room, so that the keys and how each song stands are in line from row to row. */
+.tray-bundle-songs .tray-keys > [hidden] { display: block !important; visibility: hidden; }
 .tray-bundle-songs .tray-title { font-size: 14px; line-height: 20px; }
 .tray-bundle-songs .tray-words { gap: 2px; }
 .tray-into { margin: 0; font-size: 13px; line-height: 18px; color: #e8e9eb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

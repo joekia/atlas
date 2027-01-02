@@ -300,8 +300,13 @@ async function thisDaySongs(one, does, done) {
 const thisDayFacts = (years) => [plural(years.reduce((sum, one) => sum + one.songs, 0), "song", "songs"), plural(years.length, "year", "years")];
 const fromThisDay = (songs) => ({ kind: "thisday", name: "On this day", cover: songs[0].cover });
 
+// The names beside a song's title.
+const thisDayNames = (song) => [song.artist, song.album].filter(Boolean).join(" · ");
+
 // Its songs year by year, the newest first, each year's in the order they were heard and each of them once. The page is there
-// at once, with the years. The songs come from their albums, and take their places as they do.
+// at once, with the years. The songs come from their albums, and take their places as they do. The ones that are not in the library
+// stand among them in grey, with History's bookmark (Joey, Jan 2, 2027). They have no number, and nothing that plays or counts
+// songs knows of them: `part.songs` has the others only.
 async function thisDayPlace(place, have) {
   const on = today();
   let told = await askThisDay();
@@ -310,25 +315,28 @@ async function thisDayPlace(place, have) {
   const mark = JSON.stringify([told.today, told.years]);
   if (have && have[0] === mark) return null;
   const { years } = told, about = el("div", "about"), head = el("div", "album-head"), nodes = [head];
-  const parts = years.map((one) => ({ one, rows: el("div", "tracks"), songs: [], asks: null })), many = years.reduce((sum, one) => sum + one.songs, 0);
+  const parts = years.map((one) => ({ one, rows: el("div", "tracks"), songs: [], drawn: 0, asks: null })), many = years.reduce((sum, one) => sum + one.songs, 0);
   let wrong = "";
   // Gets a year's songs. When not all of them could be had they are asked for again at the next press, and until then the year
   // has what came, or says why nothing did.
   const songsOf = (part) => (part.asks ||= (async () => {
     const { one, rows } = part;
     try {
-      const its = one.here ? await tauri.core.invoke("this_day_songs", { day: one.day, zone: clockAhead(), once: true }) : [];
-      if (its.length !== part.songs.length || !its.length) {
-        part.songs = its;
-        rows.replaceChildren(...its.map((song, at) => numberedSong(song, at + 1, [song.artist, song.album].filter(Boolean).join(" · "), () => withAll((all) => {
-          const before = parts.slice(0, parts.indexOf(part)).reduce((sum, other) => sum + other.songs.length, 0);
-          return playSongs(all, before + part.songs.findIndex((other) => other.id === song.id), fromThisDay(all));
-        }))));
+      const its = one.here || one.missing ? await tauri.core.invoke("this_day_songs", { day: one.day, zone: clockAhead(), once: true, missing: true }) : [];
+      if (its.length !== part.drawn || !its.length) {
+        part.drawn = its.length;
+        part.songs = its.filter((song) => song.id);
+        rows.replaceChildren(...its.map((song) => (song.id
+          ? numberedSong(song, part.songs.indexOf(song) + 1, thisDayNames(song), () => withAll((all) => {
+            const before = parts.slice(0, parts.indexOf(part)).reduce((sum, other) => sum + other.songs.length, 0);
+            return playSongs(all, before + part.songs.findIndex((other) => other.id === song.id), fromThisDay(all));
+          }))
+          : missingSong({ title: song.title, of: thisDayNames(song) }, "", song.artist && song.title ? pastWish(song) : null))));
         markPlaying();
       }
     } catch (why) {
       wrong = String(why);
-      if (!part.songs.length) rows.replaceChildren(el("p", "small", wrong));
+      if (!part.drawn) rows.replaceChildren(el("p", "small", wrong));
     }
     rows.style.removeProperty("--songs");
     if (part.songs.length < one.songs) part.asks = null;
@@ -355,8 +363,8 @@ async function thisDayPlace(place, have) {
   for (const part of parts) {
     const { one, rows } = part, year = el("section", "this-day-year-part");
     year.append(thisDayRow(one));
-    if (one.here) year.append(rows);
-    rows.style.setProperty("--songs", one.songs);
+    if (one.here || one.missing) year.append(rows);
+    rows.style.setProperty("--songs", one.songs + (absentShown ? one.missing : 0));
     songsOf(part);
     nodes.push(year);
   }
