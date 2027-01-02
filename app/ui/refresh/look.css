@@ -278,7 +278,8 @@ body:has(.ask[open] .ask-update) #bar-update { opacity: 0; transition: none; }
 
 /* Keys and chips. */
 .ma-readout, .past-chip, .tray-chip, .pin, .news-shut, .chain-change, .want-key, .find-key, .want-again, .wish-ignore, .wish-bare, .smart-pick, .now-watch, .watch-says, .letter, #library-said { border-radius: var(--round-s); }
-:is(.top, .fix-song, .tray-came, .tray-keys, .watch) .ma-icon, .mini[data-sign] { border-radius: var(--round-s); }
+/* The keys on a video are not among these: on a picture they are circles. */
+:is(.top, .fix-song, .tray-came, .tray-keys) .ma-icon, .mini[data-sign] { border-radius: var(--round-s); }
 .seek-kind { border-radius: var(--round-key); }
 /* A list of names in a menu: the lit one is round, and stands a little in from the menu's edge. The names stay where they were. */
 .chain-name, .smart-menu .chain-name { border-radius: var(--round-key); }

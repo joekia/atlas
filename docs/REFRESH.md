@@ -155,6 +155,7 @@ Jan 1, 2027, after the whole new look was gone through at 1280 by 800 and 900 by
 - **Pictures that were still square:** an artist's videos have 10, as their covers, and so has the frame of the cover that is picked for their page.
 - **What is lit under the pointer:** a name in a menu has 8 and stands 4 in from the edge of its list, a letter over the artists and a year of On this day have 6.
   The line over a year stays straight, as under a song.
+- **The keys on a video are circles again,** as in today's look: on a picture they are no part of a group of keys.
 - **The small keys with a sign have 6,** as the keys with words. They had 3, which looked square beside them.
 
 `tools/pages/round.js` finds a box with a line round it that was left square. The checks are in `refresh-details`, in `tools/pages/refresh-steps.js`.

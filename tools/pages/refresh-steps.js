@@ -208,6 +208,7 @@ async function details({ part, open, is }) {
   await until(() => watchFilm.currentTime > 0.1);
   await see(() => { watchFilm.pause(); watchSays("This video can't be played.", ["Close", () => {}], ["Try again", () => {}]); wakeWatch(); });
   await wait(500);
+  is("the keys on a video are circles", await see(() => [...document.querySelectorAll(".watch .ma-icon")].filter((one) => one.checkVisibility()).every((one) => parseFloat(getComputedStyle(one).borderTopLeftRadius) >= one.offsetWidth / 2)));
   await allRound("a video that says something", "video-says");
   await see(() => { watchSays(""); byId("watch-wait").textContent = "Loading"; byId("watch-wait").classList.add("is-lit"); wakeWatch(); });
   await wait(500);
