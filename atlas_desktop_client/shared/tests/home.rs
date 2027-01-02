@@ -117,6 +117,12 @@ fn navidrome() -> FakeNavidrome {
         "/rest/getSong" => Reply::ok(&format!(r#""song":{{"id":"{0}","title":"{0}"}}"#, call.param("id").unwrap_or(""))),
         "/rest/getCoverArt" => Reply::page(200, "image/jpeg", &noise(3_000, 7)),
         "/rest/star" | "/rest/unstar" | "/rest/scrobble" => Reply::ok(""),
+        // Navidrome's own API, with 1,300 songs.
+        "/auth/login" => Reply::json(r#"{"id":"u","token":"token-1"}"#),
+        "/api/song" => {
+            let (from, to): (usize, usize) = (call.param("_start").unwrap().parse().unwrap(), call.param("_end").unwrap().parse().unwrap());
+            Reply::json(&json!((from..to.min(1_300)).map(|n| json!({"id": format!("s-{n}"), "title": format!("Song {n}"), "duration": 6.0})).collect::<Vec<_>>()).to_string())
+        }
         _ => Reply::refused(70, "not found"),
     }))
 }
@@ -162,6 +168,26 @@ fn a_song_plays_the_next_one_follows_and_the_news_says_so() {
     let turns: Vec<u64> = news.lock().unwrap().iter().filter(|(name, _)| name == "player").map(|(_, news)| news["player"]["turn"].as_u64().unwrap()).collect();
     assert!(turns.len() > 3 && turns.is_sorted(), "{turns:?}");
     assert_eq!(home.ask("player_press", json!({"what": "stand"})).unwrap()["player"]["goes"], false);
+}
+
+#[test]
+fn a_song_of_all_songs_plays_at_once_and_all_that_follow_are_lined_up_behind_it() {
+    let (folder, navidrome) = (Folder::new(), navidrome());
+    let (home, news) = home(&folder.0, &Chain::default());
+    signs_in(&home, &navidrome);
+    let list = home.ask("songs", json!({"order": "title", "from": 0})).unwrap();
+    let answer = home.ask("queue_play", json!({"songs": list["page"]["songs"], "at": 4, "from": {"kind": "songs", "id": "title", "name": "Songs"}, "rest": {"order": "title", "from": list["page"]["next"]}})).unwrap();
+    assert_eq!((answer["songs"].as_array().unwrap().len(), &answer["player"]["song"]["id"]), (100, &json!("s-4")), "it waits for nothing");
+    until("the others", || home.ask("queue", json!({})).unwrap()["songs"].as_array().unwrap().len() == 1_300);
+    let queue = home.ask("queue", json!({})).unwrap();
+    assert_eq!((&queue["songs"][1_299]["id"], &queue["at"], &queue["from"]["id"]), (&json!("s-1299"), &json!(4), &json!("title")));
+    assert!(news.lock().unwrap().iter().any(|(name, news)| name == "player" && news["songs"].as_array().is_some_and(|songs| songs.len() == 1_300)), "the page is told");
+
+    // The same list asked for again, by its marks.
+    let again = |list: &str, have: Json| home.ask("list_again", json!({"list": list, "order": "title", "have": have}));
+    assert_eq!(again("songs", json!([list["mark"]])).unwrap(), json!({"same": true}));
+    assert_eq!(again("songs", json!([list["mark"], ""])).unwrap()["parts"][1]["page"]["songs"][0]["id"], "s-100");
+    assert_eq!(again("artists", json!([])).unwrap_err(), "That is not a whole list.");
 }
 
 /// The Tauri app loads its pages again to show an update.
@@ -233,9 +259,33 @@ fn a_play_that_was_kept_is_told_once_and_only_when_plays_are_reported() {
     assert_eq!(told, [(Some("s-9".to_string()), Some("1000".to_string()))]);
 }
 
+/// Navidrome answers with an error once, while the last song of the queue plays.
+#[test]
+fn autoplay_asks_again_a_while_after_an_error() {
+    let (folder, asked, file) = (Folder::new(), AtomicUsize::new(0), plain_flac(&signal(16, 2, 60 * 44_100), 2, 4096).0);
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| match call.path.as_str() {
+        "/rest/ping" => Reply::ok(""),
+        "/rest/stream" => Reply::file(call, "audio/flac", &file),
+        "/rest/getRandomSongs" if asked.fetch_add(1, Ordering::SeqCst) > 0 => {
+            let songs: Vec<Json> = (0..50).map(|n| json!({"id": format!("r-{n}"), "title": format!("Random {n}"), "artist": format!("Artist {n}"), "duration": 200})).collect();
+            Reply::ok(&format!(r#""randomSongs":{{"song":{}}}"#, json!(songs)))
+        }
+        _ => Reply::refused(0, "database is locked"),
+    });
+    let (home, news) = home(&folder.0, &Chain::default());
+    home.picks_after(Duration::from_millis(50));
+    signs_in(&home, &navidrome);
+    home.ask("queue_play", json!({"songs": songs(&["s-1"]), "at": 0})).unwrap();
+    until("more songs in the queue", || home.ask("queue", json!({})).unwrap()["songs"].as_array().unwrap().len() > 1);
+    assert_eq!(news.lock().unwrap().iter().filter(|(name, _)| name == "autoplay-failed").count(), 1);
+    let shown = shown(&home);
+    assert_eq!((&shown["song"]["id"], &shown["goes"]), (&json!("s-1"), &json!(true)), "they come before it is over");
+}
+
 #[test]
 fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     let (folder, navidrome, chain) = (Folder::new(), navidrome(), Chain::default());
+    let output;
     {
         let (home, _news) = home(&folder.0, &chain);
         signs_in(&home, &navidrome);
@@ -243,8 +293,12 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
         home.ask("queue_mix", json!({"on": true})).unwrap();
         home.ask("autoplay_set", json!({"on": false, "strength": 40})).unwrap();
         home.ask("room_set", json!({"on": true, "minutes": 5, "shows": "cover"})).unwrap();
-        home.ask("headphones_pick", json!({"output": "Scarlett Solo", "to": "dt-770-pro-x"})).unwrap();
-        assert!(home.ask("headphones_pick", json!({"output": "Scarlett Solo", "to": "nobody"})).is_err());
+        // A Mac plays to an output of its own, and the NAS has none.
+        let plays_to = home.ask("headphones", json!({})).unwrap()["output"].as_str().map(str::to_string);
+        output = plays_to.clone().unwrap_or("Scarlett Solo".to_string());
+        home.ask("headphones_pick", json!({"output": output, "to": "dt-770-pro-x"})).unwrap();
+        assert!(home.ask("headphones_pick", json!({"output": output, "to": "nobody"})).is_err());
+        assert_eq!(home.ask("headphones_pick", json!({"output": "Put away", "to": null})).is_err(), plays_to.is_some());
         home.save().unwrap();
     }
     let (home, _news) = home(&folder.0, &chain);
@@ -256,7 +310,7 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
     assert_eq!(home.ask("room", json!({})).unwrap()["minutes"], 5);
     assert_eq!(home.ask("headphones", json!({})).unwrap()["can"].as_array().unwrap().len(), 2);
     let kept = std::fs::read_to_string(folder.0.join("settings/headphones.json")).unwrap();
-    assert_eq!(serde_json::from_str::<Json>(&kept).unwrap(), json!({"outputs": {"Scarlett Solo": "dt-770-pro-x"}}));
+    assert_eq!(serde_json::from_str::<Json>(&kept).unwrap(), json!({"outputs": {output: "dt-770-pro-x"}}));
     // The password is in the keychain and in no file.
     assert_eq!(chain.0.lock().unwrap().values().collect::<Vec<_>>(), ["sesame-7"]);
     let mut folders = vec![folder.0.clone()];
@@ -272,6 +326,22 @@ fn the_sign_in_the_queue_and_the_settings_are_there_the_next_time() {
         }
     }
     assert!(files >= 4, "{files}");
+}
+
+/// A setting is written beside the old one, which it then takes the place of. So a computer that stops in between has one of
+/// the two, and never half of one: whoever has the old file open still reads all of it.
+#[test]
+fn a_setting_is_never_half_written() {
+    use std::io::Read;
+    let (folder, chain) = (Folder::new(), Chain::default());
+    let (home, _news) = home(&folder.0, &chain);
+    let file = folder.0.join("settings/room.json");
+    home.ask("room_set", json!({"on": true, "minutes": 5, "shows": "cover"})).unwrap();
+    let old = std::fs::read_to_string(&file).unwrap();
+    let (mut open, mut still) = (std::fs::File::open(&file).unwrap(), String::new());
+    home.ask("room_set", json!({"on": false, "minutes": 10, "shows": "cover"})).unwrap();
+    open.read_to_string(&mut still).unwrap();
+    assert!(still == old && std::fs::read_to_string(&file).unwrap() != old);
 }
 
 #[test]
@@ -294,6 +364,114 @@ fn covers_and_songs_come_by_their_paths() {
     assert_eq!((cover.status, cover.header("Content-Type"), cover.body.len()), (200, Some("image/jpeg"), 3_000));
     let part = home.media("/song/s-1", Some("bytes=0-3"));
     assert_eq!((part.status, &part.body[..]), (206, &b"fLaC"[..]));
+}
+
+/// An album of two songs, which Navidrome makes small.
+fn navidrome_with_an_album() -> FakeNavidrome {
+    let small = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/tone.opus")).unwrap();
+    FakeNavidrome::start(move |call| match call.path.as_str() {
+        "/rest/ping" => Reply::ok(""),
+        "/rest/stream" if call.param("format") == Some("opus") => Reply::audio("audio/ogg", small.clone()),
+        "/rest/getAlbum" => Reply::ok(r#""album":{"id":"al-1","name":"Souvlaki","coverArt":"al-1_66f1","songCount":2,"song":[{"id":"s-1","title":"Alison","size":1000},{"id":"s-2","title":"Machine Gun","size":1000}]}"#),
+        "/rest/getCoverArt" => Reply::page(200, "image/jpeg", &noise(3_000, 7)),
+        _ => Reply::refused(70, "not found"),
+    })
+}
+
+/// Opens ATLAS anew with no connection and with its cache folder gone, as iOS may empty it. All of the album is there.
+fn finds_the_download(folder: &Folder, chain: &Chain) {
+    let _ = std::fs::remove_dir_all(folder.0.join("cache"));
+    let (home, _news) = home(&folder.0, chain);
+    let who = home.ask("session", json!({})).unwrap();
+    assert_eq!((&who["signed_in"], &who["offline"]), (&json!(true), &json!(true)));
+    let album = home.ask("album", json!({"id": "al-1"})).unwrap();
+    assert_eq!(album["page"]["tracks"][1]["title"], "Machine Gun", "{album}");
+    for size in ["400", "whole"] {
+        let cover = home.media(&format!("/cover/al-1_66f1/{size}"), None);
+        assert_eq!((cover.status, cover.body.len()), (200, 3_000), "{size}");
+    }
+    // How songs come is the device's own setting: the app says it at each start.
+    home.ask("download_way", json!({"way": "small", "fetches": true})).unwrap();
+    assert_eq!(home.ask("available", json!({"ids": ["s-1", "s-2", "s-3"]})).unwrap(), json!(["s-1", "s-2"]));
+    let told = home.ask("downloads", json!({})).unwrap();
+    assert_eq!((&told["albums"], &told["waits"]), (&json!(["al-1"]), &json!(0)));
+}
+
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(folder).into_iter().flatten().map(|file| file.unwrap().path()).filter(|file| file.extension().is_some_and(|kind| kind == "song")).collect()
+}
+
+/// Where the list of what was downloaded is written down.
+fn list_in(folder: &Folder) -> PathBuf {
+    let mut files = std::fs::read_dir(folder.0.join("settings/downloads")).unwrap().map(|file| file.unwrap().path());
+    files.find(|file| file.extension().is_some_and(|kind| kind == "json")).unwrap()
+}
+
+/// Downloads the album, and gives the folder its songs lie in.
+fn downloads_the_album(folder: &Folder, chain: &Chain, navidrome: &FakeNavidrome) -> PathBuf {
+    let (home, _news) = home(&folder.0, chain);
+    signs_in(&home, navidrome);
+    home.ask("download_way", json!({"way": "small", "fetches": true})).unwrap();
+    home.ask("download_add", json!({"kind": "album", "id": "al-1", "name": "Souvlaki"})).unwrap();
+    until("the album", || home.ask("downloads", json!({})).unwrap()["albums"] == json!(["al-1"]));
+    until("the list", || ["s-1", "s-2"].iter().all(|id| std::fs::read_to_string(list_in(folder)).unwrap().contains(&format!("\"{id}\":1000"))));
+    folder.0.join("settings/downloads/songs")
+}
+
+#[test]
+fn a_download_is_whole_without_a_connection_and_with_the_cache_folder_gone() {
+    let (folder, chain, navidrome) = (Folder::new(), Chain::default(), navidrome_with_an_album());
+    downloads_the_album(&folder, &chain, &navidrome);
+    navidrome.goes_away();
+    finds_the_download(&folder, &chain);
+}
+
+/// The version before this kept the pages and covers of a download in the cache folder, and wrote no lengths down.
+#[test]
+fn a_download_of_the_version_before_gets_its_page_and_covers_too() {
+    let (folder, chain, navidrome) = (Folder::new(), Chain::default(), navidrome_with_an_album());
+    let songs = downloads_the_album(&folder, &chain, &navidrome);
+    let (pages, covers) = (songs.join("pages"), songs.join("covers"));
+    assert_eq!((files_in(&songs).len(), files_in(&pages).len(), files_in(&covers).len()), (2, 1, 2));
+    let list = list_in(&folder);
+    let old = || {
+        let mut told: Json = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+        // (not there yet when ATLAS was open for a moment only: it is written once Navidrome was asked again)
+        told.as_object_mut().unwrap().remove("made");
+        std::fs::write(&list, told.to_string()).unwrap();
+    };
+
+    // The cache folder was emptied already: they are fetched again, and no song is.
+    old();
+    for folder in [&pages, &covers, &folder.0.join("cache")] {
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    let streams = || navidrome.calls().iter().filter(|call| call.path == "/rest/stream").count();
+    let before = streams();
+    {
+        let (home, _news) = home(&folder.0, &chain);
+        home.ask("session", json!({})).unwrap();
+        home.ask("download_way", json!({"way": "small", "fetches": true})).unwrap();
+        until("its page and covers", || (files_in(&pages).len(), files_in(&covers).len()) == (1, 2));
+    }
+    assert_eq!(streams(), before);
+
+    // They are in the cache folder still: they are taken over, without a connection too.
+    old();
+    for (from, to) in [(&pages, "cache/pages-v1"), (&covers, "cache/covers")] {
+        let to = folder.0.join(to);
+        std::fs::create_dir_all(&to).unwrap();
+        for file in files_in(from) {
+            std::fs::rename(&file, to.join(file.file_name().unwrap())).unwrap();
+        }
+    }
+    navidrome.goes_away();
+    {
+        let (home, _news) = home(&folder.0, &chain);
+        home.ask("session", json!({})).unwrap();
+        assert_eq!((files_in(&pages).len(), files_in(&covers).len()), (1, 2));
+    }
+    finds_the_download(&folder, &chain);
 }
 
 #[test]

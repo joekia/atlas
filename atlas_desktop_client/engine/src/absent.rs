@@ -11,20 +11,21 @@ use serde_json::{Value, json};
 
 use crate::atlas;
 use crate::browse::Json;
+use crate::offline::Snapshots;
 use crate::subsonic::{Server, written_out};
 use crate::when::small;
 use crate::wishes::{self, Now};
 
-/// For how long a playlist waits for Atlas. After that it is shown with what Navidrome has.
+/// For how long a playlist waits for Atlas. After that it is shown with what Atlas said last.
 const PATIENCE: Duration = Duration::from_secs(4);
 /// For how long something that was imported may take to show in the library, in seconds. After that it was something else.
 const SETTLES: i64 = 3600;
 
-/// All of the playlist behind one of Navidrome's, as Atlas has it. None for one that was made in Navidrome, and when Atlas
-/// can't be asked.
-pub(crate) fn behind(server: &Server, id: &str) -> Option<Value> {
-    let answer = atlas::get_with_timeout(server, &format!("/api/playlists?nd={}", written_out(id)), PATIENCE).ok()?;
-    answer.get("playlist").filter(|list| list["songs"].is_array()).cloned()
+/// All of the playlist behind one of Navidrome's, as Atlas has it, or had it when it was asked last. None for one that was made
+/// in Navidrome. A failure when Atlas can't be asked and never was.
+pub(crate) fn behind(server: &Server, pages: &Snapshots, id: &str) -> Result<Option<Value>, String> {
+    let ask = || atlas::get_with_timeout(server, &format!("/api/playlists?nd={}", written_out(id)), PATIENCE).map(|answer| answer["playlist"].clone());
+    Ok(Some(pages.last_known(server, &format!("behind/{id}"), ask)?).filter(|list| list["songs"].is_array()))
 }
 
 /// What a page is told: `{id, source, songs}`, with each song that is not here yet as

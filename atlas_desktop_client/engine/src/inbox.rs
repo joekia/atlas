@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::atlas::Who;
 use crate::browse::Json;
+use crate::fixes::{self, Fixes};
 use crate::subsonic::{AlbumOrder, Server};
 use crate::when;
 use crate::wishes::{Now, is_an_id};
@@ -71,8 +72,9 @@ impl Slow {
 
 impl Inbox {
     /// All there is for the Inbox page, for `told` to put in words. When only one of the two answers, the other's part is
-    /// missing and `why` has the reason. When neither does, there is nothing to show.
-    pub fn ask(&self, server: &Server) -> Result<Json, String> {
+    /// missing and `why` has the reason. When neither does, there is nothing to show. `fixes` keeps all of Navidrome's albums,
+    /// for an import that went into an old one.
+    pub fn ask(&self, server: &Server, fixes: &Fixes) -> Result<Json, String> {
         let of = |who: Who, path: &str| who.asked(server, path, PATIENCE).and_then(|(status, answer)| if status == 200 { Ok(answer) } else { Err(who.refused(status, &answer)) });
         let (inbox, soulseek, searches, wants) = thread::scope(|all| {
             let (inbox, soulseek, wants) = (all.spawn(|| of(Who::Doctor, "/api/inbox")), all.spawn(|| of(Who::Atlas, "/api/slskd")), all.spawn(|| of(Who::Atlas, "/api/wants")));
@@ -88,7 +90,7 @@ impl Inbox {
         match inbox {
             Ok(inbox) => {
                 let mark = json!([inbox["recent"], inbox["counts"]]).to_string();
-                self.slowly(server, mark, &of, &mut all);
+                self.slowly(server, fixes, mark, &of, &mut all);
                 all["inbox"] = inbox;
             }
             Err(why) => all["inbox_why"] = why.into(),
@@ -131,14 +133,14 @@ impl Inbox {
     }
 
     /// Adds what was imported and what was thrown out.
-    fn slowly(&self, server: &Server, mark: String, of: &dyn Fn(Who, &str) -> Result<Value, String>, all: &mut Json) {
+    fn slowly(&self, server: &Server, fixes: &Fixes, mark: String, of: &dyn Fn(Who, &str) -> Result<Value, String>, all: &mut Json) {
         // Never held while somebody is asked: whatever is pressed meanwhile would wait for the answers.
         let mut kept = self.kept();
         if !kept.slow.as_ref().is_some_and(|slow| slow.mark == mark && slow.asked.elapsed() < SLOW) {
             let pressed = kept.pressed;
             drop(kept);
             let (past, bin) = (of(Who::Doctor, "/api/inbox/history"), of(Who::Doctor, "/api/bin"));
-            let slow = Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums: newest_albums(server) };
+            let slow = Slow { asked: Instant::now(), mark, past: past.unwrap_or_default(), bin: bin.unwrap_or_default(), albums: albums_of_imports(server, fixes, fixes::ALBUMS) };
             slow.tell(all);
             kept = self.kept();
             if kept.pressed == pressed {
@@ -200,9 +202,15 @@ impl Inbox {
     }
 }
 
-/// The albums Navidrome added last, for `in_navidrome`.
-pub(crate) fn newest_albums(server: &Server) -> Json {
-    server.albums(AlbumOrder::Newest, NEWEST, 0).unwrap_or_default().iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect()
+/// The albums that what was imported can be in, for `in_navidrome`: those Navidrome added last, and all the others, which may
+/// be as old as `good`. One that joined an older album, or took its place, is among those.
+pub(crate) fn albums_of_imports(server: &Server, fixes: &Fixes, good: Duration) -> Json {
+    let newest = server.albums(AlbumOrder::Newest, NEWEST, 0).unwrap_or_default();
+    let mut albums: Vec<Json> = newest.iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year})).collect();
+    if let Json::Array(all) = fixes.albums(server, good) {
+        albums.extend(all);
+    }
+    albums.into()
 }
 
 /// Why Doctor left folders of a bundle alone, when it did: "Left: 1 needs a look, 2 are in your library already".
@@ -575,7 +583,8 @@ fn put_together(one: &Value) -> u64 {
 }
 
 /// What Doctor is doing with a folder, and what it could not do. Each is empty when there is no such thing. An import that
-/// is over has its folder still there when Doctor would not do it, which it calls done and gives its reason.
+/// is over has its folder still there when Doctor would not do it, which it calls done and gives its reason, or when a part
+/// of it was left (`what_stayed`).
 fn a_job(job: &Value) -> (String, String) {
     let what = match job["op"].as_str() {
         Some("import") => "Importing",
@@ -587,9 +596,20 @@ fn a_job(job: &Value) -> (String, String) {
         Some("queued") => (format!("{what} next"), String::new()),
         Some("running") => (what.to_string(), String::new()),
         Some("failed") => (String::new(), text(&job["msg"]).trim_start_matches("Error: ").to_string()),
-        Some("done") if job["op"] == "import" && !["Imported", "Added"].iter().any(|start| text(&job["msg"]).starts_with(start)) => (String::new(), text(&job["msg"]).to_string()),
+        Some("done") if job["op"] == "import" => {
+            let said = text(&job["msg"]);
+            (String::new(), if ["Imported", "Added"].iter().any(|start| said.starts_with(start)) { what_stayed(said) } else { said.to_string() })
+        }
         _ => (String::new(), String::new()),
     }
+}
+
+/// What an import that went well left in its folder, out of Doctor's words for it: "Added 3 songs to …: it now has 12. 1 stayed
+/// in the Inbox, because it isn’t on the release you have: “Nanou2”.", or "Imported … (1 album(s) in the folder skipped)."
+fn what_stayed(said: &str) -> String {
+    let songs = said.find(" stayed in the Inbox, because ").map(|at| said[said[..at].rfind(' ').map_or(0, |space| space + 1)..].to_string());
+    let albums = said.split_once(" album(s) in the folder skipped)").and_then(|(before, _)| before.rsplit_once('(')?.1.parse::<u64>().ok());
+    songs.or_else(|| albums.map(|many| format!("{} in this folder {} still here.", plural(many, "album", "albums"), if many == 1 { "was skipped, and is" } else { "were skipped, and are" }))).unwrap_or_default()
 }
 
 /// Something on the wishlist that deepcrate is getting, with its title and its artist as `spaced` words.

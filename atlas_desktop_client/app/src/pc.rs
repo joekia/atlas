@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use audio_probe::system::Press;
 use audio_probe::taskbar::{self, Key};
@@ -31,10 +32,13 @@ use windows::Win32::UI::Shell::{
     SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass, ShellLink, THB_FLAGS, THB_ICON, THB_TOOLTIP, THBF_DISABLED, THBF_ENABLED, THBN_CLICKED, THUMBBUTTON, TaskbarList,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, CreateIcon, DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON,
+    ASFW_ANY, AllowSetForegroundWindow, CreateIcon, DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsZoomed, LR_DEFAULTCOLOR, LoadImageW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON,
     SendMessageW, WM_COMMAND, WM_DPICHANGED, WM_SETICON, WM_SETTINGCHANGE,
 };
 use windows::core::{HSTRING, Interface, PCWSTR, factory, w};
+
+use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED};
+use webview2_com::ProcessFailedEventHandler;
 
 /// Says who this program is. Before its first window: the taskbar goes by it too.
 pub fn name(id: &str) {
@@ -160,6 +164,11 @@ pub fn round_corners(window: &tauri::WebviewWindow) {
             eprintln!("The mini player keeps its corners: {why}");
         }
     }
+}
+
+/// Whether the window fills its screen. Tauri knows it a moment later than the window is told that it was moved.
+pub fn fills(window: &tauri::Window) -> bool {
+    window.hwnd().is_ok_and(|own| unsafe { IsZoomed(own) }.as_bool())
 }
 
 /// The number ATLAS's icon has inside ATLAS.exe (tauri-build).
@@ -312,6 +321,42 @@ unsafe extern "system" fn hears(own: HWND, what: u32, wide: WPARAM, long: LPARAM
         return LRESULT(0);
     }
     unsafe { DefSubclassProc(own, what, wide, long) }
+}
+
+/// Loads the page again when the part of Windows' browser that draws it has died, of too little memory for one. The browser leaves
+/// an empty page there while the music plays on. Its other parts come back by themselves.
+pub fn stands_up(window: &tauri::WebviewWindow) {
+    let own = window.clone();
+    let asked = window.with_webview(move |page| {
+        // When it was loaded again last, or will be.
+        let mut last: Option<Instant> = None;
+        let hears = ProcessFailedEventHandler::create(Box::new(move |_, what| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(what) = what {
+                unsafe { what.ProcessFailedKind(&mut kind)? };
+            }
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                let wait = audio_probe::window::again_in(last.map(|last| last.elapsed()));
+                last = Some(Instant::now() + wait);
+                eprintln!("The page of the window \"{}\" died. It is loaded again in {} seconds.", own.label(), wait.as_secs());
+                // Not from here: this is in the middle of what the browser is doing.
+                let own = own.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(wait);
+                    let _ = own.reload();
+                });
+            }
+            Ok(())
+        }));
+        // (it is heard for as long as the window is there)
+        let mut heard = 0;
+        if let Err(why) = unsafe { page.controller().CoreWebView2().and_then(|view| view.add_ProcessFailed(&hears, &mut heard)) } {
+            eprintln!("Whether the page dies can't be heard: {why}");
+        }
+    });
+    if let Err(why) = asked {
+        eprintln!("Whether the page dies can't be heard: {why}");
+    }
 }
 
 /// A song as the panel shows it.

@@ -234,12 +234,13 @@ impl History {
         Ok(past.page(question, &pages))
     }
 
-    /// The sittings after the first `from`.
-    pub fn more(&self, server: &Server, question: &Question, from: usize) -> Result<Json, String> {
+    /// The sittings after the first `from`, or the ones that began before a time: that is right also when more came in on top
+    /// since the page asked.
+    pub fn more(&self, server: &Server, question: &Question, from: usize, before: Option<i64>) -> Result<Json, String> {
         let past = self.past(server)?;
         let asked = past.read_typed(question);
         let hits = past.found(&asked, question).hits;
-        Ok(past.sittings(&hits, question, from))
+        Ok(past.sittings(&hits, question, |nth, began| before.map_or(nth >= from, |time| began < time)))
     }
 
     /// The songs of a sitting, whole, as a queue takes them, in the order they were heard. Each says which of the
@@ -485,13 +486,14 @@ impl Past {
             "top": top,
             "new": {"count": new.len(), "some": new.iter().take(NEW).map(|(who, heard)| {
                 let mut one = an_artist(*who, heard.times);
-                one["first"] = json!(short(zone.of(self.at[self.first[*who]]).0));
+                let on = zone.of(self.at[self.first[*who]]).0;
+                one["first"] = json!(if date(on).0 == date(zone.of(question.now).0).0 { short(on) } else { format!("{}, {}", short(on), date(on).0) });
                 one
             }).collect::<Vec<_>>()},
             "hours": hours, "week": week,
             "families": self.families.iter().zip(&families).enumerate().map(|(at, ((name, colour), listens))| json!({"name": name, "colour": colour, "listens": listens, "own": self.own.get(at).copied().unwrap_or(0) as f64 / own.max(1) as f64})).collect::<Vec<_>>(),
             "calendar": self.calendar(&asked, question, year, &days),
-            "sittings": self.sittings(&hits, question, 0),
+            "sittings": self.sittings(&hits, question, |_, _| true),
         })
     }
 
@@ -523,10 +525,10 @@ impl Past {
         })
     }
 
-    /// `{count, some: [{at, day, date, name, time, listens, found, seconds, songs}]}`, from the `from`th on. `date` is its
-    /// day as it is typed, and `name` what a queue calls it. `songs` are all of a sitting's, in the order they were heard,
-    /// with `hit` on those that were asked for.
-    fn sittings(&self, hits: &[usize], question: &Question, from: usize) -> Json {
+    /// `{count, some: [{at, day, date, name, time, listens, found, seconds, songs}]}`, the first few that are `wanted`, by how
+    /// many there are before one and when it began. `date` is its day as it is typed, and `name` what a queue calls it.
+    /// `songs` are all of a sitting's, in the order they were heard, with `hit` on those that were asked for.
+    fn sittings(&self, hits: &[usize], question: &Question, wanted: impl Fn(usize, i64) -> bool) -> Json {
         let zone = &question.zone;
         let today = zone.of(question.now).0;
         // The hits of each sitting, newest first.
@@ -535,7 +537,7 @@ impl Past {
         while end > 0 {
             let nth = self.sittings.partition_point(|first| *first <= hits[end - 1]) - 1;
             let start = hits[..end].partition_point(|one| *one < self.sittings[nth]);
-            if count >= from && some.len() < SITTINGS {
+            if some.len() < SITTINGS && wanted(count, self.at[self.sittings[nth]]) {
                 some.push((nth, start..end));
             }
             count += 1;

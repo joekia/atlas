@@ -133,6 +133,18 @@ function putPieces(into, words, pieces) {
   }
 }
 
+// How a line in another script sounds. It lights up with the words.
+function soundUnder(line, pieces) {
+  const sound = document.createElement("span");
+  sound.className = "word-sound";
+  if (line.sounds) putPieces(sound, line.sounds, pieces);
+  else sound.textContent = line.sound;
+  return sound;
+}
+
+// What a line in another language means.
+const englishUnder = (line) => Object.assign(document.createElement("span"), { className: "word-english", textContent: line.english, lang: "en" });
+
 function lineRow(line) {
   const node = document.createElement("button");
   node.type = "button";
@@ -145,15 +157,8 @@ function lineRow(line) {
   } else {
     node.textContent = line.text;
   }
-  // How it sounds, for a line in another script. It lights up with the words.
-  if (line.sound) {
-    const sound = document.createElement("span");
-    sound.className = "word-sound";
-    if (line.sounds) putPieces(sound, line.sounds, pieces);
-    else sound.textContent = line.sound;
-    node.append(sound);
-  }
-  if (line.english) node.append(Object.assign(document.createElement("span"), { className: "word-english", textContent: line.english, lang: "en" }));
+  if (line.sound) node.append(soundUnder(line, pieces));
+  if (line.english) node.append(englishUnder(line));
   if (line.back) {
     const back = document.createElement("span");
     back.className = "word-back";

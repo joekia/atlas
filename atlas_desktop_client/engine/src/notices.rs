@@ -510,12 +510,7 @@ impl Turns {
             && (self.held || mark != self.mark || is_due(self.past))
             && let Ok((200, past)) = Who::Doctor.asked(server, "/api/inbox/history", PATIENCE)
         {
-            // One that joined an older album, or took its place, is not among the newest. The others may be as old as they are.
-            let mut albums = inbox::newest_albums(server);
-            if let (Some(albums), Json::Array(all)) = (albums.as_array_mut(), fixes.albums(server, SELDOM)) {
-                albums.extend(all);
-            }
-            heard.past = Some((past, albums));
+            heard.past = Some((past, inbox::albums_of_imports(server, fixes, SELDOM)));
             (self.mark, self.past) = (mark, Some(Instant::now()));
         }
         if is_due(self.seldom) {

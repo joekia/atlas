@@ -66,6 +66,8 @@ const theSettings = () => [
   { name: "Orbits", rows: [
     { id: "map-opening", name: "The opening", what: "ATLAS in letters, before the map.", words: "intro sequence animation start launch orbits map splash logo",
       now: () => mapOpening.when, among: MAP_OPENS, set: (when) => setMapOpening(when) },
+    { id: "map-whole", name: "Over the whole window", what: "Without the frame and its scales.", words: "orbits map rings genres full screen border edge years",
+      on: () => mapWhole, set: (on) => setMapWhole(on) },
   ] },
   { name: "Lists", rows: [
     { id: "song-shows", name: "Songs show", what: "Under the name of each song, wherever songs are listed.", words: "columns display details genres bpm key sample rate bitrate plays loved size year",
@@ -364,12 +366,16 @@ async function openSettings(tab = "Settings") {
   // A page that was loaded anew goes back to them at once, before the last scripts have been read.
   await scriptsRead();
   if (byId("top").hidden || !byId("settings").hidden) return;
+  // A search that still waits would close them again.
+  clearTimeout(typing);
   closeNow();
   scrolledTo = scroller().scrollTop;
   byId("library").hidden = true;
   byId("settings").hidden = false;
   byId("settings-search").value = "";
   openDrops(false);
+  // What a backup refused the last time is over.
+  backupWrong = "";
   showSettings(tab);
   byId("go-settings").classList.add("is-on");
   drawBack();

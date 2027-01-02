@@ -58,7 +58,7 @@ rules, the Roadmap, the What's new screen, the panels for Credits, Devices and Y
 | The menu of a song | a right click on a song. The pencil of a playlist and the dots on Now playing open the same box | `.edit-menu`, `.edit-row` |
 | Covers in playlists and the daily mix, behind the number | any playlist | `.track.has-cover.has-number` |
 | Songs of a playlist that are not in the library yet | they are greyed between the others | `.absent`, `.absent-how` |
-| The covers of the Daily mix and On this day, a dial that moves (`docs/DIAL.md`) | first in Playlists, on Explore, and at the head of their own pages. Small while one of them plays: on the player bar and in the queue | `.made`, `.dial-cover` and what begins with `dial-` in `dial.css`; small: `.is-dial`, `.dial-small` |
+| The covers of the Daily mix and On this day, a dial that moves (`docs/DIAL.md`) | on Explore, and at the head of their own pages. Small while one of them plays: on the player bar and in the queue | `.made`, `.dial-cover` and what begins with `dial-` in `dial.css`; small: `.is-dial`, `.dial-small` |
 | The notes at the bottom left (`docs/NOTICES.md`) | swipe a song for a short one; the others come with an update, or when an album arrives | `.note`, `.note.is-short`, `.note-lead`, `.note-left` (the line that runs out), `.note.is-tinted` |
 | The list behind the bell | the bell at the top right | `.hub`, `.hub-row`, `#go-notices.has-news` for its mark |
 | The panel of a new version | See it, on its note | `.ask-update`, and the names that begin with `--update-`; the strokes over its wave (`contours.svg`) are drawn by a script |
@@ -134,13 +134,31 @@ parity ("Everything should have parity. Full stop."). The same rules everywhere:
   for: its tab has the light at once, and Back leads back to the page that is still there, without a slide.
 - From the Settings nothing stays, and to the map neither.
 - What is pressed on the page that is still seen belongs to that page. Back from there leads to it, also when it was a search or an order that Back would
-  have passed over; its own tab leaves it there; another order of it takes its place. When it is deleted, only it goes, and not the page that was asked for.
+  have passed over; its own tab leaves it there; another order of it takes its place. More that is typed takes the place of the search that is asked
+  for, and not of the one that is seen. When it is deleted, only it goes, and not the page that was asked for.
 - A menu of the player bar or the queue stays open when the next page comes. The next page begins at its top, also when Now playing was opened meanwhile.
 - The light behind a page turns into the next one's in `--detail-time`. A page without covers to read does not keep the light of another.
 - So nothing of a page that comes in may begin out of sight: `--arrives-from` is .45 for the shelves, as in `detail-reveal`. Keep that in whatever comes in
   on a page.
 
 It is `stays` in `app/ui/library.js` and `lightGoesOn` in `app/ui/artist.js`; the checks are `tools/pages/stay-steps.js`.
+
+## Small things put right
+
+Jan 1, 2027, after the whole new look was gone through at 1280 by 800 and 900 by 600. In `look.css`, each beside the lines it belongs to:
+
+- **The player bar:** the song has 30 % of it at every width, where it had 27, 26 and 23 %. Where there is little room the waveform gives way first: it is at
+  least 104 wide in a window of 1200 and more, 64 in one of 1100 and less, and between the two in between. Then the album is cut short, and the artist last.
+- **Boxes that were still square:** the list for how an artist's page looks, a backup that is due, and the picture of a vibe or a smart playlist have 10; what to
+  pick from in a rule, Watch on the cover, what a video says and the note on the map 6; "Loading" on a video 16; what a copy on Soulseek is worth 8; a folder that
+  needs a look 24, as the cards of the Inbox.
+- **Pictures that were still square:** an artist's videos have 10, as their covers, and so has the frame of the cover that is picked for their page.
+- **What is lit under the pointer:** a name in a menu has 8 and stands 4 in from the edge of its list, a letter over the artists and a year of On this day have 6.
+  The line over a year stays straight, as under a song.
+- **The keys on a video are circles again,** as in today's look: on a picture they are no part of a group of keys.
+- **The small keys with a sign have 6,** as the keys with words. They had 3, which looked square beside them.
+
+`tools/pages/round.js` finds a box with a line round it that was left square. The checks are in `refresh-details`, in `tools/pages/refresh-steps.js`.
 
 ## Seeing it
 

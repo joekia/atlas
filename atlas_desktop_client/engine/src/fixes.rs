@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::asking::Asking;
 use crate::atlas::{self, Who};
 use crate::browse::{self, Json, counted};
 use crate::inbox::{Back, have_doctor, in_a_line, in_navidrome, in_the_trash, in_words, number, plural, quality, size, songs, text, time, whole};
@@ -33,7 +34,7 @@ const COUNTED: Duration = Duration::from_secs(600);
 /// How long Doctor has to begin after it was asked to look through everything.
 const BEGINS: Duration = Duration::from_secs(20);
 /// How long Navidrome's list of albums is used again, how many come at once, and how often it is asked for more.
-const ALBUMS: Duration = Duration::from_secs(300);
+pub(crate) const ALBUMS: Duration = Duration::from_secs(300);
 /// The same for the page of a download: an import there makes an album come, or go for another one.
 pub const ALBUMS_NOW: Duration = Duration::from_secs(5);
 const AT_ONCE: usize = 500;
@@ -49,13 +50,20 @@ const SQUARES: u64 = 60;
 pub struct Fixes {
     token: Mutex<Option<String>>,
     found: Mutex<Option<Found>>,
-    albums: Mutex<Option<(Instant, Json)>>,
+    /// Another turn with each press: what Doctor told before it is old.
+    doctor: Asking,
+    /// Navidrome's albums, when they came, and the turn they were asked in.
+    albums: Mutex<Option<(Instant, u64, Json)>>,
+    navidrome: Asking,
     began: Mutex<Option<Instant>>,
+    /// The last good answer of each of the smaller ones (`Fixes::or_last`).
+    last: Mutex<BTreeMap<&'static str, Json>>,
 }
 
-/// What Doctor told, with when, and what it had done last by then.
+/// What Doctor told, with when, the turn it was asked in, and what it had done last by then.
 struct Found {
     asked: Instant,
+    turn: u64,
     after: Option<String>,
     state: Value,
 }
@@ -68,16 +76,27 @@ impl Fixes {
     /// All there is for the page, for `told` to put in words.
     pub fn ask(&self, server: &Server) -> Result<Json, String> {
         let (inbox, bin, repairs) = thread::scope(|all| {
-            let bin = all.spawn(|| doctor(server, "/api/bin", PATIENCE).unwrap_or_default());
+            let bin = all.spawn(|| doctor(server, "/api/bin", PATIENCE).ok());
             let repairs = all.spawn(|| repair::all(server));
-            (doctor(server, "/api/inbox", PATIENCE).unwrap_or_default(), bin.join().unwrap_or_default(), repairs.join().unwrap_or_default())
+            (doctor(server, "/api/inbox", PATIENCE).ok(), bin.join().ok().flatten(), repairs.join().ok().flatten())
         });
+        let (inbox, bin, repairs) = (self.or_last("inbox", inbox), self.or_last("bin", bin), self.or_last("repairs", repairs));
         // Something it was at is done: then the library is another one.
         let after = Some(inbox["recent"].to_string());
         let began = held(&self.began).is_some_and(|at| at.elapsed() < BEGINS);
         let state = self.state(server, after, |found, after| found.asked.elapsed() < if began || found.state["run"]["running"] == true { RUNNING } else { FRESH } && (found.after.is_none() || found.after == *after))?;
         let albums = if state["albums"].as_object().is_some_and(|albums| !albums.is_empty()) { self.albums(server, ALBUMS) } else { json!([]) };
         Ok(json!({"state": state, "bin": bin["batches"], "inbox": inbox, "albums": albums, "began": began, "repairs": repairs}))
+    }
+
+    /// What one of them told, or what it told last when it does not answer: a song must not lose its repair for that, nor the
+    /// page what was taken out.
+    fn or_last(&self, name: &'static str, told: Option<Json>) -> Json {
+        let mut last = held(&self.last);
+        if let Some(told) = told {
+            last.insert(name, told);
+        }
+        last.get(name).cloned().unwrap_or_default()
     }
 
     /// How many albums need a fix, for where only the number is shown: `{count}`.
@@ -87,40 +106,38 @@ impl Fixes {
 
     /// What Doctor told last, or, when that is not `good` any more, what it tells now.
     fn state(&self, server: &Server, after: Option<String>, good: impl Fn(&Found, &Option<String>) -> bool) -> Result<Value, String> {
-        let mut found = held(&self.found);
-        if let Some(found) = found.as_ref().filter(|found| good(found, &after)) {
-            return Ok(found.state.clone());
-        }
-        let mut state = doctor(server, "/api/state", LONG)?;
-        // It is not for a page.
-        if let Some(token) = state.as_object_mut().and_then(|state| state.remove("token")) {
-            *held(&self.token) = token.as_str().map(str::to_string);
-        }
-        *found = Some(Found { asked: Instant::now(), after, state: state.clone() });
-        Ok(state)
+        let known = || held(&self.found).as_ref().filter(|found| found.turn == self.doctor.turn() && good(found, &after)).map(|found| found.state.clone());
+        self.doctor.once(known, || {
+            let turn = self.doctor.turn();
+            let mut state = doctor(server, "/api/state", LONG)?;
+            // It is not for a page.
+            if let Some(token) = state.as_object_mut().and_then(|state| state.remove("token")) {
+                *held(&self.token) = token.as_str().map(str::to_string);
+            }
+            *held(&self.found) = Some(Found { asked: Instant::now(), turn, after: after.clone(), state: state.clone() });
+            Ok(state)
+        })
     }
 
     /// Every album Navidrome has, as of no longer than `good` ago. Without an answer they stay the ones they were, or there are
     /// none: then a card has no cover and does not open. `inbox::review` finds in it what of a folder is here already.
     pub fn albums(&self, server: &Server, good: Duration) -> Json {
-        let mut kept = held(&self.albums);
-        if let Some((_, albums)) = kept.as_ref().filter(|(asked, _)| asked.elapsed() < good) {
-            return albums.clone();
-        }
-        let mut all = Vec::new();
-        for page in 0..PAGES {
-            let Ok(some) = server.albums(AlbumOrder::ByName, AT_ONCE, page * AT_ONCE) else {
-                return kept.as_ref().map_or_else(|| json!([]), |(_, albums)| albums.clone());
-            };
-            let last = some.len() < AT_ONCE;
-            all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "songs": album.song_count, "cover": album.cover_art})));
-            if last {
-                break;
+        let known = || held(&self.albums).as_ref().filter(|(asked, turn, _)| *turn == self.navidrome.turn() && asked.elapsed() < good).map(|(.., albums)| albums.clone());
+        let asked = self.navidrome.once(known, || {
+            let (turn, mut all) = (self.navidrome.turn(), Vec::new());
+            for page in 0..PAGES {
+                let some = server.albums(AlbumOrder::ByName, AT_ONCE, page * AT_ONCE).map_err(browse::in_words)?;
+                let last = some.len() < AT_ONCE;
+                all.extend(some.into_iter().map(|album| json!({"id": album.id, "name": album.name, "artist": album.artist, "year": album.year, "songs": album.song_count, "cover": album.cover_art})));
+                if last {
+                    break;
+                }
             }
-        }
-        let all = Json::from(all);
-        *kept = Some((Instant::now(), all.clone()));
-        all
+            let all = Json::from(all);
+            *held(&self.albums) = Some((Instant::now(), turn, all.clone()));
+            Ok(all)
+        });
+        asked.unwrap_or_else(|_| held(&self.albums).as_ref().map_or_else(|| json!([]), |(.., albums)| albums.clone()))
     }
 
     /// Has something done. `what` is the one `told` gave with the key. Comes back with `{said, undo}`, where `undo` is another
@@ -142,7 +159,7 @@ impl Fixes {
             "clean" => json!({"op": "want_clean", "aid": aid}),
             "unclean" => {
                 atlas::tell(server, "/api/wants", &json!({"action": "remove", "ref": format!("a{}", number(aid))}))?;
-                *held(&self.found) = None;
+                self.doctor.anew();
                 return Ok(json!({"said": "", "undo": null}));
             }
             "cover" => json!({"op": "cover_add", "aid": aid}),
@@ -152,7 +169,8 @@ impl Fixes {
                 json!({"op": "report_fixed", "id": id})
             }
             "reopen" => json!({"op": "report_reopen", "id": id}),
-            "out" => json!({"op": "trash_item", "id": id}),
+            // `others` are the same song: Doctor leaves the last one of them alone.
+            "out" => json!({"op": "trash_item", "id": id, "others": what["others"]}),
             "off" => json!({"op": "forget_item", "id": id}),
             "out-path" => json!({"op": "trash_path", "path": what["path"]}),
             "let-in" => json!({"op": "intake_release", "id": id}),
@@ -161,7 +179,7 @@ impl Fixes {
             "send" => json!({"op": "intake_stuck_send", "name": what["name"]}),
             "out-stuck" => json!({"op": "intake_stuck_trash", "name": what["name"]}),
             "ghost" => json!({"op": "nd_remove", "id": id}),
-            "ghosts" => json!({"op": "nd_remove_all"}),
+            "ghosts" => return self.take_off(server, &what["ids"]),
             "rescan" => json!({"op": "nd_rescan"}),
             "check" => json!({"op": "health_run"}),
             // Atlas's part of a repair. How it stands comes with the page.
@@ -176,13 +194,13 @@ impl Fixes {
         };
         let answer = have_doctor(server, &self.token, &mut body);
         // Also when it could not: then what is on show is likely to be of before.
-        *held(&self.found) = None;
+        self.doctor.anew();
         let answer = answer?;
         if act == "check" {
             *held(&self.began) = Some(Instant::now());
         }
         if matches!(act, "keep" | "out" | "off" | "ghost" | "ghosts") {
-            *held(&self.albums) = None;
+            self.navidrome.anew();
         }
         if let Some(keys) = answer["undo"]["keys"].as_array().filter(|keys| !keys.is_empty()) {
             undo = json!({"act": "unfine", "keys": keys});
@@ -199,6 +217,18 @@ impl Fixes {
             answer["swapped"] = json!({"song": what["song"], "at": if act == "repair-away" { &Json::Null } else { &what["at"] }});
         }
         Ok(answer)
+    }
+
+    /// Takes these off Navidrome's list, one by one. Doctor's own way to take all of them off asks Navidrome anew which they are:
+    /// then songs may be among them whose folder was only out of reach for a moment, and how often they were played is gone.
+    fn take_off(&self, server: &Server, ids: &Json) -> Result<Json, String> {
+        let ids = ids.as_array().map_or(&[][..], Vec::as_slice);
+        for (gone, id) in ids.iter().enumerate() {
+            if let Err(why) = self.tell(server, &json!({"act": "ghost", "id": id})) {
+                return Err(if gone == 0 { why } else { format!("Only {gone} of {} went: {why}", ids.len()) });
+            }
+        }
+        Ok(json!({"said": format!("{} {} off Navidrome's list.", songs(ids.len() as u64), if ids.len() == 1 { "is" } else { "are" }), "undo": null}))
     }
 }
 
@@ -631,7 +661,10 @@ fn the_rest(state: &Value, now: Now) -> Vec<Json> {
             let on = |one: &Value| text(&state["albums"][number(&one["album"]).to_string()]["title"]).to_string();
             let lines: Vec<Json> = (items.iter())
                 .map(|one| {
-                    let what = json!({"act": if same { "off" } else { "out" }, "id": one["id"]});
+                    let mut what = json!({"act": if same { "off" } else { "out" }, "id": one["id"]});
+                    if !same {
+                        what["others"] = items.iter().map(|other| &other["id"]).filter(|id| **id != one["id"]).cloned().collect();
+                    }
                     let from = [Some(number(&one["track"])).filter(|track| *track > 0).map(|track| format!("number {track}")), Some(on(one)).filter(|title| !title.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" on ");
                     let words = in_a_line([Some(text(&one["format"]).to_string()), Some(size(number(&one["size"]))), Some(from)]);
                     let one_out = if same {
@@ -713,13 +746,15 @@ fn the_rest(state: &Value, now: Now) -> Vec<Json> {
         .collect();
     parts.push(part("bare", "Folders without music", "What an album left behind when it went.", bare));
 
-    let ghosts: Vec<Json> = (each(&state["navidrome"]["missing"]).iter())
-        .map(|one| row(format!("n{}", text(&one["id"])), text(&one["title"]), in_a_line([Some(text(&one["artist"]).to_string()), Some(text(&one["album"]).to_string())]), vec![key("Take it off", json!({"act": "ghost", "id": one["id"]}))]))
+    let missing = each(&state["navidrome"]["missing"]);
+    let goes = |who: String, they: &str| format!("{who} from Navidrome's list, and how often you played {they} goes too. No file is touched.");
+    let ghosts: Vec<Json> = (missing.iter())
+        .map(|one| row(format!("n{}", text(&one["id"])), text(&one["title"]), in_a_line([Some(text(&one["artist"]).to_string()), Some(text(&one["album"]).to_string())]), vec![asking("Take it off", json!({"act": "ghost", "id": one["id"]}), goes(format!("{} goes", text(&one["title"])), "it"), "Take it off", None)]))
         .collect();
     let many = ghosts.len();
     let mut ghosts = part("ghosts", "Still on Navidrome's list", "Their files are gone. Navidrome keeps them in its list, with their plays, until they are taken off.", ghosts);
     if many > 1 {
-        ghosts["keys"] = json!([asking("Take them all off", json!({"act": "ghosts"}), format!("{} go from Navidrome's list, and how often you played them goes too. No file is touched.", plural(many as u64, "song", "songs")), "Take them off", None)]);
+        ghosts["keys"] = json!([asking("Take them all off", json!({"act": "ghosts", "ids": missing.iter().map(|one| &one["id"]).collect::<Vec<_>>()}), goes(format!("{} go", plural(many as u64, "song", "songs")), "them"), "Take them off", None)]);
     }
     parts.push(ghosts);
     parts.retain(|part| part["count"] != 0);

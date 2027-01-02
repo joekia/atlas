@@ -162,6 +162,8 @@ fn a_search_narrows_all_of_it() {
     // Nobody new in 2026 but one, and what was before it is only told of a whole stretch.
     let year = history.page(&server, &ask("2026")).unwrap();
     assert_eq!((&year["new"]["count"], &year["new"]["some"][0]["name"], &year["new"]["some"][0]["first"], &year["before"]), (&json!(1), &json!("草東沒有派對"), &json!("Dec 10"), &json!(0)));
+    let since = history.page(&server, &ask("since 2019")).unwrap();
+    assert!(names(&since["new"]["some"], "first").iter().any(|first| first.contains(", 2024")), "a day of another year says which: {}", since["new"]);
     assert_eq!(history.page(&server, &ask("dec 9 2026 to dec 10 2026")).unwrap()["before"], 0);
     assert_eq!(history.page(&server, &ask("dec 10 2026")).unwrap()["before"], 4, "the fifteen hours of today against as many before them");
     assert_eq!(history.page(&server, &ask("2018")).unwrap()["before"], Value::Null, "there is nothing from before that");
@@ -214,9 +216,25 @@ fn a_page_gets_so_many_sittings_and_asks_for_more() {
     assert_eq!((&first["count"], first["some"].as_array().unwrap().len()), (&json!(30), SITTINGS));
     let mut days: Vec<String> = first["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()).collect();
     for from in [SITTINGS, 2 * SITTINGS, 30] {
-        days.extend(history.more(&server, &ask(""), from).unwrap()["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()));
+        days.extend(history.more(&server, &ask(""), from, None).unwrap()["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()));
     }
     assert_eq!((days.len(), days[0].as_str(), days[29].as_str()), (30, "nov 30 2026", "nov 1 2026"));
+}
+
+#[test]
+fn more_goes_on_from_where_the_page_is_when_something_was_heard_meanwhile() {
+    let mut many: Vec<(i64, i64)> = (0..20).map(|n| (at(2026, 11, 1 + n, 10, 0), n % 5)).collect();
+    let (nas, folder) = (nas(&many), Folder::new());
+    let (server, history) = (sign_in(&nas), folder.opened());
+    let dates = |told: &Value| told["some"].as_array().unwrap().iter().map(|one| one["date"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let first = history.page(&server, &ask("")).unwrap()["sittings"].clone();
+    let last = first["some"].as_array().unwrap().last().unwrap()["at"].as_i64();
+    many.push((at(2026, 12, 10, 9, 0), 2));
+    *nas.list.lock().unwrap() = list(&many);
+    assert_eq!(history.look(&server).unwrap()["new"], json!(true));
+    let (by_number, by_time) = (history.more(&server, &ask(""), SITTINGS, None).unwrap(), history.more(&server, &ask(""), 0, last).unwrap());
+    assert_eq!(dates(&by_number)[0], *dates(&first).last().unwrap(), "by how many there are on show, the last one comes twice");
+    assert_eq!((&by_time["count"], dates(&by_time)), (&json!(21), (1..=20 - SITTINGS).rev().map(|n| format!("nov {n} 2026")).collect()));
 }
 
 #[test]

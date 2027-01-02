@@ -199,7 +199,7 @@ fn the_calls_are_navidromes_scrobble_with_the_song_as_a_value() {
 // ---- Kept for later
 
 /// A Navidrome that counts, as the real one does: it says when a song was last played. `down`: it can't be reached, "lost":
-/// it counts and its answer does not arrive, "gone": it has no such song.
+/// it counts and its answer does not arrive, "gone": it has no such song, "picky": it won't have s-1.
 fn counting(state: &Arc<Mutex<&'static str>>) -> FakeNavidrome {
     let (state, last) = (state.clone(), Mutex::new(None::<String>));
     FakeNavidrome::start(move |call| {
@@ -209,6 +209,9 @@ fn counting(state: &Arc<Mutex<&'static str>>) -> FakeNavidrome {
         }
         if state == "gone" {
             return Reply::refused(70, "data not found");
+        }
+        if state == "picky" && call.param("id") == Some("s-1") {
+            return Reply::refused(0, "something went wrong");
         }
         if call.path == "/rest/getSong" {
             let played = last.as_ref().map(|last| format!(r#","played":"{last}""#)).unwrap_or_default();
@@ -285,6 +288,24 @@ fn a_kept_listen_of_a_song_that_is_gone_goes_too() {
     assert_eq!((listens.send_kept(&server), listens.waiting(&server)), ((0, None), 0));
 }
 
+#[test]
+fn a_kept_listen_that_is_refused_holds_up_no_other() {
+    let (state, folder) = (Arc::new(Mutex::new("down")), Folder::new());
+    let navidrome = counting(&state);
+    let server = sign_in(&navidrome);
+    let listens = Listens::new();
+    listens.keep_in(&folder.0.join("listens-kept.json"));
+    for (song, at) in [("s-1", 1000), ("s-2", 2000)] {
+        let (play, _) = listens.started(&server, song, at);
+        assert!(listens.heard(&server, play, 100.0, 200.0).is_err());
+    }
+    *state.lock().unwrap() = "picky";
+    let (told, why) = listens.send_kept(&server);
+    assert_eq!((told, why.is_some(), listens.waiting(&server), listens.may_send(&server)), (1, true, 1, false), "the refused one stays, for later");
+    *state.lock().unwrap() = "up";
+    assert_eq!((listens.send_kept(&server), listens.waiting(&server)), ((1, None), 0));
+}
+
 // ---- The engine's songs
 
 /// Follows an engine that says what it plays. Gives where to send what the engine says, the lines for the
@@ -349,6 +370,39 @@ fn a_song_the_engine_plays_is_told_as_playing_and_counted_once_when_enough_went_
     }
     assert_eq!(lines_when(&lines, 7), [PLAYING, COUNTED, PLAYING, PLAYING, PLAYING, COUNTED, PLAYING]);
     assert_eq!(told(&navidrome), ["playing s-1", "listened s-1 at 1000", "playing s-2", "playing s-3", "playing s-4", "listened s-4 at 1000", "playing s-5"]);
+}
+
+#[test]
+fn a_song_that_goes_over_to_the_other_player_is_one_play() {
+    let navidrome = willing();
+    let (player, lines, _, _) = following(&navidrome);
+    for played in [
+        started(1, "s-1", Some(200.0)),
+        heard(1, 40.0),
+        Played::GoesOn,
+        started(101, "s-1", Some(200.0)),
+        heard(101, 50.0),
+        // The engine's last word on its part comes late.
+        heard(1, 45.0),
+        // Less than half before, and less than half after.
+        heard(101, 55.0),
+        // And back. It is counted, and not once more.
+        Played::GoesOn,
+        started(2, "s-1", None),
+        heard(2, 100.0),
+        // Played once more.
+        started(3, "s-1", Some(200.0)),
+        heard(3, 99.0),
+        // Another song than the one that was to go on.
+        Played::GoesOn,
+        started(4, "s-2", Some(200.0)),
+        heard(4, 99.0),
+        started(5, "s-5", None),
+    ] {
+        player.send(played).unwrap();
+    }
+    assert_eq!(lines_when(&lines, 5), [PLAYING, COUNTED, PLAYING, PLAYING, PLAYING]);
+    assert_eq!(told(&navidrome), ["playing s-1", "listened s-1 at 1000", "playing s-1", "playing s-2", "playing s-5"]);
 }
 
 #[test]

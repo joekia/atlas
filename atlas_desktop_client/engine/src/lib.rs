@@ -197,6 +197,9 @@ pub mod room;
 /// The mini player: its forms, and where it stands on the screens.
 #[cfg(feature = "navidrome")]
 pub mod mini;
+/// Where the large window stands on Windows, from one run to the next.
+#[cfg(feature = "navidrome")]
+pub mod place;
 /// The top of the window: where the Mac's buttons stand in ATLAS's own row.
 pub mod window;
 /// Who is at the computer, and what keeps its screen on.
@@ -207,7 +210,9 @@ pub mod notices;
 /// Whether ATLAS runs for the first time since the computer was started.
 pub mod started;
 #[cfg(feature = "navidrome")]
-mod shelf;
+pub mod shelf;
+#[cfg(feature = "navidrome")]
+mod asking;
 mod bounds;
 pub mod days;
 pub mod when;

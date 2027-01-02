@@ -248,9 +248,28 @@ impl Chosen {
     }
 }
 
+/// The output that headphones are chosen for: the one the sound goes to. The page may name the one before it, when others were
+/// put on since it was drawn.
+pub fn output_for(named: Option<String>, now: Option<String>) -> Result<String, String> {
+    match (named, now) {
+        (Some(named), Some(now)) if named != now => Err(format!("The sound goes to {now} now, so nothing was changed. Choose again.")),
+        (named, now) => named.or(now).ok_or_else(|| "There is no sound output to correct.".to_string()),
+    }
+}
+
 #[cfg(all(test, feature = "navidrome"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn headphones_are_chosen_only_for_the_output_that_plays() {
+        let some = |name: &str| Some(name.to_string());
+        assert_eq!(output_for(some("Scarlett Solo"), some("Scarlett Solo")), Ok("Scarlett Solo".to_string()));
+        assert_eq!(output_for(None, some("Scarlett Solo")), Ok("Scarlett Solo".to_string()));
+        assert_eq!(output_for(some("Scarlett Solo"), None), Ok("Scarlett Solo".to_string()), "the system does not say where it goes");
+        assert_eq!(output_for(some("Scarlett Solo"), some("AirPods Max")), Err("The sound goes to AirPods Max now, so nothing was changed. Choose again.".to_string()));
+        assert!(output_for(None, None).is_err());
+    }
 
     const RATES: [u32; 6] = [44100, 48000, 88200, 96000, 176400, 192000];
 

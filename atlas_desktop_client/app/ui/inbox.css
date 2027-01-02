@@ -186,8 +186,9 @@ button.tray-load-title[aria-expanded="true"]::after { transform: rotate(-135deg)
   .top nav.shows-both .tab-count { left: calc(100% - 4px); }
 }
 
-/* Something is being done with it, or it is still being looked for. */
-@keyframes tray-at-it { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+/* Something is being done with it, or it is still being looked for. Words go to half, so that they can be read all the while. */
+@keyframes tray-at-it { 0%, 100% { opacity: 1; } 50% { opacity: var(--faint, .25); } }
+.tray-chip .ma-data { --faint: .5; }
 @media (prefers-reduced-motion: no-preference) {
   .is-doing .tray-state::before, .tray-chip.is-running .ma-data { animation: tray-at-it 1.4s ease-in-out infinite; }
   .tray-bar { transition: transform 1.6s linear, opacity .4s ease-out; }

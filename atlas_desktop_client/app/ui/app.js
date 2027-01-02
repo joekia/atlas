@@ -34,10 +34,10 @@ function said(id, text, wrong) {
 
 // Says something on the bar that asks for nothing. It goes by itself.
 let noteGoes = 0;
-function saidForNow(words, stays = 3000) {
+function saidForNow(words, stays = 3000, wrong = false) {
   const bar = byId("bar-said"), there = () => bar.textContent === words;
   clearTimeout(noteGoes);
-  said("bar-said", words, false);
+  said("bar-said", words, wrong);
   noteGoes = setTimeout(async () => {
     if (there() && !isCalm()) await bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: "ease-out" }).finished.catch(() => {});
     if (there()) said("bar-said", "", false);
@@ -48,54 +48,73 @@ function saidForNow(words, stays = 3000) {
 
 // Which sound output devices the system has, and which one the engine would play to. The Rust side lists
 // them and words every line. The page shows the lines and puts them in the record. No sound is made.
-let soundAsking = false;
+//
+// One question at a time, in their order: what is chosen while the outputs are being asked for waits for that answer.
+let soundAsked = Promise.resolve(), soundWaits = 0;
+function askSound(what) {
+  soundWaits += 1;
+  soundAsked = soundAsked.then(what, what).finally(() => (soundWaits -= 1));
+  return soundAsked;
+}
 
 // Keeps the sound output devices as the Rust side tells them, for the settings (settings.js).
-let soundTold = { said: "", wrong: false, devices: [] }, soundAgain = 0;
+let soundTold = { said: "", wrong: false, devices: [] }, soundAgain = 0, soundWas = "";
 function showSound(told) {
+  // It is asked for again and again while it is on show, and is the same nearly every time.
+  clearTimeout(soundAgain);
+  if (told.looks) soundAgain = setTimeout(openSound, 1900, true);
+  const now = JSON.stringify({ ...told, looks: 0 });
+  if (now === soundWas) return;
+  soundWas = now;
+  const names = ({ said, devices }) => JSON.stringify([said, (devices || []).map((one) => one.name)]), isNews = names(told) !== names(soundTold);
   soundTold = { devices: [], ...told };
   drawSettings();
   drawDevices();
-  for (const line of told.lines || []) {
+  for (const line of (isNews && told.lines) || []) {
     note(line);
   }
   askCorrected();
-  // The speakers of the house are still being looked for.
-  clearTimeout(soundAgain);
-  if (told.looks) soundAgain = setTimeout(openSound, 1900);
 }
 
 // The headphones whose sound can be corrected, for the output it goes to (engine/src/correct.rs). It is chosen for each output on
 // its own, and off until then.
 let corrected = null;
-async function askCorrected(what = "headphones", given = {}) {
+async function askCorrected() {
   try {
-    corrected = await tauri.core.invoke(what, given);
-    if (what !== "headphones") note(`headphones: ${corrected.said}`);
+    corrected = await tauri.core.invoke("headphones");
   } catch (why) {
     note(`headphones: FAILED, ${why}`);
     if (corrected) corrected = { ...corrected, said: String(why) };
   }
   drawSettings();
 }
-const correctFor = (to) => askCorrected("headphones_pick", { output: corrected.output, to });
+// The sound may go to another output by now than the one the row names: then nothing is chosen, and the row says why.
+async function correctFor(to) {
+  try {
+    corrected = await tauri.core.invoke("headphones_pick", { output: corrected.output, to });
+    note(`headphones: ${corrected.said}`);
+    drawSettings();
+  } catch (why) {
+    await askCorrected();
+    note(`headphones: FAILED, ${why}`);
+    if (corrected) corrected = { ...corrected, said: String(why) };
+    drawSettings();
+  }
+}
 
 // Chooses the device the engine plays to, or with no name goes back to the usual rule. The song that plays goes on there from
 // its place. When a speaker can't be reached, nothing changes.
-async function pickSound(name) {
-  if (soundAsking) {
-    return;
-  }
-  soundAsking = true;
+const pickSound = (name) => askSound(async () => {
   note(name ? `sound out: chosen, ${name}` : "sound out: follows the system's own again");
   try {
     showSound(await tauri.core.invoke("sound_pick", { name }));
   } catch (why) {
-    showSound({ ...soundTold, lines: [], said: `The device could not be chosen: ${why}.`.replace(/\.\.$/, "."), wrong: true });
+    showSound({ ...soundTold, looks: false, lines: [], said: `The device could not be chosen: ${why}.`.replace(/\.\.$/, "."), wrong: true });
+    // The list goes back to the one that plays.
+    drawSettings();
     note(`sound out: FAILED to choose, ${why}`);
   }
-  soundAsking = false;
-}
+});
 
 // Has ATLAS keep the device to itself while it plays, or share it. Only Windows has this.
 async function setAlone(on) {
@@ -108,19 +127,18 @@ async function setAlone(on) {
   }
 }
 
-async function openSound() {
-  if (soundAsking) {
-    return;
-  }
-  soundAsking = true;
+// `again`: by itself, while they are on show. Then what could not be chosen stays said for as long as they are the same.
+const openSound = (again = false) => soundWaits || askSound(async () => {
   try {
-    showSound(await tauri.core.invoke("sound_out"));
+    const told = await tauri.core.invoke("sound_out");
+    if (!again || !soundTold.wrong || JSON.stringify(told.devices) !== JSON.stringify(soundTold.devices)) showSound(told);
   } catch (why) {
     showSound({ said: `The sound output devices could not be asked for: ${why}`, wrong: true });
     note(`sound out: FAILED, ${why}`);
   }
-  soundAsking = false;
-}
+});
+// Headphones are put on, a speaker is plugged in: the system tells a page nothing of it.
+setInterval(() => !document.hidden && (!byId("settings").hidden || devicesOnShow()) && openSound(true), 4000);
 
 // ---- Sign in
 
@@ -288,7 +306,8 @@ function markFiles() {
         row.classList.toggle("on-disk", local);
         row.classList.toggle("needs-download", !local);
         const button = row.querySelector(".track-title, .queue-song");
-        button.title = local ? "Available offline" : "Requires a connection";
+        // (a song of the month has a key with words of its own, months.js)
+        if (button) button.title = local ? "Available offline" : "Requires a connection";
       }
     } catch (why) {
       note(`Could not check saved songs. ${why}`);
@@ -340,14 +359,23 @@ function current() {
   return queue.at === null ? null : queue.songs[queue.at] || null;
 }
 
-// Waits for the Rust side's answer to a change of the queue, and shows it. A refusal is said in the queue's box. True
-// when the change was made.
+// Why the queue does not do what was asked. It is said in its box, and over the player while that is out of sight: shut, or with
+// the lyrics in its place.
+const REFUSED_STAYS = 8000;
+function queueRefuses(why, wrong = true) {
+  const line = byId("queue-said"), words = String(why);
+  said("queue-said", words, wrong);
+  const { top } = line.getBoundingClientRect();
+  if (!line.checkVisibility({ visibilityProperty: true }) || top < 0 || top > byId("bar").getBoundingClientRect().top) saidForNow(words, REFUSED_STAYS, wrong);
+}
+
+// Waits for the Rust side's answer to a change of the queue, and shows it, or why there is none. True when the change was made.
 async function change(asking) {
   let answer;
   try {
     answer = await asking;
   } catch (why) {
-    said("queue-said", String(why), true);
+    queueRefuses(why);
     return false;
   }
   took(answer);
@@ -453,8 +481,9 @@ async function steer(what, to = null) {
 let playsAsked = 0;
 
 // Called by the library. These songs take the queue's place, and the one at `at` plays. `from` is where they come
-// from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows.
-async function playSongs(songs, at, from = null) {
+// from, for the queue to say: { kind, id, name, cover }, with a kind that queue.js knows. When they are the beginning of all songs,
+// `rest` says what follows them, { order, from }: the Rust side lines that up behind them while the song plays already.
+async function playSongs(songs, at, from = null, rest = null) {
   playsAsked += 1;
   if (!lineUp) {
     const local = await savedSongs(songs);
@@ -462,9 +491,10 @@ async function playSongs(songs, at, from = null) {
     at = at === 0 ? 0 : local.indexOf(songs[at]);
     if (at < 0) return false;
     songs = local;
+    rest = null;
   }
   farBack();
-  return change(tauri.core.invoke("queue_play", { songs, at, from }));
+  return change(tauri.core.invoke("queue_play", { songs, at, from, ...(rest && { rest }) }));
 }
 
 // Plays this song from a moment in it, in seconds. What was lined up stays.
@@ -487,7 +517,7 @@ async function openQueue() {
   try {
     answer = await tauri.core.invoke("queue");
   } catch (why) {
-    said("queue-said", String(why), true);
+    queueRefuses(why);
     return;
   }
   await scriptsRead();
@@ -532,7 +562,7 @@ async function setAutoplay(on, strength) {
   try {
     autoplay = await tauri.core.invoke("autoplay_set", { on, strength });
   } catch (why) {
-    said("queue-said", String(why), true);
+    queueRefuses(why);
     return;
   }
   drawAutoplay();
@@ -1019,7 +1049,8 @@ async function setVolume(percent) {
 // Shows how loud it is on the knobs, and has whatever plays on this page play that loud. `byHand` when somebody turned it.
 function turnVolume(loud, byHand) {
   for (const id of ["volume", "watch-volume"]) drawKnob(byId(id), loud, byHand);
-  player.volume = loud / 100;
+  // As loud as the engine is at the same place of the knob: a song it can't play, or not any more, stays as loud.
+  player.volume = (loud / 100) ** 3;
   watchVolume();
 }
 
@@ -1213,8 +1244,8 @@ async function checkLine() {
       return;
     }
     const returned = !lineUp && line.up;
-    if (offlineStart && line.up) {
-      // A reachable server can still reject the saved sign-in. Check before opening the library.
+    if ((offlineStart && line.up) || line.refused) {
+      // A reachable server can still reject the saved sign-in: at the start, or once the password was changed somewhere else.
       const info = await tauri.core.invoke("session");
       if (info.offline) {
         return;
@@ -1273,8 +1304,8 @@ setInterval(() => {
 // or the previous song, and with Up or Down it is louder or quieter. Shift with Right or Left moves 5 seconds.
 // Command (or Ctrl) with F, or a slash, goes to the search box, and Esc leaves it. Command (or Ctrl) with [,
 // or Alt with Left, goes back. Command (or Ctrl) with a comma opens the settings, and Esc closes them. F has the
-// whole screen show what plays (room.js). None of them fires while something is being typed, but the ones for
-// search and settings.
+// whole screen show what plays (room.js). Command (or Ctrl) and Shift with M opens and closes the mini player. None of
+// them fires while something is being typed, but the ones for search and settings.
 
 // True when keys pressed there are text being typed.
 function isTyping(target) {
@@ -1286,6 +1317,10 @@ function isTyping(target) {
   }
   return target.tagName === "INPUT" && target.type !== "range" && target.type !== "button" && target.type !== "checkbox";
 }
+
+// The web view's own menu is a browser's, with Back, Reload and Print. It stays away but where something is typed: there it
+// has copy and paste. Whatever has a menu of its own has opened that by now.
+document.addEventListener("contextmenu", (event) => isTyping(event.target) || event.preventDefault());
 
 document.addEventListener("keydown", (event) => {
   // Before anyone is signed in there is nothing to steer. A box that asks something has the keys to itself.
@@ -1325,9 +1360,12 @@ document.addEventListener("keydown", (event) => {
   // What the key does, or nothing. Keys held down repeat only where that helps: louder, quieter, on, back.
   let does = null;
   let repeats = false;
+  // Across the room shows what plays here, so its keys are this player's own, whichever one the bar stands for.
+  const away = farHeld() && !roomOn.wanted;
+  const jumpBy = (seconds) => (away ? jumpOnBar(timeOnBar().at + seconds) : jumpTo(playingAt() + seconds));
   if (!command && !event.altKey && !event.shiftKey) {
     if (event.code === "Space") {
-      does = () => pressBar("play");
+      does = () => (away ? pressBar("play") : pressPlay());
     } else if (key === "/") {
       does = () => {
         mapOnly(false);
@@ -1338,28 +1376,30 @@ document.addEventListener("keydown", (event) => {
     }
   } else if (command && !event.altKey && !event.shiftKey) {
     if (key === "ArrowRight") {
-      does = () => pressBar("next");
+      does = () => (away ? pressBar("next") : pressNext());
     } else if (key === "ArrowLeft") {
-      does = () => pressBar("previous");
+      does = () => (away ? pressBar("previous") : pressPrevious());
     } else if (key === "ArrowUp") {
-      does = () => farHeld() || notchVolume(1);
+      does = () => away || notchVolume(1);
       repeats = true;
     } else if (key === "ArrowDown") {
-      does = () => farHeld() || notchVolume(-1);
+      does = () => away || notchVolume(-1);
       repeats = true;
     } else if (key === "[") {
       does = () => turnPage(back);
     } else if (key === "]") {
       does = () => turnPage(forward);
     } else if (key.toLowerCase() === "l") {
-      does = () => farHeld() || pressLove();
+      does = () => away || pressLove();
     }
+  } else if (command && event.shiftKey && !event.altKey && key.toLowerCase() === "m") {
+    does = () => byId("toggle-pop").click();
   } else if (event.shiftKey && !command && !event.altKey) {
     if (key === "ArrowRight") {
-      does = () => jumpOnBar(timeOnBar().at + 5);
+      does = () => jumpBy(5);
       repeats = true;
     } else if (key === "ArrowLeft") {
-      does = () => jumpOnBar(timeOnBar().at - 5);
+      does = () => jumpBy(-5);
       repeats = true;
     }
   } else if (event.altKey && !command && !event.shiftKey && ["ArrowLeft", "ArrowRight"].includes(key)) {

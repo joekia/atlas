@@ -59,9 +59,9 @@ function roadmapScreen(kind, cover) {
 // What is being made now.
 const NOW = {
   name: "ATLAS on the iPhone and iPad",
-  what: "Rebuilt with Apple's own tools, as on the Mac. It is ready to be put on them, and has not been tried on one yet. The artist's page, with the songs an artist is best known for, is being built.",
+  what: "Rebuilt with Apple's own tools, as on the Mac. It runs on both, and the Mac puts its updates on them over Wi-Fi. What is being made now: every feature the same on the PC, the Mac, the iPhone and the iPad.",
   list: "In it already",
-  ideas: ["Songs you download, made small for the phone", "The lock screen, swipes, and a Now playing you can drag away", "Favorites, playlists, and Orbits over the whole screen"],
+  ideas: ["Songs you download, made small for the phone", "The lock screen, swipes, and a Now playing you can drag away", "Your devices: each one shows what plays on the others, and controls it"],
   draw({ covers }) {
     const view = roadmapView("hand", covers.slice(2, 3));
     view.append(roadmapScreen("tablet", covers[2]), roadmapScreen("phone", covers[2]));
@@ -71,15 +71,6 @@ const NOW = {
 
 // What comes after that, beside the Friday ideas.
 const NEXT = [
-  {
-    name: "Your iPhone and iPad join your devices",
-    what: "The PC and the Mac show each other what plays, and one controls the other. The iPhone and iPad come next.",
-    draw({ covers }) {
-      const view = roadmapView("devices", covers.slice(4, 5));
-      view.append(roadmapScreen("mac", covers[4] || covers[0]), roadmapScreen("tablet", covers[4] || covers[0]), roadmapScreen("phone", covers[4] || covers[0]));
-      return view;
-    },
-  },
   { name: "Putting a backup back", what: "One press that brings a backup into a new library. Until then its READ ME says where everything is." },
 ];
 

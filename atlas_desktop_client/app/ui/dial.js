@@ -162,51 +162,6 @@ function dialKey(kind, dots, name, day) {
   return key;
 }
 
-// ---- First in Playlists: "Made for you"
-
-// The last answer about the mix, for its card there (explore.js).
-let mixKnown = null;
-
-// The part of the page that the two stand in. It is the same one for as long as the place is, and says what is known at once: the
-// Daily mix takes its room from the start, and On this day comes in beside it.
-function madeForYou(place) {
-  if (!place.made) place.made = { part: el("section", "made"), cards: new Map(), told: "" };
-  place.askedOn = today();
-  dialAgain(place.made.part);
-  fillMade(place.made);
-  return place.made.part;
-}
-
-async function fillMade(own) {
-  drawMade(own);
-  // What this computer has of today's mix will do.
-  const mix = mixKnown?.day === today() ? null : atHand({ kind: "explore" }, { day: today(), again: false }, null).then(({ page }) => (mixKnown = page), (why) => note(`daily mix: ${why}`));
-  await Promise.all([mix?.then(() => drawMade(own)), askThisDay().catch((why) => note(`on this day: ${why}`))]);
-  drawMade(own);
-}
-
-function drawMade(own) {
-  const on = today(), mix = mixKnown?.day === on ? mixKnown : null, days = thisDayKnown?.today === on && thisDayKnown.years.length ? thisDayKnown : null;
-  const cards = [];
-  // While it is asked for, its room is kept. A library with no songs has none.
-  if (!mix || mix.mix.length) cards.push(["mix", "Daily mix", mix?.dots || [], mix ? plural(mix.mix.length, "song", "songs") : ""]);
-  if (days) cards.push(["thisday", "On this day", days.dots, thisDayFacts(days.years).join(" · ")]);
-  const told = JSON.stringify([on, cards]);
-  if (own.told === told) return;
-  own.told = told;
-  const grid = el("div", "grid"), were = own.cards;
-  own.cards = new Map(cards.map(([kind, name, dots, facts]) => {
-    const what = JSON.stringify([on, dots, facts]), was = were.get(kind);
-    if (was?.what === what) return [kind, was];
-    const card = press("card", () => go({ kind }));
-    card.append(dialCover(kind, dots, name, on), el("span", "card-title", name), el("span", "small", facts));
-    if (own.part.isConnected) comeIn(card);
-    return [kind, { what, card }];
-  }));
-  grid.append(...[...own.cards.values()].map(({ card }) => card));
-  own.part.replaceChildren(...(cards.length ? [kindHead("Made for you", "new every day"), grid] : []));
-}
-
 // ---- Small: round the cover of the song that plays
 
 // How far a list of so many songs is, as one of the icon's eleven dots.

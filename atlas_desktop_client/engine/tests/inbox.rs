@@ -10,6 +10,7 @@ mod common;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use audio_probe::fixes::Fixes;
 use audio_probe::inbox::{self, Inbox};
 use audio_probe::subsonic::Server;
 use audio_probe::wishes::Now;
@@ -221,7 +222,7 @@ fn nas(without: &'static [&'static str]) -> (FakeNavidrome, Server) {
 }
 
 fn told(server: &Server) -> Value {
-    inbox::told(&Inbox::default().ask(server).unwrap(), NOW)
+    inbox::told(&Inbox::default().ask(server, &Fixes::default()).unwrap(), NOW)
 }
 
 fn each<'a>(all: &'a Value, name: &str) -> Vec<&'a Value> {
@@ -243,7 +244,7 @@ fn what_waits_in_the_inbox() {
         "key": "new", "title": "Album 2", "artist": "Mira Vale", "into": null, "folder": "Folder new", "sleeve": id(102), "state": "ready", "words": "Ready", "facts": "2019 · 12 songs · 3 downloads in one · FLAC 24/96 · 412 MB · 10 minutes ago", "percent": 97, "doing": "", "failed": "", "bundle": null,
     }));
     // An import that Doctor calls done and yet did not do says why.
-    assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", ""]);
+    assert_eq!(each(waiting, "failed")[..4], ["", "", "You have more than one copy of this album already.", "1 album in this folder was skipped, and is still here."]);
     assert_eq!([&waiting[1]["doing"], &waiting[5]["failed"], &waiting[5]["title"], &waiting[5]["percent"]], [&json!("Importing"), &json!("beets stopped."), &json!("Album 7 and 1 more"), &json!(71)]);
     // Without a match, the folder's own name is all there is.
     assert_eq!([&waiting[6]["title"], &waiting[6]["artist"], &waiting[6]["percent"], &waiting[6]["facts"]], [&json!("Folder what"), &Value::Null, &Value::Null, &json!("12 songs · 412 MB · 2 hours ago")]);
@@ -251,6 +252,18 @@ fn what_waits_in_the_inbox() {
     assert_eq!([&page["ready"], &page["count"]], [&json!(["new", "old"]), &json!({"waiting": 7, "ready": 2})]);
     assert_eq!(page["about"], json!(["2 ready", "1 you have already", "4 need a look", "1 being looked up"]));
     assert_eq!(Inbox::default().count(&server).unwrap(), page["count"]);
+}
+
+#[test]
+fn what_an_import_left_in_the_inbox_is_said_on_its_folder() {
+    let left = |said: &str| {
+        let page = json!({"inbox": {"items": [folder("x", "look", NOW.time, json!({"best": [best(1, 98, json!({}))], "job": {"op": "import", "state": "done", "msg": said}}))]}});
+        inbox::told(&page, NOW)["waiting"][0]["failed"].as_str().unwrap().to_string()
+    };
+    assert_eq!(left("Added 3 songs to Palace – So Long Forever: it now has 12 of 12 songs. 1 stayed in the Inbox, because it isn’t on the release you have: “Live”."), "1 stayed in the Inbox, because it isn’t on the release you have: “Live”.");
+    assert_eq!(left("Imported Mira Vale – Glasswork (2 album(s) in the folder skipped). The copy you had is in the trash."), "2 albums in this folder were skipped, and are still here.");
+    // With nothing left there is nothing to say, also of an album with such a name.
+    assert_eq!([left("Imported Mira Vale – Glasswork."), left("Imported Mira Vale – Glasswork (Deluxe). Kept the animated cover from the copy you had.")], ["", ""]);
 }
 
 #[test]
@@ -319,6 +332,23 @@ fn what_came_in_and_what_was_thrown_out() {
     assert_eq!(page["busy"], true);
 }
 
+/// A song that joins an album from years ago: Navidrome's newest ones do not have it.
+#[test]
+fn what_went_into_an_old_album_has_its_cover_too() {
+    let newest: Vec<Value> = (0..80).map(|n| json!({"id": format!("al-{n}"), "name": format!("New {n}"), "artist": "Somebody"})).collect();
+    let is = FakeNavidrome::start(move |call: &Call| match call.path.as_str() {
+        "/doctor/api/inbox" => Reply::json(r#"{"items":[]}"#),
+        "/doctor/api/inbox/history" => Reply::json(&json!({"imports": [{"id": "h", "at": NOW.time, "name": "x", "albums": [{"albumartist": "Weezer", "album": "Pinkerton"}]}]}).to_string()),
+        path if path.contains("getAlbumList2") => {
+            let albums = if call.request_line.contains("type=newest") { json!(newest) } else { json!([{"id": "al-old", "name": "Pinkerton", "artist": "Weezer"}]) };
+            Reply::json(&json!({"subsonic-response": {"status": "ok", "version": "1.16.1", "albumList2": {"album": albums}}}).to_string())
+        }
+        _ => Reply::page(404, "application/json", b"{}"),
+    });
+    let server = Server::new(&is.base, "joey-test", "zebra-7").unwrap();
+    assert_eq!(told(&server)["came"][0]["album"], "al-old");
+}
+
 #[test]
 fn one_of_the_two_may_be_out_of_reach() {
     let (_is, server) = nas(&["/atlas/"]);
@@ -330,22 +360,22 @@ fn one_of_the_two_may_be_out_of_reach() {
     assert_eq!([&page["waiting"], &page["came"], &page["count"], &page["days"], &page["inbox_why"]], [&json!([]), &json!([]), &Value::Null, &Value::Null, &json!("Library Doctor says: It is starting.")]);
     assert_eq!(page["moving"].as_array().unwrap().len(), 6);
     let (_is, server) = nas(&["/doctor/", "/atlas/"]);
-    assert_eq!(Inbox::default().ask(&server).unwrap_err(), "Library Doctor says: It is starting.");
+    assert_eq!(Inbox::default().ask(&server, &Fixes::default()).unwrap_err(), "Library Doctor says: It is starting.");
     assert_eq!(Inbox::default().count(&server).unwrap_err(), "Library Doctor says: It is starting.");
 }
 
 #[test]
 fn what_seldom_changes_is_not_asked_for_each_time() {
     let (is, server) = nas(&[]);
-    let inbox = Inbox::default();
+    let (inbox, fixes) = (Inbox::default(), Fixes::default());
     let asked = |path: &str| is.calls().iter().filter(|call| call.path == path).count();
     for _ in 0..3 {
-        inbox.ask(&server).unwrap();
+        inbox.ask(&server, &fixes).unwrap();
     }
     assert_eq!([asked("/doctor/api/inbox"), asked("/doctor/api/inbox/history"), asked("/doctor/api/bin")], [3, 1, 1]);
     // After something was done it is.
     inbox.tell(&server, &json!({"act": "out", "keys": ["old"]})).unwrap();
-    inbox.ask(&server).unwrap();
+    inbox.ask(&server, &fixes).unwrap();
     assert_eq!([asked("/doctor/api/inbox/history"), asked("/doctor/api/bin")], [2, 2]);
 }
 
@@ -587,10 +617,10 @@ fn one_two_three_while_the_page_is_asking_what_is_in_the_trash() {
         }
         _ => Reply::json("{}"),
     });
-    let (server, inbox) = (Server::new(&is.base, "joey-test", "zebra-7").unwrap(), Inbox::default());
+    let (server, inbox, fixes) = (Server::new(&is.base, "joey-test", "zebra-7").unwrap(), Inbox::default(), Fixes::default());
     let asked = || is.calls().iter().filter(|call| call.path == "/doctor/api/bin").count();
     std::thread::scope(|scope| {
-        let page = scope.spawn(|| inbox.ask(&server).unwrap());
+        let page = scope.spawn(|| inbox.ask(&server, &fixes).unwrap());
         while asked() == 0 {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -601,9 +631,9 @@ fn one_two_three_while_the_page_is_asking_what_is_in_the_trash() {
         page.join().unwrap();
     });
     // What was asked for before the presses is old by then: it is not used again.
-    inbox.ask(&server).unwrap();
+    inbox.ask(&server, &fixes).unwrap();
     assert_eq!(asked(), 2);
-    inbox.ask(&server).unwrap();
+    inbox.ask(&server, &fixes).unwrap();
     assert_eq!(asked(), 2);
 }
 
@@ -718,7 +748,7 @@ fn while_atlas_does_not_answer_the_bundles_are_as_it_told_them_last() {
     // Away, or just started: then it says null for as long as it does not know yet which folder is whose.
     for (_is, away) in [asked_for(|bundles, _| *bundles = "gone".into()), asked_for(|bundles, _| *bundles = Value::Null)] {
         let inbox = Inbox::default();
-        let page = |server: &Server| inbox::told(&inbox.ask(server).unwrap(), NOW);
+        let page = |server: &Server| inbox::told(&inbox.ask(server, &Fixes::default()).unwrap(), NOW);
         let (before, after) = (page(&there), page(&away));
         for part in ["bundles", "count", "ready", "about", "waiting"] {
             assert_eq!(after[part], before[part], "{part}");

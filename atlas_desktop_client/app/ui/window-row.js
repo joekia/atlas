@@ -94,7 +94,8 @@ function pressRow(event) {
   // No text is marked, and what was typed in is left, as with a press beside it.
   event.preventDefault();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  // On Windows the window has the mouse from here on, and the page does not hear of the end of the press.
+  // On Windows the window has the mouse from here on, and the page does not hear of the end of the press: it is over for it (updates.js).
+  if (windowStands) pressed = false;
   if (event.detail === 2 && windowStands) tauri.core.invoke("window_twice").catch(() => {});
   // On the Mac it counts once the button is let go in the same place: the hand may be about to move the window.
   else if (event.detail === 2) rowTwice = [event.clientX, event.clientY];

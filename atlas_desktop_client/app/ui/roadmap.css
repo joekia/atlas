@@ -54,10 +54,7 @@
 .road-lines i { height: 2px; background: #ffffff8c; }
 .road-lines i:first-child { height: 1.8cqw; width: 80%; background: #f6f6f4; }
 .road-lines i:last-child { width: 60%; }
-.road-screen.is-mac { left: 7%; bottom: 17%; width: 47%; aspect-ratio: 16 / 10; }
-.road-screen.is-tablet { left: 58%; bottom: 17%; width: 20%; aspect-ratio: 3 / 4; flex-direction: column; }
-.road-screen.is-phone { left: 82%; bottom: 17%; width: 11%; aspect-ratio: 9 / 19; flex-direction: column; padding: 1cqw; }
-.is-hand .road-screen.is-tablet { left: 24%; bottom: 12%; width: 32%; }
-.is-hand .road-screen.is-phone { left: 63%; bottom: 12%; width: 15%; }
+.road-screen.is-tablet { left: 24%; bottom: 12%; width: 32%; aspect-ratio: 3 / 4; flex-direction: column; }
+.road-screen.is-phone { left: 63%; bottom: 12%; width: 15%; aspect-ratio: 9 / 19; flex-direction: column; padding: 1cqw; }
 .is-tablet .cover, .is-phone .cover { width: 100%; }
 .is-tablet .road-lines, .is-phone .road-lines { flex: none; }

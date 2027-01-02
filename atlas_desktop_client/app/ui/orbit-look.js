@@ -189,6 +189,8 @@ const OrbitLook = (() => {
       drift: 1,
       // The followed song's cover as colours.js gives it: `of` the song, `dots` once they have come (see `cover`).
       art: { of: -1, dots: null },
+      // Is the map over the whole window, without the frame and its scales? The page says so before it measures (see `room`).
+      whole: false,
       // The pictures of covers that held songs have shown, by the cover's id (see `picture`).
       pictures: new Map(),
 
@@ -263,13 +265,22 @@ const OrbitLook = (() => {
       /* The frame (left, top, right, bottom, page dots): in from the map's sides, clear of the header, and ending
          above the buttons, which stand under it like a legend. The followed song's tag keeps inside it
          (room.left, room.right). The map's size is measured here, not read from `f`: this is called before
-         the map knows a new size. */
+         the map knows a new size.
+         Over the whole window (`whole`) the frame and its two scales lie just outside it. What went by the frame goes by what
+         the header and the buttons leave free (`inside`) then: the label's place, and where the year, the bearing and the
+         names are read. The sound map is as large as with the frame (`ends`: where that ended). */
       room(f, room) {
-        const W = this.stage.clientWidth, H = this.stage.clientHeight;
-        const side = Math.max(52, Math.round(W * .036)), top = room.bare ? 38 : room.ceiling + 14;
-        this.box = [side, top, W - side, Math.max(top + 94, room.bare ? H - 38 : room.floor + 2)];
+        const W = this.stage.clientWidth, H = this.stage.clientHeight, { ceiling, floor } = room;
+        const side = Math.max(52, Math.round(W * .036)), top = room.bare ? 38 : ceiling + 14;
+        this.box = [side, top, W - side, Math.max(top + 94, room.bare ? H - 38 : floor + 2)];
+        this.ends = this.box[3]; this.inside = null;
         room.ceiling = top + 8; room.floor = this.box[3] - 8;
         room.left = side + 12; room.right = W - side - 12;
+        if (this.whole) {
+          const sky = room.bare ? 64 : ceiling;
+          this.box = [-1, -1, W + 1, H + 1]; this.inside = [48, sky + 24, W, floor];
+          Object.assign(room, { ceiling: sky, floor, left: 12, right: W - 12 });
+        }
         // the page was measured anew: so are the count's plates and the label's words (their face may have come)
         this.countKey = null; this.tagOf = -1;
       },
@@ -317,7 +328,7 @@ const OrbitLook = (() => {
          On the way between the sound map and the rings it goes over into nothing, with the songs. Gives true
          while the size is still changing (the header and the bar were hidden or shown: the frame is another). */
       fit(f) {
-        const { W, H, N, hx, hy, px, py } = f, z = f.zoom, RG0 = f.RG / z, y1 = this.box[3];
+        const { W, H, N, hx, hy, px, py } = f, z = f.zoom, RG0 = f.RG / z, y1 = this.whole ? this.ends : this.box[3];
         const to = clamp((y1 - TAG_Y) / (H / 2 + LEVEL * RG0 - TAG_Y), .7, 1), w = 1 - f.mE;
         // (it changes size softly, where that is seen: in the sound map, after the opening, with motion allowed)
         const eases = w > 0 && this.small > 0 && !f.still && f.intro >= 1 && Math.abs(to - this.small) > .0005;
@@ -870,7 +881,7 @@ const OrbitLook = (() => {
       loupe(f, c) {
         const seen = this.seen;
         if (!(seen > 0) || this.glass[0] < -999) return;
-        const [x0, y0, x1, y1] = this.box, ink = f.ink, [X, Y] = this.glass, [mx, my] = this.read, R = LOUPE / 2, e = easeOut(seen), kE = easeIO(this.k);
+        const [x0, y0, x1, y1] = this.inside || this.box, ink = f.ink, [X, Y] = this.glass, [mx, my] = this.read, R = LOUPE / 2, e = easeOut(seen), kE = easeIO(this.k);
         // One square: its corner ticks, and a thin rim all round. With fewer than two of its corners inside the frame
         // the ticks would not say what they are: the square's outline is drawn then instead.
         const square = (X, Y, ticks, rim) => {
@@ -919,7 +930,7 @@ const OrbitLook = (() => {
       hint(f, c) {
         const i = f.hover;
         if (!(i >= 0 && this.seen >= 1 && f.pa[i] > .03 && !this.quick) || env.now < this.turnsUntil) return;
-        const [x0, y0, x1, y1] = this.box, [X, Y] = this.glass, R = LOUPE / 2, t = f.tracks[i];
+        const [x0, y0, x1, y1] = this.inside || this.box, [X, Y] = this.glass, R = LOUPE / 2, t = f.tracks[i];
         c.font = `10px ${MONO}`; c.textBaseline = "middle"; c.textAlign = "left";
         try { c.letterSpacing = "0.08em"; } catch (err) { /* unspaced */ }
         const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
@@ -980,14 +991,17 @@ const OrbitLook = (() => {
         /* The cover: beside the song, up and to the right where there is room. It keeps inside the frame, wherever
            the song is carried (the buttons, the header and the bar are the page's and lie over the map), and off
            the count: carried there, the cover stands on the count's top edge. */
-        const [x0, y0, x1, y1] = this.box, keep = this.count.box;
+        const [x0, y0, x1, y1] = this.inside || this.box, keep = this.count.box;
         const left = X + 14 + S > x1 - 6, up = Y - 14 - S > y0 + 6;
         const bx = Math.round(clamp(left ? X - 14 - S : X + 14, x0 + 6, x1 - S - 6));
         let by = Math.round(clamp(up ? Y - 14 - S : Y + 14, y0 + 6, y1 - S - 6));
         if (keep && bx < keep[2] + 5 && bx + S > keep[0] - 5 && by < keep[3] + 5 && by + S > keep[1] - 5) by = Math.round(Math.max(y0 + 6, keep[1] - S - 6));
         const cover = this.picture(f, f.tracks[i].song.cover);
-        if (cover) c.drawImage(cover, bx, by, S, S);
-        else { c.fillStyle = "rgb(24,24,26)"; c.fillRect(bx, by, S, S); }
+        if (cover) {
+          // Not every cover is square: what is over at the sides is left out, as everywhere else.
+          const wide = cover.naturalWidth, tall = cover.naturalHeight, side = Math.min(wide, tall);
+          c.drawImage(cover, (wide - side) / 2, (tall - side) / 2, side, side, bx, by, S, S);
+        } else { c.fillStyle = "rgb(24,24,26)"; c.fillRect(bx, by, S, S); }
         c.fillStyle = ink(.9);
         this.bar(f, c, bx - 1, by - 1, S + 2, 1); this.bar(f, c, bx - 1, by + S, S + 2, 1); this.bar(f, c, bx - 1, by - 1, 1, S + 2); this.bar(f, c, bx + S, by - 1, 1, S + 2);
         this.corners(f, c, X, Y, 7, 3);

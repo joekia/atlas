@@ -155,6 +155,18 @@ fn a_page_gets_the_playlists_with_their_folders() {
 }
 
 #[test]
+fn a_new_playlist_goes_into_its_folder_or_says_why_it_did_not() {
+    let (_fake, server, atlas) = atlas(json!([folder("a", None)]), json!({}));
+    let made = json!({"id": "p1", "name": "One"});
+    assert_eq!(playlists::into_folder(&server, made.clone(), Some("a")), made);
+    assert_eq!(atlas.now(), "a p1:a");
+    assert_eq!(playlists::into_folder(&server, made.clone(), None), made);
+    let told = playlists::into_folder(&server, json!({"id": "p2", "name": "Two"}), Some("zz"));
+    assert_eq!((told["id"].as_str(), told["why"].as_str()), (Some("p2"), Some("It is made, but it is not in the folder. That folder isn't there any more.")));
+    assert_eq!(atlas.now(), "a p1:a");
+}
+
+#[test]
 fn without_atlas_the_playlists_are_there_all_the_same() {
     let fake = FakeNavidrome::start(|call| match call.path.as_str() {
         "/rest/getPlaylists" => Reply::ok(r#""playlists":{"playlist":[{"id":"p1","name":"One"}]}"#),

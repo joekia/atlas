@@ -7,20 +7,21 @@ mod common;
 
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use audio_probe::browse::{self, LINE_OLD_DOWN, LINE_OLD_UP};
-use audio_probe::subsonic::{CHECK_WITHIN, Server};
+use audio_probe::offline::Snapshots;
+use audio_probe::subsonic::{CHECK_WITHIN, Server, SongOrder, SubsonicError};
 use common::*;
 use serde_json::json;
 
 const NEVER: Duration = Duration::from_secs(3600);
 const ALWAYS: Duration = Duration::ZERO;
 
-/// A pretend Navidrome whose answers a test can change: 0 answers as Navidrome does, any other number is
-/// the HTTP status every call gets. Each call takes `slow_ms` to answer.
+/// A pretend Navidrome whose answers a test can change: 0 answers as Navidrome does, 40 refuses the sign-in, any other number
+/// is the HTTP status every call gets. Each call takes `slow_ms` to answer.
 struct Mood {
     status: AtomicU64,
     slow_ms: AtomicU64,
@@ -38,6 +39,7 @@ fn navidrome() -> (FakeNavidrome, Arc<Mood>) {
             (0, "/rest/stream") if call.param("id") == Some("cut") => Reply::audio_cut_off("audio/flac", &song, 1000),
             (0, "/rest/stream") => Reply::file(call, "audio/flac", &song),
             (0, _) => Reply::refused(70, "not found"),
+            (40, _) => Reply::refused(40, "Wrong username or password"),
             (status, _) => Reply::page(status as u16, "text/plain", b"no"),
         }
     });
@@ -128,6 +130,27 @@ fn every_call_says_how_the_line_stands_and_a_check_asks_only_when_that_is_old_ne
 }
 
 #[test]
+fn a_sign_in_that_navidrome_takes_no_more_is_noticed() {
+    let (navidrome, mood) = navidrome();
+    let server = sign_in(&navidrome);
+    server.artists().unwrap();
+    assert_eq!(server.line().refused, None);
+    // The password was changed somewhere else. The line is up all the while.
+    mood.status.store(40, Ordering::SeqCst);
+    assert!(server.artists().is_err());
+    thread::sleep(Duration::from_millis(60));
+    let line = server.check_line(ALWAYS, ALWAYS);
+    assert!(line.up && line.refused.is_some_and(|lasted| lasted >= Duration::from_millis(60)), "{line:?}: counted from the first refusal");
+    // It can be for a moment only, after too many wrong tries.
+    assert_eq!(browse::line(&server), json!({"up": true, "why": null, "seconds": 0}));
+    mood.status.store(0, Ordering::SeqCst);
+    assert_eq!(server.check_line(ALWAYS, ALWAYS).refused, None);
+    // Another refusal says nothing of the sign-in.
+    assert!(server.song("nothing").is_err());
+    assert_eq!(server.line().refused, None);
+}
+
+#[test]
 fn a_server_that_is_not_there_and_a_song_cut_off_on_the_way_both_show_the_line_is_down() {
     // Nothing listens at this address.
     let nowhere = {
@@ -151,6 +174,46 @@ fn a_server_that_is_not_there_and_a_song_cut_off_on_the_way_both_show_the_line_i
     assert_eq!((line.up, line.why.as_deref()), (false, Some("couldn't reach Navidrome: the connection dropped before the whole part arrived")));
     assert!(server.stream_part("abc", 0, 99).is_ok());
     assert!(server.line().up);
+}
+
+/// The line goes away when half of a page is here. That is a line that is down, and no answer that makes no sense: the page is
+/// shown as it was kept.
+#[test]
+fn an_answer_that_stops_half_way_is_a_line_that_is_down() {
+    let whole = br#"{"subsonic-response":{"status":"ok","version":"1.16.1","artists":{"index":[{"name":"A","artist":[{"id":"ar-1","name":"Ann","albumCount":1}]}]}}}"#;
+    let rows = br#"[{"id":"s-1","title":"One","duration":60},{"id":"s-2","title":"Two","duration":60}]"#;
+    let drops = Arc::new(AtomicBool::new(false));
+    let now = drops.clone();
+    let navidrome = FakeNavidrome::start(move |call| {
+        let body: &[u8] = match call.path.as_str() {
+            "/rest/getArtists" => whole,
+            "/auth/login" => br#"{"token":"t"}"#,
+            "/api/song" => rows,
+            _ => b"\xff\xfe no text at all",
+        };
+        if now.load(Ordering::SeqCst) && call.path != "/auth/login" { Reply::audio_cut_off("application/json", body, 50) } else { Reply::page(200, "application/json", body) }
+    });
+    let (server, pages) = (sign_in(&navidrome), Snapshots::default());
+    let folder = std::env::temp_dir().join(format!("atlas-line-{}", std::process::id()));
+    pages.open(&folder, 1);
+    let artists = || pages.page(&server, "artists", || browse::artists(&server));
+    let kept = artists().unwrap();
+    assert_eq!(kept[0]["artists"][0]["name"], "Ann", "{kept}");
+    drops.store(true, Ordering::SeqCst);
+    assert_eq!(artists().unwrap(), kept);
+    assert_eq!((server.line().up, server.line().why.as_deref()), (false, Some("couldn't reach Navidrome: the connection dropped before all of the answer arrived")));
+    // The same for Navidrome's own API.
+    drops.store(false, Ordering::SeqCst);
+    assert_eq!(server.songs(SongOrder::ByTitle, 2, 0).unwrap().songs.len(), 2);
+    assert!(server.line().up);
+    drops.store(true, Ordering::SeqCst);
+    assert!(matches!(server.songs(SongOrder::ByTitle, 2, 0), Err(SubsonicError::Unreachable(_))));
+    assert!(!server.line().up);
+    // An answer that came whole and makes no sense says nothing against the line.
+    drops.store(false, Ordering::SeqCst);
+    assert!(matches!(server.ping(), Err(SubsonicError::BadAnswer(_))));
+    assert!(server.line().up);
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -201,4 +264,31 @@ fn a_page_is_told_how_the_line_stands_in_a_sentence() {
     assert_eq!(browse::line_checked(&server, NEVER, NEVER), json!({"up": false, "why": "Navidrome's address answered with HTTP 502.", "seconds": 1}));
     mood.status.store(0, Ordering::SeqCst);
     assert_eq!(browse::line_checked(&server, NEVER, ALWAYS), json!({"up": true, "why": null, "seconds": 0}));
+}
+
+/// Folders, playlists and songs all need a sign-in to Navidrome's own API. Who asks while one is on its way waits for that one,
+/// also when it is turned down: one after the other, each would wait as long again.
+#[test]
+fn whoever_comes_while_somebody_signs_in_has_the_same_answer() {
+    let busy = Arc::new(AtomicBool::new(true));
+    let is_busy = busy.clone();
+    let navidrome = FakeNavidrome::start_with_open_lines(move |call| match call.path.as_str() {
+        "/auth/login" => {
+            thread::sleep(Duration::from_millis(400));
+            if is_busy.load(Ordering::SeqCst) { Reply::page(503, "text/plain", b"busy") } else { Reply::json(r#"{"token":"t"}"#) }
+        }
+        _ => Reply::json("[]"),
+    });
+    let server = Arc::new(sign_in(&navidrome));
+    let five = || {
+        let asks: Vec<_> = (0..5).map(|_| server.clone()).map(|server| thread::spawn(move || server.songs(SongOrder::ByTitle, 2, 0))).collect();
+        asks.into_iter().map(|ask| ask.join().unwrap()).collect::<Vec<_>>()
+    };
+    let logins = || navidrome.calls().iter().filter(|call| call.path == "/auth/login").count();
+    assert!(five().iter().all(|said| *said == Err(SubsonicError::Http(503))));
+    assert_eq!(logins(), 1);
+    // Whoever asks after that tries again.
+    busy.store(false, Ordering::SeqCst);
+    assert!(five().iter().all(Result::is_ok));
+    assert_eq!(logins(), 2);
 }

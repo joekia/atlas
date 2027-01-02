@@ -14,8 +14,9 @@ module.exports = async ({ part, open, is, shot }) => {
     await see((kind) => { go({ kind }); }, kind);
     await until((kind) => shown && here.kind === kind, kind);
   };
-  // The cards of the two that ATLAS makes, on Playlists.
-  const made = () => see(() => [...document.querySelectorAll(".made .card")].map((card) => `${card.querySelector(".card-title").textContent}: ${card.querySelector(".small").textContent}`).join(" | "));
+  // The covers of the two that ATLAS makes, on Explore: the mix's first.
+  const both = (many = 2) => until((many) => [...document.querySelectorAll("#view .dial-cover")].filter((one) => one.offsetParent).length === many, many);
+  const MIX = ".album-head .dial-cover", DAY = ".this-day-in .dial-cover";
   // What a cover shows: what it says, where the pointer is in degrees, the picture in the middle and the dot that is large.
   const says = (at = "#view .dial-cover") => see((at) => {
     const cover = document.querySelector(at), near = [...cover.querySelectorAll(".dial-spot")].findIndex((one) => one.classList.contains("is-near"));
@@ -25,24 +26,27 @@ module.exports = async ({ part, open, is, shot }) => {
 
   if (part("dial")) {
     await start();
+    // Joey, Jan 1, 2027: "Keep these two out of playlists and only in explore."
     await to("playlists");
-    await until(() => document.querySelectorAll(".made .card").length === 2);
-    is("the two that ATLAS makes come first in Playlists, before every other list", await see(() => {
-      const nodes = [...view.children], at = nodes.findIndex((one) => one.classList.contains("made"));
-      return at > 0 && document.querySelector(".made h2, .made h3, .made .ma-label").textContent === "Made for you" && !nodes.slice(0, at).some((one) => one.querySelector(".card, .pin, .month"));
-    }));
-    is(`with how much is in them (${await made()})`, /^Daily mix: 30 songs \| On this day: \d+ songs · 4 years$/.test(await made()));
-    is("the mix has a dot for each of its first eleven albums", (await says(".made .card:nth-child(1) .dial-cover")).spots === 11);
-    const day = ".made .card:nth-child(2) .dial-cover";
+    await until(() => document.querySelector("#view .grid .card"));
+    await page.waitForTimeout(700);
+    is("Playlists has no Daily mix and no On this day", await see(() => !document.querySelector("#view .dial-cover") && !/Made for you|Daily mix|On this day/i.test(view.innerText)));
+    await shot(page, "dial-playlists");
+    await to("explore");
+    is("Explore has both", await both());
+    await page.waitForTimeout(700);
+    is("the mix has a dot for each of its first eleven albums", (await says(MIX)).spots === 11);
+    const day = DAY;
     is("On this day has one for each year since the first, and those with nothing are hollow", await see((day) => { const cover = document.querySelector(day); return cover.querySelectorAll(".dial-spot").length === 3 && cover.querySelectorAll("svg > .is-hollow").length === 3 && cover.dial.dots.length === 7; }, day));
     is("and begins at the newest", (await says(day)).said === String(YEAR - 1));
-    await shot(page, "dial-playlists");
-    await page.locator(".made .card").nth(0).click();
+    await shot(page, "dial-explore");
+    await page.locator(MIX).click();
     is("a press on the mix opens it", await until(() => here.kind === "mix" && shown && document.querySelectorAll("#view .track").length === 30));
     await shot(page, "dial-mix");
     await page.click("#back");
-    await until(() => here.kind === "playlists" && shown);
-    await page.locator(".made .card").nth(1).click();
+    await until(() => here.kind === "explore" && shown);
+    await both();
+    await page.locator(DAY).click();
     is("a press on On this day opens it", await until(() => here.kind === "thisday" && shown && document.querySelectorAll("#view .track").length > 40));
     await page.waitForTimeout(700);
     await shot(page, "dial-thisday");
@@ -149,10 +153,10 @@ module.exports = async ({ part, open, is, shot }) => {
   if (part("dial-calm")) {
     await start();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await to("playlists");
-    await until(() => document.querySelectorAll(".made .card").length === 2);
+    await to("explore");
+    await both();
     await page.waitForTimeout(3000);
-    const [mix, day] = [await says(".made .card:nth-child(1) .dial-cover"), await says(".made .card:nth-child(2) .dial-cover")];
+    const [mix, day] = [await says(MIX), await says(DAY)];
     is(`asked for less motion they stand still, on the first album and the newest year (${mix.said}, ${day.said})`, mix.said === "01 / 11" && day.said === String(YEAR - 1));
     is("and nothing on them moves", await see(() => [...document.querySelectorAll(".dial-cover")].every((one) => !one.getAnimations({ subtree: true }).length)));
     await page.close();
@@ -161,10 +165,9 @@ module.exports = async ({ part, open, is, shot }) => {
   // Dates and libraries of every kind.
   if (part("dial-days")) {
     await start({ FAKE_YEARS: [] });
-    await to("playlists");
-    await until(() => document.querySelectorAll(".made .card").length === 1 && mixKnown);
-    await page.waitForTimeout(400);
-    is("on a date with nothing the mix stands there by itself", /^Daily mix: 30 songs$/.test(await made()));
+    await to("explore");
+    await page.waitForTimeout(700);
+    is("on a date with nothing the mix stands there by itself", await both(1) && await see((mix) => document.querySelector(mix).offsetParent !== null, MIX));
     await to("thisday");
     is("and the page says so", /Nothing was played on this date/.test(await page.locator("#library").innerText()));
     await page.close();
@@ -187,26 +190,26 @@ module.exports = async ({ part, open, is, shot }) => {
     is("without any cover the day of the month is in the middle, and nothing turns", await see(() => document.querySelector("#view .dial-day").textContent === String(new Date().getDate()) && !document.querySelector("#view .dial-hand")));
     await shot(page, "dial-no-cover");
     await page.close();
-    // No picture comes, on Playlists and on Explore, whose cards stay as the page is drawn anew. Then the line is back.
-    for (const kind of ["playlists", "explore"]) {
+    // No picture comes, on Explore, whose cards stay as the page is drawn anew. Then the line is back.
+    {
       page = await open(WIDE, "", true);
       let gone = true;
       await page.route("**/cover/**", (route) => (gone ? route.fulfill({ status: 404, body: "" }) : route.fallback()));
-      await to(kind);
+      await to("explore");
       // Some of the mix's are there already: the queue has shown them.
       const missing = await until(() => { const covers = [...document.querySelectorAll("#view .dial-cover")]; return covers.length === 2 && covers.every((one) => one.querySelectorAll(".dial-spot .is-missing").length >= 3) && covers[1].querySelector(".dial-middle > .is-missing"); });
       gone = false;
       await see(() => refreshLibrary());
-      is(`${kind}: pictures that did not come are asked for again`, missing && await until(() => [...document.querySelectorAll("#view .dial-cover")].every((one) => !one.querySelector(".is-missing") && one.querySelector(".dial-middle > .cover").naturalWidth)));
+      is("pictures that did not come are asked for again", missing && await until(() => [...document.querySelectorAll("#view .dial-cover")].every((one) => !one.querySelector(".is-missing") && one.querySelector(".dial-middle > .cover").naturalWidth)));
       await page.close();
     }
-    // The day turns while Playlists is on show.
+    // The day turns while Explore is on show.
     await start();
-    await to("playlists");
-    await until(() => document.querySelectorAll(".made .card").length === 2);
-    const was = await page.locator(".made .dial-date").first().textContent();
+    await to("explore");
+    await both();
+    const was = await page.locator("#view .dial-date").first().textContent();
     await see(() => { const Real = Date, more = 864e5; window.Date = class extends Real { constructor(...given) { given.length ? super(...given) : super(Real.now() + more); } static now() { return Real.now() + more; } }; lookWhatDayItIs(); });
-    is("the next day has covers of its own, with its date", await until((was) => { const dates = [...document.querySelectorAll(".made .dial-date")].map((one) => one.textContent); return dates.length === 2 && dates.every((one) => one !== was); }, was));
+    is("the next day has covers of its own, with its date", await until((was) => { const dates = [...document.querySelectorAll("#view .dial-date")].map((one) => one.textContent); return dates.length === 2 && dates.every((one) => one !== was); }, was));
     await page.close();
   }
 
@@ -256,7 +259,7 @@ module.exports = async ({ part, open, is, shot }) => {
   // Every size, with the queue open and shut.
   if (part("dial-sizes")) {
     await start();
-    for (const kind of ["playlists", "explore", "thisday", "mix"]) {
+    for (const kind of ["explore", "thisday", "mix"]) {
       await to(kind);
       await until(() => document.querySelector("#view .dial-cover"));
       const bad = [];

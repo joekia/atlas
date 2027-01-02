@@ -12,10 +12,8 @@ function today() {
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
-async function askExplore(have, again = false) {
-  const got = await tauri.core.invoke("explore", { day: today(), again, have, saved: false });
-  if (got.page) mixKnown = got.page;
-  return got;
+function askExplore(have, again = false) {
+  return tauri.core.invoke("explore", { day: today(), again, have, saved: false });
 }
 
 // Makes another mix for today, and shows it.
@@ -26,7 +24,7 @@ async function anotherMix(event) {
   try {
     await askExplore(null, true);
     // Explore may lie under the mix's own page. It shows the new mix when it comes back.
-    stales("explore", "mix", "playlists");
+    stales("explore", "mix");
     refresh();
   } catch (why) {
     said("library-said", String(why), true);
@@ -85,7 +83,6 @@ async function explorePlace(place, have) {
   if (got.same) {
     return null;
   }
-  mixKnown = got.page;
   const nodes = [mixHead(got.page, false), vibeBand()], pair = [chainBand()];
   for (const row of [{ label: "Picked for today", albums: got.page.albums }, ...got.page.rows]) {
     if (row.albums.length) {

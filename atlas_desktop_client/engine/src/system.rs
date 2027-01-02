@@ -130,6 +130,41 @@ impl Watch {
     }
 }
 
+/// A cover that did not come is first asked for again after this long, and after twice as long each time it still does not.
+pub const COVER_AGAIN: Duration = Duration::from_secs(2);
+/// After so many times it is given up, until the next song.
+pub const COVER_ASKS: u32 = 6;
+
+/// When the picture for the controls is fetched: once for each cover, and again when it did not come. The songs of an album have
+/// the same one, so without that a line that is away for a moment would take the picture from all of them.
+#[derive(Debug, Default)]
+pub struct Cover {
+    song: String,
+    cover: String,
+    /// How often it did not come: 0 once it is here, or when the song has none.
+    missed: u32,
+    last: Option<Instant>,
+}
+
+impl Cover {
+    /// True when the cover of this song is to be fetched now. `up` is whether Navidrome can be reached: while it can't, what did
+    /// not come is not asked for again, because an answer can take long then, and the controls wait for it.
+    pub fn asks(&mut self, song: &Shown, up: bool, now: Instant) -> bool {
+        if self.cover != song.cover || (self.missed > 0 && self.song != song.id) {
+            *self = Cover { song: song.id.clone(), cover: song.cover.clone(), missed: 0, last: None };
+            return true;
+        }
+        let waits = COVER_AGAIN * (1 << self.missed.saturating_sub(1).min(COVER_ASKS));
+        up && (1..COVER_ASKS).contains(&self.missed) && self.last.is_some_and(|last| now.duration_since(last) >= waits)
+    }
+
+    /// What came of it.
+    pub fn came(&mut self, here: bool, now: Instant) {
+        self.missed = if here || self.cover.is_empty() { 0 } else { self.missed + 1 };
+        self.last = Some(now);
+    }
+}
+
 /// A press on the system's controls.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Press {

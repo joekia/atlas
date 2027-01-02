@@ -1,6 +1,15 @@
 //! Where the Mac's three buttons stand in the top row, what a double click on it does, and where a key of Windows' row is.
 
-use audio_probe::window::{Buttons, Twice, buttons, dots, twice};
+use std::time::Duration;
+
+use audio_probe::window::{Buttons, Twice, again_in, buttons, dots, twice};
+
+#[test]
+fn a_page_that_died_is_loaded_again_at_once_and_then_once_a_minute_at_most() {
+    assert_eq!(again_in(None), Duration::ZERO);
+    assert_eq!(again_in(Some(Duration::from_secs(10))), Duration::from_secs(50));
+    assert_eq!(again_in(Some(Duration::from_secs(3600))), Duration::ZERO);
+}
 
 #[test]
 fn the_buttons_stand_in_the_middle_of_the_row_and_in_line_with_the_page() {

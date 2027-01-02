@@ -50,6 +50,7 @@ module.exports = async ({ part, open, is, shot }) => {
 
     is("pulled to the left it gets quieter, and the engine is told", (await pull(-120)) === "50" && await see(() => window.FAKE_ASKED.filter(([name, given]) => name === "player_press" && given.what === "volume").pop()[1].to === 50));
     is("half volume says what the engine makes of it, and shows the picture of half", await until(() => byId("volume-value").textContent === "-18.1 dB") && (await drawn()) === "50,-18.1 dB,50%");
+    is("a song that the page plays is as loud as the engine would be", await see(() => Math.abs(player.volume - 0.5 ** 3) < 0.001));
     is("up is louder, and so is right", (await pull(0, 60)) === "75" && (await pull(12, 12)) === "85");
     is("down is quieter", (await pull(0, -84)) === "50");
     await there();
